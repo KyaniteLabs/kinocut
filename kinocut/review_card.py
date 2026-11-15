@@ -319,6 +319,16 @@ def attach_review_card(result: dict[str, Any], review: bool) -> dict[str, Any]:
     except MCPVideoError as exc:
         result["review_card"] = {"created": False, "error": exc.to_dict()}
         return result
+    except Exception as exc:
+        result["review_card"] = {
+            "created": False,
+            "error": {
+                "type": "processing_error",
+                "code": "review_card_failed",
+                "message": str(exc) or type(exc).__name__,
+            },
+        }
+        return result
     result["review_card"] = {"created": True, "output_path": card["output_path"]}
     result["preview_directive"] = card["preview_directive"]
     return result

@@ -69,6 +69,25 @@ def test_a_failed_card_does_not_fail_the_edit(sample_video, tmp_path, monkeypatc
     assert "preview_directive" not in result
 
 
+def test_a_unexpected_card_failure_does_not_fail_the_edit(sample_video, tmp_path, monkeypatch):
+    def broken(*_args, **_kwargs):
+        raise RuntimeError("render backend crashed")
+
+    monkeypatch.setattr(review_card, "write_review_card", broken)
+    result = _trim(sample_video, tmp_path)
+    assert result["success"] is True
+    assert os.path.isfile(result["output_path"])
+    assert result["review_card"] == {
+        "created": False,
+        "error": {
+            "type": "processing_error",
+            "code": "review_card_failed",
+            "message": "render backend crashed",
+        },
+    }
+    assert "preview_directive" not in result
+
+
 def test_failed_edit_gets_no_card(tmp_path):
     result = asyncio.run(server_tools_basic.video_trim(str(tmp_path / "missing.mp4"), start="0", duration="1"))
     assert result["success"] is False
