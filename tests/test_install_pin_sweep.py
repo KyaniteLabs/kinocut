@@ -5,6 +5,14 @@ history — keep their own history and are not re-written. Everything a reader
 would run today, and every remediation string the package ships, must name the
 exact release it belongs to.
 
+Two surfaces ship inside the wheel they describe, so they name the release
+being cut (``pyproject.toml``) rather than the release PyPI serves today: the
+package description, and the packaged source, whose remediation strings
+(``pip install "kinocut[extra]==X"``) are read by whoever runs that wheel.
+``scripts/check_version_drift.py`` enforces the same rule on the packaged
+source against every release; before it existed, each tagged tree from
+v2.0.0 to v2.2.0 shipped hints naming the previous release.
+
 The sweep covers the launch grammars too: pip, pipx, uv, uvx and npm all name
 the distribution differently, and an unpinned `uvx` launch would sail past a
 pip-only check. The former name ships as a shim, so ``mcp-video`` is a grammar
@@ -174,12 +182,22 @@ def _current_files() -> list[Path]:
     return keep
 
 
+#: Source roots that ship inside the wheel; their pins follow pyproject.toml.
+PACKAGED_SOURCE_ROOTS = ("kinocut", "kinocut_sound")
+
+
+def _follows_the_release_being_cut(relative: Path) -> bool:
+    return relative.as_posix() == PACKAGE_DESCRIPTION or relative.parts[:1] in tuple(
+        (root,) for root in PACKAGED_SOURCE_ROOTS
+    )
+
+
 def _offenders(path: Path, relative: Path) -> list[str]:
     """The install instructions in one file that do not name the release."""
     offenders: list[str] = []
     text = path.read_text(encoding="utf-8", errors="replace")
     expected = dict(EXPECTED_PINS)
-    if relative.as_posix() == PACKAGE_DESCRIPTION:
+    if _follows_the_release_being_cut(relative):
         expected["kinocut"] = _package_version()
     section_version: str | None = None
     for number, line in enumerate(text.splitlines(), 1):
