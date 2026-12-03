@@ -9,6 +9,18 @@ This project follows a simple release-note style:
 - `Fixed` for bug fixes.
 - `Security` for vulnerability fixes.
 
+## Unreleased
+
+### Security
+
+- **Request log redaction — follow-up to the Legal & Privacy review of #845.** The opt-in request log
+  now strips `file://`, UNC and forward-slash drive paths (usernames no longer survive), keeps the scheme
+  but drops the credential for `Basic`/`Bearer`/`Digest`/`Token` auth headers, redacts credential keys in
+  any naming style (`accessToken`, `refreshToken`, bare `openai_key`, free-text `key=` / `signature=`),
+  and redacts person-identifying keys (`artist`, `album_artist`, `voice`, `client`, `owner`, …) by key
+  name. JWT triples are redacted. `docs/TOOLS.md` carries the full rule table and the list of what is
+  not detected. (card t_d677705e)
+
 ## 2.2.0 - 2026-11-25
 
 Kinocut now ships a local Chrome Manifest V3 Companion extension backed by a fail-closed stdio Native Messaging host.

@@ -41,20 +41,54 @@ arguments), `chosen_operation`, `timestamp` (ISO-8601 UTC) and `session_id`
 (identifies the server process that handled the call).
 
 **Redaction.** Nothing is written until every string in the request has been
-redacted: absolute, relative, home-directory and Windows file paths become
-`<path>`, URLs keep their scheme, host and path but lose their query string,
-and URL userinfo is dropped. Anything credential-shaped is replaced with
-`<redacted>`: assignments like `api_key=`, `"token":` or `password:`,
-`Bearer` tokens, known token shapes (`sk-…`, `AKIA…`, `ghp_…`, `xox…`,
-`github_pat_…`, PEM private key blocks) and dense secret-shaped runs (32+
-base64 or hex characters). Email addresses and `@handles` become
-`<email>`/`<handle>`, and home-directory paths cover usernames. Deliberate
-limit: free-text personal names are **not** detected (that would need a
-name-recognition model); treat `request_text` as de-identified, not anonymous.
-Records are capped at 8 KiB of request text.
+redacted, in this order:
+
+* **Keys.** A request key whose name contains — in any separator style
+  (`snake_case`, `kebab-case`, `camelCase` or none) — a credential word
+  (`token`, `key`, `secret`, `password`, `passwd`, `auth`, `cookie`,
+  `credential`, `signature`, JWT, bearer, session id) or a person-identifying
+  word (`artist`, `performer`, `composer`, `conductor`, `author`, `writer`,
+  `creator`, `copyright`, `speaker`, `narrator`, `voice`, `person`, `people`,
+  `client`, `customer`, `owner`) has its whole value replaced with
+  `<redacted>`. The rule is on the key name only; no name recognition runs on
+  the text. Because `voice` is on that list, the TTS arguments `voice`,
+  `list_voices` and `voice_source` are redacted too.
+* **Path keys.** Keys named like a path (`path`, `file`, `source`, `input`,
+  `output`, `directory`, … or ending in `_path`, `_file`, `_dir`) have their
+  string, list and nested values reduced to `<path>` whatever the text looks
+  like, spaced folder names included.
+* **Text.** Every remaining string is rewritten by an ordered rule table
+  (`_REDACTIONS` in `kinocut/request_log.py`; this table is the privacy review
+  surface): PEM private key blocks; `Authorization` / `auth` /
+  `proxy-authorization` headers (scheme name kept, credential dropped, with or
+  without `Basic` / `Bearer` / `Digest` / `Token`); a bare
+  `Basic|Bearer|Digest|Token <credential>`; credential assignments in any
+  style (`api_key=`, `key=`, `access_token=`, `"token":`, `password:`,
+  `signature=`, `cookie:`, `openai_key=`, compound names); JWT triples
+  (`eyJ…`); known token shapes (`sk-…`, `AKIA…`, `ghp_…`, `xox…`,
+  `github_pat_…`); dense secret-shaped runs (32+ base64 or hex characters);
+  URL userinfo (dropped) and URL query strings and `#fragments` (replaced);
+  `file://` URIs, absolute, home-relative (`~`), Windows drive (either
+  separator) and UNC (`\\host\share`) paths, relative paths with a dotted
+  filename, and bare media/document filenames — all `<path>`; emails and
+  `@handles` — `<email>` / `<handle>`. Word pairs such as `and/or` or `24/7`
+  are left alone.
+
+**Not detected (by design).** Free-text personal names in content fields
+(caption, title, prompt, comment, lyrics, any script); phone numbers; IP or
+LAN hostnames; URL path identifiers (unlisted-share ids, profile URLs — URLs
+keep scheme, host and path on purpose); short secrets with no credential label
+next to them. Treat `request_text` as de-identified, not anonymous.
+
+Records are capped at 8 KiB of request text; very deep or very wide arguments
+are truncated (`<truncated>`), and the caps bound both the stored text and the
+walk that produces it.
 
 **Local only.** The log is one JSONL file on the machine that ran the
-operation. There is no network upload and no telemetry endpoint.
+operation, created with `0600` permissions under a `0700` directory. A
+destination that is a symlink, a FIFO, or owned by another user is refused.
+There is no network upload and no telemetry endpoint, and a failure to write
+the log never fails the tool call that produced it.
 
 Harvest it with:
 
@@ -63,7 +97,10 @@ python -m kinocut.request_log [--path /path/to/log.jsonl] [--limit N]
 ```
 
 which re-emits the records as JSONL on stdout, skipping (and reporting)
-malformed lines.
+malformed lines. Harvested records are pseudonymised personal data, not
+anonymous data: scrub them for PII and have a person spot-check before you
+commit or share any harvested file, and never commit a raw
+`request_log.jsonl`.
 
 ## Quick start for agents
 
