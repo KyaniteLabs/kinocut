@@ -53,9 +53,9 @@ def enabled_log(tmp_path, monkeypatch):
         ("trim /home/alice/secret.mp4 please", ["/home/alice", "secret.mp4"], ["<path>"]),
         ("source is ~/Movies/clip.mp4", ["Movies", "clip.mp4"], ["<path>"]),
         ("see C:\\Users\\bob\\video.mp4 ok", ["Users", "video.mp4"], ["<path>"]),
-        ("fetch https://example.com/pull?token=abc123def456 now", ["abc123def456"], ["example.com/pull"]),
-        ("plain https://example.com/feed stays", [], ["https://example.com/feed"]),
-        ("feed https://user:secretpw@example.com/x", ["secretpw", "user"], []),
+        ("fetch https://example.com/pull?token=abc123def456 now", ["abc123def456", "example.com"], ["<url>"]),
+        ("plain https://example.com/feed", ["example.com"], ["<url>"]),
+        ("feed https://user:secretpw@example.com/x", ["secretpw", "user"], ["<url>"]),
         (f"use api_key={SECRET_KEY} now", [SECRET_KEY], ["<redacted>"]),
         ('{"token": "HGjk2s7dJsl28Dkq1Zx0p4Vn6"}', ["HGjk2s7dJsl28Dkq1Zx0p4Vn6"], []),
         ("password: hunter2000", ["hunter2000"], []),
@@ -107,12 +107,15 @@ def test_explicit_path_is_honored(monkeypatch, tmp_path) -> None:
 
 
 def test_direct_invocation_logs_redacted_pair(enabled_log: Path) -> None:
-    """Acceptance: file path and credential in the request are both redacted."""
+    """Acceptance: sensitive strings are removed before the record is stored."""
     result = _call(
         "video_intent",
         {
             "verb": "trim",
-            "goal": f"use api_key={SECRET_KEY} to trim /home/alice/secret.mp4",
+            "goal": (
+                f"use api_key={SECRET_KEY} to trim /home/alice/secret.mp4 "
+                "for Ada Lovelace, maría-josé, and 王小明; see https://example.com/Ada?ref=private"
+            ),
             "source": "/home/alice/secret.mp4",
         },
     )
@@ -127,6 +130,10 @@ def test_direct_invocation_logs_redacted_pair(enabled_log: Path) -> None:
     assert SECRET_KEY not in request_text
     assert "<path>" in request_text
     assert "<redacted>" in request_text
+    assert "<url>" in request_text
+    for name_or_url in ("Ada", "Lovelace", "maría", "josé", "王小明", "example.com", "ref=private"):
+        assert name_or_url not in request_text
+    assert "trim" in json.loads(request_text)["goal"]
     parsed_time = datetime.fromisoformat(record["timestamp"])
     assert parsed_time.tzinfo is not None
     assert record["session_id"]
@@ -209,12 +216,23 @@ def test_request_text_is_truncated(enabled_log: Path) -> None:
     assert "truncated" in record["request_text"]
 
 
-def test_request_text_enforces_utf8_byte_budget_with_multibyte_chars(enabled_log: Path) -> None:
-    multibyte = "剪辑视频 🎬 " * 1200
-    log_invocation("video_intent", {"goal": multibyte})
-    record = _records(enabled_log)[0]
-    assert len(record["request_text"].encode("utf-8")) <= request_log._MAX_REQUEST_TEXT
-    assert "bytes truncated" in record["request_text"]
+def test_utf8_byte_budget_does_not_split_multibyte_characters() -> None:
+    text = request_log._truncate_utf8_bytes("🎬" * 40, 40)
+    assert len(text.encode("utf-8")) <= 40
+    assert text == "🎬🎬🎬🎬...<144 bytes truncated>"
+
+
+def test_names_are_removed_from_nested_argument_keys_and_values(enabled_log: Path) -> None:
+    name_with_apostrophe = "O\u2019Connor"
+    log_invocation(
+        "video_intent",
+        {"params": {"name": "jane doe", name_with_apostrophe: ["Resize", "李雷"], "speaker_path": "cut.mov"}},
+    )
+    request_text = _records(enabled_log)[0]["request_text"]
+    for name in ("jane", "doe", name_with_apostrophe, "李雷", "speaker_path", "cut.mov"):
+        assert name not in request_text
+    assert "resize" in request_text
+    assert "<text>" in request_text
 
 
 def test_sensitive_keys_and_spaced_paths_are_fully_redacted(enabled_log: Path) -> None:
