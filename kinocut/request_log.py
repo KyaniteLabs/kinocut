@@ -10,9 +10,8 @@ Contract:
   ``yes``/``on`` log to the default path; ``0``/``false``/``no``/``off`` and
   unset disable; any other value is treated as the log file path.
 * **Redacted.** Nothing is written before :func:`redact_text` and the
-  recursive value redactor run over the request.  The rule table
-  (``_REDACTIONS``) is the privacy review surface; document changes to it in
-  the PR description.
+  recursive value redactor run over the request. Only approved routing words
+  and argument keys survive; there is no personal-name detector or model.
 * **Local.** One JSONL file on the machine that ran the operation, under the
   Kinocut state directory (``KINOCUT_STATE_DIR`` -> ``XDG_STATE_HOME`` ->
   ``~/.local/state/kinocut``) unless a path was given.  No network upload, no
@@ -55,6 +54,7 @@ _MAX_REDACT_NODES = 512
 _MAX_REDACT_DEPTH = 16
 _PLACEHOLDER = "<redacted>"
 _PATH_PLACEHOLDER = "<path>"
+_TEXT_PLACEHOLDER = "<text>"
 
 _TRUTHY = {"1", "true", "yes", "on"}
 _FALSY = {"", "0", "false", "no", "off"}
@@ -132,13 +132,120 @@ _PATH_KEY_SUFFIXES = (
     "_audio",
     "_image",
 )
+_ROUTING_WORDS = frozenset(
+    {
+        "add",
+        "analyze",
+        "animate",
+        "audio",
+        "blur",
+        "captions",
+        "clip",
+        "color",
+        "composite",
+        "compress",
+        "convert",
+        "crop",
+        "cut",
+        "denoise",
+        "detect",
+        "downscale",
+        "edit",
+        "encode",
+        "export",
+        "extract",
+        "fade",
+        "filter",
+        "format",
+        "frame",
+        "grayscale",
+        "horizontal",
+        "image",
+        "ingest",
+        "inspect",
+        "join",
+        "landscape",
+        "letterbox",
+        "loop",
+        "lower-third",
+        "merge",
+        "mp3",
+        "mp4",
+        "mute",
+        "normalize",
+        "overlay",
+        "pad",
+        "pan",
+        "portrait",
+        "preview",
+        "probe",
+        "remove",
+        "render",
+        "repurpose",
+        "resize",
+        "reverse",
+        "rotate",
+        "scale",
+        "segment",
+        "silence",
+        "slow",
+        "speed",
+        "split",
+        "stabilize",
+        "stitch",
+        "subtitles",
+        "thumbnail",
+        "timeline",
+        "title",
+        "transcode",
+        "transcribe",
+        "transition",
+        "trim",
+        "upscale",
+        "vertical",
+        "video",
+        "volume",
+        "wav",
+        "webm",
+        "zoom",
+    }
+)
+_ROUTING_KEYS = _EXACT_PATH_KEYS | frozenset(
+    {
+        "aspect_ratio",
+        "codec",
+        "color",
+        "direction",
+        "duration",
+        "end",
+        "end_time",
+        "format",
+        "fps",
+        "goal",
+        "height",
+        "language",
+        "mode",
+        "operation",
+        "overwrite",
+        "params",
+        "plan_id",
+        "preset",
+        "quality",
+        "scale",
+        "start",
+        "start_time",
+        "text",
+        "verb",
+        "width",
+    }
+)
+_REDACTION_MARKERS = frozenset({_PLACEHOLDER, _PATH_PLACEHOLDER, "<email>", "<handle>", "<url>"})
+_TEXT_PARTS_RE = re.compile(r"<(?:email|handle|path|redacted|url)>|[^\s<>]+")
 
-# Ordered redaction rules: (pattern, replacement).  Order matters — URLs are
-# rewritten before path rules so `scheme://host/path` is not half-eaten, and
-# credential assignments run before the generic dense-token rule so the key
-# name survives as context.  PEM private key blocks are stripped in one linear
-# pass before this table runs.  This table is the privacy review surface.
+# Ordered redaction rules: URLs before paths, bearer tokens before assignments,
+# and assignments before dense tokens. PEM blocks are stripped before this table.
 _REDACTIONS: tuple[tuple[re.Pattern[str], str], ...] = (
+    (re.compile(r"(?i)\b[a-z][a-z0-9+.-]*://[^\s\"'<>]+"), "<url>"),
     # Bearer credentials, with or without an assignment key.  Runs before the
     # assignment rule so the token after "Bearer" is consumed even when the
     # assignment value itself stops at whitespace.
@@ -162,20 +269,6 @@ _REDACTIONS: tuple[tuple[re.Pattern[str], str], ...] = (
     # over-broad: a false positive only loses one opaque token of text.
     (re.compile(r"(?<![A-Za-z0-9+/=])[A-Za-z0-9+/=_-]{32,}(?![A-Za-z0-9+/=])"), _PLACEHOLDER),
     (re.compile(r"(?<![0-9A-Fa-f])[0-9A-Fa-f]{32,}(?![0-9A-Fa-f])"), _PLACEHOLDER),
-    # URL userinfo: scheme://user:password@host -> scheme://<redacted>@host
-    (
-        re.compile(r"(?i)\b([a-z][a-z0-9+.-]*://)[^\s/:@\"'<>]+(?::[^\s/@\"'<>]*)?@"),
-        r"\1" + _PLACEHOLDER + "@",
-    ),
-    # URLs with a query string or fragment: drop both (both carry tokens and ids).
-    (
-        re.compile(r"(?i)\b([a-z][a-z0-9+.-]*://[^\s\"'<>?#)]+)\?(?:<redacted>|[^\s\"'<>#])+"),
-        r"\1?<redacted-query>",
-    ),
-    (
-        re.compile(r"(?i)\b([a-z][a-z0-9+.-]*://[^\s\"'<>#)]+)#(?:<redacted>|[^\s\"'<>])+"),
-        r"\1#<redacted-fragment>",
-    ),
     # Absolute POSIX paths and home-relative paths (~, /home/<name>, /Users/<name>).
     (re.compile(r"(?<![\w:~/])/(?:[^\s\"'<>|]+/)*[^\s\"'<>|]+"), "<path>"),
     (re.compile(r"(?<![\w])~(?:/(?:[^\s\"'<>|]+/)*[^\s\"'<>|]*)?"), "<path>"),
@@ -192,9 +285,6 @@ _REDACTIONS: tuple[tuple[re.Pattern[str], str], ...] = (
         ),
         "<path>",
     ),
-    # Identity-bearing "name" tokens: emails and @handles.  Free-text personal
-    # names are NOT detected (no NER model by design); that limit is stated
-    # in docs and is part of the privacy review surface.
     (re.compile(r"(?<![\w.@+-])[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}"), "<email>"),
     (re.compile(r"(?<![\w@.])@[A-Za-z0-9_]{2,}\b"), "<handle>"),
 )
@@ -277,7 +367,29 @@ def _redact_bounded_str(text: str, budget: _RedactBudget) -> str:
     chunk = text[:remaining] if clipped else text
     budget.chars = max(0, remaining - len(chunk))
     redacted = redact_text(chunk)
-    return redacted + ("...<truncated>" if clipped else "")
+    parts: list[str] = []
+    for match in _TEXT_PARTS_RE.finditer(redacted):
+        part = match[0]
+        if part not in _REDACTION_MARKERS:
+            word = part.strip(".,!?;:\"'()[]{}").casefold()
+            part = word if word in _ROUTING_WORDS else _TEXT_PLACEHOLDER
+        if part != _TEXT_PLACEHOLDER or not parts or parts[-1] != _TEXT_PLACEHOLDER:
+            parts.append(part)
+    if clipped:
+        parts.append("<truncated>")
+    return " ".join(parts)
+
+
+def _redact_key(key: str, budget: _RedactBudget, index: int) -> str:
+    remaining = budget.chars
+    budget.chars = max(0, remaining - len(key))
+    if len(key) <= remaining:
+        if key in _ROUTING_KEYS or key == "<truncated>":
+            return key
+        redacted = redact_text(key)
+        if redacted in _REDACTION_MARKERS:
+            return redacted
+    return f"<text:{index}>"
 
 
 def _count_nodes(value: object) -> int:
@@ -327,7 +439,7 @@ def _redact_value(value: object, *, budget: _RedactBudget | None = None, depth: 
                 _mark_dict_truncated(result, active_budget)
                 break
             key_str = str(raw_key)
-            safe_key = _redact_bounded_str(key_str, active_budget)
+            safe_key = _redact_key(key_str, active_budget, index)
             if _SENSITIVE_KEY_RE.search(key_str):
                 if active_budget.consume_node():
                     _set_dict_entry(result, safe_key, _PLACEHOLDER, active_budget)
@@ -355,7 +467,7 @@ def _redact_value(value: object, *, budget: _RedactBudget | None = None, depth: 
                 break
             items.append(_redact_value(item, budget=active_budget, depth=depth + 1))
         return items
-    return value
+    return value if value is None or isinstance(value, (bool, int, float)) else _PLACEHOLDER
 
 
 def resolve_log_path() -> Path | None:
@@ -398,10 +510,7 @@ def _truncate_utf8_bytes(text: str, max_bytes: int) -> str:
 
 def _request_text(arguments: Mapping[str, Any]) -> str:
     """Serialize ``arguments`` to compact JSON, redacted and UTF-8 byte-capped."""
-    rendered = json.dumps(_redact_value(dict(arguments)), ensure_ascii=False, separators=(",", ":"), default=str)
-    if len(rendered) > _MAX_SCAN_CHARS:
-        rendered = rendered[:_MAX_SCAN_CHARS]
-    rendered = redact_text(rendered)
+    rendered = json.dumps(_redact_value(dict(arguments)), ensure_ascii=False, separators=(",", ":"))
     return _truncate_utf8_bytes(rendered, _MAX_REQUEST_TEXT)
 
 

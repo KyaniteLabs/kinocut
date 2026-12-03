@@ -40,18 +40,32 @@ Each JSONL record has exactly four fields: `request_text` (the redacted tool
 arguments), `chosen_operation`, `timestamp` (ISO-8601 UTC) and `session_id`
 (identifies the server process that handled the call).
 
-**Redaction.** Nothing is written until every string in the request has been
-redacted: absolute, relative, home-directory and Windows file paths become
-`<path>`, URLs keep their scheme, host and path but lose their query string,
-and URL userinfo is dropped. Anything credential-shaped is replaced with
-`<redacted>`: assignments like `api_key=`, `"token":` or `password:`,
-`Bearer` tokens, known token shapes (`sk-…`, `AKIA…`, `ghp_…`, `xox…`,
-`github_pat_…`, PEM private key blocks) and dense secret-shaped runs (32+
-base64 or hex characters). Email addresses and `@handles` become
-`<email>`/`<handle>`, and home-directory paths cover usernames. Deliberate
-limit: free-text personal names are **not** detected (that would need a
-name-recognition model); treat `request_text` as de-identified, not anonymous.
-Records are capped at 8 KiB of request text.
+**Redaction before writing.** Kinocut applies these rules recursively to MCP
+arguments. Tool execution still receives the original arguments.
+
+- File-path fields (exact names and suffixes defined in the code) have their
+  strings replaced with `<path>`. Text rules also recognize absolute POSIX,
+  home-relative and Windows drive paths, slash-separated relative paths with
+  a dotted final segment, and bare filenames with listed media/document extensions.
+- A `scheme://` URL is replaced in full with `<url>`, including userinfo,
+  host, path, query string and fragment. No distinction is made between URLs
+  with and without a query string.
+- Credential-shaped fields and text are replaced with `<redacted>`: assignments
+  such as `api_key=`, `"token":` or `password:`, Bearer tokens, known token shapes
+  (`sk-…`, `AKIA…`, `ghp_…`, `xox…`, `github_pat_…`), PEM private-key blocks,
+  and contiguous runs of 32 or more base64-like or hex characters. Email
+  addresses and `@handles` are replaced with `<email>` and `<handle>`.
+- To remove names without guessing from capitalization or language, string
+  values keep only redaction markers and whole editing terms from the fixed
+  `_ROUTING_WORDS` allowlist in `kinocut/request_log.py`. After stripping
+  surrounding ASCII punctuation and case-folding, runs of other tokens become
+  `<text>`. Argument keys outside `_ROUTING_KEYS` become a matching redaction
+  marker or a numbered `<text:N>` placeholder. JSON numbers, booleans and nulls
+  can remain. A name that is also an allowlisted term is indistinguishable
+  from the editing term, so treat the log as redacted, not anonymous.
+
+`request_text` is capped at 8 KiB of UTF-8. The detailed patterns and exact
+allowlists are defined in `kinocut/request_log.py`.
 
 **Local only.** The log is one JSONL file on the machine that ran the
 operation. There is no network upload and no telemetry endpoint.
