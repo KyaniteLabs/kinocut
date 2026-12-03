@@ -89,6 +89,12 @@ def test_prepare_phase_moves_only_candidate_surfaces(tmp_path: Path, monkeypatch
     )
     (tmp_path / "pyproject.toml").write_text('[project]\nversion = "2.0.1"\n', encoding="utf-8")
     (tmp_path / "kinocut" / "__init__.py").write_text('__version__ = "2.0.1"\n', encoding="utf-8")
+    # A remediation hint inside the packaged source ships inside the wheel, so
+    # it moves with the release being cut, not with the one PyPI serves today.
+    (tmp_path / "kinocut" / "_probe.py").write_text(
+        'A = \'pip install "kinocut[object-matte]==2.0.1"\'\nB = "kinocut==2.0.1"\nC = "kinocut[probe]==1.13.2"\n',
+        encoding="utf-8",
+    )
     (tmp_path / "server.json").write_text(
         json.dumps({"version": "2.0.1", "packages": [{"version": "2.0.1"}]}), encoding="utf-8"
     )
@@ -125,6 +131,9 @@ def test_prepare_phase_moves_only_candidate_surfaces(tmp_path: Path, monkeypatch
     assert json.loads((tmp_path / "docs" / "public_claims.json").read_text())["release_candidate_version"] == "2.1.0"
     assert json.loads((tmp_path / "docs" / "public_claims.json").read_text())["published_version"] == "2.0.1"
     assert 'version = "2.1.0"' in (tmp_path / "pyproject.toml").read_text()
+    probe = (tmp_path / "kinocut" / "_probe.py").read_text()
+    assert "kinocut[object-matte]==2.1.0" in probe and '"kinocut==2.1.0"' in probe
+    assert "kinocut[probe]==1.13.2" in probe  # a pin on another release is a record, not the sweep's
     assert json.loads((tmp_path / "server.json").read_text())["version"] == "2.1.0"
     assert "kinocut==2.1.0" in (tmp_path / "npm" / "bin" / "kinocut.js").read_text()
     assert "kinocut==2.1.0" in (tmp_path / "compat" / "mcp-video-shim" / "pyproject.toml").read_text()
