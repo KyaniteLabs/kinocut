@@ -239,12 +239,13 @@ _ROUTING_KEYS = _EXACT_PATH_KEYS | frozenset(
         "width",
     }
 )
-_REDACTION_MARKERS = frozenset({_PLACEHOLDER, _PATH_PLACEHOLDER, "<email>", "<handle>", "<url>"})
-_TEXT_PARTS_RE = re.compile(r"<(?:email|handle|path|redacted|url)>|[^\s<>]+")
+_REDACTION_MARKERS = frozenset({_PLACEHOLDER, _PATH_PLACEHOLDER, "<email>", "<handle>", "<url>", "<url>#<redacted-fragment>"})
+_TEXT_PARTS_RE = re.compile(r"<url>#<redacted-fragment>|<(?:email|handle|path|redacted|url)>|[^\s<>]+")
 
 # Ordered redaction rules: URLs before paths, bearer tokens before assignments,
 # and assignments before dense tokens. PEM blocks are stripped before this table.
 _REDACTIONS: tuple[tuple[re.Pattern[str], str], ...] = (
+    (re.compile(r"(?i)\b[a-z][a-z0-9+.-]*://[^\s\"'<>#]+#[^\s\"'<>]+"), "<url>#<redacted-fragment>"),
     (re.compile(r"(?i)\b[a-z][a-z0-9+.-]*://[^\s\"'<>]+"), "<url>"),
     # Bearer credentials, with or without an assignment key.  Runs before the
     # assignment rule so the token after "Bearer" is consumed even when the
