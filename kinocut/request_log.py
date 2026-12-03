@@ -239,7 +239,9 @@ _ROUTING_KEYS = _EXACT_PATH_KEYS | frozenset(
         "width",
     }
 )
-_REDACTION_MARKERS = frozenset({_PLACEHOLDER, _PATH_PLACEHOLDER, "<email>", "<handle>", "<url>", "<url>#<redacted-fragment>"})
+_REDACTION_MARKERS = frozenset(
+    {_PLACEHOLDER, _PATH_PLACEHOLDER, "<email>", "<handle>", "<url>", "<url>#<redacted-fragment>"}
+)
 _TEXT_PARTS_RE = re.compile(r"<url>#<redacted-fragment>|<(?:email|handle|path|redacted|url)>|[^\s<>]+")
 
 # Ordered redaction rules: URLs before paths, bearer tokens before assignments,
