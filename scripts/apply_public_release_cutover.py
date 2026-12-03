@@ -335,7 +335,9 @@ def main() -> int:
         print("  - Rewrite README status / What's in / FAQ for the candidate")
         print("  - Promote CHANGELOG Unreleased → ## " + ver)
         print("  - pytest tests/test_public_claims.py tests/test_public_surface.py -q")
-        print("  - python scripts/check_version_drift.py --expect-version " + ver + "   # must print 'no version drift'")
+        print(
+            "  - python scripts/check_version_drift.py --expect-version " + ver + "   # must print 'no version drift'"
+        )
         print("  - Tag v" + ver + " only after human go-ahead; publish.yml re-runs the same gate on the tagged tree")
         if not args.apply:
             print("\nDry-run only. Re-run with --apply to write.")
