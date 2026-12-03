@@ -241,6 +241,123 @@ def test_sensitive_keys_and_spaced_paths_are_fully_redacted(enabled_log: Path) -
     assert "<path>" in text
 
 
+BASIC_AUTH = "dXNlcj...ZA=="  # base64-shaped, synthetic; never a real credential
+DIGEST_AUTH = "cmF3cG...TA=="
+REAL_JWT = "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJhbGljZSJ9.abc"  # synthetic triple; carries a sub claim
+
+
+@pytest.mark.parametrize(
+    ("text", "forbidden", "must_contain"),
+    [
+        # Legal review rows (PR #845 review, card t_d677705e): M1 paths
+        ("cut file:///home/alice/vacation.mp4 please", ["alice", "home"], ["<path>"]),
+        ("cut C:/Users/alice/clip.mp4 ok", ["alice", "Users"], ["<path>"]),
+        (r"cut C:\Users\alice\clip.mp4 ok", ["alice", "Users"], ["<path>"]),
+        (r"open \\NAS-HOME\Family\vacation.mp4", ["NAS-HOME", "Family"], ["<path>"]),
+        ("see /home/alice/clip.mp4", ["alice"], ["<path>"]),
+        # M2 auth schemes: scheme kept, credential gone
+        (f"Authorization: Basic {BASIC_AUTH}", [BASIC_AUTH], ["Authorization: Basic <redacted>"]),
+        (f"Authorization: Digest {DIGEST_AUTH}", [DIGEST_AUTH], ["Authorization: Digest <redacted>"]),
+        ("Authorization: Token ghp_01...ghij", ["ghp_01...ghij"], ["Authorization: Token <redacted>"]),
+        (f"Authorization: Bearer {REAL_JWT}", [REAL_JWT, "eyJhbGciOiJIUzI1NiJ9"], ["Authorization: Bearer <redacted>"]),
+        (f'"authorization": "Basic {BASIC_AUTH}"', [BASIC_AUTH], ['"authorization": "Basic <redacted>"']),
+        (f"Proxy-Authorization: Basic {BASIC_AUTH}", [BASIC_AUTH], ["Proxy-Authorization: Basic <redacted>"]),
+        (f"Authorization: {BASIC_AUTH}", [BASIC_AUTH], ["Authorization: <redacted>"]),
+        (f"x_authorization={BASIC_AUTH}", [BASIC_AUTH], ["x_authorization=<redacted>"]),
+        (f"auth: {BASIC_AUTH}", [BASIC_AUTH], ["auth: <redacted>"]),
+        (f"use Bearer {REAL_JWT} for the api", [REAL_JWT], ["Bearer <redacted>"]),
+        # M3 free-text credential assignments, every separator style
+        ("key=abc123def456", ["abc123def456"], ["key=<redacted>"]),
+        ("signature=abc123def456", ["abc123def456"], ["signature=<redacted>"]),
+        ("cookie: abc123def456", ["abc123def456"], ["cookie: <redacted>"]),
+        ("access_token=abc123def456", ["abc123def456"], ["access_token=<redacted>"]),
+        ("hf_key=abc123def456", ["abc123def456"], ["hf_key=<redacted>"]),
+        ("openai_key=abc123def456", ["abc123def456"], ["openai_key=<redacted>"]),
+        ("accesstoken abc is not an assignment", [], ["accesstoken abc"]),
+        # Should-fix: JWT triple and URL fragment
+        (f"jwt {REAL_JWT} please", [REAL_JWT], []),
+        ("https://ex.test/cb#access_token=abc123def456", ["abc123def456"], ["#<redacted-fragment>"]),
+        # Prose that must survive the new rules
+        ("Basic trimming workflow with a title", [], ["Basic trimming workflow"]),
+        ("digest of the day", [], ["digest of the day"]),
+        ("Token 12345678 for the api", ["12345678"], ["Token <redacted>"]),
+        ("keyword_allowlist=foo stays", [], ["keyword_allowlist=foo"]),
+        ("some_key_name=1 stays", [], ["some_key_name=1"]),
+        ("the artist asked for a fade", [], ["the artist asked for a fade"]),
+        ("typewriter_speed is not a writer", [], ["typewriter_speed"]),
+    ],
+)
+def test_legal_review_rows_are_redacted(text: str, forbidden: list[str], must_contain: list[str]) -> None:
+    out = redact_text(text)
+    for needle in forbidden:
+        assert needle not in out, f"{needle!r} survived redaction: {out!r}"
+    for needle in must_contain:
+        assert needle in out, f"{needle!r} missing from redacted text: {out!r}"
+
+
+@pytest.mark.parametrize(
+    ("arguments", "forbidden"),
+    [
+        # M3: credential keys in any naming style, value never stored
+        ({"accessToken": "abc123def456"}, ["abc123def456"]),
+        ({"refreshToken": "abc123def456"}, ["abc123def456"]),
+        ({"authToken": "abc123def456"}, ["abc123def456"]),
+        ({"openai_key": "abc123def456"}, ["abc123def456"]),
+        ({"hf_key": "abc123def456"}, ["abc123def456"]),
+        ({"APIKey": "abc123def456"}, ["abc123def456"]),
+        ({"session_id": "abc123def456"}, ["abc123def456"]),
+        ({"authorization": "abc123def456"}, ["abc123def456"]),
+        ({"metadata": {"accessToken": "abc123def456"}}, ["abc123def456"]),
+        # M4: person-identifying keys, including the exact reported form
+        ({"metadata": {"artist": "Jane Doe"}}, ["Jane Doe"]),
+        ({"metadata": {"album_artist": "Jane Doe"}}, ["Jane Doe"]),
+        ({"metadata": {"voice": "Jane Doe"}}, ["Jane Doe"]),
+        ({"metadata": {"speaker": "Jane Doe", "narrator": "John Smith"}}, ["Jane Doe", "John Smith"]),
+        ({"metadata": {"client": "Jane Doe", "owner": "Jane Doe", "customer": "Jane Doe"}}, ["Jane Doe"]),
+        ({"artist_name": "Jane Doe"}, ["Jane Doe"]),
+        # M1 under a non-path key: the URI/UNC rules, not the path-key rule
+        ({"goal": "cut file:///home/alice/vacation.mp4"}, ["alice"]),
+        ({"goal": r"open \\NAS-HOME\Family\vacation.mp4"}, ["NAS-HOME", "Family"]),
+        # M2 under a non-path key
+        ({"goal": f"Authorization: Basic {BASIC_AUTH}"}, [BASIC_AUTH]),
+        # Not credentials: these keys keep their value as routing signal
+        ({"keyword_allowlist": ["broll"]}, []),
+        ({"typewriter_speed": 12}, []),
+    ],
+)
+def test_sensitive_keys_and_paths_in_stored_record(enabled_log: Path, arguments: dict, forbidden: list[str]) -> None:
+    log_invocation("video_trim", arguments)
+    text = _records(enabled_log)[0]["request_text"]
+    for leaked in forbidden:
+        assert leaked not in text, f"{leaked!r} survived in stored record: {text!r}"
+    if forbidden:
+        assert "<redacted>" in text or "<path>" in text
+
+
+def test_metadata_artist_is_redacted_through_the_wire_path(enabled_log: Path) -> None:
+    """Legal's M4 reproduction: video_write_metadata(metadata={"artist": ...})."""
+    result = _call("video_write_metadata", {"input_path": "/home/alice/in.mp4", "metadata": {"artist": "Jane Doe"}})
+    assert result is not None
+    text = _records(enabled_log)[0]["request_text"]
+    assert "Jane Doe" not in text
+    assert '"artist": "<redacted>"' in text or '"artist":"<redacted>"' in text
+    assert "alice" not in text
+
+
+def test_sensitive_key_classifier() -> None:
+    from kinocut.request_log import _is_sensitive_key
+
+    for key in ("artist", "album_artist", "accessToken", "refreshToken", "authToken", "openai_key", "hf_key", "apikey"):
+        assert _is_sensitive_key(key), key
+    for key in ("keyword_allowlist", "typewriter_speed", "keyboard", "verb", "goal", "input_path", "playlist_name"):
+        assert not _is_sensitive_key(key), key
+    # Deliberate over-redaction: "voice" is on the person-key list (dubbing /
+    # voice-cloning voices identify a person), so these TTS arguments lose
+    # their value.  Documented in docs/TOOLS.md.
+    for key in ("voice", "list_voices", "voice_source"):
+        assert _is_sensitive_key(key), key
+
+
 def test_unterminated_pem_and_oversized_input_stay_linear(enabled_log: Path) -> None:
     import time
 
