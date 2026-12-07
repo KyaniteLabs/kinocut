@@ -57,6 +57,7 @@ PLUGIN_MANIFESTS = (
     "plugins/kinocut/mcp.json",
     "plugins/kinocut/.mcp.json",
     "plugins/kinocut/kinocut.mcp.json",
+    "plugins/kinocut/t3-code/.mcp.json",
 )
 VIDEO_CI_ACTION = ".github/actions/kinocut-video-ci/action.yml"
 OPENCODE_PLUGIN = "plugins/kinocut/opencode-plugin"

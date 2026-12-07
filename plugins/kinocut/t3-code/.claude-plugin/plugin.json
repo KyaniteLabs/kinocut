@@ -1,0 +1,5 @@
+{
+  "name": "kinocut",
+  "description": "Run Kinocut's local video-editing MCP server in T3 Code's Claude Code provider.",
+  "mcpServers": "./.mcp.json"
+}

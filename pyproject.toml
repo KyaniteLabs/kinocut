@@ -183,6 +183,7 @@ exclude = [
     "build/",
     "test_comprehensive.py",
     "test_real_video.py",
+    "/plugins/kinocut/desktop/plugin.test.mjs",
     "*.mp3",
     "*.mp4",
     "*.mov",
@@ -203,12 +204,15 @@ packages = ["kinocut", "kinocut_sound"]
 # (GitHub Release 1.8.0 failed on kinocut-1.8.0.tar.gz including MCPB docs).
 # MCPB operator docs remain in-repo and under mcpb/README.md.
 only-include = [
+    "/.cursor-plugin/marketplace.json",
     "/kinocut",
     "/kinocut_sound",
     "/mcp_video.py",
     "/CHANGELOG.md",
     "/LICENSE",
+    "/gemini-extension.json",
     "/mcpb",
+    "/plugins/kinocut",
     "/README.md",
     "/README-PYPI.md",
     "/pyproject.toml",
@@ -219,6 +223,8 @@ only-include = [
 
 [tool.hatch.build.targets.sdist.force-include]
 "mcpb/icon.png" = "mcpb/icon.png"
+"plugins/kinocut/assets/icon.png" = "plugins/kinocut/assets/icon.png"
+"plugins/kinocut/icon.png" = "plugins/kinocut/icon.png"
 
 [tool.pytest.ini_options]
 markers = [
