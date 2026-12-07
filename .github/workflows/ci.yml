@@ -124,6 +124,24 @@ jobs:
           .venv/bin/pip install -e . pyright==1.1.408
           .venv/bin/pyright --pythonpath .venv/bin/python
 
+  version-drift:
+    name: Version drift
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.tested != 'true' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.14'
+      # Every shipped surface must name its release: manifests, the lock, the
+      # plugin pins, and the literal `kinocut==` hints inside the packaged
+      # source. Fail-closed: a surface that cannot be read fails the job.
+      # The same check gates the tagged tree in publish.yml with
+      # --expect-version, so a tag cannot ship the previous release's pins.
+      - name: Every shipped surface names its release
+        run: python scripts/check_version_drift.py
   package-surface:
     name: Package surface
     needs: changes

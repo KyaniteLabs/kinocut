@@ -6,8 +6,14 @@ The release is a two-phase ceremony, because PyPI is the gate between them:
 ``--phase prepare`` (before the tag; PyPI does not have the release yet)
     Moves every *candidate* surface to the new version: ``docs/public_claims.json``
     (``release_candidate_version`` only), ``pyproject.toml``, ``kinocut/__init__.py``,
-    ``server.json``, ``npm/``, the ``mcp-video`` shim pin, ``mcpb/`` and the
-    golden-pack sample receipt. Nothing that a reader could install today moves.
+    ``server.json``, ``npm/``, the ``mcp-video`` shim pin, ``mcpb/``, the
+    golden-pack sample receipt, and the literal ``kinocut==`` remediation pins
+    inside the packaged source. Nothing that a reader could install today
+    moves. The packaged-source pins move here, before the tag, because they
+    ship inside the wheel: a tree tagged before this sweep builds a wheel
+    that tells its own users to install the previous release (every tag from
+    v2.0.0 to v2.2.0 did). ``scripts/check_version_drift.py --expect-version``
+    gates the tagged tree on exactly this.
 
 ``--phase post-publish`` (after PyPI/npm serve the release)
     Moves every *published-runtime* surface to the new version: the plugin
@@ -55,6 +61,9 @@ PLUGIN_MANIFESTS = (
 )
 VIDEO_CI_ACTION = ".github/actions/kinocut-video-ci/action.yml"
 OPENCODE_PLUGIN = "plugins/kinocut/opencode-plugin"
+#: Source roots that ship inside the wheel and carry literal ``kinocut==`` pins.
+PACKAGED_SOURCE_ROOTS = ("kinocut", "kinocut_sound")
+_SOURCE_PIN = r"(kinocut(?:\[[a-z0-9,-]+\])?==)%s(?![0-9A-Za-z.])"
 #: The OpenCode helper is JavaScript, so ``_pin_everywhere``'s Python-specific
 #: regexes miss its ``RUNTIME_VERSION`` and the pinned manifest next to it.
 OPENCODE_MANIFEST = OPENCODE_PLUGIN + "/opencode.json"
@@ -140,10 +149,33 @@ def _pin_everywhere(path: Path, old: str, new: str, *, apply: bool) -> int:
     return n
 
 
+def _sweep_packaged_source_pins(prev: str, ver: str, *, apply: bool) -> int:
+    """Move every literal ``kinocut[extra]==prev`` pin in the packaged source to ``ver``."""
+    moved = 0
+    for name in PACKAGED_SOURCE_ROOTS:
+        base = ROOT / name
+        if not base.is_dir():
+            print(f"  SKIP (absent): {base.relative_to(ROOT)}/")
+            continue
+        for path in sorted(base.rglob("*.py")):
+            text = path.read_text(encoding="utf-8")
+            updated, n = re.subn(_SOURCE_PIN % re.escape(prev), rf"\g<1>{ver}", text)
+            if n == 0:
+                continue
+            moved += n
+            print(f"  {'WRITE' if apply else 'WOULD'} {path.relative_to(ROOT)} ({n} pin)")
+            if apply:
+                path.write_text(updated, encoding="utf-8")
+    if moved == 0:
+        print(f"  SKIP (no pin): packaged source carries no kinocut=={prev}")
+    return moved
+
+
 def prepare_phase(args: argparse.Namespace, ver: str, prev: str) -> None:
     """Candidate surfaces only: nothing a reader installs today may move."""
     apply = args.apply
     print("== prepare: candidate surfaces")
+    _sweep_packaged_source_pins(prev, ver, apply=apply)
     claims_path = ROOT / "docs" / "public_claims.json"
     claims = json.loads(claims_path.read_text(encoding="utf-8"))
     claims["release_candidate_version"] = ver
@@ -304,7 +336,10 @@ def main() -> int:
         print("  - Rewrite README status / What's in / FAQ for the candidate")
         print("  - Promote CHANGELOG Unreleased → ## " + ver)
         print("  - pytest tests/test_public_claims.py tests/test_public_surface.py -q")
-        print("  - Tag v" + ver + " only after human go-ahead")
+        print(
+            "  - python scripts/check_version_drift.py --expect-version " + ver + "   # must print 'no version drift'"
+        )
+        print("  - Tag v" + ver + " only after human go-ahead; publish.yml re-runs the same gate on the tagged tree")
         if not args.apply:
             print("\nDry-run only. Re-run with --apply to write.")
         return 0
