@@ -10,8 +10,10 @@ Contract:
   ``yes``/``on`` log to the default path; ``0``/``false``/``no``/``off`` and
   unset disable; any other value is treated as the log file path.
 * **Redacted.** Nothing is written before :func:`redact_text` and the
-  recursive value redactor run over the request. Only approved routing words
-  and argument keys survive; there is no personal-name detector or model.
+  recursive value redactor run over the request.  The rule table
+  (``_REDACTIONS``) and the key classifier (:func:`_is_sensitive_key`,
+  :func:`_is_path_key`) are the privacy review surface; document changes to
+  them in the PR description and in `docs/TOOLS.md`.
 * **Local.** One JSONL file on the machine that ran the operation, under the
   Kinocut state directory (``KINOCUT_STATE_DIR`` -> ``XDG_STATE_HOME`` ->
   ``~/.local/state/kinocut``) unless a path was given.  No network upload, no
@@ -54,7 +56,6 @@ _MAX_REDACT_NODES = 512
 _MAX_REDACT_DEPTH = 16
 _PLACEHOLDER = "<redacted>"
 _PATH_PLACEHOLDER = "<path>"
-_TEXT_PLACEHOLDER = "<text>"
 
 _TRUTHY = {"1", "true", "yes", "on"}
 _FALSY = {"", "0", "false", "no", "off"}
@@ -62,10 +63,95 @@ _FALSY = {"", "0", "false", "no", "off"}
 _PEM_BEGIN_RE = re.compile(r"-----BEGIN [A-Z0-9 ]{0,64}PRIVATE KEY-----")
 _PEM_END_RE = re.compile(r"-----END [A-Z0-9 ]{0,64}PRIVATE KEY-----")
 
-_SENSITIVE_KEY_RE = re.compile(
-    r"(?i)(?:^|[_-])(?:api[-_]?key|access[-_]?key|secret|client[-_]?secret|token|password|passwd|"
-    r"authorization|auth|cookie|credential|private[-_]?key|bearer|jwt|session[-_]?id)(?:$|[_-])"
+# Key-name classification.  A request key is sensitive when one of its name
+# segments (camelCase, ``_`` or ``-`` separated) is a credential word, or when
+# the whole name ends with a credential word (so ``accesstoken`` and
+# ``openai_key`` are caught as well as ``accessToken`` and ``access_token``).
+# The same split catches person-identifying keys (``artist``, ``album_artist``,
+# ``voice``, ...) without needing a name-recognition model: the rule is on the
+# key, never on the free text.
+_KEY_SEGMENT_RE = re.compile(r"[^0-9A-Za-z]+|(?<=[a-z0-9])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])")
+
+
+def _with_plurals(words: frozenset[str]) -> frozenset[str]:
+    """Expand a word set with its naive plural form."""
+    return words | {word + "s" for word in words}
+
+
+_CREDENTIAL_KEY_WORDS = _with_plurals(
+    frozenset(
+        {
+            "token",
+            "key",
+            "secret",
+            "password",
+            "passwd",
+            "auth",
+            "authorization",
+            "cookie",
+            "credential",
+            "signature",
+            "jwt",
+            "bearer",
+            "sessionid",
+            "apikey",
+            "accesskey",
+            "clientsecret",
+            "privatekey",
+        }
+    )
 )
+_PERSON_KEY_WORDS = _with_plurals(
+    frozenset(
+        {
+            "artist",
+            "performer",
+            "composer",
+            "conductor",
+            "author",
+            "writer",
+            "creator",
+            "copyright",
+            "speaker",
+            "narrator",
+            "voice",
+            "person",
+            "people",
+            "client",
+            "customer",
+            "owner",
+        }
+    )
+)
+# Names that end with a credential word are credentials even when the word is
+# glued to a prefix ("accesstoken", "openaikey").  Person words are matched
+# per segment only, so "typewriter" is not treated as an author.
+_CREDENTIAL_KEY_SUFFIXES = _CREDENTIAL_KEY_WORDS
+
+
+def _key_segments(key: str) -> list[str]:
+    """Split a key name into lowercase segments on separators and camelCase."""
+    return [part.lower() for part in _KEY_SEGMENT_RE.split(key) if part]
+
+
+def _is_sensitive_key(key: str) -> bool:
+    """True when the key name identifies a credential or a person.
+
+    Key-based by construction: the free text under the key is redacted by
+    value, so a caller that uses ``artist`` or ``accessToken`` never stores
+    the name or the secret.
+    """
+    segments = _key_segments(key)
+    if not segments:
+        return False
+    if _CREDENTIAL_KEY_WORDS.intersection(segments):
+        return True
+    if _PERSON_KEY_WORDS.intersection(segments):
+        return True
+    joined = "".join(segments)
+    return any(joined.endswith(suffix) for suffix in _CREDENTIAL_KEY_SUFFIXES)
+
+
 _EXACT_PATH_KEYS = frozenset(
     {
         "path",
@@ -132,136 +218,62 @@ _PATH_KEY_SUFFIXES = (
     "_audio",
     "_image",
 )
-_ROUTING_WORDS = frozenset(
-    {
-        "add",
-        "analyze",
-        "animate",
-        "audio",
-        "blur",
-        "captions",
-        "clip",
-        "color",
-        "composite",
-        "compress",
-        "convert",
-        "crop",
-        "cut",
-        "denoise",
-        "detect",
-        "downscale",
-        "edit",
-        "encode",
-        "export",
-        "extract",
-        "fade",
-        "filter",
-        "format",
-        "frame",
-        "grayscale",
-        "horizontal",
-        "image",
-        "ingest",
-        "inspect",
-        "join",
-        "landscape",
-        "letterbox",
-        "loop",
-        "lower-third",
-        "merge",
-        "mp3",
-        "mp4",
-        "mute",
-        "normalize",
-        "overlay",
-        "pad",
-        "pan",
-        "portrait",
-        "preview",
-        "probe",
-        "remove",
-        "render",
-        "repurpose",
-        "resize",
-        "reverse",
-        "rotate",
-        "scale",
-        "segment",
-        "silence",
-        "slow",
-        "speed",
-        "split",
-        "stabilize",
-        "stitch",
-        "subtitles",
-        "thumbnail",
-        "timeline",
-        "title",
-        "transcode",
-        "transcribe",
-        "transition",
-        "trim",
-        "upscale",
-        "vertical",
-        "video",
-        "volume",
-        "wav",
-        "webm",
-        "zoom",
-    }
-)
-_ROUTING_KEYS = _EXACT_PATH_KEYS | frozenset(
-    {
-        "aspect_ratio",
-        "codec",
-        "color",
-        "direction",
-        "duration",
-        "end",
-        "end_time",
-        "format",
-        "fps",
-        "goal",
-        "height",
-        "language",
-        "mode",
-        "operation",
-        "overwrite",
-        "params",
-        "plan_id",
-        "preset",
-        "quality",
-        "scale",
-        "start",
-        "start_time",
-        "text",
-        "verb",
-        "width",
-    }
-)
-_REDACTION_MARKERS = frozenset(
-    {_PLACEHOLDER, _PATH_PLACEHOLDER, "<email>", "<handle>", "<url>", "<url>#<redacted-fragment>"}
-)
-_TEXT_PARTS_RE = re.compile(r"<url>#<redacted-fragment>|<(?:email|handle|path|redacted|url)>|[^\s<>]+")
 
-# Ordered redaction rules: URLs before paths, bearer tokens before assignments,
-# and assignments before dense tokens. PEM blocks are stripped before this table.
+# Ordered redaction rules: (pattern, replacement).  Order matters — auth
+# schemes and credential assignments run before the generic dense-token rule
+# so the key name survives as context, and URL rules run before the path rules
+# so `scheme://host/path` is not half-eaten.  PEM private key blocks are
+# stripped in one linear pass before this table runs.  This table is the
+# privacy review surface: the PR description restates it rule by rule.
 _REDACTIONS: tuple[tuple[re.Pattern[str], str], ...] = (
-    (re.compile(r"(?i)\b[a-z][a-z0-9+.-]*://[^\s\"'<>#]+#[^\s\"'<>]+"), "<url>#<redacted-fragment>"),
-    (re.compile(r"(?i)\b[a-z][a-z0-9+.-]*://[^\s\"'<>]+"), "<url>"),
-    # Bearer credentials, with or without an assignment key.  Runs before the
-    # assignment rule so the token after "Bearer" is consumed even when the
-    # assignment value itself stops at whitespace.
-    (re.compile(r"(?i)\bbearer\s+[A-Za-z0-9._~+/=-]+"), "Bearer " + _PLACEHOLDER),
-    # Credential-shaped assignments: api_key=..., HF_TOKEN=..., "token": ..., password: ...
+    # Authorization-style headers: "Authorization: Basic <cred>", "auth=...",
+    # "proxy-authorization: <cred>", compound names like "x_authorization=".
+    # The scheme name survives as context, the credential does not.  This rule
+    # owns every auth/authorization key, so the assignment rule below does not
+    # list them and cannot reduce "Basic <cred>" to "<redacted> <cred>".
     (
         re.compile(
-            r"(?i)(?<![A-Za-z0-9])([A-Za-z0-9_-]*(?:api[-_]?key|access[-_]?key|secret|client[-_]?secret|token|"
-            r"password|passwd|authorization|auth|cookie|credential|private[-_]?key|jwt|session[-_]?id))"
-            r"(?![A-Za-z0-9])([\"']?\s*[=:]\s*[\"']?)(\"[^\"]*\"|'[^']*'|[^\s,;}&\]]+)"
+            r"(?i)(?<![A-Za-z0-9])([A-Za-z0-9_-]*auth(?:orization)?)(?![A-Za-z0-9_-])"
+            r"([\"']?\s*[=:]\s*[\"']?)"
+            r"((?:basic|bearer|digest|token)\s+)?"
+            r"([^\s\"',;}]+)"
+        ),
+        r"\1\2\3" + _PLACEHOLDER,
+    ),
+    # Bare auth scheme followed by a credential: "Bearer <cred>".  The
+    # credential must look like one (at least 8 base64-ish characters with a
+    # digit, uppercase letter or symbol, or 16+ characters), so sentences like
+    # "Basic trimming workflow" keep their words.  Case-insensitivity is scoped
+    # to the scheme word; the credential class must stay case-sensitive.
+    (
+        re.compile(
+            r"\b(?i:(basic|bearer|digest|token))(\s+)"
+            r"(?=[A-Za-z0-9._~+/=-]{8,})"
+            r"(?:(?=[A-Za-z0-9._~+/=-]*[A-Z0-9+/=_-])[A-Za-z0-9._~+/=-]{8,}|[A-Za-z0-9._~+/=-]{16,})"
         ),
         r"\1\2" + _PLACEHOLDER,
     ),
+    # Credential-shaped assignments: api_key=..., HF_TOKEN=..., "token": ...,
+    # password: ..., and compound names such as openai_key=, key= or
+    # access_token=.  The credential word must end the name, so
+    # "keyword_allowlist=..." and "some_key_name=..." are not split in half.
+    # The value group refuses a bare auth-scheme word (the separator carries
+    # no trailing quote, so this cannot be backtracked around); the scheme rule
+    # above then keeps the scheme name and redacts the credential.
+    (
+        re.compile(
+            r"(?i)(?<![A-Za-z0-9])([A-Za-z0-9_-]*(?:api[-_]?key|access[-_]?key|key|secret|client[-_]?secret|token|"
+            r"password|passwd|cookie|credential|signature|private[-_]?key|jwt|session[-_]?id))"
+            r"(?![A-Za-z0-9_-])([\"']?\s*[=:]\s*)"
+            r"(?![\"']?(?:basic|bearer|digest|token)\b)"
+            r"(\"[^\"]*\"|'[^']*'|[^\s,;}&\]]+)"
+        ),
+        r"\1\2" + _PLACEHOLDER,
+    ),
+    # JWT triples: header.payload.signature, where the header starts with the
+    # base64 of `{"`.  Short payloads still carry identity claims, so the whole
+    # triple is redacted rather than left to the dense-run rule.
+    (re.compile(r"\beyJ[A-Za-z0-9_-]{4,}\.[A-Za-z0-9_-]{3,}\.[A-Za-z0-9_-]{3,}"), _PLACEHOLDER),
     # Known token shapes: OpenAI-style, AWS access keys, GitHub, Slack.
     (re.compile(r"\bsk-[A-Za-z0-9_-]{8,}"), _PLACEHOLDER),
     (re.compile(r"\bAKIA[0-9A-Z]{16}\b"), _PLACEHOLDER),
@@ -272,11 +284,30 @@ _REDACTIONS: tuple[tuple[re.Pattern[str], str], ...] = (
     # over-broad: a false positive only loses one opaque token of text.
     (re.compile(r"(?<![A-Za-z0-9+/=])[A-Za-z0-9+/=_-]{32,}(?![A-Za-z0-9+/=])"), _PLACEHOLDER),
     (re.compile(r"(?<![0-9A-Fa-f])[0-9A-Fa-f]{32,}(?![0-9A-Fa-f])"), _PLACEHOLDER),
+    # URL userinfo: scheme://user:password@host -> scheme://<redacted>@host
+    (
+        re.compile(r"(?i)\b([a-z][a-z0-9+.-]*://)[^\s/:@\"'<>]+(?::[^\s/@\"'<>]*)?@"),
+        r"\1" + _PLACEHOLDER + "@",
+    ),
+    # URLs with a query string or fragment: drop both (both carry tokens and ids).
+    (
+        re.compile(r"(?i)\b([a-z][a-z0-9+.-]*://[^\s\"'<>?#)]+)\?(?:<redacted>|[^\s\"'<>#])+"),
+        r"\1?<redacted-query>",
+    ),
+    (
+        re.compile(r"(?i)\b([a-z][a-z0-9+.-]*://[^\s\"'<>#)]+)#(?:<redacted>|[^\s\"'<>])+"),
+        r"\1#<redacted-fragment>",
+    ),
+    # file:// URIs are local paths: the whole URI is a path, so the user name
+    # inside it cannot survive.
+    (re.compile(r"(?i)\bfile://[^\s\"'<>|]+"), "<path>"),
     # Absolute POSIX paths and home-relative paths (~, /home/<name>, /Users/<name>).
     (re.compile(r"(?<![\w:~/])/(?:[^\s\"'<>|]+/)*[^\s\"'<>|]+"), "<path>"),
     (re.compile(r"(?<![\w])~(?:/(?:[^\s\"'<>|]+/)*[^\s\"'<>|]*)?"), "<path>"),
     # Windows drive paths (backslash or forward-slash separators).
     (re.compile(r"(?<![A-Za-z0-9])[A-Za-z]:[\\/](?:[^\s\"'<>|]+[\\/])*[^\s\"'<>|]+"), "<path>"),
+    # UNC paths: \\host\share\...  (two leading backslashes).
+    (re.compile(r"(?<![\\\w])\\\\[^\s\"'<>|]+"), "<path>"),
     # Relative paths containing a separator and ending in a dotted filename,
     # then bare media/document filenames.  Word pairs like "and/or" or "24/7"
     # have no dotted final segment and stay untouched.
@@ -288,6 +319,10 @@ _REDACTIONS: tuple[tuple[re.Pattern[str], str], ...] = (
         ),
         "<path>",
     ),
+    # Identity-bearing "name" tokens: emails and @handles.  Free-text personal
+    # names are NOT detected (no NER model by design); person-identifying
+    # request *keys* are handled by _is_sensitive_key instead.  That limit is
+    # stated in docs and is part of the privacy review surface.
     (re.compile(r"(?<![\w.@+-])[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}"), "<email>"),
     (re.compile(r"(?<![\w@.])@[A-Za-z0-9_]{2,}\b"), "<handle>"),
 )
@@ -370,29 +405,7 @@ def _redact_bounded_str(text: str, budget: _RedactBudget) -> str:
     chunk = text[:remaining] if clipped else text
     budget.chars = max(0, remaining - len(chunk))
     redacted = redact_text(chunk)
-    parts: list[str] = []
-    for match in _TEXT_PARTS_RE.finditer(redacted):
-        part = match[0]
-        if part not in _REDACTION_MARKERS:
-            word = part.strip(".,!?;:\"'()[]{}").casefold()
-            part = word if word in _ROUTING_WORDS else _TEXT_PLACEHOLDER
-        if part != _TEXT_PLACEHOLDER or not parts or parts[-1] != _TEXT_PLACEHOLDER:
-            parts.append(part)
-    if clipped:
-        parts.append("<truncated>")
-    return " ".join(parts)
-
-
-def _redact_key(key: str, budget: _RedactBudget, index: int) -> str:
-    remaining = budget.chars
-    budget.chars = max(0, remaining - len(key))
-    if len(key) <= remaining:
-        if key in _ROUTING_KEYS or key == "<truncated>":
-            return key
-        redacted = redact_text(key)
-        if redacted in _REDACTION_MARKERS:
-            return redacted
-    return f"<text:{index}>"
+    return redacted + ("...<truncated>" if clipped else "")
 
 
 def _count_nodes(value: object) -> int:
@@ -442,8 +455,8 @@ def _redact_value(value: object, *, budget: _RedactBudget | None = None, depth: 
                 _mark_dict_truncated(result, active_budget)
                 break
             key_str = str(raw_key)
-            safe_key = _redact_key(key_str, active_budget, index)
-            if _SENSITIVE_KEY_RE.search(key_str):
+            safe_key = _redact_bounded_str(key_str, active_budget)
+            if _is_sensitive_key(key_str):
                 if active_budget.consume_node():
                     _set_dict_entry(result, safe_key, _PLACEHOLDER, active_budget)
             elif _is_path_key(key_str):
@@ -470,7 +483,7 @@ def _redact_value(value: object, *, budget: _RedactBudget | None = None, depth: 
                 break
             items.append(_redact_value(item, budget=active_budget, depth=depth + 1))
         return items
-    return value if value is None or isinstance(value, (bool, int, float)) else _PLACEHOLDER
+    return value
 
 
 def resolve_log_path() -> Path | None:
@@ -513,7 +526,10 @@ def _truncate_utf8_bytes(text: str, max_bytes: int) -> str:
 
 def _request_text(arguments: Mapping[str, Any]) -> str:
     """Serialize ``arguments`` to compact JSON, redacted and UTF-8 byte-capped."""
-    rendered = json.dumps(_redact_value(dict(arguments)), ensure_ascii=False, separators=(",", ":"))
+    rendered = json.dumps(_redact_value(dict(arguments)), ensure_ascii=False, separators=(",", ":"), default=str)
+    if len(rendered) > _MAX_SCAN_CHARS:
+        rendered = rendered[:_MAX_SCAN_CHARS]
+    rendered = redact_text(rendered)
     return _truncate_utf8_bytes(rendered, _MAX_REQUEST_TEXT)
 
 
