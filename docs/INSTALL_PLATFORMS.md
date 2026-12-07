@@ -47,6 +47,11 @@ To expose a named profile or every tool by name, add `"KINOCUT_TOOLS": "profile:
 
 Cursor marketplace bundle manifests also live in [plugins/kinocut/.cursor-plugin/plugin.json](../plugins/kinocut/.cursor-plugin/plugin.json).
 
+## T3 Code
+
+Use the [local T3 Code integration](../plugins/kinocut/t3-code/README.md) to configure
+Kinocut in T3's MCP settings or load it in the Claude Code provider.
+
 ## Codex CLI
 
 Add Kinocut to `~/.codex/config.toml` (template: [examples/codex_config.toml](../examples/codex_config.toml)):

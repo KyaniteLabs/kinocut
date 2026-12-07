@@ -45,7 +45,21 @@ def test_kinocut_is_the_canonical_distribution_with_compatible_commands() -> Non
     assert wheel["force-include"] == {"mcp_video.py": "mcp_video.py"}
 
 
-def test_wheel_and_sdist_ship_complete_revideo_template(tmp_path) -> None:
+@pytest.fixture(scope="module")
+def built_distributions(tmp_path_factory: pytest.TempPathFactory) -> tuple[Path, Path]:
+    out_dir = tmp_path_factory.mktemp("dist")
+    if importlib.util.find_spec("build") is not None:
+        command = [sys.executable, "-m", "build", "--outdir", str(out_dir)]
+    elif uv := shutil.which("uv"):
+        command = [uv, "build", "--out-dir", str(out_dir), str(ROOT)]
+    else:
+        pytest.skip("Python build frontend is unavailable")
+    result = subprocess.run(command, cwd=ROOT, capture_output=True, text=True, timeout=180, check=False)
+    assert result.returncode == 0, result.stderr
+    return next(out_dir.glob("*.whl")), next(out_dir.glob("*.tar.gz"))
+
+
+def test_wheel_and_sdist_ship_complete_revideo_template(built_distributions: tuple[Path, Path]) -> None:
     required = {
         "README.md",
         "package.json",
@@ -56,25 +70,63 @@ def test_wheel_and_sdist_ship_complete_revideo_template(tmp_path) -> None:
         "src/project.ts",
         "src/scene.ts",
     }
-    out_dir = tmp_path / "dist"
-    if importlib.util.find_spec("build") is not None:
-        command = [sys.executable, "-m", "build", "--wheel", "--sdist", "--outdir", str(out_dir)]
-    elif uv := shutil.which("uv"):
-        command = [uv, "build", "--wheel", "--sdist", "--out-dir", str(out_dir), str(ROOT)]
-    else:
-        pytest.skip("Python build frontend is unavailable")
-    result = subprocess.run(command, cwd=ROOT, capture_output=True, text=True, timeout=180, check=False)
-    assert result.returncode == 0, result.stderr
-
-    wheel = next(out_dir.glob("*.whl"))
+    wheel, sdist = built_distributions
     with zipfile.ZipFile(wheel) as archive:
         wheel_files = set(archive.namelist())
     assert {f"kinocut/revideo_template/{name}" for name in required} <= wheel_files
 
-    sdist = next(out_dir.glob("*.tar.gz"))
     with tarfile.open(sdist, "r:gz") as archive:
         sdist_files = {name.partition("/")[2] for name in archive.getnames()}
     assert {f"kinocut/revideo_template/{name}" for name in required} <= sdist_files
+
+
+def test_sdist_ships_host_plugin_payload_without_adding_it_to_the_wheel(
+    built_distributions: tuple[Path, Path],
+) -> None:
+    required = {".cursor-plugin/marketplace.json", "gemini-extension.json"} | {
+        f"plugins/kinocut/{name}"
+        for name in (
+            ".claude-plugin/plugin.json",
+            ".cursor-plugin/plugin.json",
+            ".mcp.json",
+            ".minimax-plugin/plugin.json",
+            "LICENSE",
+            "NOTICE",
+            "README.md",
+            "assets/icon.png",
+            "desktop/plugin.js",
+            "icon.png",
+            "kimi.plugin.json",
+            "kinocut.mcp.json",
+            "mcp.json",
+            "opencode-plugin/README.md",
+            "opencode-plugin/index.js",
+            "opencode-plugin/opencode.json",
+            "plugin.json",
+            "skills/kinocut-repurpose/SKILL.md",
+            "skills/kinocut/SKILL.md",
+        )
+    }
+
+    def is_host_plugin_path(name: str) -> bool:
+        return name == "gemini-extension.json" or name.startswith(("plugins/", ".cursor-plugin/"))
+
+    wheel, sdist = built_distributions
+    with tarfile.open(sdist, "r:gz") as archive:
+        files = {
+            path: member
+            for member in archive.getmembers()
+            if member.isfile() and is_host_plugin_path(path := member.name.partition("/")[2])
+        }
+        assert files.keys() == required
+        for path, member in files.items():
+            packaged = archive.extractfile(member)
+            assert packaged is not None
+            with packaged:
+                assert packaged.read() == (ROOT / path).read_bytes(), path
+
+    with zipfile.ZipFile(wheel) as archive:
+        assert not any(is_host_plugin_path(name) for name in archive.namelist())
 
 
 def test_kinocut_import_is_a_public_facade_over_the_compatible_runtime() -> None:
@@ -270,7 +322,7 @@ def test_mcpb_distribution_is_truthful_and_buildable(tmp_path) -> None:
     # MCPB operator docs stay in-repo (docs/MCPB.md) but are not shipped under /docs/
     # in the sdist — publish artifact checks forbid that path.
     assert {"/mcpb", "/scripts/build-mcpb.py"} <= sdist_includes
-    assert project["tool"]["hatch"]["build"]["targets"]["sdist"]["force-include"] == {"mcpb/icon.png": "mcpb/icon.png"}
+    assert project["tool"]["hatch"]["build"]["targets"]["sdist"]["force-include"]["mcpb/icon.png"] == "mcpb/icon.png"
     assert "/docs/MCPB.md" not in sdist_includes
     assert "/kinocut_sound" in sdist_includes
     assert '["-m", "kinocut", "--mcp"]' in launcher

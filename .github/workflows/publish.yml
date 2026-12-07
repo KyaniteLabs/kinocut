@@ -67,6 +67,15 @@ jobs:
         run: python -m venv .venv
       - name: Install build dependencies
         run: .venv/bin/pip install build jsonschema twine
+      # Gate the tagged tree, not the commit before the tag. Every tagged tree
+      # from v2.0.0 to v2.2.0 shipped runtime `kinocut==` pins naming the
+      # previous release, because the pin sweep landed after the tag. This
+      # step fails the publish before anything is built unless every candidate
+      # and artifact surface names the release the tag claims.
+      - name: Every shipped surface names the release being published
+        env:
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+        run: python scripts/check_version_drift.py --expect-version "${RELEASE_TAG#v}"
       - name: Verify release versions are publishable
         env:
           RELEASE_TAG: ${{ github.event.release.tag_name }}
