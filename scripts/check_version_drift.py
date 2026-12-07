@@ -133,6 +133,10 @@ SURFACES: tuple[Surface, ...] = (
     Surface("plugins/kinocut/mcp.json", "pins", PUBLISHED, "kinocut=="),
     Surface("plugins/kinocut/.mcp.json", "pins", PUBLISHED, "kinocut=="),
     Surface("plugins/kinocut/kinocut.mcp.json", "pins", PUBLISHED, "kinocut=="),
+    # A host manifest that landed after this inventory was first written
+    # (#891). tests/test_version_drift.py holds the inventory to the tree:
+    # it fails until a new pin-carrying config file is listed here.
+    Surface("plugins/kinocut/t3-code/.mcp.json", "pins", PUBLISHED, "kinocut=="),
     Surface("plugins/kinocut/opencode-plugin/opencode.json", "pins", PUBLISHED, "kinocut=="),
     Surface("plugins/kinocut/opencode-plugin/index.js", "js_const", PUBLISHED, "RUNTIME_VERSION"),
     Surface("gemini-extension.json", "json_version", PUBLISHED, "version"),

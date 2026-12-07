@@ -37,7 +37,7 @@ Every surface that names a Kinocut release is in one of three classes. A
 surface is compared against its own class's anchor, so a surface cannot be
 made to agree by moving the thing it is compared with.
 
-| Class | Anchor | Surfaces (33 declared + every packaged module that carries a pin) |
+| Class | Anchor | Surfaces (34 declared + every packaged module that carries a pin) |
 | --- | --- | --- |
 | candidate — the release being cut | `pyproject.toml` `project.version` | `kinocut/__init__.py`, `server.json`, `npm/`, `mcpb/manifest.json`, `extensions/chrome/manifest.json`, `uv.lock`, `compat/mcp-video-shim`'s `kinocut==` pin, `README-PYPI.md`'s pin, `release_candidate_version`, and every literal `kinocut[<extra>]==` hint under `kinocut/` and `kinocut_sound/` |
 | published — what a reader can install today | `docs/public_claims.json` `published_version` | plugin manifests under `plugins/kinocut/`, `gemini-extension.json`, `smithery.yaml`, the `kinocut-video-ci` action default, `packaging/claude-plugin/`, `examples/*` launch configs, `published_version` |
@@ -64,7 +64,7 @@ Each step carries one label.
 
 | # | Step | Command | Enforced / verified by | Label |
 | --- | --- | --- | --- | --- |
-| 0 | Steady state: every surface names its release on `master` | `python scripts/check_version_drift.py` → `no version drift` | CI job `version-drift` on every PR and `master` push; `tests/test_version_drift.py::test_master_tree_has_no_drift` | Prepared |
+| 0 | Steady state: every surface names its release on `master` | `python scripts/check_version_drift.py` → `no version drift` | CI job `version-drift` on every PR and `master` push; `tests/test_version_drift.py::test_master_tree_has_no_drift`. The inventory cannot fall behind the tree: `test_every_config_file_that_pins_kinocut_is_read_by_the_check` fails on any config file that pins kinocut and is not read (a new host manifest is red until it is classified), and `test_every_cutover_surface_is_read_by_the_check` does the same for every file the cutover writes | Prepared |
 | 1 | Prepare, **before the tag**: move candidate surfaces *and* the packaged-source pins to `<new>` | `python scripts/apply_public_release_cutover.py --phase prepare --version <new> --previous-version <old> --date YYYY-MM-DD --mcp-tools N --cli-commands M --mcp-video-version S` (dry run first; `--apply` to write) | `tests/test_apply_public_release_cutover.py::test_prepare_phase_moves_only_candidate_surfaces` (moves the extras and bare pin forms; leaves a pin on another release) | Prepared |
 | 2 | Pre-tag gate: the tree is `<new>` everywhere that ships | `python scripts/check_version_drift.py --expect-version <new>` → `no version drift` | `tests/test_version_drift.py` (`--expect-version` paths; CLI exit 1 on mismatch) | Prepared |
 | 3 | Manual candidate work: README status, CHANGELOG `Unreleased → <new>`, claims tests | see [`RELEASE_RITUAL.md`](RELEASE_RITUAL.md) §1–2 | existing tests | Prepared |

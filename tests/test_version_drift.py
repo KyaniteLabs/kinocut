@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -155,6 +156,73 @@ def test_every_cutover_surface_is_read_by_the_check():
     }
     read = {surface.path for surface in drift.SURFACES}
     assert written <= read, f"cutover writes surfaces the drift check does not read: {sorted(written - read)}"
+
+
+#: Generated and dependency directories (the sdist's own exclude list). They
+#: hold environments, caches and build output, never shipped config.
+_UNSCANNED_DIRS = frozenset(
+    {
+        ".git",
+        ".venv",
+        ".venv-build",
+        ".pytest_cache",
+        ".ruff_cache",
+        ".mypy_cache",
+        ".tox",
+        "__pycache__",
+        "node_modules",
+        "dist",
+        "build",
+    }
+)
+_CONFIG_SUFFIXES = frozenset({".json", ".toml", ".yaml", ".yml"})
+
+#: Config files that quote a pin without shipping it (a test fixture, say).
+#: Empty today. An entry that stops existing or stops carrying a pin fails
+#: the test below, so the list cannot outlive its reason.
+_NON_SHIPPED_CONFIG: tuple[str, ...] = ()
+
+
+def _config_files_that_pin_kinocut() -> set[str]:
+    """Every machine-readable config file in the tree that carries a pin.
+
+    Dated records are left out: a record names the release it recorded, and
+    ``tests/test_install_pin_sweep.py`` owns those with the same rule
+    (``_is_dated``), so the two tests agree on what a record is.
+    """
+    sweep = _load("install_pin_sweep", _ROOT / "tests" / "test_install_pin_sweep.py")
+    found: set[str] = set()
+    for directory, subdirs, files in os.walk(_ROOT):
+        subdirs[:] = [name for name in subdirs if name not in _UNSCANNED_DIRS]
+        for name in files:
+            if Path(name).suffix not in _CONFIG_SUFFIXES:
+                continue
+            path = Path(directory) / name
+            relative = path.relative_to(_ROOT)
+            if sweep._is_dated(relative):
+                continue
+            if drift._pins(path.read_text(encoding="utf-8", errors="replace")):
+                found.add(relative.as_posix())
+    return found
+
+
+def test_every_config_file_that_pins_kinocut_is_read_by_the_check():
+    """The inventory is a list, and a list does not grow by itself.
+
+    #891 added a host manifest that pins kinocut to master; the parity test
+    above caught it only because that change also registered the file with
+    the cutover. A manifest added without registering it anywhere would have
+    been invisible to both. So the tree is read by content: any config file
+    that carries a pin must be a surface the check reads, or be named in
+    ``_NON_SHIPPED_CONFIG`` with a reason. Dated records are not config; the
+    pin sweep owns them.
+    """
+    read = {surface.path for surface in drift.SURFACES} | {surface.path for surface in drift.artifact_surfaces(_ROOT)}
+    pinning = _config_files_that_pin_kinocut()
+    assert read & pinning, "content discovery found none of the inventory's own config files"
+    unread = pinning - read - set(_NON_SHIPPED_CONFIG)
+    assert unread == set(), f"config files pin kinocut but the drift check does not read them: {sorted(unread)}"
+    assert set(_NON_SHIPPED_CONFIG) <= pinning, "stale _NON_SHIPPED_CONFIG entries (no such file, or no pin)"
 
 
 @pytest.mark.parametrize(
