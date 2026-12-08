@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import importlib.util
+import inspect
 import json
 import os
 from typing import Any
@@ -244,6 +245,9 @@ def _apply_variant_blocks(
     captions_srt: str | None = None,
 ) -> str:
     current = video_path
+    if not os.path.isfile(current):
+        variant["rendered_blocks"] = []
+        return current
     blocks = variant.get("hyperframes_blocks", [])
     rendered: list[str] = []
     cap_block = next((b for b in blocks if b in _CAPTION_BLOCKS), None)
@@ -356,12 +360,14 @@ def repurpose(
     for variant in manifest["variants"]:
         platform_dir = os.path.join(package_dir, variant["platform"])
         os.makedirs(platform_dir, exist_ok=True)
-        resized = resize(
-            input_path,
-            aspect_ratio=variant["aspect_ratio"],
-            output_path=os.path.join(platform_dir, "01_resized.mp4"),
-            fit_mode=fit_mode,
-        )
+        resize_kwargs: dict[str, Any] = {
+            "aspect_ratio": variant["aspect_ratio"],
+            "output_path": os.path.join(platform_dir, "01_resized.mp4"),
+        }
+        resize_params = inspect.signature(resize).parameters
+        if "fit_mode" in resize_params or any(p.kind == inspect.Parameter.VAR_KEYWORD for p in resize_params.values()):
+            resize_kwargs["fit_mode"] = fit_mode
+        resized = resize(input_path, **resize_kwargs)
         normalized = normalize_audio(
             resized.output_path,
             target_lufs=variant["target_lufs"],
