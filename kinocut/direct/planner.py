@@ -112,7 +112,7 @@ def _plan_format(d, info, add, assumptions):
             )
     add("video_resize", "Fit the requested delivery format.", width=width, height=height, quality="high")
     assumptions.append(
-        f"Use {fmt} {width}x{height}, standard high quality encoding, and black padding where needed to avoid stretching."
+        f"Use {fmt} {width}x{height}, standard high quality encoding, and crop-to-fill framing without black padding."
     )
 
 

@@ -124,6 +124,14 @@ def _add_core_style_parsers(subparsers: argparse._SubParsersAction) -> None:
     repurpose_p.add_argument("input", help="Input video file")
     repurpose_p.add_argument("-o", "--output-dir", help="Package output directory")
     repurpose_p.add_argument("--platforms", nargs="+", help="Platforms to include")
+    repurpose_p.add_argument(
+        "--fill-mode",
+        "--fit-mode",
+        dest="fit_mode",
+        default="crop",
+        choices=["crop", "blur", "reframe"],
+        help="Fill mode when aspect ratios differ: crop (default), blur, or reframe",
+    )
     repurpose_p.add_argument("--skip-release-checkpoint", action="store_true")
     from kinocut.defaults import DEFAULT_QUALITY_GATE_SCORE
 

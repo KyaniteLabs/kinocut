@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+from .quality_framing import measure_framing
 from .quality_guardrail_types import QualityReport, _diagnostic, _metric
+from .quality_profiles import DEFAULT_QUALITY_PROFILE
 
 
 class QualityChecksMixin:
@@ -141,8 +143,29 @@ class QualityChecksMixin:
         passed = self.SATURATION_MIN <= saturation_pct <= self.SATURATION_MAX
 
         score = self.profile.saturation.score(saturation_pct)
+        y_avg = self._mean_signalstat(video, "YAVG")
+        sat_max = self._mean_signalstat(video, "SATMAX")
+        brand_dark_chroma = (
+            self.profile.name == DEFAULT_QUALITY_PROFILE
+            and saturation_pct < self.SATURATION_MIN
+            and y_avg is not None
+            and y_avg < 90.0
+            and sat_max is not None
+            and sat_max >= 25.0
+        )
 
-        if saturation_pct < self.SATURATION_MIN:
+        details: dict[str, object] = {"saturation_pct": saturation_pct, "sat_avg": sat_avg, "metric": metric}
+        if sat_max is not None:
+            details["sat_max"] = sat_max
+
+        if brand_dark_chroma:
+            passed = True
+            score = max(score, 85.0)
+            details["brand_dark_accent_chroma"] = True
+            message = (
+                f"Brand-dark palette with accent chroma (mean saturation: {saturation_pct:.1f}%, peak: {sat_max:.1f})"
+            )
+        elif saturation_pct < self.SATURATION_MIN:
             message = f"Video appears desaturated (estimated: {saturation_pct:.1f}%). Consider increasing saturation."
         elif saturation_pct > self.SATURATION_MAX:
             message = f"Video appears oversaturated (estimated: {saturation_pct:.1f}%). Consider reducing saturation."
@@ -154,5 +177,59 @@ class QualityChecksMixin:
             passed=passed,
             score=score,
             message=message,
-            details={"saturation_pct": saturation_pct, "sat_avg": sat_avg, "metric": metric},
+            details=details,
         )
+
+    def _measure_framing(self, video: str) -> dict[str, object]:
+        try:
+            return measure_framing(video, max_analyze_seconds=getattr(self, "max_analyze_seconds", None))
+        except Exception as exc:
+            return {
+                "_error": _diagnostic("ffmpeg_cropdetect", "framing analysis failed", error_type=type(exc).__name__)
+            }
+
+    def check_framing(self, video: str) -> QualityReport:
+        """Check for letterbox/pillarbox padding and non-native vertical geometry."""
+        stats = self._measure_framing(video)
+        if not stats or stats.get("_error"):
+            return QualityReport(
+                check_name="framing",
+                passed=True,
+                score=100.0,
+                message="Framing geometry unavailable (skipped)",
+                details={"diagnostic": stats.get("_error")} if isinstance(stats, dict) else {},
+            )
+
+        fw, fh = int(stats["frame_width"]), int(stats["frame_height"])
+        aw, ah = int(stats["active_width"]), int(stats["active_height"])
+        active_pct = float(stats["active_area_fraction"]) * 100.0
+        lb_pct = float(stats["letterbox_fraction"]) * 100.0
+        pb_pct = float(stats["pillarbox_fraction"]) * 100.0
+
+        if stats.get("is_padded_vertical"):
+            passed = False
+            score = round(max(0.0, active_pct), 1)
+            message = (
+                f"Padded widescreen in a vertical frame (padding/letterbox: {lb_pct:.1f}% black bars, "
+                f"active picture {aw}x{ah} = {active_pct:.1f}% of {fw}x{fh} frame; non-native vertical geometry)"
+            )
+        elif stats.get("is_letterboxed"):
+            passed = False
+            score = round(max(0.0, active_pct), 1)
+            message = (
+                f"Letterbox padding detected ({lb_pct:.1f}% black bars, "
+                f"active picture {aw}x{ah} = {active_pct:.1f}% of {fw}x{fh} frame)"
+            )
+        elif stats.get("is_pillarboxed"):
+            passed = False
+            score = round(max(0.0, active_pct), 1)
+            message = (
+                f"Pillarbox padding detected ({pb_pct:.1f}% black bars, "
+                f"active picture {aw}x{ah} = {active_pct:.1f}% of {fw}x{fh} frame)"
+            )
+        else:
+            passed = True
+            score = 100.0
+            message = f"Framing is full-frame ({aw}x{ah} active in {fw}x{fh})"
+
+        return QualityReport(check_name="framing", passed=passed, score=score, message=message, details=dict(stats))

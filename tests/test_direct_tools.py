@@ -17,6 +17,11 @@ def api(tmp_path, monkeypatch):
     monkeypatch.setattr(
         executor, "probe", lambda _: {"duration": 120, "width": 1920, "height": 1080, "has_audio": True}
     )
+    monkeypatch.setattr(
+        executor,
+        "_probe_whisper_status",
+        lambda model="base": {"backend": "whisper", "whisper_installed": True, "model_cached": True, "offline": False},
+    )
     return api, str(source), str(tmp_path / "out.mp4")
 
 
@@ -161,8 +166,11 @@ def test_stop_first_failure_preserves_receipts(api, monkeypatch):
     assert not result["success"]
     assert result["failed_step"] == 2
     assert len(result["receipts"]) == 2
-    assert result["produced"] == [plan["steps"][0]["args"]["output_path"]]
-    assert result["output_path"] == result["produced"][0]
+    assert result["produced"] == []
+    assert result["cleanup"]["intermediates_removed"] == [plan["steps"][0]["args"]["output_path"]]
+    from pathlib import Path
+
+    assert not Path(plan["steps"][0]["args"]["output_path"]).exists()
 
 
 def test_captions_no_speech_publish_planned_output_and_thumbnail_uses_actual_final(api, monkeypatch):
@@ -437,9 +445,9 @@ def test_silent_fallback_publication_failure_preserves_receipts_and_intermediate
     assert result["success"] is False
     assert result["error"]["code"] == "output_exists"
     assert len(result["receipts"]) == len(plan["steps"])
-    assert len(result["produced"]) == 1
-    assert result["output_path"] == result["produced"][0]
-    assert Path(result["output_path"]).is_file()
+    assert result["produced"] == []
+    assert result["cleanup"]["intermediates_removed"] == [plan["steps"][0]["args"]["output_path"]]
+    assert not Path(plan["steps"][0]["args"]["output_path"]).exists()
     assert Path(out).read_bytes() == b"existing-final"
 
 

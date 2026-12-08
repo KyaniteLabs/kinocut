@@ -25,21 +25,23 @@ from .limits import QUALITY_GUARDRAILS_TIMEOUT
 from .quality_lavfi import frame_tags_command, movie_source
 from .quality_signal_reader import read_signalstats, read_ffmpeg_signalstats
 from .quality_source import QualitySourceMixin
+from .quality_framing import (
+    NO_AUDIO_STREAM_REASON,
+    collect_gate_failures,
+    framing_gate_failure,
+    profile_gate_failures,
+    report_missing_audio_stream,
+)
 from .quality_guardrail_checks import QualityChecksMixin
 from .quality_guardrail_types import QualityReport, _diagnostic
 from .quality_profiles import (
     DEFAULT_QUALITY_PROFILE,
     QUALITY_PROFILES,
-    VISUAL_PROFILE_CHECKS,
     QualityProfile,
     resolve_quality_profile,
 )
 
 logger = logging.getLogger(__name__)
-
-# Value of `details.reason` on an audio_levels report that failed because the
-# video has no audio stream at all (as opposed to measurable-but-bad audio).
-NO_AUDIO_STREAM_REASON = "no_audio_stream"
 
 
 class VisualQualityGuardrails(QualityChecksMixin, QualitySourceMixin):
@@ -82,7 +84,7 @@ class VisualQualityGuardrails(QualityChecksMixin, QualitySourceMixin):
     _SIGNALSTATS_ALL_TAGS = (
         "lavfi.signalstats.YAVG,lavfi.signalstats.YHIGH,lavfi.signalstats.YLOW,"
         "lavfi.signalstats.YMAX,lavfi.signalstats.YMIN,lavfi.signalstats.SATAVG,"
-        "lavfi.signalstats.UAVG,lavfi.signalstats.VAVG"
+        "lavfi.signalstats.SATMAX,lavfi.signalstats.UAVG,lavfi.signalstats.VAVG"
     )
 
     # Class-level default so the camera-footage behaviour holds for any instance.
@@ -566,6 +568,7 @@ class VisualQualityGuardrails(QualityChecksMixin, QualitySourceMixin):
             self.check_saturation(video),
             self.check_audio_levels(video),
             self.check_color_balance(video),
+            self.check_framing(video),
             self.check_motion(video),
         ]
         return checks
@@ -580,6 +583,14 @@ class VisualQualityGuardrails(QualityChecksMixin, QualitySourceMixin):
         gating = [c for c in checks if c.check_name not in self.ADVISORY_CHECKS]
         overall_score = sum(c.score for c in gating) / len(gating) if gating else 0.0
         all_passed = all(c.passed for c in gating)
+        framing_failed = any(c.check_name == "framing" and not c.passed for c in checks)
+
+        recommendations = [
+            c.message for c in checks if not c.passed and not (framing_failed and c.check_name == "saturation")
+        ]
+        saturation_advisory = [
+            c.message for c in checks if framing_failed and c.check_name == "saturation" and not c.passed
+        ]
 
         report: dict[str, Any] = {
             "video": video,
@@ -603,8 +614,10 @@ class VisualQualityGuardrails(QualityChecksMixin, QualitySourceMixin):
                 }
                 for c in checks
             ],
-            "recommendations": [c.message for c in checks if not c.passed],
+            "recommendations": recommendations,
         }
+        if saturation_advisory:
+            report["secondary_diagnostics"] = saturation_advisory
         if self.profile.name != DEFAULT_QUALITY_PROFILE:
             report["profile_baseline"] = self._default_profile_baseline(video, gating)
         return report
@@ -667,25 +680,6 @@ def quality_check(
     return report
 
 
-def _report_missing_audio_stream(report: dict[str, Any]) -> bool:
-    """Whether a quality report's audio_levels check failed for having no audio stream."""
-    for check in report.get("checks", []):
-        if check.get("name") != "audio_levels":
-            continue
-        details = check.get("details") or {}
-        return details.get("reason") == NO_AUDIO_STREAM_REASON and check.get("passed") is not True
-    return False
-
-
-def _profile_gate_failures(report: dict[str, Any]) -> list[str]:
-    """Visual checks that fail a profile which makes its bands hard limits."""
-    profile = report.get("profile") or {}
-    if not profile.get("visual_checks_gate"):
-        return []
-    gated = (*VISUAL_PROFILE_CHECKS, "color_balance") if profile.get("name") == "dark-grade" else VISUAL_PROFILE_CHECKS
-    return [c["name"] for c in report.get("checks", []) if c.get("name") in gated and c.get("passed") is not True]
-
-
 def assert_quality(
     video: str,
     min_score: float = DEFAULT_QUALITY_GATE_SCORE,
@@ -696,19 +690,17 @@ def assert_quality(
 ) -> dict[str, Any]:
     """Hard quality gate for agent workflows before publishing output.
 
-    A video with no audio stream fails this gate even when its overall score
-    meets ``min_score``; pass ``require_audio=False`` to opt out explicitly.
-    Under a non-default ``profile`` the relaxed picture bands are hard limits:
-    any failed brightness/contrast/saturation check fails the gate.
-
-    If the cut fails under the default profile, a non-default profile passes only
-    with a ``profile_reason`` ("screen recording of a dark editor"), recorded with
-    both scores in ``profile_override``.
+    A video with no audio stream or framing padding/letterboxing fails this gate
+    even when its overall score meets ``min_score``; pass ``require_audio=False``
+    to opt out of audio presence explicitly. Under a non-default ``profile`` the
+    relaxed picture bands are hard limits: any failed brightness/contrast/saturation
+    check fails the gate.
     """
     report = quality_check(video, fail_on_warning=False, max_analyze_seconds=max_analyze_seconds, profile=profile)
-    audio_missing = require_audio and _report_missing_audio_stream(report)
+    audio_missing = require_audio and report_missing_audio_stream(report)
+    framing_failure = framing_gate_failure(report)
     score_ok = report["overall_score"] >= min_score
-    profile_failures = _profile_gate_failures(report)
+    profile_failures = profile_gate_failures(report)
     baseline, reason = report.get("profile_baseline"), (profile_reason or "").strip()[:200]
     default_would_fail = bool(baseline) and float(baseline["overall_score"]) < min_score
     unexplained_switch = default_would_fail and not reason
@@ -720,37 +712,40 @@ def assert_quality(
             "default_score": baseline["overall_score"],
             "default_failed_checks": baseline["failed_checks"],
         }
-    # ``all_passed`` stays the per-check aggregate from ``quality_check``; the
-    # score gate gets its own fields so a passing gate never reads as
-    # "every check passed" over failed checks.
     advisory = VisualQualityGuardrails.ADVISORY_CHECKS
-    report["gate_passed"] = score_ok and not audio_missing and not profile_failures and not unexplained_switch
+    report["gate_passed"] = (
+        score_ok and not audio_missing and not framing_failure and not profile_failures and not unexplained_switch
+    )
     report["min_score"] = min_score
     report["failed_checks"] = [
         c["name"] for c in report.get("checks", []) if not c.get("passed") and c.get("name") not in advisory
     ]
     if not report["gate_passed"]:
-        failures: list[str] = []
-        overall_score = float(report["overall_score"])
-        if not score_ok:
-            failures.append(f"score {overall_score:.1f} < {min_score:.1f}")
-        if audio_missing:
-            failures.append("no audio stream detected (audio required)")
-        if profile_failures:
-            failures.append(f"{report['profile']['name']} profile limits failed: {', '.join(profile_failures)}")
-        if unexplained_switch:
-            failures.append(
-                f"{report['profile']['name']} scores {overall_score:.1f} but the default profile scores "
-                f"{float(baseline['overall_score']):.1f}; pass profile_reason to say why this profile fits the cut"
-            )
+        failures = collect_gate_failures(
+            report,
+            min_score=min_score,
+            score_ok=score_ok,
+            audio_missing=audio_missing,
+            framing_failure=framing_failure,
+            profile_failures=profile_failures,
+            unexplained_switch=unexplained_switch,
+            baseline=baseline,
+            advisory_checks=advisory,
+        )
         recommendations = "; ".join(report.get("recommendations", []))
+        detail_suffix = f" {recommendations}" if recommendations and not framing_failure else ""
         raise MCPVideoError(
-            f"Quality gate failed: {'; '.join(failures)}. {recommendations}",
+            f"Quality gate failed: {'; '.join(failures)}.{detail_suffix}",
             error_type="quality_error",
             code="quality_gate_failed",
             suggested_action={
                 "auto_fix": False,
-                "description": "Inspect storyboard/thumbnail, fix visual/audio issues, then rerun quality checks.",
+                "description": (
+                    "Fix vertical framing/padding issues (e.g. resize with crop/blur/reframe), "
+                    if framing_failure
+                    else ""
+                )
+                + "Inspect storyboard/thumbnail, fix visual/audio issues, then rerun quality checks.",
             },
         )
     return report

@@ -226,6 +226,7 @@ class ClientMediaMixin(ClientMasksMixin):
         aspect_ratio: str | None = None,
         quality: str = "high",
         output: str | None = None,
+        fit_mode: str = "crop",
     ) -> EditResult:
         """Resize a video or change aspect ratio."""
         if width is not None and width <= 0:
@@ -239,6 +240,7 @@ class ClientMediaMixin(ClientMasksMixin):
             aspect_ratio=aspect_ratio,
             quality=quality,
             output_path=output,
+            fit_mode=fit_mode,
         )
 
     def convert(

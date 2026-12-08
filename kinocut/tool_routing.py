@@ -152,6 +152,12 @@ def retry_message(message: str, code: str) -> str:
     elif code in {"ffmpeg_not_found", "ffprobe_not_found"}:
         mcp = f"install FFmpeg, then call {target}{submitted}"
         cli = f"install FFmpeg, then run kino {command or ''}{submitted}".rstrip()
+    elif code in {"whisper_download_failed", "network_error"}:
+        mcp = f"restore network access, then call {target}{submitted}"
+        cli = f"restore network access, then run kino {command or ''}{submitted}".rstrip()
+    elif code == "missing_whisper":
+        mcp = f"install transcription extras, then call {target}{submitted}"
+        cli = f"install transcription extras, then run kino {command or ''}{submitted}".rstrip()
     if route and route.cli:
         invocation = f"{cli} (CLI)"
     elif route and route.family and operation == "video_cleanup":

@@ -8,10 +8,14 @@ Optional dependencies:
 
 from __future__ import annotations
 
+import http.client
 import logging
 import math
 import os
+import socket
 import tempfile
+import urllib.error
+import urllib.parse
 from pathlib import Path
 from typing import Any
 
@@ -233,11 +237,55 @@ def _import_whisper(model: str) -> Any:
     return whisper
 
 
+_NETWORK_ERRNOS = frozenset({-3, -2, 101, 110, 111, 113})
+
+
+def _whisper_download_host(whisper: Any, model: str) -> str:
+    models = getattr(whisper, "_MODELS", None)
+    url = models.get(model) if isinstance(models, dict) else None
+    if isinstance(url, str) and url:
+        host = urllib.parse.urlparse(url).netloc
+        if host:
+            return host
+    return "openaipublic.azureedge.net"
+
+
 def _load_whisper_model(whisper: Any, model: str) -> Any:
     if is_offline_mode():
         path = _offline_whisper_path(model).absolute()
         return whisper.load_model(str(path), download_root=str(path.parent))
-    return whisper.load_model(model)
+    try:
+        return whisper.load_model(model)
+    except MCPVideoError:
+        raise
+    except (
+        urllib.error.URLError,
+        socket.gaierror,
+        ConnectionError,
+        TimeoutError,
+        http.client.HTTPException,
+        OSError,
+    ) as exc:
+        is_net = (
+            isinstance(
+                exc, (urllib.error.URLError, socket.gaierror, ConnectionError, TimeoutError, http.client.HTTPException)
+            )
+            or getattr(exc, "errno", None) in _NETWORK_ERRNOS
+        )
+        if not is_net:
+            raise
+        host = _whisper_download_host(whisper, model)
+        detail = getattr(exc, "reason", None) or str(exc) or type(exc).__name__
+        raise MCPVideoError(
+            f"Failed to download Whisper '{model}' model from {host}: {detail}. "
+            f"Retry once network connectivity is restored (or pre-stage {whisper_model_path(model).name}).",
+            error_type="network_error",
+            code="whisper_download_failed",
+            suggested_action={
+                "auto_fix": False,
+                "description": f"Check network/DNS access to {host} and retry once connected.",
+            },
+        ) from None
 
 
 def _single_pass(video_path: Path, whisper: Any, model: str, language: str | None) -> dict[str, Any]:

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import inspect
 import math
 import os
 import tempfile
@@ -388,6 +389,18 @@ def _caption_timings(source: str, parsed: list[tuple[float, float, str | None]])
     return has_captions
 
 
+def _resize_with_pad(assembled: str, quality: QualityLevel, output: str, progress_cb: Progress | None):
+    kwargs: dict[str, Any] = {
+        "aspect_ratio": "9:16",
+        "quality": quality,
+        "output_path": output,
+        "on_progress": progress_cb,
+    }
+    if "fit_mode" in inspect.signature(resize).parameters:
+        kwargs["fit_mode"] = "pad"
+    return resize(assembled, **kwargs)
+
+
 def _render_pad(
     assembled: str,
     output: str,
@@ -400,22 +413,10 @@ def _render_pad(
 ) -> tuple[str, dict[str, Any] | None]:
     """Resize to 9:16 first so captions render crisp at full vertical resolution."""
     if srt is None:
-        resized = resize(
-            assembled,
-            aspect_ratio="9:16",
-            quality=quality,
-            output_path=output,
-            on_progress=progress.stage(seconds),
-        )
+        resized = _resize_with_pad(assembled, quality, output, progress.stage(seconds))
         return resized.output_path, None
     vertical_path = os.path.join(workdir, "vertical.mp4")
-    resized_path = resize(
-        assembled,
-        aspect_ratio="9:16",
-        quality=quality,
-        output_path=vertical_path,
-        on_progress=progress.stage(seconds),
-    ).output_path
+    resized_path = _resize_with_pad(assembled, quality, vertical_path, progress.stage(seconds)).output_path
     progress.finish(seconds)
     burned, caption_qa = burn_subtitles(resized_path, srt, output_path=output, style=style, qa_profile="vertical")
     return burned.output_path, caption_qa

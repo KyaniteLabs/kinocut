@@ -112,6 +112,11 @@ def test_direct_executor_uses_open_staged_writer_for_srt_and_silent_copy(tmp_pat
     monkeypatch.setattr(
         executor, "probe", lambda _: {"duration": 10.0, "width": 1280, "height": 720, "has_audio": True}
     )
+    monkeypatch.setattr(
+        executor,
+        "_probe_whisper_status",
+        lambda model="base": {"backend": "whisper", "whisper_installed": True, "model_cached": True, "offline": False},
+    )
 
     staged_calls: list[str] = []
 

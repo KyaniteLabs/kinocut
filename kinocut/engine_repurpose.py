@@ -2,23 +2,33 @@
 
 from __future__ import annotations
 
+import importlib.util
 import json
 import os
 from typing import Any
 
+from .defaults import DEFAULT_QUALITY_GATE_SCORE
 from .engine_audio_normalize import normalize_audio
 from .engine_export import export_video
 from .engine_probe import probe
-from .engine_resize import resize
+from .engine_resize import VALID_FIT_MODES, resize
 from .engine_storyboard import storyboard
+from .engine_subtitles import burn_subtitles
 from .engine_thumbnail import thumbnail
 from .errors import MCPVideoError
-from .ffmpeg_helpers import _atomic_artifact, _open_staged_writer
-from .ffmpeg_helpers import _validate_artifact_path, _validate_input_path
+from .ffmpeg_helpers import _atomic_artifact, _open_staged_writer, _validate_artifact_path, _validate_input_path
 from .paths import _auto_output_dir
-from .defaults import DEFAULT_QUALITY_GATE_SCORE
 from .quality_guardrails import assert_quality
 from .repurpose_policy import repurpose_release_policy
+
+_CAPTION_BLOCKS = frozenset({"captions-bounce", "captions-slam", "captions-karaoke", "captions-minimal"})
+_OVERLAY_BLOCKS = frozenset({"tiktok-follow", "instagram-follow", "yt-lower-third", "logo-outro"})
+_OVERLAY_LABELS = {
+    "tiktok-follow": "Follow for more",
+    "instagram-follow": "Follow for more",
+    "yt-lower-third": "Subscribe for more",
+    "logo-outro": "Thanks for watching",
+}
 
 
 PLATFORM_PRESETS: dict[str, dict[str, Any]] = {
@@ -110,31 +120,70 @@ def _write_manifest(
     return manifest_path
 
 
+def _captions_ready(captions_srt: str | None = None) -> bool:
+    if captions_srt:
+        return True
+    backend = (os.environ.get("KINOCUT_ASR_BACKEND") or "whisper").strip().lower()
+    if backend == "lfm3-audio":
+        return True
+    return importlib.util.find_spec("whisper") is not None
+
+
+def _resolve_variant_blocks(
+    preset_blocks: list[str], *, has_audio: bool, captions_ready: bool
+) -> tuple[list[str], list[dict[str, str]], list[str]]:
+    active: list[str] = []
+    omitted: list[dict[str, str]] = []
+    for block in preset_blocks:
+        if block in _CAPTION_BLOCKS:
+            if not has_audio:
+                omitted.append({"block": block, "reason": "source has no audio stream"})
+                continue
+            if not captions_ready:
+                omitted.append({"block": block, "reason": "requires kinocut[transcribe] (whisper)"})
+                continue
+        active.append(block)
+    ops = ["resize", "normalize_audio"]
+    if any(b in _CAPTION_BLOCKS for b in active):
+        ops.append("burn_captions")
+    if any(b in _OVERLAY_BLOCKS for b in active):
+        ops.append("render_overlays")
+    ops.extend(["export", "thumbnail", "storyboard"])
+    return active, omitted, ops
+
+
 def _build_manifest(
     input_path: str,
     output_dir: str,
     platforms: list[str],
     *,
     render: bool,
+    captions_srt: str | None = None,
 ) -> dict[str, Any]:
     info = probe(input_path)
+    has_audio = getattr(info, "audio_codec", None) is not None
+    captions_ok = _captions_ready(captions_srt)
     variants: list[dict[str, Any]] = []
     for platform in platforms:
         preset = PLATFORM_PRESETS[platform]
-        variants.append(
-            {
-                "platform": platform,
-                "aspect_ratio": preset["aspect_ratio"],
-                "width": preset["width"],
-                "height": preset["height"],
-                "target_lufs": preset["target_lufs"],
-                "max_duration": preset["max_duration"],
-                "hyperframes_blocks": list(preset["hyperframes_blocks"]),
-                "planned_ops": ["resize", "normalize_audio", "export", "thumbnail", "storyboard"],
-                "render": render,
-                "output_path": os.path.join(output_dir, _variant_filename(platform)),
-            }
+        blocks, omitted, ops = _resolve_variant_blocks(
+            list(preset["hyperframes_blocks"]), has_audio=has_audio, captions_ready=captions_ok
         )
+        entry: dict[str, Any] = {
+            "platform": platform,
+            "aspect_ratio": preset["aspect_ratio"],
+            "width": preset["width"],
+            "height": preset["height"],
+            "target_lufs": preset["target_lufs"],
+            "max_duration": preset["max_duration"],
+            "hyperframes_blocks": blocks,
+            "planned_ops": ops,
+            "render": render,
+            "output_path": os.path.join(output_dir, _variant_filename(platform)),
+        }
+        if omitted:
+            entry["omitted_blocks"] = omitted
+        variants.append(entry)
     return {
         "success": True,
         "source": {
@@ -145,6 +194,97 @@ def _build_manifest(
         },
         "variants": variants,
     }
+
+
+def _ass_timestamp(seconds: float) -> str:
+    cs = max(0, round(seconds * 100))
+    hours, rem = divmod(cs, 360000)
+    minutes, rem = divmod(rem, 6000)
+    secs, centis = divmod(rem, 100)
+    return f"{hours}:{minutes:02d}:{secs:02d}.{centis:02d}"
+
+
+def _write_overlay_ass(ass_path: str, blocks: list[str], *, width: int, height: int, duration: float) -> None:
+    end = max(0.5, duration)
+    span = min(2.5, max(0.5, end * 0.45))
+    start_ts = _ass_timestamp(max(0.0, end - span))
+    end_ts = _ass_timestamp(end)
+    font_size = max(28, round(min(width, height) * 0.045))
+    margin_v = max(48, round(height * 0.14))
+    lines = [
+        "[Script Info]",
+        "ScriptType: v4.00+",
+        f"PlayResX: {width}",
+        f"PlayResY: {height}",
+        "",
+        "[V4+ Styles]",
+        "Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, "
+        "Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, "
+        "Alignment, MarginL, MarginR, MarginV, Encoding",
+        f"Style: EndCard,Arial,{font_size},&H00FFFFFF,&H000000FF,&H00141414,&H88000000,"
+        f"-1,0,0,0,100,100,0,0,3,10,0,2,40,40,{margin_v},1",
+        "",
+        "[Events]",
+        "Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text",
+    ]
+    for block in blocks:
+        label = _OVERLAY_LABELS.get(block)
+        if label:
+            lines.append(f"Dialogue: 0,{start_ts},{end_ts},EndCard,,0,0,0,,{label}")
+    with open(ass_path, "w", encoding="utf-8") as handle:
+        handle.write("\n".join(lines) + "\n")
+
+
+def _apply_variant_blocks(
+    video_path: str,
+    platform_dir: str,
+    variant: dict[str, Any],
+    *,
+    captions_srt: str | None = None,
+) -> str:
+    current = video_path
+    blocks = variant.get("hyperframes_blocks", [])
+    rendered: list[str] = []
+    cap_block = next((b for b in blocks if b in _CAPTION_BLOCKS), None)
+    if cap_block is not None:
+        srt_path = captions_srt
+        if srt_path is None:
+            from .ai_engine import ai_transcribe
+
+            candidate_srt = os.path.join(platform_dir, "captions.srt")
+            tx = ai_transcribe(current, output_srt=candidate_srt, model="base")
+            if tx.get("transcript", "").strip() and tx.get("segments"):
+                srt_path = candidate_srt
+        if srt_path is not None and os.path.isfile(srt_path):
+            qa_prof = "vertical" if variant["aspect_ratio"] == "9:16" else None
+            burned, qa = burn_subtitles(
+                current,
+                srt_path,
+                output_path=os.path.join(platform_dir, "03_captioned.mp4"),
+                qa_profile=qa_prof,
+            )
+            current = burned.output_path
+            rendered.append(cap_block)
+            variant["captions"] = {"block": cap_block, "rendered": True, "srt_path": srt_path, "qa": qa}
+        else:
+            variant["captions"] = {"block": cap_block, "rendered": False, "reason": "no_speech"}
+
+    overlay_blocks = [b for b in blocks if b in _OVERLAY_BLOCKS]
+    if overlay_blocks:
+        info = probe(current)
+        ass_path = os.path.join(platform_dir, "overlays.ass")
+        _write_overlay_ass(
+            ass_path, overlay_blocks, width=variant["width"], height=variant["height"], duration=info.duration
+        )
+        overlaid, _ = burn_subtitles(
+            current,
+            ass_path,
+            output_path=os.path.join(platform_dir, "04_overlaid.mp4"),
+        )
+        current = overlaid.output_path
+        rendered.extend(overlay_blocks)
+    variant["rendered_blocks"] = rendered
+    return current
 
 
 def repurpose_plan(
@@ -195,13 +335,22 @@ def repurpose(
     min_score: float = DEFAULT_QUALITY_GATE_SCORE,
     profile: str | None = None,
     profile_reason: str | None = None,
+    *,
+    fit_mode: str = "crop",
+    captions_srt: str | None = None,
 ) -> dict[str, Any]:
     """Render a local content repurposing package and manifest."""
+    if fit_mode not in VALID_FIT_MODES:
+        raise MCPVideoError(
+            "fit_mode must be crop, blur, reframe, or pad",
+            error_type="validation_error",
+            code="invalid_parameter",
+        )
     policy = repurpose_release_policy(include_release_checkpoint, min_score)
     input_path = _validate_input_path(input_path)
     selected = _select_platforms(platforms)
     package_dir = _prepare_output_dir(input_path, output_dir, RENDER_MANIFEST, allow_replace_owned=True)
-    manifest = _build_manifest(input_path, package_dir, selected, render=True)
+    manifest = _build_manifest(input_path, package_dir, selected, render=True, captions_srt=captions_srt)
 
     for variant in manifest["variants"]:
         platform_dir = os.path.join(package_dir, variant["platform"])
@@ -210,14 +359,16 @@ def repurpose(
             input_path,
             aspect_ratio=variant["aspect_ratio"],
             output_path=os.path.join(platform_dir, "01_resized.mp4"),
+            fit_mode=fit_mode,
         )
         normalized = normalize_audio(
             resized.output_path,
             target_lufs=variant["target_lufs"],
             output_path=os.path.join(platform_dir, "02_normalized.mp4"),
         )
+        staged_video = _apply_variant_blocks(normalized.output_path, platform_dir, variant, captions_srt=captions_srt)
         exported = export_video(
-            normalized.output_path,
+            staged_video,
             output_path=variant["output_path"],
             quality="high",
             format="mp4",
