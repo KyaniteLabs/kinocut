@@ -143,16 +143,13 @@ class QualityChecksMixin:
         passed = self.SATURATION_MIN <= saturation_pct <= self.SATURATION_MAX
 
         score = self.profile.saturation.score(saturation_pct)
-        y_avg = self._mean_signalstat(video, "YAVG")
-        sat_max = self._mean_signalstat(video, "SATMAX")
-        brand_dark_chroma = (
-            self.profile.name == DEFAULT_QUALITY_PROFILE
-            and saturation_pct < self.SATURATION_MIN
-            and y_avg is not None
-            and y_avg < 90.0
-            and sat_max is not None
-            and sat_max >= 25.0
+        y_avg = (
+            self._mean_signalstat(video, "YAVG")
+            if self.profile.name == DEFAULT_QUALITY_PROFILE and saturation_pct < self.SATURATION_MIN
+            else None
         )
+        sat_max = self._mean_signalstat(video, "SATMAX") if y_avg is not None and y_avg < 90.0 else None
+        brand_dark_chroma = sat_max is not None and sat_max >= 25.0
 
         details: dict[str, object] = {"saturation_pct": saturation_pct, "sat_avg": sat_avg, "metric": metric}
         if sat_max is not None:

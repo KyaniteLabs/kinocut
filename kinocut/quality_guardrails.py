@@ -84,7 +84,7 @@ class VisualQualityGuardrails(QualityChecksMixin, QualitySourceMixin):
     _SIGNALSTATS_ALL_TAGS = (
         "lavfi.signalstats.YAVG,lavfi.signalstats.YHIGH,lavfi.signalstats.YLOW,"
         "lavfi.signalstats.YMAX,lavfi.signalstats.YMIN,lavfi.signalstats.SATAVG,"
-        "lavfi.signalstats.SATMAX,lavfi.signalstats.UAVG,lavfi.signalstats.VAVG"
+        "lavfi.signalstats.UAVG,lavfi.signalstats.VAVG"
     )
 
     # Class-level default so the camera-footage behaviour holds for any instance.
