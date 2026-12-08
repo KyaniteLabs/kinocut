@@ -733,9 +733,8 @@ def assert_quality(
             advisory_checks=advisory,
         )
         recommendations = "; ".join(report.get("recommendations", []))
-        detail_suffix = f" {recommendations}" if recommendations and not framing_failure else ""
         raise MCPVideoError(
-            f"Quality gate failed: {'; '.join(failures)}.{detail_suffix}",
+            f"Quality gate failed: {'; '.join(failures)}. {recommendations}",
             error_type="quality_error",
             code="quality_gate_failed",
             suggested_action={

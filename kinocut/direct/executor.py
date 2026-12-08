@@ -52,7 +52,7 @@ def _check_captions_dependency(plan: dict[str, Any], *, update_assumptions: bool
     if not status["whisper_installed"]:
         hint = pip_install_hint("transcribe")
         raise MCPVideoError(
-            f"Captions need the transcribe extra and a Whisper '{model}' model download. Install with: {hint}",
+            f"Captions need the transcribe extra and a Whisper model download. Install with: {hint}",
             error_type="dependency_error",
             code="missing_whisper",
             suggested_action={"auto_fix": False, "description": f"Run: {hint} to enable captions"},

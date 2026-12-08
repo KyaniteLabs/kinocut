@@ -15,7 +15,6 @@ import os
 import socket
 import tempfile
 import urllib.error
-import urllib.parse
 from pathlib import Path
 from typing import Any
 
@@ -35,7 +34,7 @@ from ..host_probes import whisper_model_path
 from ..limits import DEFAULT_FFMPEG_TIMEOUT, MAX_AI_TRANSCRIBE_DURATION
 from ..offline import is_offline_mode, require_offline_local_artifact
 from ..validation import VALID_WHISPER_MODELS
-from ..validation_errors import rejected_value
+from ..validation_errors import exception_kind, rejected_value
 
 logger = logging.getLogger(__name__)
 
@@ -238,16 +237,7 @@ def _import_whisper(model: str) -> Any:
 
 
 _NETWORK_ERRNOS = frozenset({-3, -2, 101, 110, 111, 113})
-
-
-def _whisper_download_host(whisper: Any, model: str) -> str:
-    models = getattr(whisper, "_MODELS", None)
-    url = models.get(model) if isinstance(models, dict) else None
-    if isinstance(url, str) and url:
-        host = urllib.parse.urlparse(url).netloc
-        if host:
-            return host
-    return "openaipublic.azureedge.net"
+_DEFAULT_WHISPER_HOST = "openaipublic.azureedge.net"
 
 
 def _load_whisper_model(whisper: Any, model: str) -> Any:
@@ -274,16 +264,15 @@ def _load_whisper_model(whisper: Any, model: str) -> Any:
         )
         if not is_net:
             raise
-        host = _whisper_download_host(whisper, model)
-        detail = getattr(exc, "reason", None) or str(exc) or type(exc).__name__
+        logger.warning("Whisper model download failed (%s): %s", exception_kind(exc), exc)
         raise MCPVideoError(
-            f"Failed to download Whisper '{model}' model from {host}: {detail}. "
-            f"Retry once network connectivity is restored (or pre-stage {whisper_model_path(model).name}).",
+            f"Failed to download Whisper model weights from {_DEFAULT_WHISPER_HOST} ({exception_kind(exc)}). "
+            "Retry once network connectivity is restored or pre-stage Whisper weights in the local cache.",
             error_type="network_error",
             code="whisper_download_failed",
             suggested_action={
                 "auto_fix": False,
-                "description": f"Check network/DNS access to {host} and retry once connected.",
+                "description": f"Check network/DNS access to {_DEFAULT_WHISPER_HOST} and retry once connected.",
             },
         ) from None
 
