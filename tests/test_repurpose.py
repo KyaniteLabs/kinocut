@@ -36,6 +36,7 @@ def test_repurpose_plan_default_package_manifest(sample_video, tmp_path, monkeyp
 
 def test_repurpose_plan_omits_caption_blocks_when_whisper_unavailable(sample_video, tmp_path, monkeypatch):
     from kinocut import engine_repurpose
+    from kinocut._install_hints import pip_install_hint
 
     monkeypatch.setattr(engine_repurpose, "_captions_ready", lambda captions_srt=None: False)
     result = repurpose_plan(sample_video, output_dir=str(tmp_path / "no-whisper"), platforms=["tiktok"])
@@ -43,7 +44,7 @@ def test_repurpose_plan_omits_caption_blocks_when_whisper_unavailable(sample_vid
     assert tiktok["hyperframes_blocks"] == ["tiktok-follow"]
     assert "burn_captions" not in tiktok["planned_ops"]
     assert tiktok["omitted_blocks"] == [
-        {"block": "captions-bounce", "reason": "requires kinocut[transcribe] (whisper)"}
+        {"block": "captions-bounce", "reason": f"requires whisper ({pip_install_hint('transcribe')})"}
     ]
 
 

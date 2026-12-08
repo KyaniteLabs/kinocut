@@ -7,6 +7,7 @@ import json
 import os
 from typing import Any
 
+from ._install_hints import pip_install_hint
 from .defaults import DEFAULT_QUALITY_GATE_SCORE
 from .engine_audio_normalize import normalize_audio
 from .engine_export import export_video
@@ -140,7 +141,7 @@ def _resolve_variant_blocks(
                 omitted.append({"block": block, "reason": "source has no audio stream"})
                 continue
             if not captions_ready:
-                omitted.append({"block": block, "reason": "requires kinocut[transcribe] (whisper)"})
+                omitted.append({"block": block, "reason": f"requires whisper ({pip_install_hint('transcribe')})"})
                 continue
         active.append(block)
     ops = ["resize", "normalize_audio"]

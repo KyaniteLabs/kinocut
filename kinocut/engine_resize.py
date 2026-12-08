@@ -265,18 +265,19 @@ def resize(
     output_path: str | None = None,
     on_progress: Callable[[float], None] | None = None,
     *,
-    fit_mode: str = "crop",
+    fit_mode: str | None = None,
     focus_x: float | None = None,
     focus_y: float | None = None,
 ) -> EditResult:
     """Resize a video. Use aspect_ratio for preset sizes (e.g. '9:16').
 
-    Defaults to ``fit_mode="crop"`` so vertical/aspect conversions fill the
-    frame without black padding. Also supports ``"blur"`` (original centered
-    over a blurred scaled copy), ``"reframe"`` (activity-focused crop), and
-    explicit ``"pad"``. ``on_progress`` receives percent complete (0-100).
+    When ``fit_mode`` is omitted, vertical targets (``height > width``) default
+    to ``"crop"`` so vertical conversions fill the frame without black padding,
+    while horizontal/square targets keep ``"pad"``. Supports ``"crop"``,
+    ``"blur"`` (original centered over a blurred scaled copy), ``"reframe"``
+    (activity-focused crop), and ``"pad"``. ``on_progress`` receives 0-100.
     """
-    if fit_mode not in VALID_FIT_MODES:
+    if fit_mode is not None and fit_mode not in VALID_FIT_MODES:
         raise MCPVideoError(
             "fit_mode must be crop, blur, reframe, or pad",
             error_type="validation_error",
@@ -298,11 +299,12 @@ def resize(
     output = output_path or _auto_output(input_path, f"{w}x{h}")
     _validate_output_path(output)
 
-    if fit_mode == "crop":
+    resolved_fit = fit_mode if fit_mode is not None else ("crop" if h > w else "pad")
+    if resolved_fit == "crop":
         vf = crop_framing_filter(w, h)
-    elif fit_mode == "blur":
+    elif resolved_fit == "blur":
         vf = blur_framing_filter(w, h)
-    elif fit_mode == "reframe":
+    elif resolved_fit == "reframe":
         vf = reframe_framing_filter(input_path, info, w, h, focus_x=focus_x, focus_y=focus_y)
     else:
         vf = (
