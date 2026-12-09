@@ -108,6 +108,44 @@ def test_framing_skips_hard_black_leader_and_preserves_letterbox_detection(tmp_p
     assert measured["window_start_seconds"] == pytest.approx(2.0, abs=0.1)
     assert measured["is_padded_vertical"] is False
 
+    vertical_lead = tmp_path / "vertical-black-lead.mp4"
+    _ffmpeg(
+        "-f",
+        "lavfi",
+        "-i",
+        "color=c=black:s=1080x1920:r=12:d=2",
+        "-f",
+        "lavfi",
+        "-i",
+        "testsrc2=s=1080x1920:r=12:d=4",
+        "-f",
+        "lavfi",
+        "-i",
+        "sine=frequency=440:duration=6",
+        "-filter_complex",
+        "[0:v][1:v]concat=n=2:v=1:a=0[v]",
+        "-map",
+        "[v]",
+        "-map",
+        "2:a",
+        "-af",
+        "loudnorm=I=-16:TP=-1.5:LRA=11",
+        "-c:v",
+        "libx264",
+        "-preset",
+        "ultrafast",
+        "-pix_fmt",
+        "yuv420p",
+        "-c:a",
+        "aac",
+        "-shortest",
+        str(vertical_lead),
+    )
+    checkpoint = video_release_checkpoint(str(vertical_lead), output_dir=str(tmp_path / "lead-review"))
+    framing = next(check for check in checkpoint["quality"]["checks"] if check["name"] == "framing")
+    assert framing["passed"] is True
+    assert framing["details"]["window_start_seconds"] == pytest.approx(2.0, abs=0.1)
+
     letterboxed = tmp_path / "letterboxed-black-lead.mp4"
     _ffmpeg(
         "-f",
