@@ -114,6 +114,7 @@ CAPTION_QA_FAILED = "caption_qa_failed"
 # else it reports is a count, so no value read out of a caller-built variant can
 # reach an error message.
 _CAPTION_QA_STATUSES = ("passed", "failed", "unavailable")
+_CAPTION_QA_PROFILES = ("vertical", "horizontal", "square")
 _CAPTION_QA_FINDINGS = (
     "eof_overflow",
     "gap",
@@ -308,17 +309,60 @@ def _gate_failures(exc: Exception, *, platform: str | None) -> list[dict[str, An
     return None
 
 
+def _sanitize_caption_qa(qa: Any) -> dict[str, Any]:
+    """Return a closed-vocabulary copy of a caption QA summary with no caller text or paths."""
+    if not isinstance(qa, dict):
+        return {"status": "not_evaluated", "passed": False, "cue_count": 0, "findings": {}}
+    status = next((word for word in _CAPTION_QA_STATUSES if word == qa.get("status")), "not_evaluated")
+    raw = qa.get("findings")
+    counts = raw if isinstance(raw, dict) else {}
+    findings = {kind: int(counts.get(kind) or 0) for kind in _CAPTION_QA_FINDINGS}
+    findings = {kind: count for kind, count in findings.items() if count}
+    unlisted = sum(int(value) for value in counts.values() if value) - sum(findings.values())
+    if unlisted:
+        findings["unlisted"] = unlisted
+    sanitized: dict[str, Any] = {
+        "status": status,
+        "passed": qa.get("passed") if qa.get("passed") in (True, False, None) else False,
+    }
+    if "profile" in qa:
+        profile = qa.get("profile")
+        if profile is None or profile in _CAPTION_QA_PROFILES:
+            sanitized["profile"] = profile
+    if "cue_count" in qa:
+        sanitized["cue_count"] = int(qa.get("cue_count") or 0)
+    if "max_cps" in qa and isinstance(qa.get("max_cps"), int | float) and not isinstance(qa.get("max_cps"), bool):
+        sanitized["max_cps"] = float(qa["max_cps"])
+    if "overlap_count" in qa:
+        sanitized["overlap_count"] = int(qa.get("overlap_count") or 0)
+    if "safe_area_violations" in qa:
+        sanitized["safe_area_violations"] = int(qa.get("safe_area_violations") or 0)
+    if "findings" in qa or findings:
+        sanitized["findings"] = findings
+    return sanitized
+
+
 def _refused_variant(variant: dict[str, Any], failed_gates: list[dict[str, Any]]) -> dict[str, Any]:
-    """Describe a variant of a refused package without advertising output that was removed."""
+    """Describe a variant of a refused package without advertising output or leaking paths/caller text."""
     entry = {
         key: variant[key]
-        for key in ("platform", "aspect_ratio", "width", "height", "hyperframes_blocks", "omitted_blocks", "captions")
+        for key in ("platform", "aspect_ratio", "width", "height", "hyperframes_blocks", "omitted_blocks")
         if key in variant
     }
-    captions = entry.get("captions")
-    if isinstance(captions, dict) and "srt_path" in captions and not os.path.lexists(str(captions["srt_path"])):
-        # Captions this run transcribed were its own output and went with the package.
-        entry["captions"] = {key: value for key, value in captions.items() if key != "srt_path"}
+    captions = variant.get("captions")
+    if isinstance(captions, dict):
+        # Omit path-bearing fields (such as srt_path) and copy only closed-vocabulary caption/QA fields.
+        sanitized_captions: dict[str, Any] = {}
+        if captions.get("block") in _CAPTION_BLOCKS:
+            sanitized_captions["block"] = captions["block"]
+        if "rendered" in captions:
+            sanitized_captions["rendered"] = bool(captions["rendered"])
+        if captions.get("reason") == "no_speech":
+            sanitized_captions["reason"] = "no_speech"
+        if "qa" in captions:
+            raw_qa = captions.get("qa")
+            sanitized_captions["qa"] = None if raw_qa is None else _sanitize_caption_qa(raw_qa)
+        entry["captions"] = sanitized_captions
     entry["failed_gates"] = [gate for gate in failed_gates if gate.get("platform") == variant.get("platform")]
     return entry
 
@@ -327,10 +371,20 @@ def _write_failure_record(
     manifest: dict[str, Any], package_dir: str, failed_gates: list[dict[str, Any]], exc: Exception
 ) -> None:
     """Leave the refusal on disk under the manifest name; a missing record must never hide the refusal."""
+    source_info = manifest.get("source")
+    safe_source = (
+        {
+            key: source_info[key]
+            for key in ("duration", "resolution", "aspect_ratio")
+            if key in source_info
+        }
+        if isinstance(source_info, dict)
+        else {}
+    )
     record: dict[str, Any] = {
         "success": False,
         "gate_passed": False,
-        "source": manifest["source"],
+        "source": safe_source,
         "failed_gates": failed_gates,
         "error": exc.to_dict() if isinstance(exc, MCPVideoError) else {"type": "internal_error", "code": "unknown"},
         "variants": [_refused_variant(variant, failed_gates) for variant in manifest["variants"]],

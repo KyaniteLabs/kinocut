@@ -353,6 +353,67 @@ def test_the_refusal_publishes_only_the_gate_s_own_words_and_counts():
     ]
 
 
+def test_on_disk_failure_record_omits_paths_and_caller_values(tmp_path, monkeypatch):
+    package, _sentinel, _captions = _package(tmp_path)
+    source_path = tmp_path / "secret-client-footage" / "alice-private-clip.mp4"
+    caller_srt = tmp_path / "caller-secret-dir" / "alice-subtitles.srt"
+    caller_srt.parent.mkdir(parents=True, exist_ok=True)
+    caller_srt.write_text("1\n00:00:00,100 --> 00:00:01,900\nPrivate caller cue text\n", encoding="utf-8")
+    hostile_finding = "caller-controlled-finding-key/alice/secret"
+    hostile_profile = "/etc/passwd/custom-profile"
+    hostile_qa = {
+        "status": "failed",
+        "passed": False,
+        "profile": hostile_profile,
+        "cue_count": 3,
+        "max_cps": 15.0,
+        "overlap_count": 0,
+        "safe_area_violations": 2,
+        "findings": {hostile_finding: 1, "safe_area": 2},
+        "caller_extra": "should-never-persist",
+        "text": "Private caller cue text",
+    }
+    _stub_render(monkeypatch, caption_qa=hostile_qa)
+
+    with pytest.raises(MCPVideoError) as refusal:
+        repurpose(str(source_path), output_dir=str(package), platforms=["tiktok"], captions_srt=str(caller_srt))
+
+    assert refusal.value.code == "caption_qa_failed"
+    raw_record = (package / "repurpose_manifest.json").read_text(encoding="utf-8")
+    for leaked in (
+        str(source_path),
+        "secret-client-footage",
+        "alice-private-clip.mp4",
+        str(caller_srt),
+        "caller-secret-dir",
+        "alice-subtitles.srt",
+        hostile_finding,
+        hostile_profile,
+        "should-never-persist",
+        "Private caller cue text",
+    ):
+        assert leaked not in raw_record
+
+    record = json.loads(raw_record)
+    assert "path" not in record["source"]
+    assert record["source"] == {"duration": 2.0, "resolution": "640x360", "aspect_ratio": "16:9"}
+    assert record["failed_gates"][0]["gate"] == "caption_qa"
+    assert record["failed_gates"][0]["reasons"] == ["safe_area", "unlisted"]
+    assert record["failed_gates"][0]["findings"] == {"safe_area": 2, "unlisted": 1}
+    assert record["failed_gates"][0]["cue_count"] == 3
+    captions = record["variants"][0]["captions"]
+    assert "srt_path" not in captions
+    assert captions["qa"] == {
+        "status": "failed",
+        "passed": False,
+        "cue_count": 3,
+        "max_cps": 15.0,
+        "overlap_count": 0,
+        "safe_area_violations": 2,
+        "findings": {"safe_area": 2, "unlisted": 1},
+    }
+
+
 def test_only_kinocut_s_own_failure_record_is_cleared(tmp_path):
     from kinocut.output_ledger import record_output
 
