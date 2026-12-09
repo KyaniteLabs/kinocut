@@ -23,6 +23,7 @@ from .defaults import (
 )
 from .limits import QUALITY_GUARDRAILS_TIMEOUT
 from .quality_lavfi import frame_tags_command, movie_source
+from .quality_lead import BlackLeadWindow
 from .quality_signal_reader import read_signalstats, read_ffmpeg_signalstats
 from .quality_source import QualitySourceMixin
 from .quality_framing import (
@@ -92,6 +93,7 @@ class VisualQualityGuardrails(QualityChecksMixin, QualitySourceMixin):
 
     def __init__(self, max_analyze_seconds: float | None = None, profile: str | None = None) -> None:
         self.max_analyze_seconds = max_analyze_seconds
+        self._black_lead_window = BlackLeadWindow()
         if profile is not None and profile != DEFAULT_QUALITY_PROFILE:
             self.profile = resolve_quality_profile(profile)
             self.BRIGHTNESS_TARGET_MIN = self.profile.brightness.target_min
@@ -102,7 +104,31 @@ class VisualQualityGuardrails(QualityChecksMixin, QualitySourceMixin):
             self.SATURATION_MAX = self.profile.saturation.target_max
 
     def _movie_source(self, video: str, tail: str) -> str:
-        return movie_source(video, tail, self.max_analyze_seconds)
+        return movie_source(video, tail, self.max_analyze_seconds, start=self._analysis_start(video))
+
+    def _detect_black_lead(self, video: str) -> tuple[float | None, str]:
+        """Detect the clip's hard black opening, scanning once per source."""
+        window = getattr(self, "_black_lead_window", None)
+        if window is None:
+            window = BlackLeadWindow()
+            self._black_lead_window = window
+        return window.detect(video, max_analyze_seconds=self.max_analyze_seconds)
+
+    def _analysis_start(self, video: str) -> float:
+        """Seconds to skip before the first picture frame; 0.0 when there is none.
+
+        A hard black leader is not picture the author chose, so every
+        measurement window starts at the first picture frame instead of t=0.
+        """
+        lead, _note = self._detect_black_lead(video)
+        return lead or 0.0
+
+    def _analysis_start_filter(self, video: str) -> str:
+        """The filter prefix that skips the clip's hard black leader."""
+        offset = self._analysis_start(video)
+        if offset <= 0:
+            return ""
+        return f"trim=start={offset:.6f},setpts=PTS-STARTPTS,"
 
     def _frame_tags_command(self, video: str, tail: str, tags: str) -> list[str]:
         return frame_tags_command(self._movie_source(video, self._quality_input_filter(video, tail)), tags)
@@ -210,7 +236,8 @@ class VisualQualityGuardrails(QualityChecksMixin, QualitySourceMixin):
         ]
         try:
             filter_index = cmd.index("-vf") + 1
-            cmd[filter_index] = self._quality_input_filter(video, cmd[filter_index])
+            chain = self._analysis_start_filter(video) + cmd[filter_index]
+            cmd[filter_index] = self._quality_input_filter(video, chain)
             reduction = read_ffmpeg_signalstats(cmd)
             return {tag.rsplit(".", 1)[-1].lower(): value for tag, value in reduction.means().items()}
         except subprocess.TimeoutExpired:
@@ -632,6 +659,7 @@ class VisualQualityGuardrails(QualityChecksMixin, QualitySourceMixin):
         """
         baseline = VisualQualityGuardrails(max_analyze_seconds=self.max_analyze_seconds)
         baseline._signalstats_cache = getattr(self, "_signalstats_cache", {})
+        baseline._black_lead_window = getattr(self, "_black_lead_window", BlackLeadWindow())
         visual = {
             c.check_name: c
             for c in (

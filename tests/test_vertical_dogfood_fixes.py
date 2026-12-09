@@ -224,6 +224,114 @@ def test_all_black_clip_fails_closed_with_black_source_diagnostic(tmp_path: Path
     assert "Framing geometry unavailable (analysis failed)" in checkpoint["error"]["message"]
 
 
+def _black_lead_clip(path: Path, *, lead_frames: int, size: str, picture_seconds: float = 4.0) -> str:
+    """A clip whose first ``lead_frames`` frames are hard black, then picture."""
+    fps = 12
+    lead_seconds = lead_frames / fps
+    _ffmpeg(
+        "-f",
+        "lavfi",
+        "-i",
+        f"color=c=black:s={size}:r={fps}:d={lead_seconds}",
+        "-f",
+        "lavfi",
+        "-i",
+        f"testsrc2=s={size}:r={fps}:d={picture_seconds}",
+        "-f",
+        "lavfi",
+        "-i",
+        f"sine=frequency=440:duration={lead_seconds + picture_seconds}",
+        "-filter_complex",
+        "[0:v][1:v]concat=n=2:v=1:a=0[v]",
+        "-map",
+        "[v]",
+        "-map",
+        "2:a",
+        "-af",
+        "loudnorm=I=-16:TP=-1.5:LRA=11",
+        "-c:v",
+        "libx264",
+        "-preset",
+        "ultrafast",
+        "-pix_fmt",
+        "yuv420p",
+        "-c:a",
+        "aac",
+        "-shortest",
+        str(path),
+    )
+    return str(path)
+
+
+def _trimmed_control(path: Path, *, size: str, picture_seconds: float = 4.0) -> str:
+    """The same picture and audio as the black-leader clip, without the leader."""
+    fps = 12
+    _ffmpeg(
+        "-f",
+        "lavfi",
+        "-i",
+        f"testsrc2=s={size}:r={fps}:d={picture_seconds}",
+        "-f",
+        "lavfi",
+        "-i",
+        f"sine=frequency=440:duration={picture_seconds}",
+        "-af",
+        "loudnorm=I=-16:TP=-1.5:LRA=11",
+        "-c:v",
+        "libx264",
+        "-preset",
+        "ultrafast",
+        "-pix_fmt",
+        "yuv420p",
+        "-c:a",
+        "aac",
+        "-shortest",
+        str(path),
+    )
+    return str(path)
+
+
+@needs_ffmpeg
+@pytest.mark.parametrize("lead_frames", [12, 24, 72])
+@pytest.mark.parametrize("size", ["1920x1080", "1080x1920"])
+def test_black_leader_checkpoint_verdict_matches_trimmed_control(tmp_path: Path, lead_frames: int, size: str) -> None:
+    """A hard black leader must not change the release-checkpoint verdict.
+
+    Product's acceptance: a source with N pure-black leading frames gets the
+    same verdict as the same source with the leader trimmed. The leader is not
+    picture the author chose, so every measurement window must start at the
+    first picture frame.
+    """
+    lead = _black_lead_clip(tmp_path / f"lead-{lead_frames}-{size}.mp4", lead_frames=lead_frames, size=size)
+    control = _trimmed_control(tmp_path / f"control-{lead_frames}-{size}.mp4", size=size)
+
+    lead_report = quality_check(lead, fail_on_warning=False)
+    control_report = quality_check(control, fail_on_warning=False)
+
+    lead_failures = {c["name"] for c in lead_report["checks"] if not c["passed"]}
+    control_failures = {c["name"] for c in control_report["checks"] if not c["passed"]}
+    assert lead_failures == control_failures, (lead_failures, control_failures)
+    assert lead_report["all_passed"] == control_report["all_passed"] is True
+    assert lead_report["overall_score"] == pytest.approx(control_report["overall_score"], abs=0.5)
+
+    # Every picture check measures the same window in both clips, so the
+    # leader must not move a single one of them.
+    window_checks = ("brightness", "contrast", "saturation", "color_balance", "temporal_motion")
+    lead_checks = {c["name"]: c for c in lead_report["checks"]}
+    control_checks = {c["name"]: c for c in control_report["checks"]}
+    for name in window_checks:
+        assert lead_checks[name]["score"] == pytest.approx(control_checks[name]["score"], abs=0.5), name
+
+    # The leader is skipped, and the picture after it is what gets judged.
+    framing = lead_checks["framing"]
+    assert framing["passed"] is True
+    assert framing["details"]["window_start_seconds"] == pytest.approx(lead_frames / 12, abs=0.15)
+
+    lead_checkpoint = video_release_checkpoint(lead, output_dir=str(tmp_path / f"lead-review-{lead_frames}"))
+    control_checkpoint = video_release_checkpoint(control, output_dir=str(tmp_path / f"ctrl-review-{lead_frames}"))
+    assert lead_checkpoint["success"] is control_checkpoint["success"] is True
+
+
 @needs_ffmpeg
 @pytest.mark.parametrize("fit_mode", ["crop", "blur", "reframe"])
 def test_resize_16x9_to_9x16_fill_modes_have_no_black_bars(tmp_path: Path, fit_mode: str) -> None:
