@@ -21,6 +21,15 @@ This project follows a simple release-note style:
   name. JWT triples are redacted. `docs/TOOLS.md` carries the full rule table and the list of what is
   not detected. (card t_d677705e)
 
+### Fixed
+
+- **`repurpose` fails closed on failed caption QA.** A rendered package whose burned captions failed QA (for example
+  safe-area violations) used to report `success=true` with `release_checkpoint.quality.gate_passed=true`. The caption
+  verdict is now a gate: a failed, unavailable or missing verdict refuses the whole package with `caption_qa_failed`
+  before export, removes every file it rendered, and leaves `repurpose_manifest.json` as a failure record that names
+  the failed gates and their reasons. `--min-score 0` and `--skip-release-checkpoint` do not lift it. A refusal no
+  longer blocks its own retry: the next run replaces the failure record. (card t_fe756044)
+
 ## 2.2.0 - 2026-11-25
 
 Kinocut now ships a local Chrome Manifest V3 Companion extension backed by a fail-closed stdio Native Messaging host.

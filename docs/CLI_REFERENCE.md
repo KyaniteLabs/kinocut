@@ -143,7 +143,7 @@ obtain the human decision before invoking acceptance. Rendering rechecks source 
 | `templates` | List available video templates |
 | `template` | Apply a video template (tiktok, youtube-shorts, etc.) |
 | `repurpose-plan` | Create a dry-run platform package manifest |
-| `repurpose` | Render local platform-ready variants and review artifacts. Default `--min-score` is 80. Pass `--min-score 0` or `--skip-release-checkpoint` to skip the hard gate. Since 1.16.0, MCP `video_repurpose` is a durable job and applies `min_score` before job success; the worker enforces its frozen checkpoint policy. 1.15.3 did not. |
+| `repurpose` | Render local platform-ready variants and review artifacts. Default `--min-score` is 80. Pass `--min-score 0` or `--skip-release-checkpoint` to skip the hard gate. Burned captions must also pass caption QA (safe area, reading speed, timing): a failed verdict exits 1 with `caption_qa_failed`, removes every rendered file, and leaves `repurpose_manifest.json` as a failure record naming the failed gates; neither flag lifts that gate. Since 1.16.0, MCP `video_repurpose` is a durable job and applies `min_score` before job success; the worker enforces its frozen checkpoint policy. 1.15.3 did not. |
 | `shorts-plan-show` | Show proposals from a saved shorts plan (source-free) |
 | `shorts-review` | Append a human review decision to a saved shorts plan |
 | `shorts-render` | Render approved platform drafts from a saved shorts plan |

@@ -54,7 +54,11 @@ kino video-quality-check repurpose-out/youtube_shorts.mp4
 3. Run `repurpose-plan` / `video_repurpose_plan` before rendering. Review the
    `repurpose_plan.json` for platform outputs, aspect ratios, target LUFS, max
    duration, and planned review artifacts.
-4. Render with `repurpose` / `video_repurpose` only after the plan is plausible.
+4. Render with `repurpose` / `video_repurpose` only after the plan is plausible. If CLI `repurpose`
+   exits 1 with `caption_qa_failed`, the burned captions failed caption QA (safe area, reading
+   speed, timing): the rendered files were removed and `repurpose_manifest.json` is the failure
+   record naming the failed gates. Fix the captions and rerun; `--min-score 0` and
+   `--skip-release-checkpoint` do not lift that gate.
 5. Inspect the rendered manifest, thumbnails, storyboards, and release checkpoint output.
 6. Stop at human review. Do not publish, schedule, upload, or claim final approval.
 
