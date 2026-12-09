@@ -1,12 +1,12 @@
 {
  "captured": {
-  "git_commit": "1f87d401bb2ed10bc88c99ab7df48fa559d14f38",
+  "git_commit": "5b0b19bc03ede18c9619560380a1a912e22179fe",
   "kind": "repo-modes",
-  "kinocut_metadata_version": "2.0.1",
-  "kinocut_source_version": "2.0.1",
+  "kinocut_metadata_version": "2.2.0",
+  "kinocut_source_version": "2.2.0",
   "mcp_sdk_version": "1.30.0",
-  "platform": "Linux-6.18.50-valve2-1-neptune-618-gc7289a96b14d-x86_64-with-glibc2.41",
-  "python_version": "3.13.5"
+  "platform": "Linux-7.0.0-43-generic-x86_64-with-glibc2.39",
+  "python_version": "3.14.10"
  },
  "modes": {
   "all": {
@@ -22,7 +22,7 @@
    "mode": "all",
    "server_info": {
     "name": "kinocut",
-    "version": "2.0.1"
+    "version": "2.2.0"
    },
    "tool_count": 208,
    "tool_names_sha256": "a2d01278d8b8745d855b83ab78426a958dd169d87511e2d7b3ef5b0367dce7b3",
@@ -1996,8 +1996,8 @@
      ]
     },
     {
-     "input_schema_bytes": 865,
-     "input_schema_sha256": "e6c02e5b230df97c48076099287c4abfe608395505f723920a88ebea920c80c1",
+     "input_schema_bytes": 916,
+     "input_schema_sha256": "d45856ba30e6dd432b2227136a52be62dfc83b6f22c4b7bf7b52ab0884f4ded5",
      "module": "server_tools_basic",
      "name": "video_convert",
      "profiles": [
@@ -4172,7 +4172,7 @@
      ]
     }
    ],
-   "total_input_schema_bytes": 121009
+   "total_input_schema_bytes": 121060
   },
   "default": {
    "launch": {
@@ -4187,7 +4187,7 @@
    "mode": "default",
    "server_info": {
     "name": "kinocut",
-    "version": "2.0.1"
+    "version": "2.2.0"
    },
    "tool_count": 18,
    "tool_names_sha256": "cc1aa4345b6c2745cf40873d1c21f74f71ef7c7e0b0a77b3d8870b1cc3864b3e",
@@ -4525,7 +4525,7 @@
    "mode": "profile:editor",
    "server_info": {
     "name": "kinocut",
-    "version": "2.0.1"
+    "version": "2.2.0"
    },
    "tool_count": 115,
    "tool_names_sha256": "cd57c2dc55336cd23e6170c0e5a61ec9e8504a5140612ff0ee5c6d43c0a861b2",
@@ -5606,8 +5606,8 @@
      ]
     },
     {
-     "input_schema_bytes": 865,
-     "input_schema_sha256": "e6c02e5b230df97c48076099287c4abfe608395505f723920a88ebea920c80c1",
+     "input_schema_bytes": 916,
+     "input_schema_sha256": "d45856ba30e6dd432b2227136a52be62dfc83b6f22c4b7bf7b52ab0884f4ded5",
      "module": "server_tools_basic",
      "name": "video_convert",
      "profiles": [
@@ -6880,7 +6880,7 @@
      ]
     }
    ],
-   "total_input_schema_bytes": 82500
+   "total_input_schema_bytes": 82551
   }
  },
  "note": "Deterministic baseline of the repository MCP surface. Regenerate after an intentional schema change with: python scripts/mcp_surface_baseline.py --regenerate-baseline — then review the diff; the regression tests fail until the baseline is consciously updated.",
