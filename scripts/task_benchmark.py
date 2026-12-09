@@ -299,9 +299,7 @@ def make_source(workdir: Path) -> Path:
     return src
 
 
-def task_passed(
-    task: Task, output: Path, source: Probe, source_file: Path, row: TaskResult | None = None
-) -> bool:
+def task_passed(task: Task, output: Path, source: Probe, source_file: Path, row: TaskResult | None = None) -> bool:
     """Judge one output; a check that raises records why instead of silently failing."""
     try:
         probe = ffprobe(output)
