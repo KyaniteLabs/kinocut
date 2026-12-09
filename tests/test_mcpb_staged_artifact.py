@@ -8,7 +8,9 @@ import ctypes
 import importlib.util
 import json
 import os
+import shutil
 import stat
+import subprocess
 import sys
 import time
 import types
@@ -17,6 +19,7 @@ from contextlib import AsyncExitStack, asynccontextmanager
 from pathlib import Path
 
 import pytest
+import yaml
 
 
 ROOT = Path(__file__).parents[1]
@@ -820,7 +823,7 @@ def test_staged_mcpb_workflow_has_exact_evidence_boundaries() -> None:
 
     assert "pull_request:" in workflow and "push:" in workflow and "workflow_dispatch:" in workflow
     assert "permissions:\n  contents: read" in workflow
-    assert sum(line.startswith("    timeout-minutes:") for line in workflow.splitlines()) == 5
+    assert sum(line.startswith("    timeout-minutes:") for line in workflow.splitlines()) == 6
     assert workflow.count("        timeout-minutes: 20") == 2
     assert "ubuntu-24.04" in workflow and "macos-latest" in workflow and "windows-latest" in workflow
     assert "npm ci --ignore-scripts" in workflow
@@ -842,3 +845,37 @@ def test_staged_mcpb_workflow_has_exact_evidence_boundaries() -> None:
     assert "cleanup-probe" in workflow
     assert "--cleanup-probe-receipt" in workflow
     assert "mcpb-cleanup-${{ matrix.os }}.json" in workflow
+
+
+def test_required_checks_report_the_required_names_only_for_real_outcomes() -> None:
+    workflow = yaml.safe_load((ROOT / ".github" / "workflows" / "mcpb.yml").read_text(encoding="utf-8"))
+    gate = workflow["jobs"]["required-checks"]
+    legs = {leg["check"]: leg["work"] for leg in gate["strategy"]["matrix"]["include"]}
+    assert legs == {
+        "Build and validate staged artifact": "build-validate",
+        "Core runtime (linux)": "clean-runtime",
+        "Core runtime (macos)": "clean-runtime",
+        "Core runtime (windows)": "clean-runtime",
+        "Aggregate exact evidence": "aggregate",
+    }
+    # No other job answers to a required name, so one check run cannot shadow another.
+    other_names = {job["name"] for key, job in workflow["jobs"].items() if key != "required-checks"}
+    assert not other_names & set(legs)
+
+    bash = shutil.which("bash")
+    assert bash is not None
+    script = gate["steps"][0]["run"].replace("${{ matrix.work }}", "clean-runtime")
+
+    def outcome(rebuild: str, work_result: str) -> int:
+        env = {**os.environ, "REBUILD": rebuild, "WORK_RESULT": work_result}
+        return subprocess.run(  # runs the repository's own gate script
+            [bash, "-c", script], env=env, check=False, capture_output=True, text=True, timeout=20
+        ).returncode
+
+    assert outcome("true", "success") == 0
+    assert outcome("false", "success") == 0
+    assert outcome("false", "skipped") == 0  # prose-only change: nothing was asked of the work job
+    assert outcome("true", "skipped") == 1  # work was asked for and did not run
+    assert outcome("true", "failure") == 1
+    assert outcome("false", "failure") == 1
+    assert outcome("true", "cancelled") == 1

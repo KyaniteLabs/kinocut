@@ -29,7 +29,7 @@ from .errors import MCPVideoError
 from .tool_routing import cli_route_for_operation, retry_context
 from .output_policy import read_only
 from .server_app import _safe_tool, _validation_error, mcp
-from .server_tool_contracts import call_shape, parameter_names_hint, validate_tool_arguments
+from .server_tool_contracts import call_shape, forgive_argument_aliases, parameter_names_hint, validate_tool_arguments
 from .tool_families import (
     DESCRIBE_TOOL_NAME,
     DISCOVERY_TOOL_NAME,
@@ -62,6 +62,28 @@ _PARAMS_ANNOTATION = Annotated[
     Field(description="The operation's arguments."),
 ]
 
+_EDIT_ARGUMENT_ALIASES = {
+    "video_speed": {"factor": ("speed",)},
+    "video_rotate": {"angle": ("angle_degrees",)},
+}
+
+
+def _edit_arguments(operation: str, tool: Any, params: dict[str, Any]) -> dict[str, Any]:
+    aliases = _EDIT_ARGUMENT_ALIASES.get(operation)
+    if aliases is None:
+        return dict(params)
+    arguments = forgive_argument_aliases(tool, params, aliases)
+    if operation == "video_rotate" and "angle_degrees" in params and "angle_degrees" not in arguments:
+        direction = arguments.get("direction")
+        if direction == "clockwise":
+            del arguments["direction"]
+        elif direction == "counterclockwise":
+            angle = arguments["angle"]
+            if type(angle) is int and angle in (0, 90, 180, 270):
+                arguments["angle"] = (-angle) % 360
+                del arguments["direction"]
+    return arguments
+
 
 async def _dispatch_family_operation(
     operation: str,
@@ -73,7 +95,7 @@ async def _dispatch_family_operation(
     """Run one registry operation through its exact registered tool object."""
 
     tool = load_operation_tool(operation)
-    arguments = dict(params or {})
+    arguments = _edit_arguments(operation, tool, params or {})
     accepts_overwrite = "overwrite" in (tool.parameters or {}).get("properties", {})
     if accepts_overwrite and "overwrite" not in arguments:
         # The inner SDK argument model materializes its own ``overwrite=False``
