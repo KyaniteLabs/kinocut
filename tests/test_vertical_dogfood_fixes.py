@@ -16,7 +16,7 @@ from kinocut.direct import executor
 from kinocut.engine_probe import probe
 from kinocut.engine_repurpose import repurpose
 from kinocut.engine_resize import resize
-from kinocut.errors import MCPVideoError, retry_context, retry_message
+from kinocut.errors import MCPVideoError, ProcessingError, retry_context, retry_message
 from kinocut.quality_guardrails import assert_quality, quality_check
 from kinocut.server_tools_ai import video_release_checkpoint
 from kinocut.server_tools_direct import video_direct, video_direct_apply
@@ -305,3 +305,176 @@ def test_cli_info_accepts_dash_i_and_positional(tmp_path: Path) -> None:
         parser.parse_args(["info"])
     with pytest.raises(SystemExit):
         parser.parse_args(["info", src, "-i", src])
+
+
+def _stub_passing_non_framing_checks(monkeypatch, guardrails_cls) -> None:
+    from kinocut.quality_guardrail_types import QualityReport
+
+    monkeypatch.setattr(
+        guardrails_cls,
+        "check_brightness",
+        lambda self, _v: QualityReport("brightness", True, 100.0, "ok"),
+    )
+    monkeypatch.setattr(
+        guardrails_cls,
+        "check_contrast",
+        lambda self, _v: QualityReport("contrast", True, 100.0, "ok"),
+    )
+    monkeypatch.setattr(
+        guardrails_cls,
+        "check_saturation",
+        lambda self, _v: QualityReport("saturation", True, 100.0, "ok"),
+    )
+    monkeypatch.setattr(
+        guardrails_cls,
+        "check_audio_levels",
+        lambda self, _v: QualityReport("audio_levels", True, 100.0, "ok", {"has_audio": True}),
+    )
+    monkeypatch.setattr(
+        guardrails_cls,
+        "check_color_balance",
+        lambda self, _v: QualityReport("color_balance", True, 100.0, "ok"),
+    )
+    monkeypatch.setattr(
+        guardrails_cls,
+        "check_motion",
+        lambda self, _v: QualityReport("temporal_motion", True, 100.0, "ok"),
+    )
+
+
+@pytest.mark.parametrize(
+    ("returncode", "stderr"),
+    [
+        (1, "Unknown filter cropdetect"),
+        (1, "crop=1080:1920:0:0\nConversion failed!"),
+        (0, ""),
+        (0, "frame=24 fps=24.0 q=0.0 size=N/A"),
+        (0, "crop=0:0:0:0"),
+        (0, "crop=-318:-238:320:240"),
+        (0, "crop=5000:5000:0:0"),
+    ],
+)
+def test_framing_fails_closed_on_cropdetect_exit_or_invalid_output(
+    tmp_path: Path, monkeypatch, returncode: int, stderr: str
+) -> None:
+    from types import SimpleNamespace
+
+    from kinocut import quality_framing
+    from kinocut.quality_guardrails import VisualQualityGuardrails
+
+    clip = tmp_path / "sample.mp4"
+    clip.write_bytes(b"fixture")
+    monkeypatch.setattr(quality_framing, "probe", lambda _v: SimpleNamespace(width=1080, height=1920))
+    monkeypatch.setattr(
+        quality_framing.subprocess,
+        "run",
+        lambda *a, **kw: subprocess.CompletedProcess(["ffmpeg"], returncode, "", stderr),
+    )
+
+    if stderr != "crop=5000:5000:0:0":
+        with pytest.raises((ProcessingError, RuntimeError)):
+            quality_framing._run_cropdetect(str(clip))
+
+    measured = quality_framing.measure_framing(str(clip))
+    assert "_error" in measured
+    assert "active_area_fraction" not in measured
+    assert "is_padded_vertical" not in measured
+
+    guardrails = VisualQualityGuardrails()
+    framing = guardrails.check_framing(str(clip))
+    assert framing.passed is False
+    assert framing.score == 0.0
+    assert "unavailable" in framing.message.lower()
+    assert framing.details.get("diagnostic")
+
+    _stub_passing_non_framing_checks(monkeypatch, VisualQualityGuardrails)
+    with pytest.raises(MCPVideoError) as exc:
+        assert_quality(str(clip), min_score=0.0, require_audio=False)
+    assert exc.value.code == "quality_gate_failed"
+    assert "unavailable" in str(exc.value).lower()
+
+
+def test_framing_fails_closed_on_timeout_and_empty_boxes(tmp_path: Path, monkeypatch) -> None:
+    from types import SimpleNamespace
+
+    from kinocut import quality_framing
+    from kinocut.quality_guardrails import VisualQualityGuardrails
+
+    clip = tmp_path / "sample.mp4"
+    clip.write_bytes(b"fixture")
+    monkeypatch.setattr(quality_framing, "probe", lambda _v: SimpleNamespace(width=1080, height=1920))
+    _stub_passing_non_framing_checks(monkeypatch, VisualQualityGuardrails)
+
+    def _timeout(*_a, **_kw):
+        raise subprocess.TimeoutExpired(["ffmpeg"], 30)
+
+    monkeypatch.setattr(quality_framing.subprocess, "run", _timeout)
+    measured = quality_framing.measure_framing(str(clip))
+    assert measured["_error"]["stage"] == "ffmpeg_cropdetect"
+    assert "timed out" in measured["_error"]["message"]
+    assert VisualQualityGuardrails().check_framing(str(clip)).passed is False
+    with pytest.raises(MCPVideoError, match="unavailable"):
+        assert_quality(str(clip), min_score=0.0, require_audio=False)
+
+    monkeypatch.setattr(quality_framing, "_run_cropdetect", lambda *_a, **_kw: [])
+    measured_empty = quality_framing.measure_framing(str(clip))
+    assert "_error" in measured_empty
+    assert VisualQualityGuardrails().check_framing(str(clip)).passed is False
+    with pytest.raises(MCPVideoError, match="unavailable"):
+        assert_quality(str(clip), min_score=0.0, require_audio=False)
+
+
+def test_framing_fails_closed_on_probe_errors_and_measure_exceptions(tmp_path: Path, monkeypatch) -> None:
+    from types import SimpleNamespace
+
+    from kinocut import quality_framing, quality_guardrail_checks
+    from kinocut.quality_guardrails import VisualQualityGuardrails
+
+    clip = tmp_path / "sample.mp4"
+    clip.write_bytes(b"fixture")
+    _stub_passing_non_framing_checks(monkeypatch, VisualQualityGuardrails)
+
+    monkeypatch.setattr(quality_framing, "probe", lambda _v: (_ for _ in ()).throw(RuntimeError("probe boom")))
+    measured_err = quality_framing.measure_framing(str(clip))
+    assert measured_err["_error"]["stage"] == "ffprobe_geometry"
+    assert VisualQualityGuardrails().check_framing(str(clip)).passed is False
+    with pytest.raises(MCPVideoError, match="unavailable"):
+        assert_quality(str(clip), min_score=0.0, require_audio=False)
+
+    monkeypatch.setattr(quality_framing, "probe", lambda _v: SimpleNamespace(width=0, height=0))
+    measured_zero = quality_framing.measure_framing(str(clip))
+    assert measured_zero["_error"]["stage"] == "ffprobe_geometry"
+    assert VisualQualityGuardrails().check_framing(str(clip)).passed is False
+    with pytest.raises(MCPVideoError, match="unavailable"):
+        assert_quality(str(clip), min_score=0.0, require_audio=False)
+
+    monkeypatch.setattr(
+        quality_guardrail_checks,
+        "measure_framing",
+        lambda *_a, **_kw: (_ for _ in ()).throw(RuntimeError("unexpected")),
+    )
+    with pytest.raises(MCPVideoError, match="Quality gate failed"):
+        assert_quality(str(clip), min_score=0.0, require_audio=False)
+
+    monkeypatch.setattr(VisualQualityGuardrails, "_measure_framing", lambda self, _v: {})
+    assert VisualQualityGuardrails().check_framing(str(clip)).passed is False
+    with pytest.raises(MCPVideoError, match="Quality gate failed"):
+        assert_quality(str(clip), min_score=0.0, require_audio=False)
+
+    monkeypatch.setattr(
+        VisualQualityGuardrails,
+        "_measure_framing",
+        lambda self, _v: {
+            "frame_width": 1080,
+            "frame_height": 1920,
+            "active_width": 0,
+            "active_height": 0,
+            "active_area_fraction": 0.0,
+            "letterbox_fraction": 0.0,
+            "pillarbox_fraction": 0.0,
+            "all_black": True,
+        },
+    )
+    assert VisualQualityGuardrails().check_framing(str(clip)).passed is False
+    with pytest.raises(MCPVideoError, match="Quality gate failed"):
+        assert_quality(str(clip), min_score=0.0, require_audio=False)

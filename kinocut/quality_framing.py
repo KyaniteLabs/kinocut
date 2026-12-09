@@ -9,13 +9,15 @@ from typing import Any
 
 from .engine_probe import probe
 from .engine_runtime_utils import _ffmpeg
+from .errors import ProcessingError
 from .limits import QUALITY_GUARDRAILS_TIMEOUT
 from .offline import offline_media_command
+from .quality_guardrail_types import _diagnostic
 from .quality_profiles import VISUAL_PROFILE_CHECKS
 
 logger = logging.getLogger(__name__)
 
-_CROPDETECT_RE = re.compile(r"crop=(\d+):(\d+):(\d+):(\d+)")
+_CROPDETECT_RE = re.compile(r"crop=(-?\d+):(-?\d+):(-?\d+):(-?\d+)")
 _BAND_FRACTION_THRESHOLD = 0.12
 _MIN_SYM_BAND_PX = 16
 _VERTICAL_ACTIVE_AREA_MIN = 0.60
@@ -24,9 +26,12 @@ NO_AUDIO_STREAM_REASON = "no_audio_stream"
 
 
 def _parse_cropdetect_boxes(stderr: str) -> list[tuple[int, int, int, int]]:
-    return [
-        (int(m.group(1)), int(m.group(2)), int(m.group(3)), int(m.group(4))) for m in _CROPDETECT_RE.finditer(stderr)
-    ]
+    boxes: list[tuple[int, int, int, int]] = []
+    for m in _CROPDETECT_RE.finditer(stderr):
+        w, h, x, y = int(m.group(1)), int(m.group(2)), int(m.group(3)), int(m.group(4))
+        if w > 0 and h > 0 and x >= 0 and y >= 0:
+            boxes.append((w, h, x, y))
+    return boxes
 
 
 def _run_cropdetect(video: str, *, max_analyze_seconds: float | None = None) -> list[tuple[int, int, int, int]]:
@@ -58,39 +63,63 @@ def _run_cropdetect(video: str, *, max_analyze_seconds: float | None = None) -> 
         timeout=QUALITY_GUARDRAILS_TIMEOUT,
         check=False,
     )
-    return _parse_cropdetect_boxes(proc.stderr or "")
-
-
-def measure_framing(video: str, *, max_analyze_seconds: float | None = None) -> dict[str, Any]:
-    """Measure active picture geometry and letterbox/pillarbox black bands."""
-    info = probe(video)
-    fw = getattr(info, "display_width", None) or info.width
-    fh = getattr(info, "display_height", None) or info.height
-    if not fw or not fh:
-        return {"_error": "Video has zero dimensions"}
-
-    boxes = _run_cropdetect(video, max_analyze_seconds=max_analyze_seconds)
+    if proc.returncode != 0:
+        raise ProcessingError("ffmpeg cropdetect", proc.returncode, proc.stderr or "")
+    boxes = _parse_cropdetect_boxes(proc.stderr or "")
     if not boxes:
-        return {
-            "frame_width": fw,
-            "frame_height": fh,
-            "active_width": fw,
-            "active_height": fh,
-            "offset_x": 0,
-            "offset_y": 0,
-            "active_area_fraction": 1.0,
-            "letterbox_fraction": 0.0,
-            "pillarbox_fraction": 0.0,
-            "is_vertical": fh > fw,
-            "is_letterboxed": False,
-            "is_pillarboxed": False,
-            "is_non_native_vertical": False,
-            "is_padded_vertical": False,
-            "all_black": False,
-        }
+        raise RuntimeError("ffmpeg cropdetect returned no valid crop boxes")
+    return boxes
 
-    # Use the largest active box across sampled frames so fade-ins don't cause false positives.
-    active_w, active_h, offset_x, offset_y = max(boxes, key=lambda b: (b[0] * b[1], -b[2], -b[3]))
+
+def _framing_error(stage: str, message: str, **extra: Any) -> dict[str, Any]:
+    return {"_error": _diagnostic(stage, message, **extra)}
+
+
+def _valid_crop_boxes(
+    boxes: list[tuple[int, int, int, int]],
+    *,
+    bound_w: int,
+    bound_h: int,
+) -> list[tuple[int, int, int, int]]:
+    return [
+        (w, h, x, y)
+        for w, h, x, y in boxes
+        if w > 0
+        and h > 0
+        and x >= 0
+        and y >= 0
+        and w <= bound_w
+        and h <= bound_h
+        and x + w <= bound_w
+        and y + h <= bound_h
+    ]
+
+
+def _positive_int(value: Any) -> int | None:
+    if isinstance(value, (int, float)) and not isinstance(value, bool) and value > 0:
+        return int(value)
+    return None
+
+
+def _probe_frame_bounds(video: str) -> tuple[int, int, int, int] | dict[str, Any]:
+    try:
+        info = probe(video)
+    except Exception as exc:
+        logger.warning("Framing probe failed: %s", type(exc).__name__)
+        return _framing_error("ffprobe_geometry", "video probe failed", error_type=type(exc).__name__)
+
+    fw = _positive_int(getattr(info, "display_width", None) or getattr(info, "width", 0))
+    fh = _positive_int(getattr(info, "display_height", None) or getattr(info, "height", 0))
+    if fw is None or fh is None:
+        return _framing_error("ffprobe_geometry", "video has non-positive dimensions")
+
+    coded_w = _positive_int(getattr(info, "width", None))
+    coded_h = _positive_int(getattr(info, "height", None))
+    return fw, fh, max(fw, coded_w) if coded_w is not None else fw, max(fh, coded_h) if coded_h is not None else fh
+
+
+def _framing_metrics(fw: int, fh: int, box: tuple[int, int, int, int]) -> dict[str, Any]:
+    active_w, active_h, offset_x, offset_y = box
     active_w = max(0, min(fw, active_w))
     active_h = max(0, min(fh, active_h))
     all_black = active_w <= 16 or active_h <= 16
@@ -138,6 +167,31 @@ def measure_framing(video: str, *, max_analyze_seconds: float | None = None) -> 
         "is_padded_vertical": is_padded_vertical,
         "all_black": all_black,
     }
+
+
+def measure_framing(video: str, *, max_analyze_seconds: float | None = None) -> dict[str, Any]:
+    """Measure active picture geometry and letterbox/pillarbox black bands."""
+    bounds = _probe_frame_bounds(video)
+    if isinstance(bounds, dict):
+        return bounds
+    fw, fh, bound_w, bound_h = bounds
+
+    try:
+        boxes = _run_cropdetect(video, max_analyze_seconds=max_analyze_seconds)
+    except subprocess.TimeoutExpired:
+        logger.warning("ffmpeg cropdetect timed out")
+        return _framing_error("ffmpeg_cropdetect", "ffmpeg cropdetect timed out")
+    except Exception as exc:
+        logger.warning("ffmpeg cropdetect failed: %s", type(exc).__name__)
+        return _framing_error("ffmpeg_cropdetect", "ffmpeg cropdetect failed", error_type=type(exc).__name__)
+
+    valid_boxes = _valid_crop_boxes(boxes, bound_w=bound_w, bound_h=bound_h)
+    if not valid_boxes:
+        return _framing_error("ffmpeg_cropdetect", "ffmpeg cropdetect returned no valid crop boxes")
+
+    # Use the largest active box across sampled frames so fade-ins don't cause false positives.
+    best_box = max(valid_boxes, key=lambda b: (b[0] * b[1], -b[2], -b[3]))
+    return _framing_metrics(fw, fh, best_box)
 
 
 def report_missing_audio_stream(report: dict[str, Any]) -> bool:

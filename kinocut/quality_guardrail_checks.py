@@ -188,22 +188,44 @@ class QualityChecksMixin:
     def check_framing(self, video: str) -> QualityReport:
         """Check for letterbox/pillarbox padding and non-native vertical geometry."""
         stats = self._measure_framing(video)
-        if not stats or stats.get("_error"):
+        if not isinstance(stats, dict) or not stats or stats.get("_error"):
+            diagnostic = (
+                stats.get("_error")
+                if isinstance(stats, dict) and stats.get("_error")
+                else _diagnostic("ffmpeg_cropdetect", "framing geometry unavailable")
+            )
             return QualityReport(
                 check_name="framing",
-                passed=True,
-                score=100.0,
-                message="Framing geometry unavailable (skipped)",
-                details={"diagnostic": stats.get("_error")} if isinstance(stats, dict) else {},
+                passed=False,
+                score=0.0,
+                message="Framing geometry unavailable (analysis failed)",
+                details={"diagnostic": diagnostic},
             )
 
-        fw, fh = int(stats["frame_width"]), int(stats["frame_height"])
-        aw, ah = int(stats["active_width"]), int(stats["active_height"])
-        active_pct = float(stats["active_area_fraction"]) * 100.0
-        lb_pct = float(stats["letterbox_fraction"]) * 100.0
-        pb_pct = float(stats["pillarbox_fraction"]) * 100.0
+        try:
+            fw, fh = int(stats["frame_width"]), int(stats["frame_height"])
+            aw, ah = int(stats["active_width"]), int(stats["active_height"])
+            active_pct = float(stats["active_area_fraction"]) * 100.0
+            lb_pct = float(stats["letterbox_fraction"]) * 100.0
+            pb_pct = float(stats["pillarbox_fraction"]) * 100.0
+        except (KeyError, TypeError, ValueError) as exc:
+            return QualityReport(
+                check_name="framing",
+                passed=False,
+                score=0.0,
+                message="Framing geometry unavailable (invalid metrics)",
+                details={
+                    "diagnostic": _diagnostic(
+                        "ffmpeg_cropdetect", "invalid framing metrics", error_type=type(exc).__name__
+                    )
+                },
+            )
 
-        if stats.get("is_padded_vertical"):
+        if stats.get("all_black"):
+            passed = False
+            score = 0.0
+            message = f"Framing geometry unavailable (all-black or negligible active picture {aw}x{ah} in {fw}x{fh})"
+        elif stats.get("is_padded_vertical"):
             passed = False
             score = round(max(0.0, active_pct), 1)
             message = (
