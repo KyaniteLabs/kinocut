@@ -406,6 +406,7 @@ def _render_pad(
             quality=quality,
             output_path=output,
             on_progress=progress.stage(seconds),
+            fit_mode="pad",
         )
         return resized.output_path, None
     vertical_path = os.path.join(workdir, "vertical.mp4")
@@ -415,6 +416,7 @@ def _render_pad(
         quality=quality,
         output_path=vertical_path,
         on_progress=progress.stage(seconds),
+        fit_mode="pad",
     ).output_path
     progress.finish(seconds)
     burned, caption_qa = burn_subtitles(resized_path, srt, output_path=output, style=style, qa_profile="vertical")
