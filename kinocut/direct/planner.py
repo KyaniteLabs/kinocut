@@ -118,9 +118,7 @@ def _plan_format(d, info, add, assumptions):
         resize_kwargs["fill_mode"] = "crop"
     add("video_resize", "Fit the requested delivery format.", **resize_kwargs)
     if fill_mode == "crop":
-        assumptions.append(
-            f"Use {fmt} {width}x{height} with full-frame center crop fill (no black letterbox padding)."
-        )
+        assumptions.append(f"Use {fmt} {width}x{height} with full-frame center crop fill (no black letterbox padding).")
     else:
         assumptions.append(
             f"Use {fmt} {width}x{height}, standard high quality encoding, and black padding where needed to avoid stretching."

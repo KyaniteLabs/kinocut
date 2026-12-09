@@ -303,7 +303,10 @@ def apply(plan: dict, confirm: bool = False) -> dict[str, Any]:
         receipts.append(receipt)
         if not receipt["success"]:
             err_code = (receipt["result"].get("error") or {}).get("code")
-            should_clean = step["tool"] == "video_ai_transcribe" or err_code in {"missing_whisper", "whisper_load_failed"}
+            should_clean = step["tool"] == "video_ai_transcribe" or err_code in {
+                "missing_whisper",
+                "whisper_load_failed",
+            }
             cleaned: list[str] = []
             if should_clean:
                 for artifact in list(produced):

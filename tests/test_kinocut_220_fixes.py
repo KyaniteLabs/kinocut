@@ -106,7 +106,9 @@ def test_repurpose_plan_does_not_claim_unexecuted_blocks_and_vertical_not_padded
         min_score=0,
     )
     pad_check = next(
-        c for c in rendered["variants"][0]["release_checkpoint"]["quality"]["checks"] if c["name"] == "padding_letterbox"
+        c
+        for c in rendered["variants"][0]["release_checkpoint"]["quality"]["checks"]
+        if c["name"] == "padding_letterbox"
     )
     assert pad_check["passed"] is True
 
@@ -132,8 +134,18 @@ def test_direct_planner_probes_whisper_and_failed_apply_cleans_leftovers(tmp_pat
     def fake_run(index, step, current, no_speech):
         if index == 1:
             step1_out.write_bytes(b"partial")
-            return {"step": 1, "tool": step["tool"], "success": True, "result": {}}, str(step1_out), False, str(step1_out)
-        return {"step": 2, "tool": step["tool"], "success": False, "result": {"error": {"code": "missing_whisper"}}}, None, False, current
+            return (
+                {"step": 1, "tool": step["tool"], "success": True, "result": {}},
+                str(step1_out),
+                False,
+                str(step1_out),
+            )
+        return (
+            {"step": 2, "tool": step["tool"], "success": False, "result": {"error": {"code": "missing_whisper"}}},
+            None,
+            False,
+            current,
+        )
 
     monkeypatch.setattr(direct_executor, "validate_plan", lambda p: p)
     monkeypatch.setattr(direct_executor, "_ensure_no_unresolved_questions", lambda p: None)

@@ -604,8 +604,12 @@ class VisualQualityGuardrails(QualityChecksMixin, QualitySourceMixin):
             area_ratio = (cw * ch) / float(w * h)
             pad_left, pad_right = cx, w - (cx + cw)
             pad_top, pad_bottom = cy, h - (cy + ch)
-            symmetric_letterbox = pad_top >= 16 and pad_bottom >= 16 and abs(pad_top - pad_bottom) <= max(24, int(h * 0.1))
-            symmetric_pillarbox = pad_left >= 16 and pad_right >= 16 and abs(pad_left - pad_right) <= max(24, int(w * 0.1))
+            symmetric_letterbox = (
+                pad_top >= 16 and pad_bottom >= 16 and abs(pad_top - pad_bottom) <= max(24, int(h * 0.1))
+            )
+            symmetric_pillarbox = (
+                pad_left >= 16 and pad_right >= 16 and abs(pad_left - pad_right) <= max(24, int(w * 0.1))
+            )
             if cw > 0 and ch > 0 and area_ratio < 0.72 and (symmetric_letterbox or symmetric_pillarbox):
                 pct = round(area_ratio * 100.0, 1)
                 non_native = (h > w) and (cw >= ch)
@@ -625,14 +629,17 @@ class VisualQualityGuardrails(QualityChecksMixin, QualitySourceMixin):
                         "content_area_pct": pct,
                         "non_native_vertical": non_native,
                     },
-
                 )
             return QualityReport(
                 check_name="padding_letterbox",
                 passed=True,
                 score=100.0,
                 message=f"Full-frame geometry ({cw}x{ch} of {w}x{h})",
-                details={"frame": f"{w}x{h}", "content": f"{cw}x{ch}", "content_area_pct": round(area_ratio * 100.0, 1)},
+                details={
+                    "frame": f"{w}x{h}",
+                    "content": f"{cw}x{ch}",
+                    "content_area_pct": round(area_ratio * 100.0, 1),
+                },
             )
         except Exception as exc:
             return QualityReport(
