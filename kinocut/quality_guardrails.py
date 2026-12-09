@@ -559,96 +559,10 @@ class VisualQualityGuardrails(QualityChecksMixin, QualitySourceMixin):
         )
 
     def check_padding_letterbox(self, video: str) -> QualityReport:
-        """Detect black letterbox/pillarbox bands and non-native vertical geometry via cropdetect."""
-        try:
-            from .engine_probe import probe as _probe
-            import re
+        """Detect symmetric black letterbox/pillarbox bands via cropdetect."""
+        from .quality_padding import run_padding_letterbox_check
 
-            info = _probe(video)
-            w, h = int(getattr(info, "width", 0) or 0), int(getattr(info, "height", 0) or 0)
-            if w <= 0 or h <= 0:
-                return QualityReport(
-                    check_name="padding_letterbox",
-                    passed=True,
-                    score=100.0,
-                    message="Geometry unavailable for padding check",
-                    details={},
-                )
-            cmd = [
-                _ffmpeg(),
-                "-v",
-                "info",
-                *self._input_limit_args(),
-                "-i",
-                video,
-                "-vf",
-                "cropdetect=24:2:0",
-                "-frames:v",
-                "12",
-                "-f",
-                "null",
-                "-",
-            ]
-            proc = subprocess.run(cmd, capture_output=True, text=True, timeout=30)  # noqa: S603
-            matches = re.findall(r"crop=(\d+):(\d+):(\d+):(\d+)", (proc.stderr or "") + (proc.stdout or ""))
-            if not matches:
-                return QualityReport(
-                    check_name="padding_letterbox",
-                    passed=True,
-                    score=100.0,
-                    message="No padding/letterbox bands detected",
-                    details={"width": w, "height": h},
-                )
-            best = max(matches, key=lambda m: int(m[0]) * int(m[1]))
-            cw, ch, cx, cy = int(best[0]), int(best[1]), int(best[2]), int(best[3])
-            area_ratio = (cw * ch) / float(w * h)
-            pad_left, pad_right = cx, w - (cx + cw)
-            pad_top, pad_bottom = cy, h - (cy + ch)
-            symmetric_letterbox = (
-                pad_top >= 16 and pad_bottom >= 16 and abs(pad_top - pad_bottom) <= max(24, int(h * 0.1))
-            )
-            symmetric_pillarbox = (
-                pad_left >= 16 and pad_right >= 16 and abs(pad_left - pad_right) <= max(24, int(w * 0.1))
-            )
-            if cw > 0 and ch > 0 and area_ratio < 0.72 and (symmetric_letterbox or symmetric_pillarbox):
-                pct = round(area_ratio * 100.0, 1)
-                non_native = (h > w) and (cw >= ch)
-                geom_note = " (non-native vertical geometry)" if non_native else ""
-                return QualityReport(
-                    check_name="padding_letterbox",
-                    passed=False,
-                    score=0.0,
-                    message=(
-                        f"padding/letterbox bands detected{geom_note}: "
-                        f"active content is {cw}x{ch} inside {w}x{h} ({pct}% of frame)"
-                    ),
-                    details={
-                        "reason": "padding/letterbox",
-                        "frame": f"{w}x{h}",
-                        "content": f"{cw}x{ch}",
-                        "content_area_pct": pct,
-                        "non_native_vertical": non_native,
-                    },
-                )
-            return QualityReport(
-                check_name="padding_letterbox",
-                passed=True,
-                score=100.0,
-                message=f"Full-frame geometry ({cw}x{ch} of {w}x{h})",
-                details={
-                    "frame": f"{w}x{h}",
-                    "content": f"{cw}x{ch}",
-                    "content_area_pct": round(area_ratio * 100.0, 1),
-                },
-            )
-        except Exception as exc:
-            return QualityReport(
-                check_name="padding_letterbox",
-                passed=True,
-                score=100.0,
-                message=f"Padding check skipped: {exc}",
-                details={},
-            )
+        return run_padding_letterbox_check(video, _ffmpeg(), self._input_limit_args(), QualityReport)
 
     def run_all_checks(self, video: str) -> list[QualityReport]:
         """Run all quality checks and return reports."""
@@ -828,32 +742,19 @@ def assert_quality(
         c["name"] for c in report.get("checks", []) if not c.get("passed") and c.get("name") not in advisory
     ]
     if not report["gate_passed"]:
-        failures: list[str] = []
-        overall_score = float(report["overall_score"])
-        if not score_ok:
-            failures.append(f"score {overall_score:.1f} < {min_score:.1f}")
-        if audio_missing:
-            failures.append("no audio stream detected (audio required)")
-        if padding_failed:
-            pad_msgs = [
-                c.get("message") or "padding/letterbox detected"
-                for c in report.get("checks", [])
-                if c.get("name") == "padding_letterbox" and c.get("passed") is not True
-            ]
-            failures.extend(pad_msgs)
-        if profile_failures:
-            failures.append(f"{report['profile']['name']} profile limits failed: {', '.join(profile_failures)}")
-        for chk in report.get("checks", []):
-            name = chk.get("name")
-            if chk.get("passed") is not True and name not in advisory and name != "padding_letterbox":
-                msg = (chk.get("message") or "").strip()
-                if msg and msg not in failures:
-                    failures.append(f"{name}: {msg}")
-        if unexplained_switch:
-            failures.append(
-                f"{report['profile']['name']} scores {overall_score:.1f} but the default profile scores "
-                f"{float(baseline['overall_score']):.1f}; pass profile_reason to say why this profile fits the cut"
-            )
+        from .quality_padding import collect_gate_failures
+
+        failures = collect_gate_failures(
+            report,
+            min_score=min_score,
+            score_ok=score_ok,
+            audio_missing=audio_missing,
+            padding_failed=padding_failed,
+            profile_failures=profile_failures,
+            unexplained_switch=unexplained_switch,
+            baseline=baseline,
+            advisory=advisory,
+        )
         recommendations = "; ".join(report.get("recommendations", []))
         raise MCPVideoError(
             f"Quality gate failed: {'; '.join(failures)}. {recommendations}",
