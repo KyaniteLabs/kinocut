@@ -121,6 +121,9 @@ def test_direct_executor_uses_open_staged_writer_for_srt_and_silent_copy(tmp_pat
         with real_open_staged_writer(staged) as handle:
             yield handle
 
+    from kinocut.ai_engine import transcribe
+
+    monkeypatch.setattr(transcribe, "is_whisper_available", lambda: True)
     monkeypatch.setattr(executor, "open_staged_writer", spy_open_staged_writer)
 
     # 1) SRT sidecar write uses open_staged_writer
