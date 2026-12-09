@@ -313,14 +313,14 @@ def _apply_variant_blocks(
 
             candidate_srt = os.path.join(platform_dir, "captions.srt")
             if produced is not None:
-                produced.append(candidate_srt)
+                _expect(produced, candidate_srt)
             tx = ai_transcribe(current, output_srt=candidate_srt, model="base")
             if tx.get("transcript", "").strip() and tx.get("segments"):
                 srt_path = candidate_srt
         if srt_path is not None and os.path.isfile(srt_path):
             qa_prof = "vertical" if variant["aspect_ratio"] == "9:16" else None
             if produced is not None:
-                produced.append(os.path.join(platform_dir, "03_captioned.mp4"))
+                _expect(produced, os.path.join(platform_dir, "03_captioned.mp4"))
             burned, qa = burn_subtitles(
                 current,
                 srt_path,
@@ -338,7 +338,7 @@ def _apply_variant_blocks(
         info = probe(current)
         ass_path = os.path.join(platform_dir, "overlays.ass")
         if produced is not None:
-            produced.extend((ass_path, os.path.join(platform_dir, "04_overlaid.mp4")))
+            _expect(produced, ass_path, os.path.join(platform_dir, "04_overlaid.mp4"))
         _write_overlay_ass(
             ass_path, overlay_blocks, width=variant["width"], height=variant["height"], duration=info.duration
         )
@@ -384,7 +384,7 @@ def _release_checkpoint(
     )
     review_dir = os.path.join(output_dir, "release_review")
     if produced is not None:
-        produced.append(review_dir)
+        _expect(produced, review_dir)
     os.makedirs(review_dir, exist_ok=True)
     thumb = thumbnail(video_path, output_path=os.path.join(review_dir, "thumbnail.jpg"))
     board = storyboard(video_path, output_dir=os.path.join(review_dir, "storyboard"), frame_count=4)
