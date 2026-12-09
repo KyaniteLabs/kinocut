@@ -8,10 +8,13 @@ Optional dependencies:
 
 from __future__ import annotations
 
+import http.client
 import logging
 import math
 import os
+import socket
 import tempfile
+import urllib.error
 from pathlib import Path
 from typing import Any
 
@@ -31,7 +34,7 @@ from ..host_probes import whisper_model_path
 from ..limits import DEFAULT_FFMPEG_TIMEOUT, MAX_AI_TRANSCRIBE_DURATION
 from ..offline import is_offline_mode, require_offline_local_artifact
 from ..validation import VALID_WHISPER_MODELS
-from ..validation_errors import rejected_value
+from ..validation_errors import exception_kind, rejected_value
 
 logger = logging.getLogger(__name__)
 
@@ -233,11 +236,45 @@ def _import_whisper(model: str) -> Any:
     return whisper
 
 
+_NETWORK_ERRNOS = frozenset({-3, -2, 101, 110, 111, 113})
+_DEFAULT_WHISPER_HOST = "openaipublic.azureedge.net"
+
+
 def _load_whisper_model(whisper: Any, model: str) -> Any:
     if is_offline_mode():
         path = _offline_whisper_path(model).absolute()
         return whisper.load_model(str(path), download_root=str(path.parent))
-    return whisper.load_model(model)
+    try:
+        return whisper.load_model(model)
+    except MCPVideoError:
+        raise
+    except (
+        urllib.error.URLError,
+        socket.gaierror,
+        ConnectionError,
+        TimeoutError,
+        http.client.HTTPException,
+        OSError,
+    ) as exc:
+        is_net = (
+            isinstance(
+                exc, (urllib.error.URLError, socket.gaierror, ConnectionError, TimeoutError, http.client.HTTPException)
+            )
+            or getattr(exc, "errno", None) in _NETWORK_ERRNOS
+        )
+        if not is_net:
+            raise
+        logger.warning("Whisper model download failed (%s): %s", exception_kind(exc), exc)
+        raise MCPVideoError(
+            f"Failed to download Whisper model weights from {_DEFAULT_WHISPER_HOST} ({exception_kind(exc)}). "
+            "Retry once network connectivity is restored or pre-stage Whisper weights in the local cache.",
+            error_type="network_error",
+            code="whisper_download_failed",
+            suggested_action={
+                "auto_fix": False,
+                "description": f"Check network/DNS access to {_DEFAULT_WHISPER_HOST} and retry once connected.",
+            },
+        ) from None
 
 
 def _single_pass(video_path: Path, whisper: Any, model: str, language: str | None) -> dict[str, Any]:

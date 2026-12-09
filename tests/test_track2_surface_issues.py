@@ -96,7 +96,7 @@ def test_shorts_crop_fills_vertical_frame_and_burns_captions_after_crop(sample_v
 
 
 def test_resize_rejects_unknown_fit_mode_before_opening_media():
-    with pytest.raises(MCPVideoError, match="fit_mode must be pad or crop"):
+    with pytest.raises(MCPVideoError, match="fit_mode must be crop, blur, reframe, or pad"):
         resize("not-needed.mp4", fit_mode="stretch")
 
 

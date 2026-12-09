@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import copy
 import hashlib
+import importlib.util
 import json
 import os
 import shutil
@@ -12,14 +13,64 @@ from pathlib import Path
 from typing import Any
 
 from .. import engine
+from .._install_hints import pip_install_hint
 from ..direct_validation import clean_path, invalid, validate_args, validate_plan
 from ..engine_probe import probe
 from ..errors import MCPVideoError
 from ..ffmpeg_helpers import _atomic_artifact, _atomic_output, _validate_input_path, _validate_output_path
+from ..host_probes import whisper_model_path
+from ..offline import is_offline_mode
 from ..operation_results import _error_result, _result
 from ..output_policy import output_operation
 from ..publication import open_staged_writer
 from . import parse_direction, plan_direction
+
+
+def _probe_whisper_status(model: str = "base") -> dict[str, Any]:
+    """Side-effect-free probe of Whisper installation and local weights."""
+    backend = (os.environ.get("KINOCUT_ASR_BACKEND") or "whisper").strip().lower()
+    if backend == "lfm3-audio":
+        return {"backend": backend, "whisper_installed": True, "model_cached": True, "offline": is_offline_mode()}
+    installed = importlib.util.find_spec("whisper") is not None
+    weights = whisper_model_path(model)
+    cached = installed and weights.is_file()
+    return {
+        "backend": backend,
+        "whisper_installed": installed,
+        "model_cached": cached,
+        "model_path": str(weights),
+        "offline": is_offline_mode(),
+    }
+
+
+def _check_captions_dependency(plan: dict[str, Any], *, update_assumptions: bool = False) -> None:
+    transcribe_step = next((step for step in plan.get("steps", []) if step.get("tool") == "video_ai_transcribe"), None)
+    if transcribe_step is None:
+        return
+    model = str(transcribe_step.get("args", {}).get("model") or "base")
+    status = _probe_whisper_status(model)
+    if not status["whisper_installed"]:
+        hint = pip_install_hint("transcribe")
+        raise MCPVideoError(
+            f"Captions need the transcribe extra and a Whisper model download. Install with: {hint}",
+            error_type="dependency_error",
+            code="missing_whisper",
+            suggested_action={"auto_fix": False, "description": f"Run: {hint} to enable captions"},
+        )
+    if status["offline"] and not status["model_cached"]:
+        from ..ai_engine.transcribe import _offline_whisper_path
+
+        _offline_whisper_path(model)
+    if update_assumptions and not status["model_cached"]:
+        plan["assumptions"] = [
+            (
+                f"Captions will download the Whisper {model} model on first run (requires network if not cached), "
+                "using automatic language and default subtitle style; no speech means captions are skipped."
+                if a.startswith("Captions use the existing local base transcription model")
+                else a
+            )
+            for a in plan.get("assumptions", [])
+        ]
 
 
 def review(
@@ -75,6 +126,7 @@ def review(
     elif Path(output).exists():
         parsed.assumptions.append("The output already exists; applying this plan requires explicit overwrite consent.")
     plan = plan_direction(parsed, metadata).to_dict()
+    _check_captions_dependency(plan, update_assumptions=True)
     plan_id = hashlib.sha256(json.dumps(plan, sort_keys=True, allow_nan=False).encode()).hexdigest()
     response.update(plan=plan, assumptions=plan["assumptions"], question=plan["question"], plan_id=plan_id)
     return response
@@ -277,12 +329,65 @@ def _run_planned_step(
     return receipt, created_artifact, next_no_speech, next_current
 
 
+def _cleanup_on_failure(produced: list[str], plan: dict[str, Any]) -> tuple[list[str], list[str], list[str]]:
+    """Remove all artifacts created by a failed apply run (except final_output) so retries stay clean."""
+    final_output = os.path.realpath(plan["output_path"])
+    removed, retained = [], []
+    for path in produced:
+        if os.path.realpath(path) == final_output:
+            continue
+        try:
+            Path(path).unlink()
+        except FileNotFoundError:
+            removed.append(path)
+        except OSError:
+            retained.append(path)
+        else:
+            removed.append(path)
+    return [path for path in produced if path not in removed], removed, retained
+
+
+def _preflight_apply_captions(plan: dict[str, Any]) -> None:
+    if _run_step is not _ORIGINAL_RUN_STEP:
+        return
+    from .. import ai_engine
+    from ..ai_engine import transcribe as transcribe_mod
+
+    if ai_engine.ai_transcribe is not transcribe_mod.ai_transcribe:
+        return
+    _check_captions_dependency(plan)
+
+
+def _failure_response(
+    *,
+    failed_step: int,
+    failed_tool: str,
+    error: dict[str, Any] | None,
+    receipts: list[dict[str, Any]],
+    produced: list[str],
+    plan: dict[str, Any],
+) -> dict[str, Any]:
+    remaining, removed, retained = _cleanup_on_failure(produced, plan)
+    payload: dict[str, Any] = {
+        "success": False,
+        "failed_step": failed_step,
+        "failed_tool": failed_tool,
+        "error": error,
+        "receipts": receipts,
+        "produced": remaining,
+        "output_path": remaining[-1] if remaining else None,
+    }
+    if removed or retained:
+        payload["cleanup"] = {"intermediates_removed": removed, "intermediates_retained": retained}
+    return payload
+
+
 def apply(plan: dict, confirm: bool = False) -> dict[str, Any]:
     """Validate a reviewed direct plan; render only with explicit confirm=true.
 
     Hand-edited tools, paths and arguments are checked before any execution.
-    Stops at the first failure and reports receipts and artifacts already made.
-    Intermediate video renders are removed after every planned step succeeds.
+    Stops at the first failure, cleans up leftovers produced in this run, and
+    reports receipts. Intermediate video renders are removed on success too.
     """
     if type(confirm) is not bool:
         invalid("confirm must be an explicit boolean.")
@@ -290,6 +395,7 @@ def apply(plan: dict, confirm: bool = False) -> dict[str, Any]:
     if not confirm:
         return _dry_run_result(plan)
     _ensure_no_unresolved_questions(plan)
+    _preflight_apply_captions(plan)
     current = plan["input_path"]
     receipts, produced = [], []
     no_speech = False
@@ -299,31 +405,32 @@ def apply(plan: dict, confirm: bool = False) -> dict[str, Any]:
             produced.append(created_artifact)
         receipts.append(receipt)
         if not receipt["success"]:
-            return {
-                "success": False,
-                "failed_step": index,
-                "failed_tool": step["tool"],
-                "error": receipt["result"].get("error"),
-                "receipts": receipts,
-                "produced": produced,
-                "output_path": current,
-            }
+            return _failure_response(
+                failed_step=index,
+                failed_tool=step["tool"],
+                error=receipt["result"].get("error"),
+                receipts=receipts,
+                produced=produced,
+                plan=plan,
+            )
     if no_speech and current != plan["output_path"]:
         try:
             current = _copy_silent_output(current, plan)
         except Exception as exc:
-            return {
-                "success": False,
-                "failed_step": len(plan["steps"]),
-                "failed_tool": "video_direct_apply",
-                "error": _error_result(exc).get("error"),
-                "receipts": receipts,
-                "produced": produced,
-                "output_path": current,
-            }
+            return _failure_response(
+                failed_step=len(plan["steps"]),
+                failed_tool="video_direct_apply",
+                error=_error_result(exc).get("error"),
+                receipts=receipts,
+                produced=produced,
+                plan=plan,
+            )
         produced.append(current)
     produced, removed, retained = _cleanup_intermediates(produced, plan)
     result = {"success": True, "dry_run": False, "receipts": receipts, "produced": produced, "output_path": current}
     if retained:
         result["cleanup"] = {"intermediates_removed": removed, "intermediates_retained": retained}
     return result
+
+
+_ORIGINAL_RUN_STEP = _run_step

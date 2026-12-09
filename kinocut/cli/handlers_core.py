@@ -259,6 +259,7 @@ def _register_transform_commands(runner: CommandRunner) -> None:
             aspect_ratio="aspect_ratio",
             quality="quality",
             output_path="output",
+            fit_mode="fit_mode",
         ),
     )
     runner.register(

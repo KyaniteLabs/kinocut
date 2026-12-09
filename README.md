@@ -176,10 +176,13 @@ kino.release_checkpoint(vertical.output_path)
 ```
 
 ```bash
-kino info interview.mp4
+kino info interview.mp4         # or: kino info -i interview.mp4
 kino trim interview.mp4 -s 00:02:15 -d 45
+kino resize interview.mp4 -a 9:16 --fill-mode crop
 kino release-checkpoint clip.mp4 --profile ui-capture-dark
 ```
+
+Single-input CLI commands accept the input path either positionally or via `-i`/`--input`.
 
 References: [MCP tools](docs/TOOLS.md) · [Python client](docs/PYTHON_CLIENT.md) ·
 [CLI](docs/CLI_REFERENCE.md) · [Video Receipts](docs/VIDEO_RECEIPT.md) ·

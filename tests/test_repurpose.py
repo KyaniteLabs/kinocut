@@ -6,7 +6,10 @@ import os
 from mcp_video.engine_repurpose import repurpose, repurpose_plan
 
 
-def test_repurpose_plan_default_package_manifest(sample_video, tmp_path):
+def test_repurpose_plan_default_package_manifest(sample_video, tmp_path, monkeypatch):
+    from kinocut import engine_repurpose
+
+    monkeypatch.setattr(engine_repurpose, "_captions_ready", lambda captions_srt=None: True)
     result = repurpose_plan(sample_video, output_dir=str(tmp_path / "package"))
 
     assert result["success"] is True
@@ -22,11 +25,27 @@ def test_repurpose_plan_default_package_manifest(sample_video, tmp_path):
 
     vertical = next(variant for variant in result["variants"] if variant["platform"] == "youtube-shorts")
     assert vertical["hyperframes_blocks"] == ["captions-slam", "yt-lower-third"]
+    assert "burn_captions" in vertical["planned_ops"]
+    assert "render_overlays" in vertical["planned_ops"]
     assert vertical["render"] is False
 
     with open(result["manifest_path"], encoding="utf-8") as handle:
         manifest = json.load(handle)
     assert manifest["variants"] == result["variants"]
+
+
+def test_repurpose_plan_omits_caption_blocks_when_whisper_unavailable(sample_video, tmp_path, monkeypatch):
+    from kinocut import engine_repurpose
+    from kinocut._install_hints import pip_install_hint
+
+    monkeypatch.setattr(engine_repurpose, "_captions_ready", lambda captions_srt=None: False)
+    result = repurpose_plan(sample_video, output_dir=str(tmp_path / "no-whisper"), platforms=["tiktok"])
+    tiktok = result["variants"][0]
+    assert tiktok["hyperframes_blocks"] == ["tiktok-follow"]
+    assert "burn_captions" not in tiktok["planned_ops"]
+    assert tiktok["omitted_blocks"] == [
+        {"block": "captions-bounce", "reason": f"requires whisper ({pip_install_hint('transcribe')})"}
+    ]
 
 
 def test_repurpose_plan_filters_platforms(sample_video, tmp_path):

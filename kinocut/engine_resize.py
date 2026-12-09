@@ -2,18 +2,29 @@
 
 from __future__ import annotations
 
+import subprocess
 from collections.abc import Callable
 
-from .ffmpeg_helpers import _atomic_output, _build_ffmpeg_cmd
-from .ffmpeg_helpers import _validate_input_path, _validate_output_path
 from .engine_probe import probe
-from .engine_runtime_utils import _build_edit_result, _run_video_only, _timed_operation
-from .paths import _auto_output
-from .ffmpeg_helpers import _run_ffmpeg, _run_ffmpeg_with_progress
+from .engine_runtime_utils import _build_edit_result, _ffmpeg, _run_video_only, _timed_operation
 from .errors import MCPVideoError
+from .ffmpeg_helpers import (
+    _atomic_output,
+    _build_ffmpeg_cmd,
+    _run_ffmpeg,
+    _run_ffmpeg_with_progress,
+    _validate_input_path,
+    _validate_output_path,
+)
 from .models import ASPECT_RATIOS, QUALITY_PRESETS, EditResult, QualityLevel
+from .paths import _auto_output
 from .validation import _validate_pixel_integer
 from .validation_errors import rejected_value
+
+VALID_FIT_MODES = ("crop", "blur", "reframe", "pad")
+_REFRAME_SAMPLE_W = 96
+_REFRAME_SAMPLE_H = 54
+_REFRAME_MAX_FRAMES = 8
 
 
 def _even_dimension(value: float) -> int:
@@ -71,6 +82,151 @@ def crop_framing_filter(width: int, height: int) -> str:
     )
 
 
+def blur_framing_filter(width: int, height: int) -> str:
+    """Center the full frame over a scaled, Gaussian-blurred background copy."""
+    return (
+        "scale='max(2,trunc(iw*sar/2)*2)':ih,setsar=1,"
+        "split=2[bg][fg];"
+        f"[bg]scale={width}:{height}:force_original_aspect_ratio=increase:force_divisible_by=2,"
+        f"crop={width}:{height},gblur=sigma=20,setsar=1[bg_out];"
+        f"[fg]scale={width}:{height}:force_original_aspect_ratio=decrease:force_divisible_by=2,"
+        "setsar=1[fg_out];"
+        "[bg_out][fg_out]overlay=(W-w)/2:(H-h)/2,setsar=1"
+    )
+
+
+def _sample_gray_frames(input_path: str, duration: float) -> list[bytes]:
+    """Sample small grayscale frames across the clip for content-aware reframe focus."""
+    fps_expr = f"{_REFRAME_MAX_FRAMES / max(duration, 0.5):.4f}" if duration > 0 else "2"
+    cmd = [
+        _ffmpeg(),
+        "-v",
+        "error",
+        "-i",
+        input_path,
+        "-vf",
+        f"fps={fps_expr},scale={_REFRAME_SAMPLE_W}:{_REFRAME_SAMPLE_H},format=gray",
+        "-frames:v",
+        str(_REFRAME_MAX_FRAMES),
+        "-f",
+        "rawvideo",
+        "pipe:1",
+    ]
+    proc = subprocess.run(cmd, stdin=subprocess.DEVNULL, capture_output=True, timeout=15, check=False)  # noqa: S603
+    if proc.returncode != 0 or not proc.stdout:
+        return []
+    frame_bytes = _REFRAME_SAMPLE_W * _REFRAME_SAMPLE_H
+    return [proc.stdout[i : i + frame_bytes] for i in range(0, len(proc.stdout) - frame_bytes + 1, frame_bytes)]
+
+
+def _best_axis_window(scores: list[float], window: int) -> int:
+    """Pick the starting offset of the highest-energy window with a gentle center prior."""
+    span = len(scores)
+    if window >= span or window <= 0:
+        return 0
+    total = sum(scores)
+    if total <= 0:
+        return (span - window) // 2
+    center = (span - window) / 2.0
+    best_idx = int(center)
+    best_val = -1.0
+    cur = sum(scores[:window])
+    for start in range(span - window + 1):
+        if start > 0:
+            cur += scores[start + window - 1] - scores[start - 1]
+        prior = 1.0 - 0.15 * abs(start - center) / max(center, 1.0)
+        weighted = cur * prior
+        if weighted > best_val:
+            best_val = weighted
+            best_idx = start
+    return best_idx
+
+
+def _estimate_reframe_focus(
+    input_path: str,
+    duration: float,
+    src_w: int,
+    src_h: int,
+    crop_w: int,
+    crop_h: int,
+) -> tuple[int, int]:
+    """Estimate (crop_x, crop_y) in source pixels by finding peak motion/edge activity."""
+    default_x = max(0, (src_w - crop_w) // 2) & ~1
+    default_y = max(0, (src_h - crop_h) // 2) & ~1
+    try:
+        frames = _sample_gray_frames(input_path, duration)
+    except (OSError, subprocess.SubprocessError):
+        return default_x, default_y
+    if not frames:
+        return default_x, default_y
+
+    w, h = _REFRAME_SAMPLE_W, _REFRAME_SAMPLE_H
+    col_energy = [0.0] * w
+    row_energy = [0.0] * h
+    for idx, frame in enumerate(frames):
+        prev = frames[idx - 1] if idx > 0 else None
+        for y in range(h):
+            row_off = y * w
+            for x in range(w):
+                px = frame[row_off + x]
+                edge = abs(px - frame[row_off + x - 1]) if x > 0 else 0
+                if y > 0:
+                    edge += abs(px - frame[row_off - w + x])
+                motion = abs(px - prev[row_off + x]) * 2 if prev is not None else 0
+                val = float(edge + motion)
+                col_energy[x] += val
+                row_energy[y] += val
+
+    if crop_w < src_w:
+        win_w = max(1, min(w, round(w * crop_w / src_w)))
+        best_col = _best_axis_window(col_energy, win_w)
+        crop_x = min(src_w - crop_w, max(0, round(best_col * src_w / w))) & ~1
+    else:
+        crop_x = default_x
+    if crop_h < src_h:
+        win_h = max(1, min(h, round(h * crop_h / src_h)))
+        best_row = _best_axis_window(row_energy, win_h)
+        crop_y = min(src_h - crop_h, max(0, round(best_row * src_h / h))) & ~1
+    else:
+        crop_y = default_y
+    return crop_x, crop_y
+
+
+def reframe_framing_filter(
+    input_path: str,
+    info,
+    width: int,
+    height: int,
+    *,
+    focus_x: float | None = None,
+    focus_y: float | None = None,
+) -> str:
+    """Build a subject/activity-focused crop filter filling the target dimensions."""
+    src_w = _even_dimension(getattr(info, "display_width", info.width) or info.width)
+    src_h = _even_dimension(getattr(info, "display_height", info.height) or info.height)
+    if width / height <= src_w / src_h:
+        crop_h = src_h
+        crop_w = min(src_w, _even_dimension(src_h * width / height))
+    else:
+        crop_w = src_w
+        crop_h = min(src_h, _even_dimension(src_w * height / width))
+    if crop_w >= src_w and crop_h >= src_h:
+        return crop_framing_filter(width, height)
+
+    if focus_x is not None or focus_y is not None:
+        fx = 0.5 if focus_x is None else min(1.0, max(0.0, float(focus_x)))
+        fy = 0.5 if focus_y is None else min(1.0, max(0.0, float(focus_y)))
+        crop_x = min(src_w - crop_w, max(0, round(fx * src_w - crop_w / 2))) & ~1
+        crop_y = min(src_h - crop_h, max(0, round(fy * src_h - crop_h / 2))) & ~1
+    else:
+        crop_x, crop_y = _estimate_reframe_focus(input_path, info.duration, src_w, src_h, crop_w, crop_h)
+    return (
+        "scale='max(2,trunc(iw*sar/2)*2)':ih,setsar=1,"
+        f"crop={crop_w}:{crop_h}:{crop_x}:{crop_y},"
+        f"scale={width}:{height},setsar=1"
+    )
+
+
 def render_resize(
     input_path: str,
     output: str,
@@ -109,15 +265,24 @@ def resize(
     output_path: str | None = None,
     on_progress: Callable[[float], None] | None = None,
     *,
-    fit_mode: str = "pad",
+    fit_mode: str | None = None,
+    focus_x: float | None = None,
+    focus_y: float | None = None,
 ) -> EditResult:
     """Resize a video. Use aspect_ratio for preset sizes (e.g. '9:16').
 
-    Pad to preserve the full frame, or set ``fit_mode="crop"`` to center-crop
-    to fill the target. ``on_progress`` receives percent complete (0-100).
+    When ``fit_mode`` is omitted, vertical targets (``height > width``) default
+    to ``"crop"`` so vertical conversions fill the frame without black padding,
+    while horizontal/square targets keep ``"pad"``. Supports ``"crop"``,
+    ``"blur"`` (original centered over a blurred scaled copy), ``"reframe"``
+    (activity-focused crop), and ``"pad"``. ``on_progress`` receives 0-100.
     """
-    if fit_mode not in ("pad", "crop"):
-        raise MCPVideoError("fit_mode must be pad or crop", error_type="validation_error", code="invalid_parameter")
+    if fit_mode is not None and fit_mode not in VALID_FIT_MODES:
+        raise MCPVideoError(
+            "fit_mode must be crop, blur, reframe, or pad",
+            error_type="validation_error",
+            code="invalid_parameter",
+        )
     input_path = _validate_input_path(input_path)
 
     info = probe(input_path)
@@ -134,8 +299,13 @@ def resize(
     output = output_path or _auto_output(input_path, f"{w}x{h}")
     _validate_output_path(output)
 
-    if fit_mode == "crop":
+    resolved_fit = fit_mode if fit_mode is not None else ("crop" if h > w else "pad")
+    if resolved_fit == "crop":
         vf = crop_framing_filter(w, h)
+    elif resolved_fit == "blur":
+        vf = blur_framing_filter(w, h)
+    elif resolved_fit == "reframe":
+        vf = reframe_framing_filter(input_path, info, w, h, focus_x=focus_x, focus_y=focus_y)
     else:
         vf = (
             "scale='max(2,trunc(iw*sar/2)*2)':ih,setsar=1,"
