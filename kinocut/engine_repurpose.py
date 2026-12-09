@@ -373,11 +373,7 @@ def _write_failure_record(
     """Leave the refusal on disk under the manifest name; a missing record must never hide the refusal."""
     source_info = manifest.get("source")
     safe_source = (
-        {
-            key: source_info[key]
-            for key in ("duration", "resolution", "aspect_ratio")
-            if key in source_info
-        }
+        {key: source_info[key] for key in ("duration", "resolution", "aspect_ratio") if key in source_info}
         if isinstance(source_info, dict)
         else {}
     )
