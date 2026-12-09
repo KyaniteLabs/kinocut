@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import os
 import platform
 import re
 import shutil
@@ -45,6 +46,22 @@ def test_kinocut_is_the_canonical_distribution_with_compatible_commands() -> Non
     assert wheel["force-include"] == {"mcp_video.py": "mcp_video.py"}
 
 
+def _no_build_frontend():
+    message = "Python build frontend is unavailable: install `.[dev]` (ships build) or put `uv` on PATH"
+    if os.environ.get("CI"):
+        pytest.fail(f"{message}. CI runs the distribution contract; it must never skip it.")
+    pytest.skip(message)
+
+
+def test_distribution_contract_skips_only_off_ci(monkeypatch) -> None:
+    monkeypatch.setenv("CI", "true")
+    with pytest.raises(pytest.fail.Exception, match="must never skip"):
+        _no_build_frontend()
+    monkeypatch.delenv("CI")
+    with pytest.raises(pytest.skip.Exception, match="build frontend is unavailable"):
+        _no_build_frontend()
+
+
 @pytest.fixture(scope="module")
 def built_distributions(tmp_path_factory: pytest.TempPathFactory) -> tuple[Path, Path]:
     out_dir = tmp_path_factory.mktemp("dist")
@@ -53,7 +70,7 @@ def built_distributions(tmp_path_factory: pytest.TempPathFactory) -> tuple[Path,
     elif uv := shutil.which("uv"):
         command = [uv, "build", "--out-dir", str(out_dir), str(ROOT)]
     else:
-        pytest.skip("Python build frontend is unavailable")
+        _no_build_frontend()
     result = subprocess.run(command, cwd=ROOT, capture_output=True, text=True, timeout=180, check=False)
     assert result.returncode == 0, result.stderr
     return next(out_dir.glob("*.whl")), next(out_dir.glob("*.tar.gz"))
@@ -111,6 +128,11 @@ def test_sdist_ships_host_plugin_payload_without_adding_it_to_the_wheel(
     def is_host_plugin_path(name: str) -> bool:
         return name == "gemini-extension.json" or name.startswith(("plugins/", ".cursor-plugin/"))
 
+    # E7 owns this subtree inside the bundle. Its files ship because of where they
+    # live and are byte-checked below, but they are not a supported surface in this
+    # contract: T3 Code acceptance stays E7's gate.
+    carried_subtrees = ("plugins/kinocut/t3-code/",)
+
     wheel, sdist = built_distributions
     with tarfile.open(sdist, "r:gz") as archive:
         files = {
@@ -118,12 +140,18 @@ def test_sdist_ships_host_plugin_payload_without_adding_it_to_the_wheel(
             for member in archive.getmembers()
             if member.isfile() and is_host_plugin_path(path := member.name.partition("/")[2])
         }
-        assert files.keys() == required
+        assert required <= files.keys(), sorted(required - files.keys())
+        # Fail closed: a file under the host-plugin paths is a contract change, not
+        # something the archive may pick up by accident of its path.
+        unaccounted = sorted(name for name in files.keys() - required if not name.startswith(carried_subtrees))
+        assert not unaccounted, unaccounted
         for path, member in files.items():
             packaged = archive.extractfile(member)
             assert packaged is not None
             with packaged:
                 assert packaged.read() == (ROOT / path).read_bytes(), path
+        # Chrome is E6's surface and stays out of the archive until E6's gates pass.
+        assert not [name for name in archive.getnames() if name.partition("/")[2].startswith("extensions/")]
 
     with zipfile.ZipFile(wheel) as archive:
         assert not any(is_host_plugin_path(name) for name in archive.namelist())
@@ -225,7 +253,7 @@ def test_shim_sdist_and_wheel_ship_the_apache_license_text(tmp_path) -> None:
     elif uv := shutil.which("uv"):
         command = [uv, "build", "--wheel", "--sdist", "--out-dir", str(out_dir), str(shim_dir)]
     else:
-        pytest.skip("Python build frontend is unavailable")
+        _no_build_frontend()
     result = subprocess.run(command, cwd=ROOT, capture_output=True, text=True, timeout=180, check=False)
     assert result.returncode == 0, result.stderr
 
