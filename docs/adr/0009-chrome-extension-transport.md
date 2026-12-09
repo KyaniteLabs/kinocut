@@ -1,6 +1,6 @@
 # Chrome Extension Transport
 
-- Status: **Accepted and shipped in Kinocut 2.2.0.** The Companion extension, its Native Messaging host, and the installer merged in [#884](https://github.com/KyaniteLabs/kinocut/pull/884) and shipped in [v2.2.0](https://github.com/KyaniteLabs/kinocut/releases/tag/v2.2.0) on 2026-11-25. This record was first written on 2026-11-16 for the prototype and rewritten on 2026-12-09 to match the released code. The only real-browser proof recorded for it covers the prototype, not the released build.
+- Status: **Accepted and shipped in Kinocut 2.2.0.** The Companion extension, its Native Messaging host, and the installer merged in [#884](https://github.com/KyaniteLabs/kinocut/pull/884) and shipped in [v2.2.0](https://github.com/KyaniteLabs/kinocut/releases/tag/v2.2.0) on 2026-11-25. This record was first written on 2026-11-16 for the prototype and rewritten on 2026-12-09 to match the released code. The released build was first exercised in the pinned browser on 2026-12-09, in an isolated proof; see the last section.
 - Scope: how a Chrome extension reaches local Kinocut. This is not a browser video editor, service deployment, Web Store package, or public identity decision.
 
 ## Context
@@ -40,9 +40,9 @@ What shipped in 2.2.0:
 
 ## Reference browser
 
-Chrome for Testing `156.0.8078.80` is the pinned browser for this work. Google's `known-good-versions-with-downloads.json` listing names its `linux64` build, and the archive at `https://storage.googleapis.com/chrome-for-testing-public/156.0.8078.80/linux64/chrome-linux64.zip` hashed to SHA-256 `b711c720f774be355197f32edf37e0651418ba036d92446ee2da19ac017540a7` when it was first downloaded on 2026-11-15. It did not start in that worker runtime because `libasound.so.2` was missing, so no profile, extension, or Kinocut call was made there.
+Chrome for Testing `156.0.8078.80` is the pinned browser for this work. Google's `known-good-versions-with-downloads.json` listing names its `linux64` build, and the archive at `https://storage.googleapis.com/chrome-for-testing-public/156.0.8078.80/linux64/chrome-linux64.zip` hashed to SHA-256 `b711c720f774be355197f32edf37e0651418ba036d92446ee2da19ac017540a7` when it was first downloaded on 2026-11-15. That value was not re-verified afterwards, because only the extracted tree is kept. The browser did not start in the 2026-11-15 worker runtime because `libasound.so.2` was missing there. On 2026-12-09, on a host where every library resolves, it starts but cannot open its sandbox outside a container (`No usable sandbox`, exit 134), because AppArmor restricts unprivileged user namespaces; inside the container described in the last section it runs with its own sandbox.
 
-Since Chrome 146, Chrome for Testing reads host manifests from its own directories, not Google Chrome's. On Linux the user-level directory is `~/.config/google-chrome-for-testing/NativeMessagingHosts/`, which is not among the installer's `--browser` choices; `--target-dir` reaches it.
+Where the host manifest is read from was measured on `156.0.8078.80` on 2026-12-09, with `--user-data-dir` set: Chrome for Testing reads the user-level manifest from `NativeMessagingHosts/` inside its user data directory, not from `$XDG_CONFIG_HOME` and not from `~/.config/google-chrome/` or `~/.config/google-chrome-for-testing/`, where an installer-written manifest was reported as not found. Chrome for Testing is not among the installer's `--browser` choices, so `--target-dir` is how its manifest is written. The lookup directory without `--user-data-dir` was not measured.
 
 ## Prototype proof (2026-11-16)
 
@@ -54,11 +54,10 @@ Exposure and cleanup for that run: the host manifest lived inside the container 
 
 That proof does not cover the released extension, its service worker, the released host's seven actions, or the installer. The released host calls engines in-process instead of spawning the MCP server, so no MCP tool is on the extension's path. PR #884's verification record lists an 11/11 "Live Chrome Companion Native Messaging E2E via generated launcher script"; it does not say which browser build ran it.
 
-## Proof of the released build (owed)
+## Proof of the released build (2026-12-09)
 
-A live run of the released build in Chrome for Testing `156.0.8078.80` is still owed and waits on the Security line for the registration method. The proposed method keeps every write inside one disposable directory:
+The released build was exercised in an isolated proof, which is not an install. Chrome for Testing `156.0.8078.80` ran headless with its own sandbox inside a container that had no network, no capability, a read-only root filesystem, and one writable directory. Nothing was registered outside that directory, which was read back and then deleted. Host state was identical before and after, apart from the clock.
 
-- Copy `extensions/chrome/` to that directory and load it unpacked into a profile created under `--user-data-dir` inside it. Chrome derives the extension ID from the path, so the ID is known before launch.
-- Point `XDG_CONFIG_HOME` at the same directory and have Kinocut's own installer write the manifest there with `--target-dir`. Nothing lands in the user's real config directory.
-- Drive Chrome over `--remote-debugging-pipe`, so no DevTools port is opened. Open the popup, which sends `ping` and then `doctor` on its own, and read the rendered result.
-- Read the directory back afterwards, confirm the host process is gone, then delete the directory.
+- **What ran.** The extension was loaded unpacked from the `v2.2.0` tree. The host was the PyPI wheel `kinocut-2.2.0-py3-none-any.whl`, SHA-256 `355159917fccfdabd31751b470293ddf93993a8cfc90077ca4d187927188b81a`, whose `kinocut/` package is byte-identical to the tag. Kinocut's own installer registered it with `--install` and `--target-dir` into the disposable profile before Chrome started, so the manifest and launcher stayed inside that directory. Chrome was driven over `--remote-debugging-pipe`, so no DevTools port was opened.
+- **What was observed.** Opening the popup, which sends `ping` and then `doctor` on its own, moved the status line from `Running ping…` to `Running doctor…` to `Ready.` in under four seconds and rendered host version `2.2.0`, protocol `kinocut-native-v1`, and the three doctor rows. The `doctor` response was `success` true with `required_ok` true over 37 checks. While it ran, the host process was visible as `python -m kinocut.native_messaging <extension origin>` with the Chrome browser process as its parent. No TCP or UDP socket listened in the container. Chrome exited 0 and no host process outlived it. A second run from a fresh directory gave the same result.
+- **What it does not show.** Headless mode only. `ping` and `doctor` were the only actions called. The extension came from the released source tree, because the release has no packaged extension asset. The container itself was not confined by AppArmor on that host; Chrome's sandbox was. Nothing here is a user install, a persistent registration, or a Web Store package.
