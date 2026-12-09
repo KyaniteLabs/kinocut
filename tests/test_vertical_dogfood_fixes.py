@@ -78,6 +78,115 @@ def _make_16x9_clip(path: Path, *, duration: float = 1.5, size: str = "640x360")
 
 
 @needs_ffmpeg
+def test_framing_skips_hard_black_leader_and_preserves_letterbox_detection(tmp_path: Path, monkeypatch) -> None:
+    from kinocut import quality_framing
+
+    measure_framing = quality_framing.measure_framing
+
+    black_lead = tmp_path / "black-lead.mp4"
+    _ffmpeg(
+        "-f",
+        "lavfi",
+        "-i",
+        "color=c=black:s=640x360:r=12:d=2",
+        "-f",
+        "lavfi",
+        "-i",
+        "testsrc2=s=640x360:r=12:d=2",
+        "-filter_complex",
+        "[0:v][1:v]concat=n=2:v=1:a=0[v]",
+        "-map",
+        "[v]",
+        "-c:v",
+        "libx264",
+        "-pix_fmt",
+        "yuv420p",
+        str(black_lead),
+    )
+    measured = measure_framing(str(black_lead))
+    assert "_error" not in measured, measured
+    assert measured["window_start_seconds"] == pytest.approx(2.0, abs=0.1)
+    assert measured["is_padded_vertical"] is False
+
+    letterboxed = tmp_path / "letterboxed-black-lead.mp4"
+    _ffmpeg(
+        "-f",
+        "lavfi",
+        "-i",
+        "color=c=black:s=640x360:r=12:d=2",
+        "-f",
+        "lavfi",
+        "-i",
+        "color=c=black:s=640x360:r=12:d=2",
+        "-filter_complex",
+        "[1:v]drawbox=x=0:y=60:w=640:h=240:color=white:t=fill[content];[0:v][content]concat=n=2:v=1:a=0[v]",
+        "-map",
+        "[v]",
+        "-c:v",
+        "libx264",
+        "-pix_fmt",
+        "yuv420p",
+        str(letterboxed),
+    )
+    measured_letterboxed = measure_framing(str(letterboxed))
+    assert "_error" not in measured_letterboxed, measured_letterboxed
+    assert measured_letterboxed["window_start_seconds"] == pytest.approx(2.0, abs=0.1)
+    assert measured_letterboxed["is_letterboxed"] is True
+
+    picture_only = _make_16x9_clip(tmp_path / "picture-only.mp4", duration=3.0)
+    original_cropdetect = quality_framing._run_cropdetect
+    starts = []
+
+    def capture_cropdetect(path, **kwargs):
+        starts.append(kwargs.get("start"))
+        return original_cropdetect(path, **kwargs)
+
+    monkeypatch.setattr(quality_framing, "_run_cropdetect", capture_cropdetect)
+    picture_metrics = measure_framing(picture_only)
+    assert "_error" not in picture_metrics, picture_metrics
+    assert starts == [None]
+    assert "window_start_seconds" not in picture_metrics
+
+
+@needs_ffmpeg
+def test_all_black_clip_fails_closed_with_black_source_diagnostic(tmp_path: Path) -> None:
+    from kinocut.quality_framing import measure_framing
+    from kinocut.quality_guardrails import VisualQualityGuardrails
+
+    black = tmp_path / "all-black.mp4"
+    _ffmpeg(
+        "-f",
+        "lavfi",
+        "-i",
+        "color=c=black:s=640x360:r=12:d=4",
+        "-f",
+        "lavfi",
+        "-i",
+        "sine=frequency=440:duration=4",
+        "-af",
+        "volume=-14dB",
+        "-c:v",
+        "libx264",
+        "-pix_fmt",
+        "yuv420p",
+        "-c:a",
+        "aac",
+        "-shortest",
+        str(black),
+    )
+    measured = measure_framing(str(black))
+    assert "_error" in measured
+    assert "source is black" in measured["_error"]["black_lead"]
+    report = VisualQualityGuardrails().check_framing(str(black))
+    assert report.passed is False
+    assert report.score == 0.0
+    assert report.message == "Framing geometry unavailable (analysis failed)"
+    checkpoint = video_release_checkpoint(str(black), output_dir=str(tmp_path / "black-review"))
+    assert checkpoint["success"] is False
+    assert "Framing geometry unavailable (analysis failed)" in checkpoint["error"]["message"]
+
+
+@needs_ffmpeg
 @pytest.mark.parametrize("fit_mode", ["crop", "blur", "reframe"])
 def test_resize_16x9_to_9x16_fill_modes_have_no_black_bars(tmp_path: Path, fit_mode: str) -> None:
     src = _make_16x9_clip(tmp_path / "wide.mp4")
