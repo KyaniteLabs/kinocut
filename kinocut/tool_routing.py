@@ -131,6 +131,9 @@ def _actions(code: str, submitted: str, *, params_overwrite: bool = False) -> tu
         return f"{mcp_overwrite}{submitted}", f"--overwrite{submitted}"
     if code in {"unsafe_path", "invalid_output_path"}:
         return f"a new output_path{submitted}", f"--output <new-media-path>{submitted}"
+    if code == "caption_qa_failed":
+        # No flag lifts this gate: only captions that pass QA release the package.
+        return f"captions that pass caption QA{submitted}", f"captions that pass caption QA{submitted}"
     return f"corrected parameters{submitted}", f"corrected flags{submitted}"
 
 

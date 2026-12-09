@@ -22,6 +22,9 @@ from .engine_subtitles import burn_subtitles
 from .engine_thumbnail import thumbnail
 from .errors import MCPVideoError
 from .ffmpeg_helpers import _atomic_artifact, _open_staged_writer, _validate_artifact_path, _validate_input_path
+from .json_artifacts import load_json_artifact
+from .limits import MAX_CLI_JSON_ARTIFACT_BYTES
+from .output_ledger import owns as owns_output
 from .paths import _auto_output_dir
 from .quality_guardrails import assert_quality
 from .repurpose_policy import repurpose_release_policy
@@ -100,6 +103,28 @@ def _select_platforms(platforms: list[str] | None) -> list[str]:
 PLAN_MANIFEST = "repurpose_plan.json"
 RENDER_MANIFEST = "repurpose_manifest.json"
 
+# Gate names recorded under ``failed_gates`` when a package is refused. A
+# refusal leaves RENDER_MANIFEST in place as its failure record: it names the
+# gates that failed and advertises no output.
+CAPTION_QA_GATE = "caption_qa"
+RELEASE_QUALITY_GATE = "release_quality"
+CAPTION_QA_FAILED = "caption_qa_failed"
+
+# The words the caption gate may publish: verdicts and finding kinds. Everything
+# else it reports is a count, so no value read out of a caller-built variant can
+# reach an error message.
+_CAPTION_QA_STATUSES = ("passed", "failed", "unavailable")
+_CAPTION_QA_PROFILES = ("vertical", "horizontal", "square")
+_CAPTION_QA_FINDINGS = (
+    "eof_overflow",
+    "gap",
+    "missing_text",
+    "overlap",
+    "overlay_collision",
+    "reading_speed",
+    "safe_area",
+)
+
 
 def _prepare_output_dir(
     input_path: str,
@@ -174,6 +199,199 @@ def _write_manifest(
     ):
         stream.write(json.dumps(manifest, indent=2, sort_keys=True).encode("utf-8"))
     return manifest_path
+
+
+def _is_failure_record(path: str) -> bool:
+    """True only for a file Kinocut wrote that is this package's own failure record."""
+    if os.path.islink(path) or not owns_output(path):
+        return False
+    try:
+        record = load_json_artifact(path, max_bytes=MAX_CLI_JSON_ARTIFACT_BYTES)
+    except MCPVideoError:
+        return False
+    return (
+        isinstance(record, dict)
+        and record.get("success") is False
+        and record.get("gate_passed") is False
+        and isinstance(record.get("failed_gates"), list)
+        and bool(record["failed_gates"])
+    )
+
+
+def _clear_stale_failure_record(manifest_path: str) -> None:
+    """Let a retry start clean by removing Kinocut's own failure record; touch nothing else.
+
+    A refused package leaves the manifest as its failure record, and without this
+    the retry would refuse that file as an existing artifact. Only a file the
+    output ledger proves Kinocut wrote, whose content is a failure record, goes.
+    A successful manifest still needs overwrite consent to be replaced.
+    """
+    try:
+        if _is_failure_record(manifest_path):
+            os.unlink(manifest_path)
+    except OSError:
+        logger.warning("Repurpose failure record could not be cleared", exc_info=True)
+
+
+def _assert_caption_qa(variant: dict[str, Any]) -> None:
+    """Refuse the package when a rendered caption track has no passing QA verdict.
+
+    Only a ``passed`` verdict passes. A ``failed`` verdict, an advisory that
+    could not inspect the captions, or no verdict at all all refuse the package:
+    a gate without evidence is not a pass.
+    """
+    captions = variant.get("captions")
+    if not isinstance(captions, dict) or captions.get("rendered") is not True:
+        return  # nothing was burned, so there is no caption gate to fail
+    qa = captions.get("qa")
+    if not isinstance(qa, dict):
+        qa = {}
+    # Only these words and counts are published. The variant carries the caller's
+    # own data (platform names, caption paths), so nothing read out of it is
+    # repeated to the caller: each word is picked from a closed vocabulary.
+    platform = next((name for name in PLATFORM_PRESETS if name == variant.get("platform")), "")
+    status = next((word for word in _CAPTION_QA_STATUSES if word == qa.get("status")), "not_evaluated")
+    raw = qa.get("findings")
+    counts = raw if isinstance(raw, dict) else {}
+    findings = {kind: int(counts.get(kind) or 0) for kind in _CAPTION_QA_FINDINGS}
+    findings = {kind: count for kind, count in findings.items() if count}
+    unlisted = sum(int(value) for value in counts.values() if value) - sum(findings.values())
+    if unlisted:
+        findings["unlisted"] = unlisted
+    cue_count = int(qa.get("cue_count") or 0)
+    if status == "passed" and qa.get("passed") is True and not findings:
+        return
+    if findings:
+        reasons = sorted(findings)
+        summary = "caption QA failed with " + ", ".join(f"{kind}={findings[kind]}" for kind in reasons)
+        summary += f" ({cue_count} cue{'' if cue_count == 1 else 's'})"
+    elif status == "failed":
+        reasons, summary = ["no_verified_cues"], "caption QA failed with no verified caption cues"
+    elif status == "unavailable":
+        reasons, summary = ["unavailable"], "caption QA unavailable: the burned captions could not be inspected"
+    else:
+        reasons, summary = ["not_evaluated"], "caption QA returned no passing verdict for the burned captions"
+    failure = {
+        "gate": CAPTION_QA_GATE,
+        "platform": platform,
+        "passed": False,
+        "status": status,
+        "reasons": reasons,
+        "findings": findings,
+        "cue_count": cue_count,
+        "message": summary,
+    }
+    raise MCPVideoError(
+        f"Quality gate failed: {CAPTION_QA_GATE} ({platform}): {summary}. "
+        "Captions must pass caption QA (safe area, reading speed, timing) before a package is released",
+        error_type="quality_error",
+        code=CAPTION_QA_FAILED,
+        suggested_action={
+            "auto_fix": False,
+            "description": "Shorten or re-time the captions so caption QA passes, then rerun repurpose.",
+        },
+        details=[failure],
+    )
+
+
+def _gate_record(gate: str, platform: str | None, exc: MCPVideoError) -> dict[str, Any]:
+    return {"gate": gate, "platform": platform, "passed": False, "code": exc.code, "message": exc.to_dict()["message"]}
+
+
+def _gate_failures(exc: Exception, *, platform: str | None) -> list[dict[str, Any]] | None:
+    """The failed gate records a refusal names, or ``None`` when the failure is not a gate verdict."""
+    if not isinstance(exc, MCPVideoError):
+        return None
+    if exc.code == CAPTION_QA_FAILED:
+        return [dict(record) for record in exc.details or ()] or [_gate_record(CAPTION_QA_GATE, platform, exc)]
+    if exc.code == "quality_gate_failed":
+        return [_gate_record(RELEASE_QUALITY_GATE, platform, exc)]
+    return None
+
+
+def _sanitize_caption_qa(qa: Any) -> dict[str, Any]:
+    """Return a closed-vocabulary copy of a caption QA summary with no caller text or paths."""
+    if not isinstance(qa, dict):
+        fallback_status = "not_evaluated"
+        return {"status": fallback_status, "passed": False, "cue_count": 0, "findings": {}}
+    status = next((word for word in _CAPTION_QA_STATUSES if word == qa.get("status")), "not_evaluated")
+    raw = qa.get("findings")
+    counts = raw if isinstance(raw, dict) else {}
+    findings = {kind: int(counts.get(kind) or 0) for kind in _CAPTION_QA_FINDINGS}
+    findings = {kind: count for kind, count in findings.items() if count}
+    unlisted = sum(int(value) for value in counts.values() if value) - sum(findings.values())
+    if unlisted:
+        findings["unlisted"] = unlisted
+    sanitized: dict[str, Any] = {
+        "status": status,
+        "passed": qa.get("passed") if qa.get("passed") in (True, False, None) else False,
+    }
+    if "profile" in qa:
+        profile = qa.get("profile")
+        if profile is None or profile in _CAPTION_QA_PROFILES:
+            sanitized["profile"] = profile
+    if "cue_count" in qa:
+        sanitized["cue_count"] = int(qa.get("cue_count") or 0)
+    if "max_cps" in qa and isinstance(qa.get("max_cps"), int | float) and not isinstance(qa.get("max_cps"), bool):
+        sanitized["max_cps"] = float(qa["max_cps"])
+    if "overlap_count" in qa:
+        sanitized["overlap_count"] = int(qa.get("overlap_count") or 0)
+    if "safe_area_violations" in qa:
+        sanitized["safe_area_violations"] = int(qa.get("safe_area_violations") or 0)
+    if "findings" in qa or findings:
+        sanitized["findings"] = findings
+    return sanitized
+
+
+def _refused_variant(variant: dict[str, Any], failed_gates: list[dict[str, Any]]) -> dict[str, Any]:
+    """Describe a variant of a refused package without advertising output or leaking paths/caller text."""
+    entry = {
+        key: variant[key]
+        for key in ("platform", "aspect_ratio", "width", "height", "hyperframes_blocks", "omitted_blocks")
+        if key in variant
+    }
+    captions = variant.get("captions")
+    if isinstance(captions, dict):
+        # Omit path-bearing fields (such as srt_path) and copy only closed-vocabulary caption/QA fields.
+        sanitized_captions: dict[str, Any] = {}
+        if captions.get("block") in _CAPTION_BLOCKS:
+            sanitized_captions["block"] = captions["block"]
+        if "rendered" in captions:
+            sanitized_captions["rendered"] = bool(captions["rendered"])
+        if captions.get("reason") == "no_speech":
+            sanitized_captions["reason"] = "no_speech"
+        if "qa" in captions:
+            raw_qa = captions.get("qa")
+            sanitized_captions["qa"] = None if raw_qa is None else _sanitize_caption_qa(raw_qa)
+        entry["captions"] = sanitized_captions
+    entry["failed_gates"] = [gate for gate in failed_gates if gate.get("platform") == variant.get("platform")]
+    return entry
+
+
+def _write_failure_record(
+    manifest: dict[str, Any], package_dir: str, failed_gates: list[dict[str, Any]], exc: Exception
+) -> None:
+    """Leave the refusal on disk under the manifest name; a missing record must never hide the refusal."""
+    source_info = manifest.get("source")
+    safe_source = (
+        {key: source_info[key] for key in ("duration", "resolution", "aspect_ratio") if key in source_info}
+        if isinstance(source_info, dict)
+        else {}
+    )
+    record: dict[str, Any] = {
+        "success": False,
+        "gate_passed": False,
+        "source": safe_source,
+        "failed_gates": failed_gates,
+        "error": exc.to_dict() if isinstance(exc, MCPVideoError) else {"type": "internal_error", "code": "unknown"},
+        "variants": [_refused_variant(variant, failed_gates) for variant in manifest["variants"]],
+    }
+    try:
+        # Cleanup may have removed a package directory this run created.
+        os.makedirs(package_dir, exist_ok=True)
+        _write_manifest(record, package_dir, RENDER_MANIFEST, allow_replace_owned=True)
+    except Exception:
+        logger.warning("Repurpose failure record could not be written", exc_info=True)
 
 
 def _captions_ready(captions_srt: str | None = None) -> bool:
@@ -325,6 +543,7 @@ def _apply_variant_blocks(
                 current,
                 srt_path,
                 output_path=os.path.join(platform_dir, "03_captioned.mp4"),
+                check_captions=True,
                 qa_profile=qa_prof,
             )
             current = burned.output_path
@@ -426,6 +645,7 @@ def _render_variant(
     staged_video = _apply_variant_blocks(
         normalized.output_path, platform_dir, variant, captions_srt=captions_srt, produced=produced
     )
+    _assert_caption_qa(variant)  # before export: a caption track without a passing verdict is never packaged
     _expect(produced, variant["output_path"])
     exported = export_video(staged_video, output_path=variant["output_path"], quality="high", format="mp4")
     variant["output_path"] = exported.output_path
@@ -460,8 +680,10 @@ def repurpose(
 ) -> dict[str, Any]:
     """Render a local content repurposing package and manifest.
 
-    The package is all-or-nothing: a failed run removes every file it rendered,
-    so no variant is left behind without a manifest and a retry starts clean.
+    The package is all-or-nothing: a failed run removes every media file it
+    rendered, so no variant is left behind without a manifest and a retry starts
+    clean. A failed gate is recorded: the manifest stays as a failure record that
+    names the failed gates, and the next run replaces it.
     """
     if fit_mode not in VALID_FIT_MODES:
         raise MCPVideoError(
@@ -473,14 +695,18 @@ def repurpose(
     input_path = _validate_input_path(input_path)
     selected = _select_platforms(platforms)
     created_dirs: list[str] = []
+    package_dir = output_dir or _auto_output_dir(input_path, "repurposed")
+    _clear_stale_failure_record(os.path.join(package_dir, RENDER_MANIFEST))
     package_dir = _prepare_output_dir(
-        input_path, output_dir, RENDER_MANIFEST, allow_replace_owned=True, created=created_dirs
+        input_path, package_dir, RENDER_MANIFEST, allow_replace_owned=True, created=created_dirs
     )
     manifest = _build_manifest(input_path, package_dir, selected, render=True, captions_srt=captions_srt)
     produced: list[str] = []
+    platform: str | None = None
 
     try:
         for variant in manifest["variants"]:
+            platform = str(variant["platform"])
             platform_dir = os.path.join(package_dir, variant["platform"])
             if not os.path.isdir(platform_dir):
                 created_dirs.append(platform_dir)
@@ -497,9 +723,12 @@ def repurpose(
                 profile_reason=profile_reason,
                 produced=produced,
             )
-    except Exception:
+    except Exception as exc:
         removed, kept = _discard_failed_render(produced, created_dirs, package_dir=package_dir)
         logger.warning("Repurpose failed: removed %d rendered path(s), kept %d", removed, kept)
+        failed_gates = _gate_failures(exc, platform=platform)
+        if failed_gates is not None:
+            _write_failure_record(manifest, package_dir, failed_gates, exc)
         raise
 
     manifest["manifest_path"] = _write_manifest(manifest, package_dir, RENDER_MANIFEST, allow_replace_owned=True)
