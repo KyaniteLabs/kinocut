@@ -396,6 +396,56 @@ def _release_checkpoint(
     }
 
 
+def _render_variant(
+    input_path: str,
+    platform_dir: str,
+    variant: dict[str, Any],
+    *,
+    fit_mode: str,
+    captions_srt: str | None,
+    include_release_checkpoint: bool,
+    min_score: float,
+    profile: str | None,
+    profile_reason: str | None,
+    produced: list[str],
+) -> None:
+    resize_kwargs: dict[str, Any] = {
+        "aspect_ratio": variant["aspect_ratio"],
+        "output_path": os.path.join(platform_dir, "01_resized.mp4"),
+    }
+    resize_params = inspect.signature(resize).parameters
+    if "fit_mode" in resize_params or any(p.kind == inspect.Parameter.VAR_KEYWORD for p in resize_params.values()):
+        resize_kwargs["fit_mode"] = fit_mode
+    _expect(produced, resize_kwargs["output_path"])
+    resized = resize(input_path, **resize_kwargs)
+    _expect(produced, resized.output_path)
+    normalized_path = os.path.join(platform_dir, "02_normalized.mp4")
+    _expect(produced, normalized_path)
+    normalized = normalize_audio(resized.output_path, target_lufs=variant["target_lufs"], output_path=normalized_path)
+    _expect(produced, normalized.output_path)
+    staged_video = _apply_variant_blocks(
+        normalized.output_path, platform_dir, variant, captions_srt=captions_srt, produced=produced
+    )
+    _expect(produced, variant["output_path"])
+    exported = export_video(staged_video, output_path=variant["output_path"], quality="high", format="mp4")
+    variant["output_path"] = exported.output_path
+    variant_thumb = os.path.join(platform_dir, "thumbnail.jpg")
+    variant_board = os.path.join(platform_dir, "storyboard")
+    _expect(produced, variant_thumb, variant_board)
+    variant["thumbnail"] = thumbnail(exported.output_path, output_path=variant_thumb).output_path
+    variant["storyboard"] = storyboard(exported.output_path, output_dir=variant_board, frame_count=4).model_dump()
+    if include_release_checkpoint:
+        ckpt_kwargs: dict[str, Any] = {"min_score": min_score, "produced": produced}
+        if profile is not None or profile_reason is not None:
+            ckpt_kwargs["profile"] = profile
+            ckpt_kwargs["profile_reason"] = profile_reason
+        variant["release_checkpoint"] = _release_checkpoint(
+            exported.output_path,
+            os.path.join(platform_dir, "checkpoint"),
+            **ckpt_kwargs,
+        )
+
+
 def repurpose(
     input_path: str,
     output_dir: str | None = None,
@@ -435,54 +485,18 @@ def repurpose(
             if not os.path.isdir(platform_dir):
                 created_dirs.append(platform_dir)
             os.makedirs(platform_dir, exist_ok=True)
-            resize_kwargs: dict[str, Any] = {
-                "aspect_ratio": variant["aspect_ratio"],
-                "output_path": os.path.join(platform_dir, "01_resized.mp4"),
-            }
-            resize_params = inspect.signature(resize).parameters
-            if "fit_mode" in resize_params or any(
-                p.kind == inspect.Parameter.VAR_KEYWORD for p in resize_params.values()
-            ):
-                resize_kwargs["fit_mode"] = fit_mode
-            _expect(produced, resize_kwargs["output_path"])
-            resized = resize(input_path, **resize_kwargs)
-            _expect(produced, resized.output_path)
-            normalized_path = os.path.join(platform_dir, "02_normalized.mp4")
-            _expect(produced, normalized_path)
-            normalized = normalize_audio(
-                resized.output_path, target_lufs=variant["target_lufs"], output_path=normalized_path
+            _render_variant(
+                input_path,
+                platform_dir,
+                variant,
+                fit_mode=fit_mode,
+                captions_srt=captions_srt,
+                include_release_checkpoint=policy.include_release_checkpoint,
+                min_score=policy.min_score,
+                profile=profile,
+                profile_reason=profile_reason,
+                produced=produced,
             )
-            _expect(produced, normalized.output_path)
-            staged_video = _apply_variant_blocks(
-                normalized.output_path, platform_dir, variant, captions_srt=captions_srt, produced=produced
-            )
-            _expect(produced, variant["output_path"])
-            exported = export_video(
-                staged_video,
-                output_path=variant["output_path"],
-                quality="high",
-                format="mp4",
-            )
-            variant["output_path"] = exported.output_path
-            variant_thumb = os.path.join(platform_dir, "thumbnail.jpg")
-            variant_board = os.path.join(platform_dir, "storyboard")
-            _expect(produced, variant_thumb, variant_board)
-            variant["thumbnail"] = thumbnail(exported.output_path, output_path=variant_thumb).output_path
-            variant["storyboard"] = storyboard(
-                exported.output_path,
-                output_dir=variant_board,
-                frame_count=4,
-            ).model_dump()
-            if policy.include_release_checkpoint:
-                ckpt_kwargs: dict[str, Any] = {"min_score": policy.min_score, "produced": produced}
-                if profile is not None or profile_reason is not None:
-                    ckpt_kwargs["profile"] = profile
-                    ckpt_kwargs["profile_reason"] = profile_reason
-                variant["release_checkpoint"] = _release_checkpoint(
-                    exported.output_path,
-                    os.path.join(platform_dir, "checkpoint"),
-                    **ckpt_kwargs,
-                )
     except Exception:
         removed, kept = _discard_failed_render(produced, created_dirs, package_dir=package_dir)
         logger.warning("Repurpose failed: removed %d rendered path(s), kept %d", removed, kept)
