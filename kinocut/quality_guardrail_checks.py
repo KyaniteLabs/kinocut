@@ -179,7 +179,11 @@ class QualityChecksMixin:
 
     def _measure_framing(self, video: str) -> dict[str, object]:
         try:
-            return measure_framing(video, max_analyze_seconds=getattr(self, "max_analyze_seconds", None))
+            return measure_framing(
+                video,
+                max_analyze_seconds=getattr(self, "max_analyze_seconds", None),
+                lead=self._detect_black_lead(video),
+            )
         except Exception as exc:
             return {
                 "_error": _diagnostic("ffmpeg_cropdetect", "framing analysis failed", error_type=type(exc).__name__)

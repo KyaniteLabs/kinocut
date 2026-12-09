@@ -13,12 +13,17 @@ from .errors import ProcessingError
 from .limits import QUALITY_GUARDRAILS_TIMEOUT
 from .offline import offline_media_command
 from .quality_guardrail_types import _diagnostic
+from .quality_lead import find_black_lead
 from .quality_profiles import VISUAL_PROFILE_CHECKS
 
 logger = logging.getLogger(__name__)
 
 _CROPDETECT_RE = re.compile(r"crop=(-?\d+):(-?\d+):(-?\d+):(-?\d+)")
 _BAND_FRACTION_THRESHOLD = 0.12
+# A clip that opens on a hard black leader has no picture in its first 24 frames.
+# The gate may look past that leader for the first non-black frame, but never
+# further than BLACK_LEAD_LOOKAHEAD_SECONDS from the start of the clip; a
+# source that is still black there fails closed.
 _MIN_SYM_BAND_PX = 16
 _VERTICAL_ACTIVE_AREA_MIN = 0.60
 _WIDESCREEN_IN_VERTICAL_RATIO = 1.1
@@ -34,7 +39,22 @@ def _parse_cropdetect_boxes(stderr: str) -> list[tuple[int, int, int, int]]:
     return boxes
 
 
-def _run_cropdetect(video: str, *, max_analyze_seconds: float | None = None) -> list[tuple[int, int, int, int]]:
+class _NoCropBox(RuntimeError):
+    """cropdetect ran to completion but reported no usable picture box."""
+
+
+def _cropdetect_filter(start: float | None = None) -> str:
+    if start is None:
+        return "cropdetect=limit=18:round=2"
+    # Keep exactly the frames from the first non-black one: half a frame of
+    # slack absorbs the six decimals blackdetect prints. Timestamps restart at 0
+    # afterwards so -t still counts from the first analysed frame.
+    return f"setpts=PTS-STARTPTS,trim=start={start:.6f},setpts=PTS-STARTPTS,cropdetect=limit=18:round=2"
+
+
+def _run_cropdetect(
+    video: str, *, max_analyze_seconds: float | None = None, start: float | None = None
+) -> list[tuple[int, int, int, int]]:
     limit_args = ["-t", f"{float(max_analyze_seconds):.3f}"] if max_analyze_seconds and max_analyze_seconds > 0 else []
     cmd = offline_media_command(
         [
@@ -45,7 +65,7 @@ def _run_cropdetect(video: str, *, max_analyze_seconds: float | None = None) -> 
             video,
             *limit_args,
             "-vf",
-            "cropdetect=limit=18:round=2",
+            _cropdetect_filter(start),
             "-frames:v",
             "24",
             "-f",
@@ -67,7 +87,7 @@ def _run_cropdetect(video: str, *, max_analyze_seconds: float | None = None) -> 
         raise ProcessingError("ffmpeg cropdetect", proc.returncode, proc.stderr or "")
     boxes = _parse_cropdetect_boxes(proc.stderr or "")
     if not boxes:
-        raise RuntimeError("ffmpeg cropdetect returned no valid crop boxes")
+        raise _NoCropBox("ffmpeg cropdetect returned no valid crop boxes")
     return boxes
 
 
@@ -169,22 +189,9 @@ def _framing_metrics(fw: int, fh: int, box: tuple[int, int, int, int]) -> dict[s
     }
 
 
-def measure_framing(video: str, *, max_analyze_seconds: float | None = None) -> dict[str, Any]:
-    """Measure active picture geometry and letterbox/pillarbox black bands."""
-    bounds = _probe_frame_bounds(video)
-    if isinstance(bounds, dict):
-        return bounds
-    fw, fh, bound_w, bound_h = bounds
-
-    try:
-        boxes = _run_cropdetect(video, max_analyze_seconds=max_analyze_seconds)
-    except subprocess.TimeoutExpired:
-        logger.warning("ffmpeg cropdetect timed out")
-        return _framing_error("ffmpeg_cropdetect", "ffmpeg cropdetect timed out")
-    except Exception as exc:
-        logger.warning("ffmpeg cropdetect failed: %s", type(exc).__name__)
-        return _framing_error("ffmpeg_cropdetect", "ffmpeg cropdetect failed", error_type=type(exc).__name__)
-
+def _framing_metrics_for_boxes(
+    boxes: list[tuple[int, int, int, int]], *, fw: int, fh: int, bound_w: int, bound_h: int
+) -> dict[str, Any]:
     valid_boxes = _valid_crop_boxes(boxes, bound_w=bound_w, bound_h=bound_h)
     if not valid_boxes:
         return _framing_error("ffmpeg_cropdetect", "ffmpeg cropdetect returned no valid crop boxes")
@@ -192,6 +199,107 @@ def measure_framing(video: str, *, max_analyze_seconds: float | None = None) -> 
     # Use the largest active box across sampled frames so fade-ins don't cause false positives.
     best_box = max(valid_boxes, key=lambda b: (b[0] * b[1], -b[2], -b[3]))
     return _framing_metrics(fw, fh, best_box)
+
+
+def _measure_framing_after_black_lead(
+    video: str,
+    *,
+    fw: int,
+    fh: int,
+    bound_w: int,
+    bound_h: int,
+    max_analyze_seconds: float | None,
+    lead: float,
+    note: str,
+) -> dict[str, Any]:
+    """Measure the first 24-frame window that opens on a non-black frame.
+
+    The opening 24 frames came back entirely black. Measure 24 frames from
+    the first picture frame, which starts within the black-leader look-ahead.
+    Any failure keeps the fail-closed result.
+    """
+    try:
+        boxes = _run_cropdetect(video, max_analyze_seconds=max_analyze_seconds, start=lead)
+    except subprocess.TimeoutExpired:
+        logger.warning("ffmpeg cropdetect timed out after a %s", note)
+        return _framing_error("ffmpeg_cropdetect", "ffmpeg cropdetect timed out", black_lead=note)
+    except Exception as exc:
+        logger.warning("ffmpeg cropdetect failed after a %s: %s", note, type(exc).__name__)
+        return _framing_error(
+            "ffmpeg_cropdetect",
+            "ffmpeg cropdetect failed",
+            error_type=type(exc).__name__,
+            black_lead=note,
+        )
+    measured = _framing_metrics_for_boxes(boxes, fw=fw, fh=fh, bound_w=bound_w, bound_h=bound_h)
+    if "_error" in measured:
+        measured["_error"]["black_lead"] = note
+    else:
+        measured["window_start_seconds"] = round(lead, 3)
+    return measured
+
+
+def measure_framing(
+    video: str, *, max_analyze_seconds: float | None = None, lead: tuple[float | None, str] | None = None
+) -> dict[str, Any]:
+    """Measure active picture geometry and letterbox/pillarbox black bands.
+
+    The sample is the clip's first 24 frames. When those are entirely black, the
+    sample becomes the first 24 frames after the black leader, if a picture frame
+    starts within the black-leader look-ahead.
+
+    ``lead`` carries an already-detected ``(offset, note)`` pair so one analysis
+    scans for the black leader once and reuses the answer.
+    """
+    bounds = _probe_frame_bounds(video)
+    if isinstance(bounds, dict):
+        return bounds
+    fw, fh, bound_w, bound_h = bounds
+    lead_offset, lead_note = (
+        lead if lead is not None else find_black_lead(video, max_analyze_seconds=max_analyze_seconds)
+    )
+    if lead_offset is not None:
+        return _measure_framing_after_black_lead(
+            video,
+            fw=fw,
+            fh=fh,
+            bound_w=bound_w,
+            bound_h=bound_h,
+            max_analyze_seconds=max_analyze_seconds,
+            lead=lead_offset,
+            note=lead_note,
+        )
+    if "source is black" in lead_note:
+        return _framing_error(
+            "ffmpeg_cropdetect", "ffmpeg cropdetect returned no valid crop boxes", black_lead=lead_note
+        )
+
+    try:
+        boxes = _run_cropdetect(video, max_analyze_seconds=max_analyze_seconds)
+    except subprocess.TimeoutExpired:
+        logger.warning("ffmpeg cropdetect timed out")
+        return _framing_error("ffmpeg_cropdetect", "ffmpeg cropdetect timed out")
+    except _NoCropBox:
+        detected, note = find_black_lead(video, max_analyze_seconds=max_analyze_seconds)
+        if detected is None:
+            return _framing_error(
+                "ffmpeg_cropdetect", "ffmpeg cropdetect returned no valid crop boxes", black_lead=note
+            )
+        return _measure_framing_after_black_lead(
+            video,
+            fw=fw,
+            fh=fh,
+            bound_w=bound_w,
+            bound_h=bound_h,
+            max_analyze_seconds=max_analyze_seconds,
+            lead=detected,
+            note=note,
+        )
+    except Exception as exc:
+        logger.warning("ffmpeg cropdetect failed: %s", type(exc).__name__)
+        return _framing_error("ffmpeg_cropdetect", "ffmpeg cropdetect failed", error_type=type(exc).__name__)
+
+    return _framing_metrics_for_boxes(boxes, fw=fw, fh=fh, bound_w=bound_w, bound_h=bound_h)
 
 
 def report_missing_audio_stream(report: dict[str, Any]) -> bool:

@@ -3,6 +3,8 @@
 import json
 import os
 
+import pytest
+
 from mcp_video.engine_repurpose import repurpose, repurpose_plan
 
 
@@ -92,7 +94,47 @@ def test_render_after_plan_in_the_same_folder(sample_video, tmp_path):
     assert rendered["manifest_path"] != plan["manifest_path"]
 
 
-def test_repurpose_plan_can_replace_its_own_manifest_with_overwrite(sample_video, tmp_path):
+def test_failed_render_removes_unmanifested_outputs_but_keeps_preexisting_files(sample_video, tmp_path, monkeypatch):
+    from types import SimpleNamespace
+
+    from kinocut import engine_repurpose as engine
+
+    package = tmp_path / "package"
+    package.mkdir()
+    sentinel = package / "keep.txt"
+    sentinel.write_text("caller-owned", encoding="utf-8")
+
+    def write_result(path):
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "wb") as handle:
+            handle.write(b"rendered")
+        return SimpleNamespace(output_path=path)
+
+    monkeypatch.setattr(engine, "resize", lambda _source, **kwargs: write_result(kwargs["output_path"]))
+    monkeypatch.setattr(
+        engine,
+        "normalize_audio",
+        lambda _source, *, target_lufs, output_path: write_result(output_path),
+    )
+    monkeypatch.setattr(engine, "_apply_variant_blocks", lambda path, *_args, **_kwargs: path)
+    monkeypatch.setattr(engine, "export_video", lambda _source, **kwargs: write_result(kwargs["output_path"]))
+    monkeypatch.setattr(engine, "thumbnail", lambda _source, *, output_path: write_result(output_path))
+    monkeypatch.setattr(engine, "storyboard", lambda *_args, **_kwargs: SimpleNamespace(model_dump=lambda: {}))
+    monkeypatch.setattr(
+        engine,
+        "_release_checkpoint",
+        lambda *_args, **_kwargs: (_ for _ in ()).throw(RuntimeError("quality_gate_failed")),
+    )
+
+    with pytest.raises(RuntimeError, match="quality_gate_failed"):
+        engine.repurpose(sample_video, output_dir=str(package), platforms=["youtube"], include_release_checkpoint=True)
+
+    assert sentinel.read_text(encoding="utf-8") == "caller-owned"
+    assert list(package.iterdir()) == [sentinel]
+    assert not (package / "youtube" / "youtube.mp4").exists()
+
+
+def test_repurpose_plan_can_replace_its_own_manifest_with_overwrite(sample_video, tmp_path, monkeypatch):
     import asyncio
 
     from kinocut.server import mcp

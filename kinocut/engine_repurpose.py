@@ -2,10 +2,13 @@
 
 from __future__ import annotations
 
+import contextlib
 import importlib.util
 import inspect
 import json
+import logging
 import os
+import shutil
 from typing import Any
 
 from ._install_hints import pip_install_hint
@@ -22,6 +25,8 @@ from .ffmpeg_helpers import _atomic_artifact, _open_staged_writer, _validate_art
 from .paths import _auto_output_dir
 from .quality_guardrails import assert_quality
 from .repurpose_policy import repurpose_release_policy
+
+logger = logging.getLogger(__name__)
 
 _CAPTION_BLOCKS = frozenset({"captions-bounce", "captions-slam", "captions-karaoke", "captions-minimal"})
 _OVERLAY_BLOCKS = frozenset({"tiktok-follow", "instagram-follow", "yt-lower-third", "logo-outro"})
@@ -97,12 +102,61 @@ RENDER_MANIFEST = "repurpose_manifest.json"
 
 
 def _prepare_output_dir(
-    input_path: str, output_dir: str | None, manifest_name: str, *, allow_replace_owned: bool = False
+    input_path: str,
+    output_dir: str | None,
+    manifest_name: str,
+    *,
+    allow_replace_owned: bool = False,
+    created: list[str] | None = None,
 ) -> str:
     output = output_dir or _auto_output_dir(input_path, "repurposed")
     _validate_artifact_path(os.path.join(output, manifest_name), allow_recorded=allow_replace_owned)
-    os.makedirs(output, exist_ok=True)
+    if not os.path.isdir(output):
+        os.makedirs(output, exist_ok=True)
+        if created is not None:
+            created.append(output)
     return output
+
+
+def _expect(produced: list[str], *paths: str) -> None:
+    """Record a new path this run may write, never a pre-existing user artifact."""
+    produced.extend(path for path in paths if path and not os.path.lexists(path))
+
+
+def _discard_failed_render(produced: list[str], created_dirs: list[str], *, package_dir: str) -> tuple[int, int]:
+    """Remove everything a failed render wrote; return ``(removed, kept)`` counts.
+
+    A failed package has no manifest, so nothing it rendered may be left behind
+    to be published by mistake or to block a retry. Only paths this run recorded
+    inside ``package_dir`` are touched; anything else is kept.
+    """
+    root = os.path.realpath(package_dir)
+    removed = kept = 0
+    for path in dict.fromkeys(produced):
+        resolved = os.path.realpath(path)
+        try:
+            inside = os.path.commonpath((root, resolved)) == root and resolved != root
+        except ValueError:
+            inside = False
+        if not inside:
+            kept += 1
+            continue
+        try:
+            if os.path.isdir(resolved) and not os.path.islink(resolved):
+                shutil.rmtree(resolved)
+            else:
+                os.unlink(resolved)
+        except FileNotFoundError:
+            removed += 1
+        except OSError:
+            kept += 1
+        else:
+            removed += 1
+    for path in reversed(created_dirs):
+        # rmdir only removes an empty directory: something this run did not write stays.
+        with contextlib.suppress(OSError):
+            os.rmdir(path)
+    return removed, kept
 
 
 def _variant_filename(platform: str) -> str:
@@ -243,6 +297,7 @@ def _apply_variant_blocks(
     variant: dict[str, Any],
     *,
     captions_srt: str | None = None,
+    produced: list[str] | None = None,
 ) -> str:
     current = video_path
     if not os.path.isfile(current):
@@ -257,11 +312,15 @@ def _apply_variant_blocks(
             from .ai_engine import ai_transcribe
 
             candidate_srt = os.path.join(platform_dir, "captions.srt")
+            if produced is not None:
+                _expect(produced, candidate_srt)
             tx = ai_transcribe(current, output_srt=candidate_srt, model="base")
             if tx.get("transcript", "").strip() and tx.get("segments"):
                 srt_path = candidate_srt
         if srt_path is not None and os.path.isfile(srt_path):
             qa_prof = "vertical" if variant["aspect_ratio"] == "9:16" else None
+            if produced is not None:
+                _expect(produced, os.path.join(platform_dir, "03_captioned.mp4"))
             burned, qa = burn_subtitles(
                 current,
                 srt_path,
@@ -278,6 +337,8 @@ def _apply_variant_blocks(
     if overlay_blocks:
         info = probe(current)
         ass_path = os.path.join(platform_dir, "overlays.ass")
+        if produced is not None:
+            _expect(produced, ass_path, os.path.join(platform_dir, "04_overlaid.mp4"))
         _write_overlay_ass(
             ass_path, overlay_blocks, width=variant["width"], height=variant["height"], duration=info.duration
         )
@@ -313,6 +374,7 @@ def _release_checkpoint(
     *,
     profile: str | None = None,
     profile_reason: str | None = None,
+    produced: list[str] | None = None,
 ) -> dict[str, Any]:
     quality = assert_quality(
         video_path,
@@ -321,6 +383,8 @@ def _release_checkpoint(
         profile_reason=profile_reason,
     )
     review_dir = os.path.join(output_dir, "release_review")
+    if produced is not None:
+        _expect(produced, review_dir)
     os.makedirs(review_dir, exist_ok=True)
     thumb = thumbnail(video_path, output_path=os.path.join(review_dir, "thumbnail.jpg"))
     board = storyboard(video_path, output_dir=os.path.join(review_dir, "storyboard"), frame_count=4)
@@ -330,6 +394,56 @@ def _release_checkpoint(
         "storyboard": board.model_dump() if hasattr(board, "model_dump") else board,
         "review_required": True,
     }
+
+
+def _render_variant(
+    input_path: str,
+    platform_dir: str,
+    variant: dict[str, Any],
+    *,
+    fit_mode: str,
+    captions_srt: str | None,
+    include_release_checkpoint: bool,
+    min_score: float,
+    profile: str | None,
+    profile_reason: str | None,
+    produced: list[str],
+) -> None:
+    resize_kwargs: dict[str, Any] = {
+        "aspect_ratio": variant["aspect_ratio"],
+        "output_path": os.path.join(platform_dir, "01_resized.mp4"),
+    }
+    resize_params = inspect.signature(resize).parameters
+    if "fit_mode" in resize_params or any(p.kind == inspect.Parameter.VAR_KEYWORD for p in resize_params.values()):
+        resize_kwargs["fit_mode"] = fit_mode
+    _expect(produced, resize_kwargs["output_path"])
+    resized = resize(input_path, **resize_kwargs)
+    _expect(produced, resized.output_path)
+    normalized_path = os.path.join(platform_dir, "02_normalized.mp4")
+    _expect(produced, normalized_path)
+    normalized = normalize_audio(resized.output_path, target_lufs=variant["target_lufs"], output_path=normalized_path)
+    _expect(produced, normalized.output_path)
+    staged_video = _apply_variant_blocks(
+        normalized.output_path, platform_dir, variant, captions_srt=captions_srt, produced=produced
+    )
+    _expect(produced, variant["output_path"])
+    exported = export_video(staged_video, output_path=variant["output_path"], quality="high", format="mp4")
+    variant["output_path"] = exported.output_path
+    variant_thumb = os.path.join(platform_dir, "thumbnail.jpg")
+    variant_board = os.path.join(platform_dir, "storyboard")
+    _expect(produced, variant_thumb, variant_board)
+    variant["thumbnail"] = thumbnail(exported.output_path, output_path=variant_thumb).output_path
+    variant["storyboard"] = storyboard(exported.output_path, output_dir=variant_board, frame_count=4).model_dump()
+    if include_release_checkpoint:
+        ckpt_kwargs: dict[str, Any] = {"min_score": min_score, "produced": produced}
+        if profile is not None or profile_reason is not None:
+            ckpt_kwargs["profile"] = profile
+            ckpt_kwargs["profile_reason"] = profile_reason
+        variant["release_checkpoint"] = _release_checkpoint(
+            exported.output_path,
+            os.path.join(platform_dir, "checkpoint"),
+            **ckpt_kwargs,
+        )
 
 
 def repurpose(
@@ -344,7 +458,11 @@ def repurpose(
     fit_mode: str = "crop",
     captions_srt: str | None = None,
 ) -> dict[str, Any]:
-    """Render a local content repurposing package and manifest."""
+    """Render a local content repurposing package and manifest.
+
+    The package is all-or-nothing: a failed run removes every file it rendered,
+    so no variant is left behind without a manifest and a retry starts clean.
+    """
     if fit_mode not in VALID_FIT_MODES:
         raise MCPVideoError(
             "fit_mode must be crop, blur, reframe, or pad",
@@ -354,52 +472,35 @@ def repurpose(
     policy = repurpose_release_policy(include_release_checkpoint, min_score)
     input_path = _validate_input_path(input_path)
     selected = _select_platforms(platforms)
-    package_dir = _prepare_output_dir(input_path, output_dir, RENDER_MANIFEST, allow_replace_owned=True)
+    created_dirs: list[str] = []
+    package_dir = _prepare_output_dir(
+        input_path, output_dir, RENDER_MANIFEST, allow_replace_owned=True, created=created_dirs
+    )
     manifest = _build_manifest(input_path, package_dir, selected, render=True, captions_srt=captions_srt)
+    produced: list[str] = []
 
-    for variant in manifest["variants"]:
-        platform_dir = os.path.join(package_dir, variant["platform"])
-        os.makedirs(platform_dir, exist_ok=True)
-        resize_kwargs: dict[str, Any] = {
-            "aspect_ratio": variant["aspect_ratio"],
-            "output_path": os.path.join(platform_dir, "01_resized.mp4"),
-        }
-        resize_params = inspect.signature(resize).parameters
-        if "fit_mode" in resize_params or any(p.kind == inspect.Parameter.VAR_KEYWORD for p in resize_params.values()):
-            resize_kwargs["fit_mode"] = fit_mode
-        resized = resize(input_path, **resize_kwargs)
-        normalized = normalize_audio(
-            resized.output_path,
-            target_lufs=variant["target_lufs"],
-            output_path=os.path.join(platform_dir, "02_normalized.mp4"),
-        )
-        staged_video = _apply_variant_blocks(normalized.output_path, platform_dir, variant, captions_srt=captions_srt)
-        exported = export_video(
-            staged_video,
-            output_path=variant["output_path"],
-            quality="high",
-            format="mp4",
-        )
-        variant["output_path"] = exported.output_path
-        variant["thumbnail"] = thumbnail(
-            exported.output_path,
-            output_path=os.path.join(platform_dir, "thumbnail.jpg"),
-        ).output_path
-        variant["storyboard"] = storyboard(
-            exported.output_path,
-            output_dir=os.path.join(platform_dir, "storyboard"),
-            frame_count=4,
-        ).model_dump()
-        if policy.include_release_checkpoint:
-            ckpt_kwargs: dict[str, Any] = {"min_score": policy.min_score}
-            if profile is not None or profile_reason is not None:
-                ckpt_kwargs["profile"] = profile
-                ckpt_kwargs["profile_reason"] = profile_reason
-            variant["release_checkpoint"] = _release_checkpoint(
-                exported.output_path,
-                os.path.join(platform_dir, "checkpoint"),
-                **ckpt_kwargs,
+    try:
+        for variant in manifest["variants"]:
+            platform_dir = os.path.join(package_dir, variant["platform"])
+            if not os.path.isdir(platform_dir):
+                created_dirs.append(platform_dir)
+            os.makedirs(platform_dir, exist_ok=True)
+            _render_variant(
+                input_path,
+                platform_dir,
+                variant,
+                fit_mode=fit_mode,
+                captions_srt=captions_srt,
+                include_release_checkpoint=policy.include_release_checkpoint,
+                min_score=policy.min_score,
+                profile=profile,
+                profile_reason=profile_reason,
+                produced=produced,
             )
+    except Exception:
+        removed, kept = _discard_failed_render(produced, created_dirs, package_dir=package_dir)
+        logger.warning("Repurpose failed: removed %d rendered path(s), kept %d", removed, kept)
+        raise
 
     manifest["manifest_path"] = _write_manifest(manifest, package_dir, RENDER_MANIFEST, allow_replace_owned=True)
     return manifest
