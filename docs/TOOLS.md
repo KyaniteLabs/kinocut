@@ -697,7 +697,7 @@ Every entry below is generated from the code, so nothing is missing. The section
 | `video_cleanup` | Delete intermediate video files after a workflow. |
 | `video_compare_quality` | Compare video quality between original and processed versions. |
 | `video_composite_layers` | Composite ordered image/video layers from a JSON spec. |
-| `video_convert` | Transcode a video into a different container or codec (mp4, webm, gif, mov, ...). Returns JSON {success, output_path}. Use for format conversion; prefer video_export for delivery presets. Pass input_path as the source video and format as the target container; long renders stream MCP progress. |
+| `video_convert` | Transcode a video into a different container or codec (mp4, webm, gif, mov, ...). Returns JSON {success, output_path}. Use for format conversion; prefer video_export for delivery presets. Set format or provide a destination ending in .mp4, .webm, .gif, or .mov. Long renders stream MCP progress. |
 | `video_create_from_images` | Create a frame-exact video from a sequence of images. |
 | `video_crop` | Crop an existing video to a rectangular region or centered percentage crop and render a new output file. The source video is read only; x/y default to a centered crop when omitted. |
 | `video_detect_scenes` | Detect scene changes in a video. |

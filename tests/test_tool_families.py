@@ -227,6 +227,75 @@ def test_family_dispatch_matches_the_direct_call_payload(sample_video):
 
 
 @pytest.mark.skipif(shutil.which("ffmpeg") is None, reason="FFmpeg not installed")
+@pytest.mark.parametrize(("suffix", "expected_format"), [(".webm", "webm"), (".mp4", "mp4")])
+def test_family_convert_uses_the_output_extension(sample_video, tmp_path, suffix, expected_format):
+    configure_tool_surface()
+    output = tmp_path / f"converted{suffix}"
+    result = asyncio.run(
+        _call(
+            "video_edit_ops",
+            {"operation": "video_convert", "params": {"input_path": sample_video, "output_path": str(output)}},
+        )
+    )
+
+    payload = _payload(result)
+    assert payload["success"] is True, payload
+    assert payload["format"] == expected_format
+    assert output.stat().st_size > 0
+
+
+@pytest.mark.skipif(shutil.which("ffmpeg") is None, reason="FFmpeg not installed")
+@pytest.mark.parametrize(
+    ("operation", "alias", "property_name", "expected"),
+    [
+        ("video_speed", {"speed": 2}, "duration", pytest.approx(1.5, abs=0.15)),
+        ("video_rotate", {"angle_degrees": 90, "direction": "clockwise"}, "resolution", "480x640"),
+        ("video_rotate", {"angle_degrees": 90, "direction": "counterclockwise"}, "resolution", "480x640"),
+    ],
+)
+def test_family_edit_accepts_common_arguments(sample_video, tmp_path, operation, alias, property_name, expected):
+    configure_tool_surface()
+    output = tmp_path / "edited.mp4"
+    result = asyncio.run(
+        _call(
+            "video_edit_ops",
+            {"operation": operation, "params": {"input_path": sample_video, "output_path": str(output), **alias}},
+        )
+    )
+
+    payload = _payload(result)
+    assert payload["success"] is True, payload
+    assert payload[property_name] == expected
+    assert output.stat().st_size > 0
+
+
+@pytest.mark.parametrize(
+    ("operation", "params"),
+    [
+        ("video_speed", {"speed": 2, "factor": 0.5}),
+        ("video_speed", {"speed": True}),
+        ("video_rotate", {"angle_degrees": 90, "angle": 270}),
+        ("video_rotate", {"angle_degrees": 90, "direction": "unrecognized"}),
+    ],
+)
+def test_family_edit_rejects_ambiguous_or_invalid_arguments(tmp_path, operation, params):
+    configure_tool_surface()
+    output = tmp_path / "edited.mp4"
+    result = asyncio.run(
+        _call(
+            "video_edit_ops",
+            {"operation": operation, "params": {"input_path": "unused.mp4", "output_path": str(output), **params}},
+        )
+    )
+
+    payload = _payload(result)
+    assert payload["success"] is False
+    assert payload["error"]["code"] == "invalid_parameter"
+    assert f'call video_edit_ops(operation="{operation}"' in payload["error"]["message"]
+    assert not output.exists()
+
+
+@pytest.mark.skipif(shutil.which("ffmpeg") is None, reason="FFmpeg not installed")
 def test_family_dispatch_matches_direct_handler_validation_errors(sample_video):
     missing = str(Path(sample_video).with_name("definitely_missing.mp4"))
     configure_tool_surface()

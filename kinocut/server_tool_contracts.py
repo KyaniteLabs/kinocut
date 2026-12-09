@@ -61,12 +61,16 @@ _ARGUMENT_ALIASES: dict[str, tuple[str, ...]] = {
 }
 
 
-def forgive_argument_aliases(tool: Any, arguments: dict[str, Any]) -> dict[str, Any]:
+def forgive_argument_aliases(
+    tool: Any,
+    arguments: dict[str, Any],
+    aliases_by_name: dict[str, tuple[str, ...]] | None = None,
+) -> dict[str, Any]:
     """Rename a known alias (``name`` for ``operation``) to the declared argument."""
 
     declared = (getattr(tool, "parameters", None) or {}).get("properties") or {}
     renamed = dict(arguments)
-    for canonical, aliases in _ARGUMENT_ALIASES.items():
+    for canonical, aliases in (_ARGUMENT_ALIASES if aliases_by_name is None else aliases_by_name).items():
         if canonical not in declared or canonical in renamed:
             continue
         present = [alias for alias in aliases if alias in renamed and alias not in declared]
