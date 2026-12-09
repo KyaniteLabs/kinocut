@@ -18,9 +18,12 @@ concurrency:
 jobs:
   relevance:
     # Decides whether the staged artifact needs rebuilding and re-running on
-    # three operating systems. Skipping is a job-level `if:` on
-    # build-validate, so every required check below still reports (skipped
-    # jobs count as passing). If this job fails, everything runs.
+    # three operating systems. A prose-only change needs neither, so the work
+    # jobs keep their job-level `if:` and are skipped. Their names are required
+    # on master, and a skipped job leaves a pull request blocked (a skipped
+    # matrix does not even report under its per-OS names), so the work jobs no
+    # longer carry those names: the `required-checks` job reports them. If this
+    # job fails, everything runs.
     name: MCPB relevance
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -67,7 +70,7 @@ jobs:
           printf 'run=%s\n' "$run" >> "$GITHUB_OUTPUT"
 
   build-validate:
-    name: Build and validate staged artifact
+    name: Build and validate staged artifact (work)
     needs: relevance
     if: ${{ !cancelled() && (needs.relevance.result != 'success' || needs.relevance.outputs.run == 'true') }}
     runs-on: ubuntu-24.04
@@ -123,7 +126,7 @@ jobs:
             dist/mcpb-official-validation.json
 
   clean-runtime:
-    name: Core runtime (${{ matrix.os }})
+    name: Core runtime (work, ${{ matrix.os }})
     needs: build-validate
     if: ${{ !cancelled() && needs.build-validate.result == 'success' }}
     runs-on: ${{ matrix.runner }}
@@ -346,7 +349,7 @@ jobs:
           path: mcpb-optional-linux.json
 
   aggregate:
-    name: Aggregate exact evidence
+    name: Aggregate exact evidence (work)
     needs: [build-validate, clean-runtime, optional-present]
     if: ${{ !cancelled() && needs.build-validate.result == 'success' && needs.clean-runtime.result == 'success' && needs.optional-present.result == 'success' }}
     runs-on: ubuntu-24.04
@@ -380,3 +383,44 @@ jobs:
           name: staged-mcpb-aggregate-receipt
           if-no-files-found: error
           path: aggregate/production-checklist.json
+
+  required-checks:
+    # The five names this job reports are required on master. Each leg passes
+    # only when its work job succeeded, or when the relevance job asked for no
+    # work and the work job was skipped. Any other outcome fails, so a failed
+    # work job can never be reported as satisfied.
+    name: ${{ matrix.check }}
+    needs: [relevance, build-validate, clean-runtime, optional-present, aggregate]
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - check: Build and validate staged artifact
+            work: build-validate
+          - check: Core runtime (linux)
+            work: clean-runtime
+          - check: Core runtime (macos)
+            work: clean-runtime
+          - check: Core runtime (windows)
+            work: clean-runtime
+          - check: Aggregate exact evidence
+            work: aggregate
+    steps:
+      - name: Report the work job's outcome
+        env:
+          REBUILD: ${{ needs.relevance.outputs.run == 'true' || needs.relevance.result != 'success' }}
+          WORK_RESULT: ${{ matrix.work == 'build-validate' && needs.build-validate.result || matrix.work == 'clean-runtime' && needs.clean-runtime.result || matrix.work == 'aggregate' && needs.aggregate.result || 'not reported' }}
+        run: |
+          set -euo pipefail
+          echo "work job: ${{ matrix.work }}  outcome: $WORK_RESULT  rebuild requested: $REBUILD"
+          if [ "$WORK_RESULT" = "success" ]; then
+            echo "passed: the work job succeeded"
+          elif [ "$REBUILD" = "false" ] && [ "$WORK_RESULT" = "skipped" ]; then
+            echo "satisfied with no work: the change is prose only"
+          else
+            echo "::error::this check cannot pass while ${{ matrix.work }} is $WORK_RESULT"
+            exit 1
+          fi
