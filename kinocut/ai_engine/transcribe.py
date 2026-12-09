@@ -276,7 +276,7 @@ def _load_whisper_model(whisper: Any, model: str) -> Any:
         raise
     except Exception as exc:
         raise MCPVideoError(
-            f"Failed to load Whisper model {model!r}: {exc}",
+            "Failed to load Whisper model; verify local whisper and PyTorch compatibility.",
             error_type="processing_error",
             code="whisper_load_failed",
         ) from exc

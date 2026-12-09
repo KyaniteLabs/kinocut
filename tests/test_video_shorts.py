@@ -42,7 +42,7 @@ def test_video_shorts_reuses_existing_engines_and_returns_one_receipt_chain(tmp_
         Path(output_path).write_bytes(b"captioned")
         return SimpleNamespace(output_path=output_path), None
 
-    def fake_resize(input_path, *, aspect_ratio, output_path, quality, on_progress=None):
+    def fake_resize(input_path, *, aspect_ratio, output_path, quality, on_progress=None, **_kwargs):
         calls.append(("vertical", input_path, aspect_ratio, quality))
         Path(output_path).write_bytes(b"vertical")
         return SimpleNamespace(output_path=output_path)
@@ -165,7 +165,7 @@ def test_video_shorts_refuses_to_overwrite_its_own_input(tmp_path, monkeypatch):
         Path(output_path).write_bytes(b"captioned")
         return SimpleNamespace(output_path=output_path), None
 
-    def fake_resize(input_path, *, aspect_ratio, output_path, quality, on_progress=None):
+    def fake_resize(input_path, *, aspect_ratio, output_path, quality, on_progress=None, **_kwargs):
         Path(output_path).write_bytes(b"vertical")
         return SimpleNamespace(output_path=output_path)
 
@@ -227,7 +227,7 @@ def test_video_shorts_captions_follow_the_measured_trims(tmp_path, monkeypatch):
         Path(output_path).write_bytes(b"captioned")
         return SimpleNamespace(output_path=output_path), None
 
-    def fake_resize(input_path, *, aspect_ratio, output_path, quality, on_progress=None):
+    def fake_resize(input_path, *, aspect_ratio, output_path, quality, on_progress=None, **_kwargs):
         Path(output_path).write_bytes(b"vertical")
         return SimpleNamespace(output_path=output_path)
 
@@ -308,7 +308,7 @@ def test_the_caption_receipt_lists_the_burned_entries_and_not_the_requested_ones
         Path(output_path).write_bytes(b"captioned")
         return SimpleNamespace(output_path=output_path), None
 
-    def fake_resize(input_path, *, aspect_ratio, output_path, quality, on_progress=None):
+    def fake_resize(input_path, *, aspect_ratio, output_path, quality, on_progress=None, **_kwargs):
         Path(output_path).write_bytes(b"vertical")
         return SimpleNamespace(output_path=output_path)
 
