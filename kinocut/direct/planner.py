@@ -184,7 +184,7 @@ def plan_direction(direction: Direction, probe: dict | None) -> Plan:
             )
         else:
             question = question or (
-                "Captions require openai-whisper, which is not installed; install kinocut[transcribe] or proceed without captions?"
+                "Captions require openai-whisper, which is not installed; install the transcription extra or proceed without captions?"
             )
             assumptions.append(
                 "Whisper is not installed in this environment (missing_whisper); captions were not scheduled."

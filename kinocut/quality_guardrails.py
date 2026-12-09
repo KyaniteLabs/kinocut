@@ -589,7 +589,7 @@ class VisualQualityGuardrails(QualityChecksMixin, QualitySourceMixin):
                 "null",
                 "-",
             ]
-            proc = subprocess.run(cmd, capture_output=True, text=True, timeout=30)
+            proc = subprocess.run(cmd, capture_output=True, text=True, timeout=30)  # noqa: S603
             matches = re.findall(r"crop=(\d+):(\d+):(\d+):(\d+)", (proc.stderr or "") + (proc.stdout or ""))
             if not matches:
                 return QualityReport(

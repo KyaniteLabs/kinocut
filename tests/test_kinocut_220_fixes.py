@@ -4,8 +4,6 @@ from __future__ import annotations
 
 import os
 import subprocess
-from types import SimpleNamespace
-
 import pytest
 
 from kinocut.ai_engine import transcribe
