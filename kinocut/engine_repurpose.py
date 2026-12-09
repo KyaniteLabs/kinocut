@@ -312,7 +312,8 @@ def _gate_failures(exc: Exception, *, platform: str | None) -> list[dict[str, An
 def _sanitize_caption_qa(qa: Any) -> dict[str, Any]:
     """Return a closed-vocabulary copy of a caption QA summary with no caller text or paths."""
     if not isinstance(qa, dict):
-        return {"status": "not_evaluated", "passed": False, "cue_count": 0, "findings": {}}
+        fallback_status = "not_evaluated"
+        return {"status": fallback_status, "passed": False, "cue_count": 0, "findings": {}}
     status = next((word for word in _CAPTION_QA_STATUSES if word == qa.get("status")), "not_evaluated")
     raw = qa.get("findings")
     counts = raw if isinstance(raw, dict) else {}
