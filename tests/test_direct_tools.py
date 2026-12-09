@@ -14,6 +14,9 @@ def api(tmp_path, monkeypatch):
 
     source = tmp_path / "source.mp4"
     source.write_bytes(b"fixture")
+    from kinocut.ai_engine import transcribe
+
+    monkeypatch.setattr(transcribe, "is_whisper_available", lambda: True)
     monkeypatch.setattr(
         executor, "probe", lambda _: {"duration": 120, "width": 1920, "height": 1080, "has_audio": True}
     )

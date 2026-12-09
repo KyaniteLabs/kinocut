@@ -21,7 +21,8 @@ def test_repurpose_plan_default_package_manifest(sample_video, tmp_path):
     assert {"16:9", "9:16", "1:1"} <= aspect_ratios
 
     vertical = next(variant for variant in result["variants"] if variant["platform"] == "youtube-shorts")
-    assert vertical["hyperframes_blocks"] == ["captions-slam", "yt-lower-third"]
+    assert vertical["hyperframes_blocks"] == []
+    assert vertical["recommended_hyperframes_blocks"] == ["captions-slam", "yt-lower-third"]
     assert vertical["render"] is False
 
     with open(result["manifest_path"], encoding="utf-8") as handle:

@@ -233,11 +233,53 @@ def _import_whisper(model: str) -> Any:
     return whisper
 
 
+def is_whisper_available() -> bool:
+    """Return True when the optional openai-whisper dependency is importable."""
+    import importlib.util
+
+    return importlib.util.find_spec("whisper") is not None
+
+
 def _load_whisper_model(whisper: Any, model: str) -> Any:
-    if is_offline_mode():
-        path = _offline_whisper_path(model).absolute()
-        return whisper.load_model(str(path), download_root=str(path.parent))
-    return whisper.load_model(model)
+    """Load a whisper model safely across Python 3.14 / PyTorch weights_only defaults."""
+    import contextlib
+
+    @contextlib.contextmanager
+    def _compat_torch_load():
+        try:
+            import torch
+        except Exception:
+            yield
+            return
+        orig_load = getattr(torch, "load", None)
+        if not callable(orig_load):
+            yield
+            return
+
+        def _wrapped_load(*args: Any, **kwargs: Any) -> Any:
+            kwargs.setdefault("weights_only", False)
+            return orig_load(*args, **kwargs)
+
+        torch.load = _wrapped_load
+        try:
+            yield
+        finally:
+            torch.load = orig_load
+
+    try:
+        with _compat_torch_load():
+            if is_offline_mode():
+                path = _offline_whisper_path(model).absolute()
+                return whisper.load_model(str(path), download_root=str(path.parent))
+            return whisper.load_model(model)
+    except MCPVideoError:
+        raise
+    except Exception as exc:
+        raise MCPVideoError(
+            f"Failed to load Whisper model {model!r}: {exc}",
+            error_type="processing_error",
+            code="whisper_load_failed",
+        ) from exc
 
 
 def _single_pass(video_path: Path, whisper: Any, model: str, language: str | None) -> dict[str, Any]:

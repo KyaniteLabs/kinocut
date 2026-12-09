@@ -30,7 +30,8 @@ def _add_core_edit_parsers(subparsers: argparse._SubParsersAction) -> None:
 
     # info
     info_p = subparsers.add_parser("info", help="Get video metadata")
-    info_p.add_argument("input", help="Input video file")
+    info_p.add_argument("input", nargs="?", default=None, help="Input video file")
+    info_p.add_argument("-i", "--input", dest="input_flag", default=None, help="Input video file")
     info_p.add_argument(
         "--exact",
         action="store_true",

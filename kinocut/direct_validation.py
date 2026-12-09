@@ -40,7 +40,7 @@ def validate_args(tool: str, args: dict):
         "video_ai_remove_silence": common | {"silence_threshold", "min_silence_duration", "keep_margin"},
         "video_speed": common | {"factor"},
         "video_crop": common | {"width", "height"},
-        "video_resize": common | {"width", "height", "quality"},
+        "video_resize": common | {"width", "height", "quality", "fill_mode"},
         "video_normalize_audio": common | {"target_lufs"},
         "video_ai_transcribe": {"input_path", "output_srt", "model"},
         "video_subtitles": common | {"subtitle_path"},
@@ -49,7 +49,8 @@ def validate_args(tool: str, args: dict):
     }
     if tool not in ALLOWED_TOOLS:
         invalid("Unknown tool in direct plan.")
-    required = allowed[tool] - ({"duration"} if tool == "video_trim" else set())
+    optional_by_tool = {"video_trim": {"duration"}, "video_resize": {"fill_mode"}}
+    required = allowed[tool] - optional_by_tool.get(tool, set())
     if not isinstance(args, dict) or set(args) - allowed[tool] or required - set(args):
         invalid("Unexpected or missing arguments for this direct step.")
     if tool == "video_trim":
@@ -67,6 +68,9 @@ def validate_args(tool: str, args: dict):
     elif tool in {"video_crop", "video_resize"}:
         for key in ("width", "height"):
             _number(args, key, 2, MAX_RESOLUTION, integer=True)
+        if tool == "video_resize" and "fill_mode" in args:
+            if args["fill_mode"] not in {"crop", "blur", "reframe", "pad"}:
+                invalid("Invalid fill_mode for video_resize.")
             if args[key] % 2:
                 invalid("Direct dimensions must be even.")
         if tool == "video_resize" and args["quality"] != "high":

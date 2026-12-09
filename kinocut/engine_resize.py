@@ -71,6 +71,17 @@ def crop_framing_filter(width: int, height: int) -> str:
     )
 
 
+def blur_framing_filter(width: int, height: int) -> str:
+    """Fill mismatched frames with a blurred background behind the centered foreground."""
+    return (
+        "scale='max(2,trunc(iw*sar/2)*2)':ih,setsar=1,split[bg][fg];"
+        f"[bg]scale={width}:{height}:force_original_aspect_ratio=increase:force_divisible_by=2,"
+        f"crop={width}:{height},boxblur=20:5[bg];"
+        f"[fg]scale={width}:{height}:force_original_aspect_ratio=decrease:force_divisible_by=2[fg];"
+        "[bg][fg]overlay=(W-w)/2:(H-h)/2,setsar=1"
+    )
+
+
 def render_resize(
     input_path: str,
     output: str,
@@ -109,15 +120,24 @@ def resize(
     output_path: str | None = None,
     on_progress: Callable[[float], None] | None = None,
     *,
-    fit_mode: str = "pad",
+    fit_mode: str | None = None,
+    fill_mode: str | None = None,
 ) -> EditResult:
     """Resize a video. Use aspect_ratio for preset sizes (e.g. '9:16').
 
-    Pad to preserve the full frame, or set ``fit_mode="crop"`` to center-crop
-    to fill the target. ``on_progress`` receives percent complete (0-100).
+    Supports ``fill_mode`` in ``("crop", "blur", "reframe", "pad")`` (and legacy
+    ``fit_mode`` in ``("pad", "crop")``). Converting landscape sources into vertical
+    portrait targets defaults to ``"crop"`` (full-frame fill, no black letterbox bands)
+    unless ``pad`` is explicitly requested.
     """
-    if fit_mode not in ("pad", "crop"):
+    if fit_mode is not None and fit_mode not in ("pad", "crop"):
         raise MCPVideoError("fit_mode must be pad or crop", error_type="validation_error", code="invalid_parameter")
+    if fill_mode is not None and fill_mode not in ("crop", "blur", "reframe", "pad"):
+        raise MCPVideoError(
+            "fill_mode must be crop, blur, reframe, or pad",
+            error_type="validation_error",
+            code="invalid_parameter",
+        )
     input_path = _validate_input_path(input_path)
 
     info = probe(input_path)
@@ -134,8 +154,17 @@ def resize(
     output = output_path or _auto_output(input_path, f"{w}x{h}")
     _validate_output_path(output)
 
-    if fit_mode == "crop":
+    src_w = getattr(info, "display_width", info.width)
+    src_h = getattr(info, "display_height", info.height)
+    effective_mode = fill_mode or fit_mode
+    if effective_mode is None:
+        # Never black-pad landscape sources into vertical targets by default.
+        effective_mode = "crop" if (src_w > src_h and h > w) else "pad"
+
+    if effective_mode in ("crop", "reframe"):
         vf = crop_framing_filter(w, h)
+    elif effective_mode == "blur":
+        vf = blur_framing_filter(w, h)
     else:
         vf = (
             "scale='max(2,trunc(iw*sar/2)*2)':ih,setsar=1,"

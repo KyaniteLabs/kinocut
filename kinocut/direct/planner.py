@@ -110,10 +110,21 @@ def _plan_format(d, info, add, assumptions):
             assumptions.append(
                 "Source dimensions are unknown, so center cropping is deferred until a probed plan is made."
             )
-    add("video_resize", "Fit the requested delivery format.", width=width, height=height, quality="high")
-    assumptions.append(
-        f"Use {fmt} {width}x{height}, standard high quality encoding, and black padding where needed to avoid stretching."
-    )
+    sw = info.get("display_width", info.get("width"))
+    sh = info.get("display_height", info.get("height"))
+    fill_mode = "crop" if (height > width and (not sw or not sh or sw > sh)) else "pad"
+    resize_kwargs = {"width": width, "height": height, "quality": "high"}
+    if fill_mode == "crop":
+        resize_kwargs["fill_mode"] = "crop"
+    add("video_resize", "Fit the requested delivery format.", **resize_kwargs)
+    if fill_mode == "crop":
+        assumptions.append(
+            f"Use {fmt} {width}x{height} with full-frame center crop fill (no black letterbox padding)."
+        )
+    else:
+        assumptions.append(
+            f"Use {fmt} {width}x{height}, standard high quality encoding, and black padding where needed to avoid stretching."
+        )
 
 
 def _bind_paths(d, steps):
@@ -161,11 +172,23 @@ def plan_direction(direction: Direction, probe: dict | None) -> Plan:
     if d.loudness and has_audio and not d.mute:
         add("video_normalize_audio", "Bring the sound to a consistent listening level.", target_lufs=-14.0)
         assumptions.append("Normalize sound to -14 LUFS using the existing loudness defaults.")
+    whisper_available = info.get("whisper_available", True)
+
+    captions_planned = False
     if d.captions and has_audio:
-        add("video_ai_transcribe", "Transcribe the final timing for synchronized captions.", model="base")
-        assumptions.append(
-            "Captions use the existing local base transcription model, automatic language, and default subtitle style; no speech means captions are skipped."
-        )
+        if whisper_available:
+            captions_planned = True
+            add("video_ai_transcribe", "Transcribe the final timing for synchronized captions.", model="base")
+            assumptions.append(
+                "Captions use the existing local base transcription model, automatic language, and default subtitle style; no speech means captions are skipped."
+            )
+        else:
+            question = question or (
+                "Captions require openai-whisper, which is not installed; install kinocut[transcribe] or proceed without captions?"
+            )
+            assumptions.append(
+                "Whisper is not installed in this environment (missing_whisper); captions were not scheduled."
+            )
     if d.mute and has_audio:
         add(
             "video_add_audio",
@@ -179,7 +202,7 @@ def plan_direction(direction: Direction, probe: dict | None) -> Plan:
         )
         if d.loudness:
             assumptions.append("Muting takes priority over making the audio louder.")
-    if d.captions and has_audio:
+    if captions_planned:
         add("video_subtitles", "Burn captions into the finished cut.")
     if not has_audio and (d.captions or d.loudness or d.remove_silence):
         assumptions.append("The source has no audio stream; silence removal, loudness and captions are skipped.")

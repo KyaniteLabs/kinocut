@@ -67,6 +67,9 @@ def review(
     for key in ("display_width", "display_height"):
         if hasattr(info, key):
             metadata[key] = getattr(info, key)
+    from ..ai_engine.transcribe import is_whisper_available
+
+    metadata["whisper_available"] = is_whisper_available()
     parsed = replace(parse_direction(direction or ""), input_path=input_path, output_path=output)
     if output_path is None:
         parsed.assumptions.append(
@@ -299,13 +302,25 @@ def apply(plan: dict, confirm: bool = False) -> dict[str, Any]:
             produced.append(created_artifact)
         receipts.append(receipt)
         if not receipt["success"]:
+            err_code = (receipt["result"].get("error") or {}).get("code")
+            should_clean = step["tool"] == "video_ai_transcribe" or err_code in {"missing_whisper", "whisper_load_failed"}
+            cleaned: list[str] = []
+            if should_clean:
+                for artifact in list(produced):
+                    try:
+                        if artifact and artifact != plan["input_path"] and os.path.isfile(artifact):
+                            os.unlink(artifact)
+                            cleaned.append(artifact)
+                    except OSError:
+                        pass
             return {
                 "success": False,
                 "failed_step": index,
                 "failed_tool": step["tool"],
                 "error": receipt["result"].get("error"),
                 "receipts": receipts,
-                "produced": produced,
+                "produced": [p for p in produced if p not in cleaned],
+                "cleaned_up": cleaned,
                 "output_path": current,
             }
     if no_speech and current != plan["output_path"]:

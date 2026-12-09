@@ -24,6 +24,13 @@ def _add_basic_media_parsers(subparsers: argparse._SubParsersAction) -> None:
     resize_p.add_argument(
         "-a", "--aspect-ratio", choices=["16:9", "9:16", "1:1", "4:3", "4:5", "21:9"], help="Preset aspect ratio"
     )
+    resize_p.add_argument(
+        "--fill-mode",
+        dest="fill_mode",
+        default=None,
+        choices=["crop", "blur", "reframe", "pad"],
+        help="How to fill mismatched aspect ratios (crop, blur, reframe, or pad)",
+    )
     resize_p.add_argument("-q", "--quality", default="high", choices=["low", "medium", "high", "ultra"])
     resize_p.add_argument("-o", "--output", help="Output file path")
 

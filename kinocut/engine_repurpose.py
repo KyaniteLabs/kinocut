@@ -129,7 +129,8 @@ def _build_manifest(
                 "height": preset["height"],
                 "target_lufs": preset["target_lufs"],
                 "max_duration": preset["max_duration"],
-                "hyperframes_blocks": list(preset["hyperframes_blocks"]),
+                "hyperframes_blocks": [],
+                "recommended_hyperframes_blocks": list(preset["hyperframes_blocks"]),
                 "planned_ops": ["resize", "normalize_audio", "export", "thumbnail", "storyboard"],
                 "render": render,
                 "output_path": os.path.join(output_dir, _variant_filename(platform)),
@@ -206,9 +207,11 @@ def repurpose(
     for variant in manifest["variants"]:
         platform_dir = os.path.join(package_dir, variant["platform"])
         os.makedirs(platform_dir, exist_ok=True)
+        fill_mode = "crop" if variant["height"] > variant["width"] else None
         resized = resize(
             input_path,
             aspect_ratio=variant["aspect_ratio"],
+            fill_mode=fill_mode,
             output_path=os.path.join(platform_dir, "01_resized.mp4"),
         )
         normalized = normalize_audio(

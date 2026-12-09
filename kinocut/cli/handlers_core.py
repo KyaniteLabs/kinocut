@@ -73,6 +73,26 @@ def _register_diagnostics_commands(runner: CommandRunner) -> None:
     )
 
     def _info(a, j):
+        pos_in = getattr(a, "input", None)
+        flag_in = getattr(a, "input_flag", None)
+        if pos_in and flag_in and pos_in != flag_in:
+            from ..errors import MCPVideoError
+
+            raise MCPVideoError(
+                f"Conflicting inputs for info: positional ({pos_in!r}) and -i/--input ({flag_in!r})",
+                error_type="validation_error",
+                code="invalid_parameter",
+            )
+        resolved = flag_in or pos_in
+        if not resolved:
+            from ..errors import MCPVideoError
+
+            raise MCPVideoError(
+                "info requires an input file (pass a positional path or -i/--input)",
+                error_type="validation_error",
+                code="invalid_parameter",
+            )
+        a.input = resolved
         (_info_exact if getattr(a, "exact", False) else _info_default)(a, j)
 
     runner.register("info", _info)
@@ -257,6 +277,7 @@ def _register_transform_commands(runner: CommandRunner) -> None:
             width="width",
             height="height",
             aspect_ratio="aspect_ratio",
+            fill_mode="fill_mode",
             quality="quality",
             output_path="output",
         ),
