@@ -62,6 +62,11 @@ from `2.3.0` to `2.2.2` per CEO release directive so all pending changes ship as
   (`video_shorts`) and `kino subtitles` keep the legacy style and an estimated verdict. (#910)
 - **`direct` keeps a later clip-selection instruction.** "Make it 30 seconds, louder, but keep the ending" no longer
   drops the ending, and politeness after a removal ("remove the pauses please") no longer raises a question. (#886)
+- **A failed review card no longer fails a finished edit.** `video_trim`, `video_merge` and `video_shorts` write
+  their review card after the output is on disk. An unexpected error while building that card used to turn the whole
+  call into `success=false` with `internal_error` and no `output_path`, for an output that existed. The edit now
+  returns `success=true` with its `output_path`, and `review_card` reports `created=false` with the code
+  `review_card_failed` (type `processing_error`); its message names the exception's kind, never its text. (#912)
 
 ### Security
 
