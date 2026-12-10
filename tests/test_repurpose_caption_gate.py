@@ -6,6 +6,11 @@ At kinocut ``be71423b`` a rendered ``tiktok`` package whose captions failed QA
 never read the caption verdict. These tests pin the fail-closed contract. The
 package is refused before export, nothing it rendered is left behind, and the
 failure record on disk names the caption gate and its reason.
+
+Since the caption layout (``kinocut.subtitle_layout``) the gate also trusts the
+right evidence: 9:16 captions are laid out for the safe area and the verdict is
+read from the ink libass rendered, so a cue no layout fits and a renderer that
+drifts from the layout are both refused as ``safe_area``.
 """
 
 from __future__ import annotations
@@ -49,13 +54,13 @@ PASSED_QA = {
     "findings": {},
 }
 
-# Derived from the first whisper cue of the refused package (75 characters over
-# 5 s, the first of six cues the vertical safe-area check rejected), shortened to
-# stay under the 25 characters/s reading-speed ceiling. The safe-area check is
-# then the only finding, so the failure isolates it. Compliant captions for the
-# control: one short line, well inside the 28-character line limit.
+# A cue no allowed layout fits: one 44-character word is wider than the vertical safe box at
+# every font size the renderer may use, and 44 characters over 1.8 s stays under the 25
+# characters/s reading-speed ceiling, so the safe-area check is the only finding and the
+# refusal isolates it. Compliant captions for the control: one short line, well inside the box.
 OVERFLOW_CAPTIONS = ROOT / "tests" / "fixtures" / "repurpose_caption_safe_area_overflow.srt"
 COMPLIANT_CAPTIONS = "1\n00:00:00,100 --> 00:00:01,900\nHello vertical world\n"
+SAFE_BOX = [86, 154, 994, 1766]  # the vertical profile's title-safe box, in display pixels
 
 
 def _stub_render(monkeypatch, *, caption_qa: dict | None) -> list[str]:
@@ -544,7 +549,76 @@ def test_rendered_captions_outside_the_safe_area_refuse_the_package(tmp_path, mo
     assert captions["rendered"] is True
     assert captions["qa"]["status"] == "failed"
     assert captions["qa"]["safe_area_violations"] == 1
+    assert captions["qa"]["geometry"] == "rendered"  # the verdict was read from ink, not estimated
+    assert captions["qa"]["safe_area_px"] == SAFE_BOX
+    assert captions["qa"]["cue_ink_px"] == [None]  # the one cue has no layout that fits
     assert not {"output_path", "thumbnail", "storyboard", "release_checkpoint"} & record["variants"][0].keys()
+
+
+@needs_ffmpeg
+def test_ink_outside_the_safe_area_refuses_the_package_even_when_the_plan_fits(tmp_path, monkeypatch, wide_clip):
+    """The gate trusts pixels, not the plan: a renderer that drifts from the layout is still caught.
+
+    The plan for this short cue fits, but the style is forced to draw it as a strip 10 px above
+    the bottom edge, which is how every caption rendered before the layout existed.
+    """
+    from kinocut import subtitle_layout
+
+    package = tmp_path / "package"
+    captions = tmp_path / "captions.srt"
+    captions.write_text(COMPLIANT_CAPTIONS, encoding="utf-8")
+    style = subtitle_layout.caption_style
+    monkeypatch.setattr(
+        subtitle_layout,
+        "caption_style",
+        lambda profile, font_size: subtitle_layout.CaptionStyle(
+            font=style(profile, font_size).font,
+            font_size=font_size,
+            outline=2,
+            shadow=1,
+            margin_l=10,
+            margin_r=10,
+            margin_v=10,
+        ),
+    )
+
+    with pytest.raises(MCPVideoError) as refusal:
+        repurpose(
+            wide_clip,
+            output_dir=str(package),
+            platforms=["tiktok"],
+            captions_srt=str(captions),
+            include_release_checkpoint=True,
+        )
+
+    assert refusal.value.code == "caption_qa_failed"
+    assert "safe_area" in str(refusal.value)
+    assert [path.name for path in package.iterdir()] == ["repurpose_manifest.json"]
+    record = _record(package)
+    assert record["failed_gates"][0]["reasons"] == ["safe_area"]
+    ink = record["variants"][0]["captions"]["qa"]["cue_ink_px"][0]
+    assert ink is not None and ink[1] + ink[3] > SAFE_BOX[3]  # measured ink ends below the safe edge
+
+
+@needs_ffmpeg
+def test_compliant_captions_pass_on_measured_ink_inside_the_safe_area(tmp_path, wide_clip):
+    package = tmp_path / "package"
+    captions = tmp_path / "captions.srt"
+    captions.write_text(COMPLIANT_CAPTIONS, encoding="utf-8")
+
+    result = repurpose(
+        wide_clip,
+        output_dir=str(package),
+        platforms=["tiktok"],
+        captions_srt=str(captions),
+        include_release_checkpoint=True,
+    )
+
+    qa = result["variants"][0]["captions"]["qa"]
+    assert qa["status"] == "passed" and qa["geometry"] == "rendered"
+    assert len(qa["cue_ink_px"]) == qa["cue_count"] == 1
+    x, y, width, height = qa["cue_ink_px"][0]
+    assert SAFE_BOX[0] <= x and x + width <= SAFE_BOX[2] and SAFE_BOX[1] <= y and y + height <= SAFE_BOX[3]
 
 
 @needs_ffmpeg
@@ -570,6 +644,98 @@ def test_compliant_captions_still_pass_the_gate(tmp_path, wide_clip):
     record = _record(package)
     assert record["success"] is True
     assert "failed_gates" not in record
+
+
+@needs_ffmpeg
+def test_end_card_does_not_cover_last_caption_in_final_composite(tmp_path):
+    """The final composite preserves the QA-measured ink of a last-frame multiline cue."""
+    import numpy as np
+
+    from kinocut.engine_subtitles import burn_subtitles
+
+    source = tmp_path / "black_vertical.mp4"
+    subprocess.run(
+        [
+            "ffmpeg",
+            "-y",
+            "-hide_banner",
+            "-loglevel",
+            "error",
+            "-f",
+            "lavfi",
+            "-i",
+            "color=c=black:s=1080x1920:r=12:d=2",
+            "-c:v",
+            "libx264",
+            "-pix_fmt",
+            "yuv420p",
+            str(source),
+        ],
+        check=True,
+        capture_output=True,
+        timeout=60,
+    )
+    captions = tmp_path / "last_caption.srt"
+    captions.write_text(
+        "1\n00:00:00,100 --> 00:00:01,900\nFinal caption\nstill visible\n",
+        encoding="utf-8",
+    )
+    captioned, qa = burn_subtitles(
+        str(source),
+        str(captions),
+        output_path=str(tmp_path / "captioned.mp4"),
+        check_captions=True,
+        caption_profile="vertical",
+    )
+    assert qa["status"] == "passed", (qa.get("findings"), qa.get("cue_ink_px"), qa.get("geometry"))
+    assert len(qa["cue_ink_px"]) == 1 and qa["cue_ink_px"][0] is not None
+    x, y, width, height = qa["cue_ink_px"][0]
+
+    variant = {
+        "aspect_ratio": "9:16",
+        "width": 1080,
+        "height": 1920,
+        "hyperframes_blocks": ["tiktok-follow"],
+        "captions": {"qa": qa},
+    }
+    final_path = engine_repurpose._apply_variant_blocks(captioned.output_path, str(tmp_path), variant)
+    assert variant["captions"]["qa"]["status"] == "passed"
+
+    def frame(video: str) -> np.ndarray:
+        raw = subprocess.run(
+            [
+                "ffmpeg",
+                "-hide_banner",
+                "-loglevel",
+                "error",
+                "-i",
+                video,
+                "-vf",
+                "select=eq(n\\,18)",
+                "-frames:v",
+                "1",
+                "-f",
+                "rawvideo",
+                "-pix_fmt",
+                "gray",
+                "-",
+            ],
+            check=True,
+            capture_output=True,
+            timeout=60,
+        ).stdout
+        assert len(raw) == 1080 * 1920
+        return np.frombuffer(raw, dtype=np.uint8).reshape(1920, 1080)
+
+    caption_stage = frame(captioned.output_path)
+    final = frame(final_path)
+    # Count final caption pixels in the QA box, excluding codec noise from the black background.
+    crop = (slice(y, y + height), slice(x, x + width))
+    stage_ink = caption_stage[crop] > 96
+    final_ink = final[crop] > 96
+    assert int(stage_ink.sum()) > 0
+    assert int((stage_ink & final_ink).sum()) >= int(stage_ink.sum()) * 0.95
+    assert variant["captions"]["qa"]["findings"].get("overlay_collision", 0) == 0
 
 
 @needs_ffmpeg

@@ -29,6 +29,16 @@ This project follows a simple release-note style:
   before export, removes every file it rendered, and leaves `repurpose_manifest.json` as a failure record that names
   the failed gates and their reasons. `--min-score 0` and `--skip-release-checkpoint` do not lift it. A refusal no
   longer blocks its own retry: the next run replaces the failure record. (card t_fe756044)
+- **9:16 captions render inside the platform safe area, and caption QA agrees with the pixels.**
+  `repurpose` burned SRT/VTT captions with a 22 px legacy style 10 px above the bottom edge while caption
+  QA estimated a 64 px, 28-character cue at 90 % of the frame: on a 7-cue whisper track every cue rendered
+  about 140 px below the vertical safe edge and the short cue still passed. Captions on 9:16 variants are now
+  laid out from the profile (64 px Arial, word-wrapped, stroked, inside the 8 % safe margins, anchored at
+  90 % of the height; a cue too long for three lines wraps to the safe width and steps down no further than
+  half size), the estimator reports that same layout, and the safe-area verdict is read from ink measured on
+  what libass rendered. A cue no allowed layout fits is refused as `safe_area`. The caption QA summary and
+  the failure record carry `geometry: rendered`, `safe_area_px` and per-cue `cue_ink_px`. The Shorts flow
+  (`video_shorts`) and `kino subtitles` keep the legacy style and an estimated verdict. (card t_0d02fff5)
 
 ## 2.2.0 - 2026-11-25
 

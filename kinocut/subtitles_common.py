@@ -22,6 +22,7 @@ from .ffmpeg_helpers import (
     _run_ffmpeg,
     _validate_input_path,
 )
+from .subtitle_layout import CaptionLayout, caption_script, plan_caption_track
 from .validation import SUBTITLE_STYLE_KEYS, SUBTITLE_STYLE_VALUE_RE
 
 _SUBTITLE_FORMATS = {"ass", "srt", "vtt"}
@@ -175,11 +176,16 @@ class StagedBurnSource:
     path: str
     video_filter: str
     original_path: str
+    #: Per-cue plans when the ASS is a profile caption layout; the advisory then judges the
+    #: ink libass really drew instead of estimating it.
+    layouts: tuple[CaptionLayout, ...] | None = None
 
     def advisory(self, media: str, *, profile: str | None = None) -> dict[str, Any]:
         from .aivideo.subtitle_advisory import subtitle_advisory
 
-        return subtitle_advisory(media, self.original_path, profile=profile, burn_ass=self.path)
+        if self.layouts is None:
+            return subtitle_advisory(media, self.original_path, profile=profile, burn_ass=self.path)
+        return subtitle_advisory(media, self.original_path, profile=profile, burn_ass=self.path, layouts=self.layouts)
 
 
 def _copy_authored_ass(source: str, fd: int) -> None:
@@ -222,6 +228,43 @@ def _convert_to_dimensioned_ass(
                 os.close(fd)
 
 
+def _caption_profile_error(reason: str) -> MCPVideoError:
+    return MCPVideoError(
+        f"caption layout is unavailable: {reason}",
+        error_type="validation_error",
+        code="caption_profile_mismatch",
+    )
+
+
+def _write_layout_ass(source: str, fd: int, profile_name: str, input_path: str) -> tuple[CaptionLayout, ...]:
+    """Write SRT/VTT cues as one safe-area laid-out ASS; return the per-cue plans for the QA."""
+    from .aivideo.subtitle_qa import PLATFORM_PROFILES, parse_subtitle_cues
+
+    profile = PLATFORM_PROFILES.get(profile_name)
+    if profile is None:
+        raise _caption_profile_error("unknown platform profile")
+    width, height = probe_display_dimensions(input_path)
+    if abs(width * profile.display_height - height * profile.display_width) > 0.01 * height * profile.display_width:
+        raise _caption_profile_error("the profile's aspect ratio differs from the video's")
+    try:
+        cues = parse_subtitle_cues(source)
+    except ValueError as exc:  # the shared cue parser raises bare errors on a malformed file
+        raise _prepare_error() from exc
+    if not cues:
+        _require_renderable_ass_dialogue("")
+    layouts = plan_caption_track(cues, profile=profile)
+    script = caption_script(cues, layouts, profile=profile)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as dst:
+            fd = -1
+            dst.write(script)
+    finally:
+        if fd >= 0:
+            with contextlib.suppress(OSError):
+                os.close(fd)
+    return layouts
+
+
 @contextlib.contextmanager
 def staged_burn_source(
     subtitle_path: str,
@@ -232,17 +275,31 @@ def staged_burn_source(
     display_size: tuple[int, int] | None = None,
     format_hint: str | None = None,
     workdir_for: Callable[[str], str] = subtitle_burn_workdir,
+    caption_profile: str | None = None,
 ) -> Iterator[StagedBurnSource]:
-    """Keep a filter-safe ASS and its filter available through render and advisory QA."""
+    """Keep a filter-safe ASS and its filter available through render and advisory QA.
+
+    ``caption_profile`` names a platform profile: SRT/VTT cues are then laid out for its safe area
+    (``kinocut.subtitle_layout``) instead of taking the legacy style. Authored ASS always keeps
+    its own styling.
+    """
     source = _validate_input_path(subtitle_path)
     subtitle_format = _subtitle_format(source, format_hint=format_hint)
     _require_filter("subtitles", "Subtitle burn-in")
-    if style is None and subtitle_format != "ass":
+    laid_out = caption_profile is not None and subtitle_format != "ass"
+    if laid_out and style is not None:
+        raise MCPVideoError(
+            "caption layout and an explicit subtitle style cannot be combined",
+            error_type="validation_error",
+            code="invalid_parameter",
+        )
+    if style is None and subtitle_format != "ass" and not laid_out:
         style = DEFAULT_SUBTITLE_STYLE
     force_style = parse_force_style(style) if style is not None else None
 
     path = None
     fd = -1
+    layouts: tuple[CaptionLayout, ...] | None = None
     try:
         try:
             workdir = workdir_for(output_path)
@@ -250,6 +307,9 @@ def staged_burn_source(
             if subtitle_format == "ass":
                 owned, fd = fd, -1
                 _copy_authored_ass(source, owned)
+            elif laid_out:
+                owned, fd = fd, -1
+                layouts = _write_layout_ass(source, owned, caption_profile or "", input_path)
             else:
                 size = display_size if display_size is not None else probe_display_dimensions(input_path)
                 owned, fd = fd, -1
@@ -263,7 +323,7 @@ def staged_burn_source(
             if fd >= 0:
                 with contextlib.suppress(OSError):
                     os.close(fd)
-        yield StagedBurnSource(path, video_filter, source)
+        yield StagedBurnSource(path, video_filter, source, layouts)
     finally:
         if path is not None:
             with contextlib.suppress(OSError):

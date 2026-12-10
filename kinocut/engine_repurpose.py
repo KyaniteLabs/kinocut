@@ -28,6 +28,7 @@ from .output_ledger import owns as owns_output
 from .paths import _auto_output_dir
 from .quality_guardrails import assert_quality
 from .repurpose_policy import repurpose_release_policy
+from .repurpose_end_card import measure_end_card_layout, write_overlay_ass
 
 logger = logging.getLogger(__name__)
 
@@ -309,6 +310,15 @@ def _gate_failures(exc: Exception, *, platform: str | None) -> list[dict[str, An
     return None
 
 
+def _pixel_box(value: Any) -> list[int] | None:
+    """A closed-vocabulary ``[x, y, w, h]`` of pixel counts, or ``None`` for anything else."""
+    if not isinstance(value, (list, tuple)) or len(value) != 4:
+        return None
+    if any(isinstance(number, bool) or not isinstance(number, int) or number < 0 for number in value):
+        return None
+    return list(value)
+
+
 def _sanitize_caption_qa(qa: Any) -> dict[str, Any]:
     """Return a closed-vocabulary copy of a caption QA summary with no caller text or paths."""
     if not isinstance(qa, dict):
@@ -338,6 +348,20 @@ def _sanitize_caption_qa(qa: Any) -> dict[str, Any]:
         sanitized["overlap_count"] = int(qa.get("overlap_count") or 0)
     if "safe_area_violations" in qa:
         sanitized["safe_area_violations"] = int(qa.get("safe_area_violations") or 0)
+    # A verdict read from rendered pixels carries its measurements: pixel counts only, nothing else.
+    if qa.get("geometry") == "rendered":
+        area = _pixel_box(qa.get("safe_area_px"))
+        ink = qa.get("cue_ink_px")
+        if (
+            area is not None
+            and isinstance(ink, list)
+            and all(box is None or _pixel_box(box) is not None for box in ink)
+        ):
+            sanitized.update(
+                geometry="rendered",
+                safe_area_px=area,
+                cue_ink_px=[None if box is None else _pixel_box(box) for box in ink],
+            )
     if "findings" in qa or findings:
         sanitized["findings"] = findings
     return sanitized
@@ -470,43 +494,25 @@ def _build_manifest(
     }
 
 
-def _ass_timestamp(seconds: float) -> str:
-    cs = max(0, round(seconds * 100))
-    hours, rem = divmod(cs, 360000)
-    minutes, rem = divmod(rem, 6000)
-    secs, centis = divmod(rem, 100)
-    return f"{hours}:{minutes:02d}:{secs:02d}.{centis:02d}"
+def _caption_ink(variant: dict[str, Any]) -> list[list[int]]:
+    """Ink boxes measured on the captions burned for ``variant``; empty when none were measured."""
+    captions = variant.get("captions")
+    qa = captions.get("qa") if isinstance(captions, dict) else None
+    ink = qa.get("cue_ink_px") if isinstance(qa, dict) else None
+    if not isinstance(ink, list):
+        return []
+    return [measured for box in ink if (measured := _pixel_box(box)) is not None]
 
 
-def _write_overlay_ass(ass_path: str, blocks: list[str], *, width: int, height: int, duration: float) -> None:
-    end = max(0.5, duration)
-    span = min(2.5, max(0.5, end * 0.45))
-    start_ts = _ass_timestamp(max(0.0, end - span))
-    end_ts = _ass_timestamp(end)
-    font_size = max(28, round(min(width, height) * 0.045))
-    margin_v = max(48, round(height * 0.14))
-    lines = [
-        "[Script Info]",
-        "ScriptType: v4.00+",
-        f"PlayResX: {width}",
-        f"PlayResY: {height}",
-        "",
-        "[V4+ Styles]",
-        "Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, "
-        "Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, "
-        "Alignment, MarginL, MarginR, MarginV, Encoding",
-        f"Style: EndCard,Arial,{font_size},&H00FFFFFF,&H000000FF,&H00141414,&H88000000,"
-        f"-1,0,0,0,100,100,0,0,3,10,0,2,40,40,{margin_v},1",
-        "",
-        "[Events]",
-        "Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text",
-    ]
-    for block in blocks:
-        label = _OVERLAY_LABELS.get(block)
-        if label:
-            lines.append(f"Dialogue: 0,{start_ts},{end_ts},EndCard,,0,0,0,,{label}")
-    with open(ass_path, "w", encoding="utf-8") as handle:
-        handle.write("\n".join(lines) + "\n")
+def _fail_caption_qa(qa: Any, kind: str, count: int) -> dict[str, Any]:
+    """A caption QA verdict with one more failed finding, for a defect the burn could not see."""
+    failed = dict(qa) if isinstance(qa, dict) else {}
+    failed["status"], failed["passed"] = "failed", False
+    findings = failed.get("findings")
+    findings = dict(findings) if isinstance(findings, dict) else {}
+    findings[kind] = int(findings.get(kind) or 0) + count
+    failed["findings"] = findings
+    return failed
 
 
 def _apply_variant_blocks(
@@ -544,7 +550,9 @@ def _apply_variant_blocks(
                 srt_path,
                 output_path=os.path.join(platform_dir, "03_captioned.mp4"),
                 check_captions=True,
-                qa_profile=qa_prof,
+                # 9:16 captions are laid out for the vertical safe area and judged from rendered ink;
+                # other aspects keep the legacy style and an estimated verdict.
+                caption_profile=qa_prof,
             )
             current = burned.output_path
             rendered.append(cap_block)
@@ -558,9 +566,15 @@ def _apply_variant_blocks(
         ass_path = os.path.join(platform_dir, "overlays.ass")
         if produced is not None:
             _expect(produced, ass_path, os.path.join(platform_dir, "04_overlaid.mp4"))
-        _write_overlay_ass(
-            ass_path, overlay_blocks, width=variant["width"], height=variant["height"], duration=info.duration
+        size = {"width": variant["width"], "height": variant["height"]}
+        margin_v, covered = measure_end_card_layout(
+            overlay_blocks, _OVERLAY_LABELS, duration=info.duration, caption_ink=_caption_ink(variant), **size
         )
+        if covered:
+            # The card cannot be placed without covering caption ink: refuse before burning either.
+            variant["captions"]["qa"] = _fail_caption_qa(variant["captions"].get("qa"), "overlay_collision", covered)
+            _assert_caption_qa(variant)
+        write_overlay_ass(ass_path, overlay_blocks, _OVERLAY_LABELS, duration=info.duration, margin_v=margin_v, **size)
         overlaid, _ = burn_subtitles(
             current,
             ass_path,

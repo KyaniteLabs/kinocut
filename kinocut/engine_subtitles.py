@@ -36,13 +36,25 @@ def burn_subtitles(
     format_hint: str | None = None,
     check_captions: bool = False,
     qa_profile: str | None = None,
+    caption_profile: str | None = None,
 ) -> tuple[EditResult, dict[str, Any] | None]:
-    """Render captions and optionally return advisory evidence before discarding the ASS."""
+    """Render captions and optionally return advisory evidence before discarding the ASS.
+
+    ``qa_profile`` judges the burn against a platform profile from the layout estimate. ``caption_profile``
+    instead lays SRT/VTT captions out for that platform's safe area and takes the verdict from the ink
+    libass rendered, so it always asks for the advisory.
+    """
     input_path = _validate_input_path(input_path)
     output = output_path or _auto_output(input_path, "subtitled")
     _validate_output_path(output)
     with staged_burn_source(
-        subtitle_path, input_path, output, style=style, format_hint=format_hint, workdir_for=_synthesis_workdir
+        subtitle_path,
+        input_path,
+        output,
+        style=style,
+        format_hint=format_hint,
+        workdir_for=_synthesis_workdir,
+        caption_profile=caption_profile,
     ) as burn:
         with _timed_operation() as timing, _atomic_output(output) as staged:
             args = _build_ffmpeg_cmd(input_path, output_path=staged, video_filter=burn.video_filter, audio_codec="copy")
@@ -50,5 +62,6 @@ def burn_subtitles(
             result = _build_edit_result(staged, "subtitles", timing)
         result.output_path = output
         result.elapsed_ms = timing["elapsed_ms"]
-        summary = burn.advisory(input_path, profile=qa_profile) if check_captions or qa_profile is not None else None
+        wanted = check_captions or qa_profile is not None or caption_profile is not None
+        summary = burn.advisory(input_path, profile=caption_profile or qa_profile) if wanted else None
     return result, summary
