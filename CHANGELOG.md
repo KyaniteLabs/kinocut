@@ -11,12 +11,12 @@ This project follows a simple release-note style:
 
 ## Unreleased
 
-## 2.3.0 - 2026-12-10 (release candidate; not published)
+## 2.2.2 - 2026-12-10 (release candidate; not published)
 
 Kinocut now fills a vertical frame instead of padding it with black bars, fails a release checkpoint on
 a padded picture, and refuses a `repurpose` package whose captions failed QA. It adds a T3 Code plugin,
-`blur` and `reframe` fill modes, and a conversion format inferred from the destination. This is a minor
-release: it adds backward-compatible capabilities.
+`blur` and `reframe` fill modes, and a conversion format inferred from the destination. (Re-versioned
+from `2.3.0` to `2.2.2` per CEO release directive so all pending changes ship as `2.2.2` first.)
 
 ### Added
 
