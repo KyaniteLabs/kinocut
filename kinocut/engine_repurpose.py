@@ -9,10 +9,12 @@ import json
 import logging
 import os
 import shutil
+from collections.abc import Sequence
+from tempfile import TemporaryDirectory
 from typing import Any
 
 from ._install_hints import pip_install_hint
-from .defaults import DEFAULT_QUALITY_GATE_SCORE
+from .defaults import DEFAULT_OVERLAY_CAPTION_GAP_DIVISOR, DEFAULT_QUALITY_GATE_SCORE
 from .engine_audio_normalize import normalize_audio
 from .engine_export import export_video
 from .engine_probe import probe
@@ -28,7 +30,8 @@ from .output_ledger import owns as owns_output
 from .paths import _auto_output_dir
 from .quality_guardrails import assert_quality
 from .repurpose_policy import repurpose_release_policy
-from .subtitle_layout import ass_timestamp
+from .subtitle_layout import ass_timestamp, measure_caption_ink, safe_bounds
+from .subtitles_common import filter_safe_ass_workdir
 
 logger = logging.getLogger(__name__)
 
@@ -494,13 +497,17 @@ def _build_manifest(
     }
 
 
-def _write_overlay_ass(ass_path: str, blocks: list[str], *, width: int, height: int, duration: float) -> None:
+def _legacy_end_card_margin(height: int) -> int:
+    return max(48, round(height * 0.14))
+
+
+def _end_card_script(blocks: list[str], *, width: int, height: int, duration: float, margin_v: int) -> str:
+    """ASS that draws the overlay ``blocks`` as one end card ``margin_v`` pixels above the bottom edge."""
     end = max(0.5, duration)
     span = min(2.5, max(0.5, end * 0.45))
     start_ts = ass_timestamp(max(0.0, end - span))
     end_ts = ass_timestamp(end)
     font_size = max(28, round(min(width, height) * 0.045))
-    margin_v = max(48, round(height * 0.14))
     lines = [
         "[Script Info]",
         "ScriptType: v4.00+",
@@ -521,8 +528,93 @@ def _write_overlay_ass(ass_path: str, blocks: list[str], *, width: int, height: 
         label = _OVERLAY_LABELS.get(block)
         if label:
             lines.append(f"Dialogue: 0,{start_ts},{end_ts},EndCard,,0,0,0,,{label}")
+    return "\n".join(lines) + "\n"
+
+
+def _write_overlay_ass(
+    ass_path: str,
+    blocks: list[str],
+    *,
+    width: int,
+    height: int,
+    duration: float,
+    margin_v: int | None = None,
+) -> None:
+    """Write the end card script; without ``margin_v`` the card sits at its legacy anchor."""
+    if margin_v is None:
+        margin_v = _legacy_end_card_margin(height)
     with open(ass_path, "w", encoding="utf-8") as handle:
-        handle.write("\n".join(lines) + "\n")
+        handle.write(_end_card_script(blocks, width=width, height=height, duration=duration, margin_v=margin_v))
+
+
+def _boxes_overlap(a: Sequence[int], b: Sequence[int]) -> bool:
+    """True when two ``[x, y, w, h]`` pixel boxes share at least one pixel."""
+    return a[0] < b[0] + b[2] and b[0] < a[0] + a[2] and a[1] < b[1] + b[3] and b[1] < a[1] + a[3]
+
+
+def _lift_above(box: Sequence[int], caption_ink: Sequence[Sequence[int]], *, gap: int) -> int:
+    """Pixels ``box`` must rise to leave ``gap`` free pixels above the highest caption in its columns."""
+    tops = [ink[1] for ink in caption_ink if ink[0] < box[0] + box[2] and box[0] < ink[0] + ink[2]]
+    if not tops:
+        return 0
+    return max(0, box[1] + box[3] + gap - min(tops))
+
+
+def _end_card_margin(
+    blocks: list[str], *, width: int, height: int, duration: float, caption_ink: list[list[int]]
+) -> tuple[int, int]:
+    """``(margin_v, measured caption boxes the end card covers)`` for the card below the captions.
+
+    Captions laid out for the vertical safe area end 192 px above the bottom edge, which is where
+    the end card anchors, so the card burned over the middle lines of a three-line cue. The card
+    still starts at that anchor; with measured caption ink it is raised to leave a gap above the
+    highest caption in its columns, stopping at the top of the title-safe box. Its ink is measured
+    with the renderer that burns it, at the margin it returns, so the number of caption boxes it
+    still covers is read from pixels. With no measured captions nothing moves.
+    """
+    from .aivideo.subtitle_qa import PLATFORM_PROFILES
+
+    margin_v = _legacy_end_card_margin(height)
+
+    def drawn() -> list[tuple[int, int, int, int]]:
+        script = _end_card_script(blocks, width=width, height=height, duration=duration, margin_v=margin_v)
+        if "Dialogue:" not in script:
+            return []
+        with TemporaryDirectory(prefix="kc_end_card_ink_") as work:
+            ink = measure_caption_ink(script, width=width, height=height, workdir=filter_safe_ass_workdir(work))
+        return [box for box in ink if box is not None]
+
+    boxes = drawn() if caption_ink else []
+    if boxes:
+        gap = max(8, height // DEFAULT_OVERLAY_CAPTION_GAP_DIVISOR)
+        lift = max(_lift_above(box, caption_ink, gap=gap) for box in boxes)
+        if lift:
+            safe_top = safe_bounds(PLATFORM_PROFILES["vertical"])[1]
+            margin_v = max(margin_v, min(margin_v + lift, height - safe_top - max(box[3] for box in boxes)))
+            boxes = drawn()
+    covered = sum(1 for ink in caption_ink if any(_boxes_overlap(ink, box) for box in boxes))
+    return margin_v, covered
+
+
+def _caption_ink(variant: dict[str, Any]) -> list[list[int]]:
+    """Ink boxes measured on the captions burned for ``variant``; empty when none were measured."""
+    captions = variant.get("captions")
+    qa = captions.get("qa") if isinstance(captions, dict) else None
+    ink = qa.get("cue_ink_px") if isinstance(qa, dict) else None
+    if not isinstance(ink, list):
+        return []
+    return [measured for box in ink if (measured := _pixel_box(box)) is not None]
+
+
+def _fail_caption_qa(qa: Any, kind: str, count: int) -> dict[str, Any]:
+    """A caption QA verdict with one more failed finding, for a defect the burn could not see."""
+    failed = dict(qa) if isinstance(qa, dict) else {}
+    failed["status"], failed["passed"] = "failed", False
+    findings = failed.get("findings")
+    findings = dict(findings) if isinstance(findings, dict) else {}
+    findings[kind] = int(findings.get(kind) or 0) + count
+    failed["findings"] = findings
+    return failed
 
 
 def _apply_variant_blocks(
@@ -576,9 +668,15 @@ def _apply_variant_blocks(
         ass_path = os.path.join(platform_dir, "overlays.ass")
         if produced is not None:
             _expect(produced, ass_path, os.path.join(platform_dir, "04_overlaid.mp4"))
-        _write_overlay_ass(
-            ass_path, overlay_blocks, width=variant["width"], height=variant["height"], duration=info.duration
+        size = {"width": variant["width"], "height": variant["height"]}
+        margin_v, covered = _end_card_margin(
+            overlay_blocks, duration=info.duration, caption_ink=_caption_ink(variant), **size
         )
+        if covered:
+            # The card cannot be placed without covering caption ink: refuse before burning either.
+            variant["captions"]["qa"] = _fail_caption_qa(variant["captions"].get("qa"), "overlay_collision", covered)
+            _assert_caption_qa(variant)
+        _write_overlay_ass(ass_path, overlay_blocks, duration=info.duration, margin_v=margin_v, **size)
         overlaid, _ = burn_subtitles(
             current,
             ass_path,

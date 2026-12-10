@@ -647,6 +647,98 @@ def test_compliant_captions_still_pass_the_gate(tmp_path, wide_clip):
 
 
 @needs_ffmpeg
+def test_end_card_does_not_cover_last_caption_in_final_composite(tmp_path):
+    """The final composite preserves the QA-measured ink of a last-frame multiline cue."""
+    import numpy as np
+
+    from kinocut.engine_subtitles import burn_subtitles
+
+    source = tmp_path / "black_vertical.mp4"
+    subprocess.run(
+        [
+            "ffmpeg",
+            "-y",
+            "-hide_banner",
+            "-loglevel",
+            "error",
+            "-f",
+            "lavfi",
+            "-i",
+            "color=c=black:s=1080x1920:r=12:d=2",
+            "-c:v",
+            "libx264",
+            "-pix_fmt",
+            "yuv420p",
+            str(source),
+        ],
+        check=True,
+        capture_output=True,
+        timeout=60,
+    )
+    captions = tmp_path / "last_caption.srt"
+    captions.write_text(
+        "1\n00:00:00,100 --> 00:00:01,900\nFinal caption\nstill visible\n",
+        encoding="utf-8",
+    )
+    captioned, qa = burn_subtitles(
+        str(source),
+        str(captions),
+        output_path=str(tmp_path / "captioned.mp4"),
+        check_captions=True,
+        caption_profile="vertical",
+    )
+    assert qa["status"] == "passed", (qa.get("findings"), qa.get("cue_ink_px"), qa.get("geometry"))
+    assert len(qa["cue_ink_px"]) == 1 and qa["cue_ink_px"][0] is not None
+    x, y, width, height = qa["cue_ink_px"][0]
+
+    variant = {
+        "aspect_ratio": "9:16",
+        "width": 1080,
+        "height": 1920,
+        "hyperframes_blocks": ["tiktok-follow"],
+        "captions": {"qa": qa},
+    }
+    final_path = engine_repurpose._apply_variant_blocks(captioned.output_path, str(tmp_path), variant)
+    assert variant["captions"]["qa"]["status"] == "passed"
+
+    def frame(video: str) -> np.ndarray:
+        raw = subprocess.run(
+            [
+                "ffmpeg",
+                "-hide_banner",
+                "-loglevel",
+                "error",
+                "-i",
+                video,
+                "-vf",
+                "select=eq(n\\,18)",
+                "-frames:v",
+                "1",
+                "-f",
+                "rawvideo",
+                "-pix_fmt",
+                "gray",
+                "-",
+            ],
+            check=True,
+            capture_output=True,
+            timeout=60,
+        ).stdout
+        assert len(raw) == 1080 * 1920
+        return np.frombuffer(raw, dtype=np.uint8).reshape(1920, 1080)
+
+    caption_stage = frame(captioned.output_path)
+    final = frame(final_path)
+    # Count final caption pixels in the QA box, excluding codec noise from the black background.
+    crop = (slice(y, y + height), slice(x, x + width))
+    stage_ink = caption_stage[crop] > 96
+    final_ink = final[crop] > 96
+    assert int(stage_ink.sum()) > 0
+    assert int((stage_ink & final_ink).sum()) >= int(stage_ink.sum()) * 0.95
+    assert variant["captions"]["qa"]["findings"].get("overlay_collision", 0) == 0
+
+
+@needs_ffmpeg
 def test_cli_repurpose_exits_nonzero_and_prints_the_failed_caption_gate(tmp_path, monkeypatch, capsys, wide_clip):
     from kinocut import ai_engine
     from kinocut.__main__ import main

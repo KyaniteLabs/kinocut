@@ -29,6 +29,9 @@ DEFAULT_CAPTION_MIN_FONT_SCALE = 0.5
 DEFAULT_CAPTION_FONT_SIZE_STEP = 4
 DEFAULT_CAPTION_OUTLINE_DIVISOR = 16
 DEFAULT_CAPTION_SHADOW_DIVISOR = 32
+# Free space a repurpose end card leaves above laid-out captions it would otherwise cover: one
+# divider of the frame height (38 px at 1920).
+DEFAULT_OVERLAY_CAPTION_GAP_DIVISOR = 50
 
 # Video dimensions
 DEFAULT_FPS = 30
