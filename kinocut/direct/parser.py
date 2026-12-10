@@ -9,7 +9,15 @@ from dataclasses import dataclass, field
 MAX_TEXT = 4000
 MAX_LENGTH = 14400.0
 _NUMBER = r"\d+(?:\.\d+)?"
-_TIME = rf"(?:\d+:\d{{2}}|{_NUMBER}[ -]*(?:minutes?|mins?|m)(?:\s*{_NUMBER}[ -]*(?:seconds?|secs?|s))?|{_NUMBER}[ -]*(?:seconds?|secs?|s))"
+# MM:SS or HH:MM:SS. A colon stamp never starts inside a longer one ("1:02:60"
+# must not fall back to "1:02"), and its seconds never reach 60.
+_COLON_TIME = r"(?<![\d:])\d+:\d{2}(?::[0-5]\d)?(?![\d:])"
+_UNIT_TIME = (
+    rf"{_NUMBER}[ -]*(?:hours?|hrs?|h)(?:\s*{_NUMBER}[ -]*(?:minutes?|mins?|m))?(?:\s*{_NUMBER}[ -]*(?:seconds?|secs?|s))?"
+    rf"|{_NUMBER}[ -]*(?:minutes?|mins?|m)(?:\s*{_NUMBER}[ -]*(?:seconds?|secs?|s))?"
+    rf"|{_NUMBER}[ -]*(?:seconds?|secs?|s)"
+)
+_TIME = rf"(?:{_COLON_TIME}|{_UNIT_TIME})"
 _ONES = dict(
     zip(
         [
@@ -78,10 +86,14 @@ def _numbers(match: re.Match) -> str:
 
 def _seconds(value: str) -> float:
     if ":" in value:
-        m, s = value.split(":")
-        return float(m) * 60 + float(s)
-    parts = re.findall(rf"({_NUMBER})[ -]*(minutes?|mins?|m|seconds?|secs?|s)\b", value)
-    return sum(float(n) * (60 if unit.startswith("m") else 1) for n, unit in parts)
+        parts = [float(part) for part in value.split(":")]
+        if len(parts) == 3:
+            hours, minutes, seconds = parts
+            return hours * 3600 + minutes * 60 + seconds
+        minutes, seconds = parts
+        return minutes * 60 + seconds
+    parts = re.findall(rf"({_NUMBER})[ -]*(hours?|hrs?|h|minutes?|mins?|m|seconds?|secs?|s)\b", value)
+    return sum(float(n) * (3600 if unit.startswith("h") else 60 if unit.startswith("m") else 1) for n, unit in parts)
 
 
 def _normalize(text: str) -> tuple[str, list]:
@@ -158,12 +170,38 @@ def _is_negated(match: re.Match, text: str, intent: str) -> bool:
     return bool(denied or preserved or turned_off)
 
 
+def _format_choice(value: str) -> str:
+    if value in {"square", "1:1"} or value.endswith("feed") or (value.startswith("instagram") and "reel" not in value):
+        return "square"
+    if value in {"youtube", "landscape", "16:9"}:
+        return "landscape"
+    return "vertical"
+
+
+def _intent_target(intent: str, text: str) -> str:
+    """The value an intent match asks for; negating one value never denies another."""
+    if intent == "format":
+        return _format_choice(text)
+    if intent == "pacing":
+        return "slower" if re.search(r"\b(?:slow|slower)\b", text) else "faster"
+    return intent
+
+
 def _take_intent(d: Direction, take, pattern: str, intent: str):
     matches = take(pattern)
-    active = [match for match in matches if not _is_negated(match, d.text, intent)]
-    denied = len(active) != len(matches)
-    d.explicit_negation |= denied
-    if denied:
+    refused = [match for match in matches if _is_negated(match, d.text, intent)]
+    active = [match for match in matches if match not in refused]
+    d.explicit_negation |= bool(refused)
+    if refused and active:
+        refused_targets = {_intent_target(intent, match[0]) for match in refused}
+        if refused_targets & {_intent_target(intent, match[0]) for match in active}:
+            d.question = d.question or "Should I apply that change, or keep this part as requested?"
+            return []
+        # "Don't make it vertical, make it landscape": the denied value is
+        # dropped, the other request in the sentence survives.
+        d.assumptions.append("A negated request was left out; the other request in that sentence is kept for review.")
+        return active
+    if refused:
         d.question = d.question or "Should I apply that change, or keep this part as requested?"
         return []
     return active
@@ -173,19 +211,10 @@ def _parse_formats(d: Direction, take) -> None:
     formats = _take_intent(
         d,
         take,
-        r"\b(?:youtube shorts?|instagram reels?|tiktok|tik tok|reels|shorts|vertical|portrait|9:16|square|1:1|instagram(?: (?:square|feed))?|feed|youtube|landscape|16:9)\b",
+        r"\b(?:youtube shorts?|instagram reels?|tiktok|tik tok|reels|shorts|vertical|portrait|9:16|square|1:1|instagram(?: (?:square|feed))?|(?:instagram |social )?feed|youtube|landscape|16:9)\b",
         "format",
     )
-    choices = []
-    for m in formats:
-        value = m[0]
-        choices.append(
-            "square"
-            if value in {"square", "1:1", "feed"} or (value.startswith("instagram") and "reel" not in value)
-            else "landscape"
-            if value in {"youtube", "landscape", "16:9"}
-            else "vertical"
-        )
+    choices = [_format_choice(m[0]) for m in formats]
     if choices:
         d.platform = choices[-1]
         if len(set(choices)) > 1:
@@ -237,9 +266,16 @@ def _parse_captions(d: Direction, take) -> None:
         d.assumptions.append("Conflicting caption requests: no captions wins, even if requested earlier.")
 
 
+_POLITENESS_ONLY_RE = re.compile(r"^(?:please|thanks|thank you|for me|now|asap)[\s,.!?]*$", re.IGNORECASE)
+
+
 def _supported_removal_item(item: str) -> bool:
     item = item.strip(" ,.!?;:")
     item = re.sub(r"^(?:(?:the|all|any)\s+)+", "", item)
+    # Politeness is not part of the thing being removed ("remove the pauses please").
+    item = re.sub(
+        r"(?:[\s,;]+(?:please|thanks|thank you|for me|asap|now))+[\s,;]*$", "", item, flags=re.IGNORECASE
+    ).strip(" ,.!?;:")
     return bool(
         re.fullmatch(r"(?:dead air|silences?|pauses)(?:\s+(?:removed|deleted))?", item)
         or re.fullmatch(r"audio", item)
@@ -278,7 +314,7 @@ def _ask_about_unsupported_removals(d: Direction) -> None:
             following = next((m for m in separators if m.start() >= next_start), None)
             next_end = following.start() if following else len(d.text)
             item = d.text[next_start:next_end]
-            if not item.strip():
+            if not item.strip() or _POLITENESS_ONLY_RE.match(item.strip()):
                 separator = following
                 continue
             if _independent_edit_clause(item):
@@ -423,24 +459,48 @@ def _format_edit_suffix(item: str, start: int, consumed: list) -> bool:
     return not residue.strip()
 
 
+_CLIP_SELECTION_RE = re.compile(
+    r"\b(?:keep|leave|retain|preserve|maintain)\s+(?:the\s+|my\s+|a\s+)?"
+    r"(?:ending|end|intro|introduction|beginning|start|middle|outro|first|last)\b"
+    r"|\b(?:from|starting)\s+(?:the\s+)?(?:middle|beginning|start|end|ending)\b",
+    re.IGNORECASE,
+)
+
+
+def _clip_selection_suffix(item: str) -> bool:
+    """An instruction about which part of the clip to keep, not an edit of its own."""
+    return bool(_CLIP_SELECTION_RE.search(item))
+
+
 def _length_suffix_is_supported(text: str, start: int, consumed: list) -> bool:
     separators = list(re.finditer(r"[,;.!?]|\b(?:and|then|but|plus)\b", text[start:]))
+    bounds = []
     segment_start = start
-    has_separator = False
     for separator in separators:
-        segment_end = start + separator.start()
+        bounds.append((segment_start, start + separator.start()))
+        segment_start = start + separator.end()
+    bounds.append((segment_start, len(text)))
+    independent = False
+    for index, (segment_start, segment_end) in enumerate(bounds[:-1]):
         segment = text[segment_start:segment_end]
-        if has_separator and _independent_length_edit(segment, segment_start, consumed):
-            return True
+        # A later instruction about which part to keep ("keep the ending") decides the length;
+        # an independent edit found earlier must not hide it.
+        if index and _clip_selection_suffix(segment):
+            return False
+        if index and _independent_length_edit(segment, segment_start, consumed):
+            independent = True
+            continue
         if not _harmless_length_suffix(segment):
             return False
-        segment_start = start + separator.end()
-        has_separator = True
-    final = text[segment_start:]
+    final_start = bounds[-1][0]
+    final = text[final_start : bounds[-1][1]]
+    if (independent or separators) and _clip_selection_suffix(final):
+        return False
     return (
-        (has_separator and _independent_length_edit(final, segment_start, consumed))
+        independent
+        or (bool(separators) and _independent_length_edit(final, final_start, consumed))
         or _harmless_length_suffix(final)
-        or (not has_separator and _format_edit_suffix(final, segment_start, consumed))
+        or (not separators and _format_edit_suffix(final, final_start, consumed))
     )
 
 

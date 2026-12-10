@@ -11,13 +11,142 @@ This project follows a simple release-note style:
 
 ## Unreleased
 
+## 2.3.0 - 2026-12-10 (release candidate; not published)
+
+Kinocut now fills a vertical frame instead of padding it with black bars, fails a release checkpoint on
+a padded picture, and refuses a `repurpose` package whose captions failed QA. It adds a T3 Code plugin,
+`blur` and `reframe` fill modes, and a conversion format inferred from the destination. This is a minor
+release: it adds backward-compatible capabilities.
+
 ### Added
 
-- Turn plain spoken direction into a deterministic, reviewable edit plan with `video_direct`, then explicitly execute it with `video_direct_apply(confirm=true)` or `kino direct "WORDS" -i INPUT --apply` (#458). Plans disclose defaults, unknown phrases and at most one question; voice memos reuse optional local transcription. Apply validates the entire tool/path/argument chain before rendering and returns per-step receipts on success or failure.
-- Support trims, silence removal, pacing, delivery formats, center reframing, -14 LUFS loudness, synchronized captions, muting and final-video thumbnails. Both tools live in the `intent` profile and the `video_plan_ops` family. Development now has 208 MCP tools / 178 CLI commands; published 2.0.1 counts are unchanged.
+- **T3 Code plugin (`plugins/kinocut/t3-code/`).** A local host plugin that launches Kinocut over stdio through `uvx`;
+  it ships in the sdist with the other host-plugin files. (#891, #909)
+- **`blur` and `reframe` fill modes.** `kino resize --fill-mode` and `kino repurpose --fill-mode` (alias `--fit-mode`)
+  take `crop`, `blur` (a Gaussian-blurred copy of the frame behind the picture) or `reframe` (an activity-weighted
+  crop); `crop` is the default for vertical targets. Python `resize()` takes the same `fit_mode`. (#900)
+- **`-i` / `--input` on single-input commands.** `kino info -i input.mp4` works beside the positional input on every
+  single-input command, including `kino video-ai-transcribe`; conflicting or missing inputs are rejected. (#900)
+- **`video_convert` infers its format from the destination** (`mp4`, `webm`, `gif` or `mov`), and `video_speed` and
+  `video_rotate` accept `speed`, `angle_degrees` and `direction` beside their canonical arguments. (#907)
+
+### Fixed
+
+- **16:9 to 9:16 conversions fill the frame.** An omitted fit mode on a vertical target resolved to `pad`, which
+  letterboxed the picture. It now resolves to `crop`; square and horizontal targets keep `pad`. (#900)
+- **`release-checkpoint` reads the picture geometry.** A padded or letterboxed vertical now fails with a named reason
+  (black-bar percentage, active picture, non-native vertical geometry) instead of passing, and brand-dark footage with
+  saturated accents is no longer rejected as desaturated. (#900)
+- **A clip that opens on black is measured after the black leader**, in every picture window, so a hard cut from black
+  no longer fails the framing gate. A clip that stays black still fails. When a checkpoint fails, `repurpose` removes
+  only the files it created in that run. (#903)
+- **The captions pipeline fails before rendering and cleans up after itself.** `repurpose` renders its caption and
+  end-card overlays, or omits caption blocks when transcription is unavailable. `kino direct` probes Whisper at plan
+  time (`missing_whisper` with an install hint), a failed apply removes the files it rendered so a retry does not hit
+  `output_exists`, and a failed Whisper model download raises `whisper_download_failed`, not a bad-flags error. (#900)
+- **`repurpose` fails closed on failed caption QA.** A rendered package whose burned captions failed QA (for example
+  safe-area violations) used to report `success=true` with `release_checkpoint.quality.gate_passed=true`. The caption
+  verdict is now a gate: a failed, unavailable or missing verdict refuses the whole package with `caption_qa_failed`
+  before export, removes every file it rendered, and leaves `repurpose_manifest.json` as a failure record that names
+  the failed gates and their reasons. `--min-score 0` and `--skip-release-checkpoint` do not lift it. A refusal no
+  longer blocks its own retry: the next run replaces the failure record. (#905)
+- **9:16 captions render inside the platform safe area, and caption QA agrees with the pixels.**
+  `repurpose` burned SRT/VTT captions with a 22 px legacy style 10 px above the bottom edge while caption
+  QA estimated a 64 px, 28-character cue at 90 % of the frame: on a 7-cue whisper track every cue rendered
+  about 140 px below the vertical safe edge and the short cue still passed. Captions on 9:16 variants are now
+  laid out from the profile (64 px Arial, word-wrapped, stroked, inside the 8 % safe margins, anchored at
+  90 % of the height; a cue too long for three lines wraps to the safe width and steps down no further than
+  half size), the estimator reports that same layout, and the safe-area verdict is read from ink measured on
+  what libass rendered. A cue no allowed layout fits is refused as `safe_area`. The caption QA summary and
+  the failure record carry `geometry: rendered`, `safe_area_px` and per-cue `cue_ink_px`. The Shorts flow
+  (`video_shorts`) and `kino subtitles` keep the legacy style and an estimated verdict. (#910)
+- **`direct` keeps a later clip-selection instruction.** "Make it 30 seconds, louder, but keep the ending" no longer
+  drops the ending, and politeness after a removal ("remove the pauses please") no longer raises a question. (#886)
+
+### Security
+
+- **Request log redaction — follow-up to the Legal & Privacy review of #845.** The opt-in request log
+  now strips `file://`, UNC and forward-slash drive paths (usernames no longer survive), keeps the scheme
+  but drops the credential for `Basic`/`Bearer`/`Digest`/`Token` auth headers, redacts credential keys in
+  any naming style (`accessToken`, `refreshToken`, bare `openai_key`, free-text `key=` / `signature=`),
+  and redacts person-identifying keys (`artist`, `album_artist`, `voice`, `client`, `owner`, …) by key
+  name. JWT triples are redacted. `docs/TOOLS.md` carries the full rule table and the list of what is
+  not detected. (#892, which reconciles the allowlist masking that #889 had merged)
+
+### Changed
+
+- **The sdist carries all 21 supported host-plugin files**, the wheel carries none, and the distribution test fails
+  closed when one is missing. (#890, #909)
+- **A release tag is gated on a fail-closed version-drift check.** `scripts/check_version_drift.py` runs as a CI job
+  on every pull request and on the tagged tree before anything is built, and the release cutover sweeps the
+  packaged-source `kinocut[...]==` hints before the tag, so a wheel no longer tells its users to install the previous
+  release. (#888)
+- **Required CI checks report on prose-only pull requests**, so a documentation-only change can merge. (#906)
+- `actions/setup-node` 7.1.0 → 7.2.0 and Pyright 1.1.408 → 1.1.414. (#898, #887)
+
+### Documentation and internal tooling
+
+- ADR 0009 records the Chrome extension transport decision. (#904)
+- The task benchmark verifies edits, tracks first-call success and records a 120-trial three-model MCP benchmark in
+  `docs/research/KINOCUT_TASK_BENCHMARK.md`. (#908)
+- The 2.2.0 post-publish cutover is complete: plugin manifests, install pins and published claims name 2.2.0. (#885)
+
+## 2.2.0 - 2026-11-25
+
+Kinocut now ships a local Chrome Manifest V3 Companion extension backed by a fail-closed stdio Native Messaging host.
 
 ### Added
-- **`dark-grade` quality profile.** Footage graded dark on purpose (night, noir, low-key interiors) no longer scores as underexposed: `video-quality-check` and `release-checkpoint` take `--profile dark-grade`. A black or flat frame still fails. (#760)
+
+- **Chrome Companion MV3 extension (`extensions/chrome/`).** Least-privilege browser companion (`["nativeMessaging", "downloads", "storage"]`, no `<all_urls>`, no `externally_connectable`) with accessible light/dark popup UI, recent-download picker, live Host/FFmpeg/Offline readiness pills, one-click Inspect / Quality Check (`--profile dark-grade` toggle) / Review Card, and spoken-direction plan preview with explicit `Confirm & Render` approval.
+- **Local Native Messaging host & installer (`kinocut/native_messaging.py`, `kinocut/native_messaging_install.py`).** Binary 4-byte length-prefixed JSON stdio bridge (`python -m kinocut.native_messaging`) with strict 1 MiB frame cap, 7-action allowlist (`ping`, `doctor`, `info`, `quality_check`, `direct_plan`, `direct_apply` gated on `confirm=True`, `review_card`), `output_operation(overwrite)` enforcement, redacted value-free errors, and OS manifest registration (`--install --extension-id <32-char-[a-p]-id>` for Chrome, Chromium, Brave, and Edge on Linux, macOS, and Windows).
+
+## 2.1.0 - 2026-11-24
+
+Your agent can now cut to the beat, place sound effects on drum hits, re-render only the shots that
+changed, and plan a cut from spoken words. The surface is 208 MCP tools / 178 CLI commands (18 by
+default, unchanged), and the whole offline path works without a network.
+
+### Added
+
+- **Cut on music.** `kinocut.music_grid` gives Python-authored timelines a rational `bar:beat:sub`
+  grid with BPM and song offset, per-cut rounding that never accumulates drift, microtiming, groove
+  templates, keyframe lint and rhythm cells. `kino trim` takes `--bpm`, `--fps` and `--offset`; timeline
+  JSON takes `"grid": {"bpm": …, "offset_s": …}`. (#878)
+- **Audio sync and mix audition.** `kinocut.audio_sync` detects onsets in kick, snare and hat bands and
+  places effects with `pocket_lock`, `both` or `avoid_masking` modes, builds sample-phase-stacked hits,
+  and exports A/B proxies of premixed alternatives against one picture. No new Python dependencies. (#879)
+- **Render only changed shots.** `kinocut.shot_cache` keys a shot by source contents, argv, parameters,
+  frame range and upstream digests, reuses matching clips across runs, renders in parallel, splices with
+  `-c copy`, verifies the decoded frame count, and returns a receipt with per-shot digests. (#880)
+- **Spoken direction to an edit plan.** `video_direct` turns plain words into a deterministic,
+  reviewable plan and `video_direct_apply(confirm=true)` or `kino direct "WORDS" -i INPUT --apply`
+  executes it (#458). Plans disclose defaults, unknown phrases and at most one question; apply validates
+  the whole tool/path/argument chain before rendering and returns per-step receipts on success or
+  failure. Both tools live in the `intent` profile and the `video_plan_ops` family. (#870)
+- **Offline mode.** `KINOCUT_OFFLINE=1` restricts model providers to loopback and adds LFM3-VL-2B
+  vision and 360 direction, an LFM3-Audio-2B transcription backend, FSRCNN upscaling and staged
+  BiRefNet mattes, with `kino doctor` reporting `offline_readiness` from local files only. (#881)
+- **Watch renders from Hermes Desktop.** The opt-in plugin shows live percent, estimated time left,
+  elapsed time, output size and the failure cause in a "Kinocut renders" pane and status bar, with
+  keyboard focus, light and dark themes, and reduced motion. (#877)
+- **Review a cut on the TV.** The Hermes skill prepares a contact sheet plus a square-pixel proxy,
+  sends both to a paired TV, and consumes `APPROVE <id>` / `REJECT <id>` exactly once after checking
+  cut, proxy and sheet digests. Proxies keep every audio stream and its metadata, so multi-track A/B
+  auditions keep the mix being compared. (#881)
+- Opt-in local request log of `(request → chosen operation)` pairs for routing-corpus work:
+  `KINOCUT_REQUEST_LOG=1` (or a path) records every MCP operation invocation as a redacted JSONL record
+  (paths, URL queries and credential-shaped strings stripped); harvest with
+  `python -m kinocut.request_log`. Off by default, local only, no telemetry. (#845)
+- **`dark-grade` quality profile.** Footage graded dark on purpose (night, noir, low-key interiors) no
+  longer scores as underexposed: `video-quality-check` and `release-checkpoint` take
+  `--profile dark-grade`. A black or flat frame still fails. (#760)
+- **Multi-platform install configs & one-click links.** Added `docs/INSTALL_PLATFORMS.md` covering VS Code / GitHub Copilot (`vscode:mcp/install` one-click link + `examples/vscode_mcp.json`), Cursor (`cursor://anysphere.cursor-deeplink/mcp/install`), Codex CLI (`examples/codex_config.toml`), Windsurf, Zed, Cline / Roo Code, OpenCode (`plugins/kinocut/opencode-plugin/opencode.json` and `index.js`), Hermes, Claude, and Gemini CLI, plus Codex/OpenAI skill metadata parity (`skills/kinocut-repurpose/agents/openai.yaml`).
+
+### Security
+
+- **Offline & SSRF hardening.** Enforced fail-closed `KINOCUT_OFFLINE=1` network guards across model downloads, transcription, vision providers, and remote media fetchers; restricted local vision adapters to verified loopback endpoints with SSRF/redirect checks and stripped provider credentials from child environments.
+- **Atomic publication, C2PA, and overwrite safety.** Hardened atomic media, receipt, storyboard, and C2PA publication paths with no-follow directory-identity checks, hard-link ownership ledger validation, strict overwrite consent, and agent-config/credential home protection.
+- **Subprocess and CI/release hardening.** Enforced explicit `stdin=` handling, bounded execution, and process-tree cleanup across media subprocesses, alongside hardened two-phase release cutover and fail-closed verification gates.
 
 ### Changed
 
@@ -25,13 +154,24 @@ This project follows a simple release-note style:
   return it as `review_card` plus a `preview_directive`, so an agent can show the cut without
   a second call. Pass `review=False` to skip it. A card that fails to render is reported in
   `review_card.error` and never fails the edit.
+- Shorts render in a single crop-only pass, media and artifacts publish atomically, and Hyperframes
+  preview, review and session boundaries are hardened. (#862, #863, #866)
+- **O(1) WAL projectstore & lazy hot-path loading.** Reworked projectstore CAS, GC, and ownership appends onto an O(1) WAL (`projectstore._wal`), made `describe_operation` schema loading lazy on the hot path, and bounded onset extraction. (#860, #861, #873)
+- **Guardrail speedup (`37 -> <=6`).** Consolidated and accelerated architecture/reliability guardrails from 37 to `<=6` while preserving fail-closed module/function-size, error-hygiene, and subprocess contracts.
+- **Hermes Desktop job lifecycle.** Hardened Hermes Desktop plugin active/recent job lifecycle transitions, launcher environment parity, review-card digest verification, and stale-job eviction.
+- 33 unreachable modules, the dead BasicPitch bridge and orphaned tests are gone, and Pyright now
+  checks only paths that exist. (#864, #876, #882)
 
 ### Fixed
 
+- **Zero-clip audio mixing.** Fixed gain-staging, peak headroom, PCM bounds, and audition mix rendering across `kinocut_sound` and `kinocut.audio_sync` so combined tracks avoid clipping.
+- **FFmpeg 7.x shot cache, rotation, and masking fidelity.** Fixed FFmpeg 7.x compatibility in `kinocut.shot_cache` concat/keying, display-matrix rotation and reframe geometry, chroma-key/advanced masking, and subtitle/merge guardrails.
 - CLI commands that draw a progress bar (`kino trim`, `kino video-ai-transcribe`, …) no longer hang on a
   real terminal. The home-directory redaction stream wrote through Rich's live-display proxy and recursed
   into itself; it now writes to the terminal underneath the proxy, so human output still shows `~` and JSON
   still carries absolute paths.
+- Hyperframes cache-directory and browser-launch failures are classified errors instead of generic
+  processing failures, and the POSIX probe cache invalidates again when a file changes. (#872, #875)
 
 ## 2.0.1 - 2026-11-10
 
@@ -44,7 +184,7 @@ This project follows a simple release-note style:
 ## 2.0.0 - 2026-11-10
 
 Your agent now sees 18 tools instead of 20, and through them it reaches every one of
-Kinocut's 205 operations. In 1.16.5 the default list reached only the 20 it named. The
+Kinocut's 206 listed tools. In 1.16.5 the default list reached only the 20 it named. The
 whole tool listing is also smaller: about 21.7 KB by default (26.5 KB in 1.16.5) and about
 178 KB with `KINOCUT_TOOLS=all` (225 KB). That is less context spent before the first
 edit. Cuts also leave the terminal: a review card in Hermes chat with an Approve & export
@@ -59,7 +199,7 @@ of the twelve tools that left it, read **Breaking changes**.
 
 ### Breaking changes
 
-- **The default MCP surface is 18 tools.** An 8-tool hot path (`video_info`, `video_trim`, `video_merge`, `video_add_text`, `video_add_audio`, `video_extract_frame`, `video_shorts`, `video_doctor`), eight operation families (`video_edit_ops`, `video_effects_ops`, `audio_ops`, `video_ai_ops`, `image_ops`, `video_qc_ops`, `video_plan_ops`, `platform_ops`) that reach all 205 operations, and `list_operations` / `describe_operation` to find one and fetch its schema. Twelve tools left the default list: `search_tools`, `hyperframes_doctor`, `video_add_texts`, `video_convert`, `video_resize`, `video_speed`, `video_validate_text_layout`, `video_quality_check`, `video_review_package`, `video_workflow_inspect`, `video_rescue_inspect` and `video_project_create`. Each still works. `list_operations` replaces `search_tools`, which is still listed under `KINOCUT_TOOLS=all`; for the other eleven, call the family with `{"operation": "<name>", "params": {...}}`, or list it by name with `KINOCUT_TOOLS=all` or a profile that carries it. Family dispatch runs the same code and returns the same result as the named tool. (#663, #717)
+- **The default MCP surface is 18 tools.** An 8-tool hot path (`video_info`, `video_trim`, `video_merge`, `video_add_text`, `video_add_audio`, `video_extract_frame`, `video_shorts`, `video_doctor`), eight operation families (`video_edit_ops`, `video_effects_ops`, `audio_ops`, `video_ai_ops`, `image_ops`, `video_qc_ops`, `video_plan_ops`, `platform_ops`) that dispatch catalog operations, and `list_operations` / `describe_operation` to find one and fetch its schema. Twelve tools left the default list: `search_tools`, `hyperframes_doctor`, `video_add_texts`, `video_convert`, `video_resize`, `video_speed`, `video_validate_text_layout`, `video_quality_check`, `video_review_package`, `video_workflow_inspect`, `video_rescue_inspect` and `video_project_create`. Each still works. `list_operations` replaces `search_tools`, which is still listed under `KINOCUT_TOOLS=all`; for the other eleven, call the family with `{"operation": "<name>", "params": {...}}`, or list it by name with `KINOCUT_TOOLS=all` or a profile that carries it. Family dispatch runs the same code and returns the same result as the named tool. (#663, #717)
 - **Read-only tools no longer take `overwrite`.** `video_info`, `video_info_detailed`, `video_doctor`, `search_tools`, `list_operations` and `describe_operation` never write, so they stopped asking for permission to. A client that still passes `overwrite` gets a validation error; drop the argument. (#737, #747)
 - **Tool schemas lost their auto-generated titles.** The property titles pydantic derives from parameter names, the `<name>Arguments` / `<name>DictOutput` schema titles and annotation titles that repeated the tool title are gone. Property names, types, defaults and validation are unchanged. A client that keyed on those titles should key on property names. (#718)
 

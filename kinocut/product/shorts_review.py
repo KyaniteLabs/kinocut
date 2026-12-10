@@ -41,9 +41,7 @@ def _coerce_decision(
             raise _review_error(
                 "The review decision targets the wrong candidate.",
                 code="shorts_review_invalid",
-                cause=(
-                    f"decision.candidate_id={decision.candidate_id!r} does not match candidate_id={candidate_id!r}."
-                ),
+                cause=own_reason("the decision's candidate_id does not match the candidate under review."),
                 recovery="Pass a decision whose candidate_id matches the candidate under review.",
             )
         if evidence_ref is not None and decision.evidence_ref is None:
@@ -113,7 +111,7 @@ def review_shorts_plan(
         raise _review_error(
             "The candidate does not exist.",
             code="shorts_candidate_not_found",
-            cause=f"{candidate_id!r} is not in the saved proposal set.",
+            cause=own_reason("the requested candidate_id is not in the saved proposal set."),
             recovery="Use a candidate id from the plan proposals.",
         )
 
@@ -144,6 +142,9 @@ def _apply_review_decisions(
         elif decision.action == "preview":
             continue
         elif decision.action == "trim":
+            # A material edit after an approve changes what would ship: the
+            # earlier approval no longer covers it and a new one is required.
+            approved = False
             if decision.start is None or decision.end is None:
                 raise _review_error(
                     "A trim decision is missing bounds.",
@@ -154,20 +155,19 @@ def _apply_review_decisions(
             updates["start"] = decision.start
             updates["end"] = decision.end
         elif decision.action == "title_hook_edit":
+            approved = False
             if decision.title is not None:
                 updates["suggested_title"] = decision.title
             if decision.hook is not None:
                 updates["suggested_hook"] = decision.hook
         elif decision.action == "sensitive_unsuitable":
-            if decision.unsuitable is True:
-                updates["unsuitable"] = True
-                updates["sensitivity"] = "unsafe"
-            if decision.sensitive is True and "sensitivity" not in updates:
-                updates["sensitivity"] = "sensitive"
-            if decision.unsuitable is False:
-                updates["unsuitable"] = False
-                if updates.get("sensitivity") == "unsafe":
-                    updates["sensitivity"] = "none"
+            approved = False
+            if decision.unsuitable is not None:
+                updates["unsuitable"] = decision.unsuitable
+            if decision.sensitive is not None:
+                updates["sensitivity"] = "sensitive" if decision.sensitive else "none"
+    if updates.get("unsuitable"):
+        updates["sensitivity"] = "unsafe"
     return updates, approved
 
 
@@ -192,7 +192,7 @@ def resolve_approved_candidate(plan: ShortsPlan, candidate_id: str) -> Candidate
         raise _review_error(
             "The candidate does not exist.",
             code="shorts_candidate_not_found",
-            cause=f"{candidate_id!r} is not in the plan proposals.",
+            cause=own_reason("the requested candidate_id is not in the plan proposals."),
             recovery="Choose a candidate from the proposal output.",
         )
 
@@ -213,18 +213,18 @@ def resolve_approved_candidate(plan: ShortsPlan, candidate_id: str) -> Candidate
 
     effective = candidate.model_copy(update=updates) if updates else candidate
 
-    if not approved:
-        raise _review_error(
-            "The candidate is not approved for rendering.",
-            code="shorts_review_required",
-            cause=own_reason("No current human approval exists."),
-            recovery="Record an approve decision after reviewing the candidate.",
-        )
     if effective.unsuitable:
         raise _review_error(
             "The candidate is marked unsuitable.",
             code="shorts_candidate_unsuitable",
             cause=own_reason("Human review flagged sensitive material."),
             recovery="Choose another candidate or record a deliberate revised review decision.",
+        )
+    if not approved:
+        raise _review_error(
+            "The candidate is not approved for rendering.",
+            code="shorts_review_required",
+            cause=own_reason("No current human approval covers the candidate in its current form."),
+            recovery="Record an approve decision after reviewing the candidate.",
         )
     return effective

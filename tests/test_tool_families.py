@@ -227,6 +227,75 @@ def test_family_dispatch_matches_the_direct_call_payload(sample_video):
 
 
 @pytest.mark.skipif(shutil.which("ffmpeg") is None, reason="FFmpeg not installed")
+@pytest.mark.parametrize(("suffix", "expected_format"), [(".webm", "webm"), (".mp4", "mp4")])
+def test_family_convert_uses_the_output_extension(sample_video, tmp_path, suffix, expected_format):
+    configure_tool_surface()
+    output = tmp_path / f"converted{suffix}"
+    result = asyncio.run(
+        _call(
+            "video_edit_ops",
+            {"operation": "video_convert", "params": {"input_path": sample_video, "output_path": str(output)}},
+        )
+    )
+
+    payload = _payload(result)
+    assert payload["success"] is True, payload
+    assert payload["format"] == expected_format
+    assert output.stat().st_size > 0
+
+
+@pytest.mark.skipif(shutil.which("ffmpeg") is None, reason="FFmpeg not installed")
+@pytest.mark.parametrize(
+    ("operation", "alias", "property_name", "expected"),
+    [
+        ("video_speed", {"speed": 2}, "duration", pytest.approx(1.5, abs=0.15)),
+        ("video_rotate", {"angle_degrees": 90, "direction": "clockwise"}, "resolution", "480x640"),
+        ("video_rotate", {"angle_degrees": 90, "direction": "counterclockwise"}, "resolution", "480x640"),
+    ],
+)
+def test_family_edit_accepts_common_arguments(sample_video, tmp_path, operation, alias, property_name, expected):
+    configure_tool_surface()
+    output = tmp_path / "edited.mp4"
+    result = asyncio.run(
+        _call(
+            "video_edit_ops",
+            {"operation": operation, "params": {"input_path": sample_video, "output_path": str(output), **alias}},
+        )
+    )
+
+    payload = _payload(result)
+    assert payload["success"] is True, payload
+    assert payload[property_name] == expected
+    assert output.stat().st_size > 0
+
+
+@pytest.mark.parametrize(
+    ("operation", "params"),
+    [
+        ("video_speed", {"speed": 2, "factor": 0.5}),
+        ("video_speed", {"speed": True}),
+        ("video_rotate", {"angle_degrees": 90, "angle": 270}),
+        ("video_rotate", {"angle_degrees": 90, "direction": "unrecognized"}),
+    ],
+)
+def test_family_edit_rejects_ambiguous_or_invalid_arguments(tmp_path, operation, params):
+    configure_tool_surface()
+    output = tmp_path / "edited.mp4"
+    result = asyncio.run(
+        _call(
+            "video_edit_ops",
+            {"operation": operation, "params": {"input_path": "unused.mp4", "output_path": str(output), **params}},
+        )
+    )
+
+    payload = _payload(result)
+    assert payload["success"] is False
+    assert payload["error"]["code"] == "invalid_parameter"
+    assert f'call video_edit_ops(operation="{operation}"' in payload["error"]["message"]
+    assert not output.exists()
+
+
+@pytest.mark.skipif(shutil.which("ffmpeg") is None, reason="FFmpeg not installed")
 def test_family_dispatch_matches_direct_handler_validation_errors(sample_video):
     missing = str(Path(sample_video).with_name("definitely_missing.mp4"))
     configure_tool_surface()
@@ -672,7 +741,7 @@ def test_vision_provider_boundary_off_vs_remote_through_video_plan_ops(monkeypat
 
 
 def test_doctor_package_launcher_boundary_through_video_qc_ops(monkeypatch):
-    """Security round 3 R1: ``video_qc_ops`` stays open-world-annotated, but
+    """Security round 3 R1: ``video_qc_ops`` is closed-world and
     ``video_doctor`` must never reach a package launcher.
 
     ``npx --yes hyperframes --version`` is not a local version query: npx may
@@ -689,7 +758,7 @@ def test_doctor_package_launcher_boundary_through_video_qc_ops(monkeypatch):
 
     configure_tool_surface()
     surface = _surface()
-    assert surface["video_qc_ops"].annotations.openWorldHint is True
+    assert surface["video_qc_ops"].annotations.openWorldHint is False
 
     original_diagnostics = doctor.run_diagnostics
     seen: list[list[str]] = []
@@ -941,7 +1010,7 @@ def _kino_commands() -> frozenset[str]:
 
 
 def test_every_family_cli_route_is_a_real_kino_subcommand():
-    from kinocut.server_tools_families import _KINO_ROUTE, _family_invocation, cli_route_for_operation
+    from kinocut.tool_routing import cli_route_for_operation, retry_context, retry_message
 
     commands = _kino_commands()
     assert "video-ai-remove-silence" in commands  # the operation's real route ...
@@ -951,18 +1020,19 @@ def test_every_family_cli_route_is_a_real_kino_subcommand():
         if route is None:
             continue
         assert route in commands, (operation, route)
-        for token in _KINO_ROUTE.findall(_family_invocation(family, operation)):
-            assert token in commands, (operation, token)
+        with retry_context(operation, family=family):
+            assert f"kino {route} " in retry_message("bad", "invalid_parameter")
 
 
 def test_operation_without_a_cli_route_gets_an_mcp_only_hint():
-    from kinocut.server_tools_families import _family_invocation, cli_route_for_operation
+    from kinocut.tool_routing import cli_route_for_operation, retry_context, retry_message
 
     commands = _kino_commands()
     routeless = [op for op in FAMILY_OF_OPERATION if cli_route_for_operation(op) is None]
     assert routeless, "the registry contains operations the CLI does not expose"
     operation = routeless[0]
-    hint = _family_invocation(FAMILY_OF_OPERATION[operation], operation)
+    with retry_context(operation, family=FAMILY_OF_OPERATION[operation]):
+        hint = retry_message("bad", "invalid_parameter")
     assert hint.endswith("(MCP)")
     assert "kino " not in hint
     assert operation not in commands

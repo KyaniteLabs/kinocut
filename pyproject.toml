@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "kinocut"
-version = "2.0.1"
+version = "2.3.0"
 description = "Trusted, guardrailed video editing for AI agents. FFmpeg, Hyperframes, repurposing tools, Python client, CLI, and MCP server."
 readme = "README-PYPI.md"
 license = "Apache-2.0"
@@ -23,6 +23,7 @@ classifiers = [
     "Programming Language :: Python :: 3.11",
     "Programming Language :: Python :: 3.12",
     "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
     "Topic :: Multimedia :: Video",
     "Topic :: Multimedia :: Sound/Audio",
     "Topic :: Software Development :: Libraries :: Python Modules",
@@ -53,33 +54,27 @@ image-ai = ["pillow>=13.0.0", "numpy>=1.26", "scikit-learn>=1.3", "webcolors>=1.
 audio = ["numpy>=1.24"]
 audio-enhanced = ["numpy>=1.24", "scipy>=1.10", "soundfile>=0.12"]
 # audio-ai and audio-midi are capability aliases of `audio` kept for install
-# compatibility: their heavy engines (basic-pitch, meltysynth) are manual
-# integrations that pip extras cannot resolve safely — see docs/adr/0006.
+# compatibility. The BasicPitch bridge was removed; meltysynth is a manual
+# integration. See docs/adr/0006 for the BasicPitch dependency decision.
 audio-ai = ["numpy>=1.24"]
 audio-midi = ["numpy>=1.24"]
 # audio-analysis kept as an install alias; its librosa bridge was removed in 2.0.
 audio-analysis = ["numpy>=1.24"]
 hyperframes = []  # External: Node.js + resolvable Hyperframes CLI
 transcribe = ["openai-whisper>=20231117", "torch>=2.13.0", "setuptools>=84.1.0", "urllib3>=2.8.0"]
+lfm3-audio = ["transformers>=5.20.2", "torch>=2.13.0", "accelerate", "librosa", "soundfile", "safetensors"]
 ai-scene = ["imagehash>=4.3", "Pillow>=12.3.0"]
 stems = ["demucs>=4.0", "torch>=2.13.0", "torchaudio>=2.0", "torchcodec>=0.8", "setuptools>=84.1.0"]
 object-matte = ["onnxruntime>=1.17", "numpy>=1.26", "pillow>=13.0.0"]
+# The OpenCV backend is supported on its own. BasicSR 1.4.2 expects the
+# torchvision.transforms.functional_tensor module removed by modern TorchVision.
 upscale = [
-    "realesrgan>=0.3; python_version < '3.13'",
-    "basicsr>=1.4; python_version < '3.13'",
     "numpy>=2.0.0",
     "opencv-contrib-python>=4.10",
-    "torch>=2.13.0",
-    "Pillow>=12.3.0",
-    "urllib3>=2.8.0",
-    "setuptools>=84.1.0",
-    "torchvision>=0.28.0; python_version < '3.13'",
 ]
 ai = [
     "openai-whisper>=20231117",
     "demucs>=4.0",
-    "realesrgan>=0.3; python_version < '3.13'",
-    "basicsr>=1.4; python_version < '3.13'",
     "numpy>=2.0.0",
     "opencv-contrib-python>=4.10",
     "torch>=2.13.0",
@@ -89,13 +84,10 @@ ai = [
     "Pillow>=12.3.0",
     "urllib3>=2.8.0",
     "setuptools>=84.1.0",
-    "torchvision>=0.28.0; python_version < '3.13'",
 ]
 all-ai = [
     "openai-whisper>=20231117",
     "demucs>=4.0",
-    "realesrgan>=0.3; python_version < '3.13'",
-    "basicsr>=1.4; python_version < '3.13'",
     "numpy>=2.0.0",
     "opencv-contrib-python>=4.10",
     "torch>=2.13.0",
@@ -107,7 +99,6 @@ all-ai = [
     "soundfile>=0.12",
     "urllib3>=2.8.0",
     "setuptools>=84.1.0",
-    "torchvision>=0.28.0; python_version < '3.13'",
 ]
 audio-all = [
     "numpy>=1.24",
@@ -127,6 +118,13 @@ dev = [
     "scikit-learn>=1.3",
     "webcolors>=1.13",
     "ruff>=0.15.11",
+    # Pinned to the version ci.yml's type gate runs, so `pip install -e ".[dev]"`
+    # reproduces that gate locally.
+    "pyright==1.1.414",
+    # tests/test_kinocut_distribution.py builds the sdist and wheel; without a
+    # build frontend that contract skips. 1.3.0 is the first release that
+    # declares Python 3.14, CI's primary test lane.
+    "build>=1.3.0",
 ]
 
 [tool.ruff]
@@ -147,7 +145,7 @@ ignore = ["E501", "S311"]
 [tool.ruff.lint.per-file-ignores]
 # Tests spawn developer-controlled ffmpeg/node fixtures; per-line subprocess
 # audits add no security value there.
-"tests/**/*.py" = ["S101", "S108", "B017", "S603", "S607"]
+"tests/**/*.py" = ["S101", "S108", "S603", "S607"]
 "manual/**/*.py" = ["S101", "S603", "S607"]
 "demo/**/*.py" = ["S101", "S603", "S607"]
 # Repo automation runs hardcoded commands/URLs; not a user-input surface.
@@ -189,6 +187,7 @@ exclude = [
     "build/",
     "test_comprehensive.py",
     "test_real_video.py",
+    "/plugins/kinocut/desktop/plugin.test.mjs",
     "*.mp3",
     "*.mp4",
     "*.mov",
@@ -209,12 +208,15 @@ packages = ["kinocut", "kinocut_sound"]
 # (GitHub Release 1.8.0 failed on kinocut-1.8.0.tar.gz including MCPB docs).
 # MCPB operator docs remain in-repo and under mcpb/README.md.
 only-include = [
+    "/.cursor-plugin/marketplace.json",
     "/kinocut",
     "/kinocut_sound",
     "/mcp_video.py",
     "/CHANGELOG.md",
     "/LICENSE",
+    "/gemini-extension.json",
     "/mcpb",
+    "/plugins/kinocut",
     "/README.md",
     "/README-PYPI.md",
     "/pyproject.toml",
@@ -225,6 +227,8 @@ only-include = [
 
 [tool.hatch.build.targets.sdist.force-include]
 "mcpb/icon.png" = "mcpb/icon.png"
+"plugins/kinocut/assets/icon.png" = "plugins/kinocut/assets/icon.png"
+"plugins/kinocut/icon.png" = "plugins/kinocut/icon.png"
 
 [tool.pytest.ini_options]
 markers = [
@@ -233,6 +237,9 @@ markers = [
     "network: marks tests that need live network (not in the default suite)",
     "process_timing: asserts tight process deadlines; run serially by scripts/run_full_suite.py",
 ]
+# pytest-asyncio 1.x warns on every run when this is unset; function scope is
+# the behaviour the suite already relies on.
+asyncio_default_fixture_loop_scope = "function"
 
 [tool.pyright]
 # Typed-core rollout: the contract modules every engine depends on are
@@ -260,19 +267,78 @@ include = [
     "kinocut/cli/parser/postrescue.py",
     "kinocut/cli/parser/rescue.py",
     "kinocut/client/contracts.py",
-    "kinocut/client/postrescue.py",
-    "kinocut/client/rescue.py",
+    "kinocut/client/workflow.py",
+    "kinocut/music_grid",
+    "kinocut/audio_sync",
+    "kinocut/shot_cache",
+    "kinocut/subframe_flash.py",
+    "kinocut/offline.py",
+    "kinocut/openai_compat.py",
+    "kinocut/doctor_offline.py",
+    "kinocut/tv_preview.py",
+    "kinocut/request_log.py",
     "kinocut/postrescue.py",
     "kinocut/server_tools_postrescue.py",
     "kinocut/server_tools_rescue.py",
+    # kinocut_sound contract layer: bounded codecs, limits, errors, validation,
+    # timeline/sound-plan models and the public request contracts. The engine
+    # modules (mix/public/qa workers) still carry type holes and stay out.
+    "kinocut_sound/_canonical.py",
+    "kinocut_sound/_errors.py",
+    "kinocut_sound/_validation_errors.py",
+    "kinocut_sound/capability.py",
+    "kinocut_sound/captions.py",
+    "kinocut_sound/consent.py",
+    "kinocut_sound/defaults.py",
+    "kinocut_sound/delivery.py",
+    "kinocut_sound/format.py",
+    "kinocut_sound/limits.py",
+    "kinocut_sound/lines.py",
+    "kinocut_sound/receipt.py",
+    "kinocut_sound/render_fingerprint.py",
+    "kinocut_sound/routing.py",
+    "kinocut_sound/script_parser.py",
+    "kinocut_sound/sound_plan.py",
+    "kinocut_sound/timeline.py",
+    "kinocut_sound/validation.py",
+    "kinocut_sound/_timeline_identity.py",
+    "kinocut_sound/mix/_errors.py",
+    "kinocut_sound/mix/automated_routing.py",
+    "kinocut_sound/mix/automation.py",
+    "kinocut_sound/mix/bus_buffers.py",
+    "kinocut_sound/mix/crossfade.py",
+    "kinocut_sound/mix/ducking.py",
+    "kinocut_sound/mix/latency.py",
+    "kinocut_sound/mix/placement.py",
+    "kinocut_sound/mix/routing_protocol.py",
+    "kinocut_sound/mix/seam.py",
+    "kinocut_sound/mix/silence.py",
+    "kinocut_sound/mix/source_windows.py",
+    "kinocut_sound/mix/static_routing.py",
+    "kinocut_sound/post/_errors.py",
+    "kinocut_sound/public/asr_request.py",
+    "kinocut_sound/public/dub_request.py",
+    "kinocut_sound/public/loudness_request.py",
+    "kinocut_sound/public/master_request.py",
+    "kinocut_sound/public/mix_automation_request.py",
+    "kinocut_sound/public/mix_layer_receipt.py",
+    "kinocut_sound/public/mix_request_v2.py",
+    "kinocut_sound/public/mix_request_v3.py",
+    "kinocut_sound/public/mix_request_v4.py",
+    "kinocut_sound/public/mix_routing_receipt.py",
+    "kinocut_sound/public/mix_send_request.py",
+    "kinocut_sound/public/mix_sidechain_request.py",
+    "kinocut_sound/public/mix_window_receipt.py",
+    "kinocut_sound/qa/_errors.py",
+    "kinocut_sound/voice/_errors.py",
+    "kinocut_sound/voice_consistency/_errors.py",
+    "kinocut_sound/world/_errors.py",
 ]
 typeCheckingMode = "basic"
 pythonVersion = "3.11"
-venvPath = "."
-venv = ".venv"
 
 [tool.coverage.run]
-source = ["kinocut"]
+source = ["kinocut", "kinocut_sound"]
 omit = ["kinocut/_crush_shader/*"]
 
 [tool.coverage.report]

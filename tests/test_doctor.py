@@ -1,13 +1,68 @@
 """Tests for environment diagnostics."""
 
 import json
+import hashlib
 import shutil
 import subprocess
 import sys
 from importlib.machinery import ModuleSpec
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
+
+
+@pytest.mark.parametrize(
+    ("weights_valid", "runtime_available", "ready"),
+    [(False, True, False), (True, False, False), (True, True, True)],
+)
+def test_offline_upscale_needs_verified_weights_and_superres(
+    tmp_path, monkeypatch, weights_valid, runtime_available, ready
+):
+    from kinocut.ai_engine import upscale
+    from kinocut.doctor_offline import check_offline_readiness
+    from kinocut.host_probes import HostProbes
+
+    weights = tmp_path / "cache/models/FSRCNN_x2.pb"
+    weights.parent.mkdir(parents=True)
+    weights.write_bytes(b"fixture weights" if weights_valid else b"invalid weights")
+    monkeypatch.setitem(upscale._MODEL_HASHES, weights.name, hashlib.sha256(b"fixture weights").hexdigest())
+    cv2 = SimpleNamespace()
+    if runtime_available:
+        cv2.dnn_superres = SimpleNamespace(DnnSuperResImpl_create=object)
+    probes = HostProbes(
+        environ={"KINOCUT_DATA_DIR": str(tmp_path)},
+        home=lambda: tmp_path,
+        import_module=lambda name: cv2,
+        find_spec=lambda name: object(),
+    )
+    result = check_offline_readiness(probes)["details"]["features"]["upscale"]
+    assert result["ready"] is ready
+    assert result["status"] == ("ready" if ready else "configured_unverified")
+    assert result["runtime_available"] is runtime_available
+    assert result["weights"][0] == {"path": str(weights), "present": True, "verified": weights_valid}
+    assert not result["weights"][1]["present"]
+    assert weights.is_file()
+
+
+def test_offline_vision_anthropic_supports_description_but_not_semantic_qc(tmp_path):
+    from kinocut.doctor_offline import check_offline_readiness
+    from kinocut.host_probes import HostProbes
+
+    probes = HostProbes(
+        environ={
+            "KINOCUT_OFFLINE": "1",
+            "KINOCUT_VISION_MODE": "local",
+            "KINOCUT_VISION_BASE_URL": "http://127.0.0.1:50911",
+            "KINOCUT_VISION_API_STYLE": "anthropic",
+        },
+        home=lambda: tmp_path,
+        import_module=lambda name: SimpleNamespace(),
+        find_spec=lambda name: object(),
+    )
+    features = check_offline_readiness(probes)["details"]["features"]
+    assert features["vision_product_description"]["ready"]
+    assert not features["vision_semantic_qc"]["ready"]
 
 
 def _installed_hyperframes(tmp_path) -> str:
@@ -36,7 +91,7 @@ def test_run_diagnostics_marks_required_tools_ok_when_present(tmp_path):
             return "0.6.31"
         if command[:2] == ["node", "-e"]:
             return "0.6.31"
-        return f"{command[0]} version test"
+        return f"{command[0]} version 7.1.1"
 
     present_packages = {"mcp", "pydantic", "rich", "kinocut"}
 
@@ -300,10 +355,13 @@ def test_public_doctor_report_carries_no_operator_configuration(monkeypatch):
 def test_doctor_reports_rescue_readiness_from_existing_checks():
     from mcp_video.doctor import run_diagnostics
 
+    from mcp_video.host_probes import HostProbes
+
     def ffmpeg_only(name: str) -> str | None:
         return f"/usr/bin/{name}" if name in {"ffmpeg", "ffprobe"} else None
 
     report = run_diagnostics(
+        probes=HostProbes(filters=lambda _: frozenset({"eq", "loudnorm", "transpose"})),
         which=ffmpeg_only,
         version_runner=lambda command: f"{command[0]} version 8.0",
         find_spec=lambda name: None,
@@ -372,10 +430,8 @@ def test_run_diagnostics_checks_optional_packages_without_importing_them():
     assert "kinocut[ai-scene]" in checks["imagehash"]["install_hint"]
 
 
-def test_run_diagnostics_explains_python313_basicsr_guard(monkeypatch):
+def test_run_diagnostics_explains_manual_upscale_backend():
     import mcp_video.doctor as doctor
-
-    monkeypatch.setattr(doctor.sys, "version_info", (3, 13, 12))
 
     report = doctor.run_diagnostics(
         which=lambda name: None,
@@ -385,11 +441,8 @@ def test_run_diagnostics_explains_python313_basicsr_guard(monkeypatch):
     )
 
     checks = {check["name"]: check for check in report["checks"]}
-    assert "BasicSR currently fails to build" in checks["basicsr"]["install_hint"]
+    assert "removed by modern TorchVision" in checks["basicsr"]["install_hint"]
     assert "OpenCV fallback" in checks["realesrgan"]["install_hint"]
-    assert "Python 3.11 or 3.12" in checks["basicsr"]["install_hint"]
-    assert "manual optional integration" in checks["basic-pitch"]["install_hint"]
-    assert "Python 3.11 or 3.12" in checks["basic-pitch"]["install_hint"]
 
 
 def test_run_diagnostics_requires_matching_distribution_for_package_checks():
@@ -405,7 +458,7 @@ def test_run_diagnostics_requires_matching_distribution_for_package_checks():
 
     report = run_diagnostics(
         which=lambda name: f"/usr/bin/{name}" if name in {"ffmpeg", "ffprobe"} else None,
-        version_runner=lambda command: f"{command[0]} version test",
+        version_runner=lambda command: f"{command[0]} version 7.1.1",
         find_spec=fake_find_spec,
         package_version=fake_package_version,
     )
@@ -428,7 +481,7 @@ def test_run_diagnostics_reports_kinocut_import_path_when_distribution_metadata_
 
     report = run_diagnostics(
         which=lambda name: f"/usr/bin/{name}" if name in {"ffmpeg", "ffprobe"} else None,
-        version_runner=lambda command: f"{command[0]} version test",
+        version_runner=lambda command: f"{command[0]} version 7.1.1",
         find_spec=fake_find_spec,
         package_version=lambda name: None,
     )
@@ -482,7 +535,7 @@ def test_run_diagnostics_includes_mcp_server_import_check():
         return f"/usr/bin/{name}" if name in {"ffmpeg", "ffprobe"} else None
 
     def fake_version(command: list[str]) -> str | None:
-        return f"{command[0]} version test"
+        return f"{command[0]} version 7.1.1"
 
     imported: list[str] = []
 
@@ -499,7 +552,14 @@ def test_run_diagnostics_includes_mcp_server_import_check():
     )
 
     checks = {check["name"]: check for check in report["checks"]}
-    assert imported == ["kinocut.server"]
+    assert set(imported) == {
+        "cv2",
+        "kinocut.server",
+        "onnxruntime",
+        "kinocut.te.sphere_director",
+        "kinocut",
+        "mcp_video",
+    }
     assert checks["mcp-server-import"]["ok"] is True
     assert checks["mcp-server-import"]["required"] is True
     assert report["summary"]["required_ok"] is True
@@ -514,7 +574,7 @@ def test_server_import_failure_breaks_required_summary():
         return f"/usr/bin/{name}" if name in {"ffmpeg", "ffprobe"} else None
 
     def fake_version(command: list[str]) -> str | None:
-        return f"{command[0]} version test"
+        return f"{command[0]} version 7.1.1"
 
     def broken_import(name: str) -> object:
         raise ModuleNotFoundError("No module named 'fcntl'", name="fcntl")

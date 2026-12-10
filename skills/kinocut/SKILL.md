@@ -5,7 +5,7 @@ description: Use when agents edit local video safely with Kinocut. MCP, Python, 
 
 # Kinocut
 
-Use Kinocut when an agent needs a structured video-editing surface instead of hand-writing FFmpeg commands. Published 2.0.1 serves **206 MCP tools / 177 CLI commands** with `KINOCUT_TOOLS=all`; the default registration is an 18-tool default (an 8-tool hot path, eight operation families, and `list_operations` / `describe_operation`, which reach every operation). `KINOCUT_TOOLS=profile:editor` selects the editor profile. `list_operations` finds an operation without reading this manual.
+Use Kinocut when an agent needs a structured video-editing surface instead of hand-writing FFmpeg commands. Published 2.2.0 serves **208 MCP tools / 178 CLI commands** with `KINOCUT_TOOLS=all`; the default registration is an 18-tool default (an 8-tool hot path, eight operation families, and `list_operations` / `describe_operation`, which reach every operation). `KINOCUT_TOOLS=profile:editor` selects the editor profile. `list_operations` finds an operation without reading this manual.
 
 Inspect the installed schemas before using newer additions.
 
@@ -16,7 +16,7 @@ operation: find it with `list_operations`, read its arguments with
 `video_ai_ops` with `operation="video_quality_check"` and `params={...}`. A tool
 missing from the tool list is not unavailable. To register one as its own tool
 instead, start the server with `KINOCUT_TOOLS=profile:<name>` (comma separated
-for several) or `KINOCUT_TOOLS=all` (206 tools) and restart it. The profiles
+for several) or `KINOCUT_TOOLS=all` (208 tools) and restart it. The profiles
 that carry the tools named below are:
 `profile:advanced` carries `video_composite_layers`, `video_hls_segment`;
 `profile:ai` carries `video_acceptance_eval`, `video_body_swap`, `video_quality_check`, `video_release_checkpoint`, `video_salvage`, `video_verdict`;
@@ -38,7 +38,7 @@ work is described in `docs/PLATFORM_PARITY.md`.
 1. `kino doctor` then `kino --format json info <file>`.
 2. For an unfamiliar task, call `list_operations` with a short query from the user's task (for example, "silence" or "face"), then `describe_operation` for the required inputs. Plan with `video_intent` for supported intents (optional `goal=` compiles a cutfile; a 360/desk/table/`x4` goal also proposes a `360_assembly_plan`). Check that the proposal actually satisfies the request before rendering.
 3. Render (`video_cutfile_render`, `video_edit`, workflow, or a single engine tool). For 360: `video_review_decide` approve/reject on that plan, then render — never render a `proposed` plan. `.insv` is rejected; need a stitched 360 MP4. Guide: `docs/360_ASSEMBLY.md`.
-4. `video-quality-check` / `assert_quality`. Sync `repurpose` and `shorts-package` fail-closed at score 80 unless skipped/`allow_fail`.
+4. `video-quality-check` / `assert_quality`. Sync `repurpose` and `shorts-package` fail-closed at score 80 unless skipped/`allow_fail`. Sync `repurpose` also refuses the package when its burned captions fail caption QA (`caption_qa_failed`: safe area, reading speed, timing); no flag skips that gate.
 5. Human visual/audio review. Never treat a receipt as published. In Hermes, put the cut's `preview_directive` on its own line in your reply: trim, merge and shorts return one with the cut, and `video_review_card` (family `video_edit_ops`) makes one for any other cut; Hermes then renders the card inline with Approve & export, Dig in and Try another range. Approve & export asks you to run `video_release_checkpoint` on the cut and, only if it passes, `video_export` it to `<name>-final.mp4`; if the gate fails, report the failed checks instead.
 
 When you mention a file in a reply, use its file name or a `~/` path, never the absolute path: it carries the user's account name into every screenshot.
@@ -57,6 +57,27 @@ review the updated plan. After the user says yes, call
 `video_direct_apply(plan=PLAN, confirm=true)`. Inspect the receipts and final video.
 Never invent parameters or claim that a plan has rendered. Use `audio_path` only
 for a voice memo without text; it invokes optional local transcription.
+
+## Review on a paired Hermes Gadget TV
+
+Follow `docs/HERMES_TV.md`. Require `ui.show_media` on the paired TV. Run
+`kinocut.tv_preview.prepare_tv_review_payload`, then bind operator-provided,
+TV-reachable URLs for the proxy and QC sheet using `tv_review_messages`. Send
+both via `gadget_action`; never send local paths or start a media server. Use
+the decision card with `gadget_ask` when supported, or require `APPROVE <review_id>`
+or `REJECT <review_id>` from the paired TV. In the process that prepared the
+review, call `consume_tv_review_decision` with the originating ID. Run the release
+checkpoint only on the returned approved cut and export only on pass. If the
+TV path is unavailable or when running against a pinned 2.0.1 wheel where
+`kinocut.tv_preview` is not installed, fall back to `video_review_card` (family
+`video_edit_ops`, `profile:editor`) and return its `preview_directive` on its
+own line.
+
+## Beat-locked trim, audio sync, and TV preview fallback
+
+- **Beat-locked cuts (`trim --bpm` / `kinocut.music_grid`):** Use `kino trim clip.mp4 --bpm 120 --fps 30 --offset 0.0 -s 1:1:0 -d 4:0:0` or `kinocut.music_grid` for rational `bar:beat:sub` cuts without cumulative rounding drift. Against a pinned 2.0.1 wheel where `--bpm` or `kinocut.music_grid` is absent, convert beat positions to seconds and use `video_trim` or `kino trim -s SEC -d SEC`.
+- **Onset alignment & mix audition (`kinocut.audio_sync`):** Use `kinocut.audio_sync` (Python surface; no new MCP tool) to detect kick/snare/hat onsets, align hits with `pocket_lock`, `both`, or `avoid_masking`, and export A/B audition proxies against one picture. Against a pinned 2.0.1 wheel where `kinocut.audio_sync` is absent, fall back to `video_mix_audio` (family `audio_ops`) with explicit timestamps and human listening review.
+- **TV preview (`kinocut.tv_preview`) fallback:** When `kinocut.tv_preview` is unavailable on a pinned 2.0.1 wheel or no paired Hermes Gadget TV exposes `ui.show_media`, fall back directly to `video_review_card` (family `video_edit_ops`, `profile:editor`) for inline human review before `video_release_checkpoint` and `video_export`.
 
 ## Vision review and network permission (1.16.5)
 
@@ -100,7 +121,7 @@ and `video_release_checkpoint`, then require human visual review.
 
 ## Choose A Surface
 
-- MCP: best for Claude Code, Cursor, Codex-style clients, and other agent hosts. Run `uvx kinocut==2.0.1`. Do not edit another host's configuration from this skill.
+- MCP: best for Claude Code, Cursor, Codex-style clients, and other agent hosts. Run `uvx kinocut==2.2.0`. Do not edit another host's configuration from this skill.
 - CLI: best for direct local edits, quick diagnostics, `composite-layers --dry-run`, batch jobs, and CI-friendly JSON output.
 - Python client: best for repeatable pipelines that need structured results, output paths, and saved layer-plan receipts.
 
@@ -113,7 +134,7 @@ Use when the source is a **stitched equirect 360 MP4** from any camera (Insta360
 3. `video_review_decide` / `Client.decide_360_assembly` with `approve` or `reject`.
 4. Render only an approved plan (`Client.render_360_assembly` or `video_review_decide` + `output_path`).
 
-There is no `video_360_*` MCP tool and no `kino 360` command. In published 2.0.1, `kino intent reformat_vertical --goal "desk 360 split 9:16" --source PATH`
+There is no `video_360_*` MCP tool and no `kino 360` command. In published 2.2.0, `kino intent reformat_vertical --goal "desk 360 split 9:16" --source PATH`
 also proposes a nested `sphere_plan`. Save that plan as its own JSON artifact;
 after actual human review, `kino review-decide PLAN.json accept --output OUTPUT`
 approves and renders it. `reject` never renders; changed source identity blocks
@@ -141,12 +162,12 @@ directors never write pixels.
   `Client.estimate_operation` return local heuristics, dimensionless cost units,
   and no billing currency. Do not present them as measured cloud latency/cost.
 
-## Product / object matte (published in 1.15.1; current in 2.0.1)
+## Product / object matte (published in 1.15.1; current in 2.2.0)
 
-The optional object-matte extra is available in published 2.0.1. Use the **existing** `hyperframes-remove-background` / `hyperframes_remove_background` command. Default model is people. For catalog SKUs, jewelry, bottles, shoes, packaging, or anything that is not a person:
+The optional object-matte extra is available in published 2.2.0. Use the **existing** `hyperframes-remove-background` / `hyperframes_remove_background` command. Default model is people. For catalog SKUs, jewelry, bottles, shoes, packaging, or anything that is not a person:
 
 1. `hyperframes_remove_background(info=true)` — lists models, no download.
-2. `pip install "kinocut[object-matte]==2.0.1"` then `model="birefnet-general"`.
+2. `pip install "kinocut[object-matte]==2.2.0"` then `model="birefnet-general"`.
 3. Optional `--mask-interval 3` on product video. Optional equipment overlay for leftover turntable/stand/tripod/sweep.
 4. Composite onto a shop plate with `composite-layers`. Keep every `src` inside the spec directory.
 
@@ -343,7 +364,7 @@ plan = video.composite_layers(
 Run the pinned server. Do not edit another host's configuration from this skill.
 
 ```bash
-uvx kinocut==2.0.1
+uvx kinocut==2.2.0
 ```
 
 ## Guardrails

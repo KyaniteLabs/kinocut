@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "kinocut": {
+      "command": "uvx",
+      "args": ["--from", "kinocut==2.2.0", "kino", "--mcp"]
+    }
+  }
+}

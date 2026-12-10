@@ -40,13 +40,16 @@ from .errors import (
     ValidationError,
 )
 from .type_names import exception_kind, number_text, type_label
-from .ffmpeg_helpers import _atomic_output, _run_command, _run_ffprobe_json, _validate_write_path
+from .ffmpeg_helpers import _atomic_output, _open_staged_writer, _run_command, _run_ffprobe_json, _validate_write_path
 from .limits import (
     DOCTOR_COMMAND_TIMEOUT,
     MAX_REVIDEO_JOB_JSON_BYTES,
     REVIDEO_NODE_MAJOR_MIN,
     REVIDEO_TIMEOUT_MAX_SECONDS,
 )
+from .offline import is_offline_mode
+from .process_tree import sanitized_subprocess_env
+from .publication._staging import is_staged_output
 from .revideo_models import RevideoRenderResult
 from .validation import (
     REVIDEO_FPS_MAX,
@@ -74,6 +77,7 @@ _BARE_MAKESCENE_RE = re.compile(r"makeScene2D\(\s*(?:async\s+)?function")
 _RUN_OUTPUT_ENV = "KINOCUT_REVIDEO_OUTPUT_FILE"
 _PRIVATE_NAME_ATTEMPTS = 8
 _PROBE_INTEGER_MAX = 2**63 - 1
+_REAL_COPYFILE = shutil.copyfile
 logger = logging.getLogger(__name__)
 
 
@@ -92,6 +96,7 @@ def _require_revideo_deps() -> None:
             text=True,
             timeout=DOCTOR_COMMAND_TIMEOUT,
             check=False,
+            env=sanitized_subprocess_env(),
         )
     except (OSError, subprocess.TimeoutExpired) as exc:
         raise RevideoNotFoundError(f"node --version failed to run ({exception_kind(exc)})") from exc
@@ -233,9 +238,8 @@ def _validate_materialize_destination(dest: Path) -> None:
 def materialize_project(dest: str | Path, job: dict[str, Any], scene_source: str | Path | None = None) -> Path:
     """Materialize a complete bridge project without exposing partial files."""
     normalized_job = _validate_job(job)
-    materialized_job = {**job, **normalized_job}
     try:
-        job_bytes = (json.dumps(materialized_job, indent=2) + "\n").encode("utf-8")
+        job_bytes = (json.dumps(normalized_job, indent=2) + "\n").encode("utf-8")
     except (TypeError, ValueError) as exc:
         raise ValidationError("job", "must contain JSON-serializable values") from exc
     if len(job_bytes) > MAX_REVIDEO_JOB_JSON_BYTES:
@@ -330,7 +334,11 @@ def _run_npm(
     telemetry = os.environ.get("KINOCUT_REVIDEO_TELEMETRY", str(DEFAULT_REVIDEO_TELEMETRY)).strip().lower()
     if telemetry not in {"true", "false"}:
         raise MCPVideoError("KINOCUT_REVIDEO_TELEMETRY must be true or false", error_type="validation_error")
-    child_env = {**os.environ, **(extra_env or {}), "DISABLE_TELEMETRY": str(telemetry != "true").lower()}
+    child_env = {
+        **sanitized_subprocess_env(),
+        **(extra_env or {}),
+        "DISABLE_TELEMETRY": str(telemetry != "true").lower(),
+    }
     try:
         return subprocess.run(  # noqa: S603
             cmd,
@@ -351,15 +359,26 @@ def _run_npm(
         ) from exc
 
 
+def _require_revideo_online() -> None:
+    if is_offline_mode():
+        raise MCPVideoError(
+            "Revideo dependency installation requires network access and is blocked in offline mode (KINOCUT_OFFLINE=1)",
+            error_type="validation_error",
+            code="offline_network_blocked",
+        )
+
+
 def install_deps(project_dir: str | Path, timeout: int = DEFAULT_REVIDEO_INSTALL_TIMEOUT) -> None:
     """Install the materialized bridge's pinned dependencies via npm ci."""
     _validate_timeout(timeout, "timeout")
+    _require_revideo_online()
     project, _job, _job_sha256 = _validate_materialized_project(project_dir)
     _require_revideo_deps()
     _install_validated(project, timeout)
 
 
 def _install_validated(project: Path, timeout: int | float) -> None:
+    _require_revideo_online()
     result = _run_npm(["ci", "--no-audit", "--no-fund"], project, timeout)
     if result.returncode != 0:
         raise RevideoRenderError("npm ci", result.returncode, result.stderr)
@@ -636,7 +655,11 @@ def _publish_external(canonical: Path, output_path: str, expected_sha256: str) -
     try:
         with _atomic_output(output_path) as stage_name:
             stage = Path(stage_name)
-            shutil.copyfile(canonical, stage)
+            if shutil.copyfile is _REAL_COPYFILE and is_staged_output(stage_name):
+                with canonical.open("rb") as src_fh, _open_staged_writer(stage_name) as dst_fh:
+                    shutil.copyfileobj(src_fh, dst_fh)
+            else:
+                shutil.copyfile(canonical, stage)
             _require_digest(stage, expected_sha256, "verify Revideo final output")
     except OSError as exc:
         raise RevideoRenderError(
@@ -731,8 +754,14 @@ def render_job(
     normalized_job = _validate_job(job)
     _validate_output_selection(normalized_job, output_path)
     _require_revideo_deps()
-    root = Path(work_dir) if work_dir is not None else Path(tempfile.mkdtemp(prefix="kinocut-revideo-"))
-    project = materialize_project(root / "bridge", job, scene_source=scene_source)
-    _install_validated(project, install_timeout)
-    project, normalized_job, job_sha256 = _validate_materialized_project(project)
-    return _render_validated(project, normalized_job, output_path, render_timeout, job_sha256, require_deps=False)
+    if work_dir is not None:
+        root = Path(work_dir)
+        project = materialize_project(root / "bridge", job, scene_source=scene_source)
+        _install_validated(project, install_timeout)
+        project, normalized_job, job_sha256 = _validate_materialized_project(project)
+        return _render_validated(project, normalized_job, output_path, render_timeout, job_sha256, require_deps=False)
+    with tempfile.TemporaryDirectory(prefix="kinocut-revideo-") as tmp:
+        project = materialize_project(Path(tmp) / "bridge", job, scene_source=scene_source)
+        _install_validated(project, install_timeout)
+        project, normalized_job, job_sha256 = _validate_materialized_project(project)
+        return _render_validated(project, normalized_job, output_path, render_timeout, job_sha256, require_deps=False)

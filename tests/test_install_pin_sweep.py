@@ -5,6 +5,14 @@ history — keep their own history and are not re-written. Everything a reader
 would run today, and every remediation string the package ships, must name the
 exact release it belongs to.
 
+Two surfaces ship inside the wheel they describe, so they name the release
+being cut (``pyproject.toml``) rather than the release PyPI serves today: the
+package description, and the packaged source, whose remediation strings
+(``pip install "kinocut[extra]==X"``) are read by whoever runs that wheel.
+``scripts/check_version_drift.py`` enforces the same rule on the packaged
+source against every release; before it existed, each tagged tree from
+v2.0.0 to v2.2.0 shipped hints naming the previous release.
+
 The sweep covers the launch grammars too: pip, pipx, uv, uvx and npm all name
 the distribution differently, and an unpinned `uvx` launch would sail past a
 pip-only check. The former name ships as a shim, so ``mcp-video`` is a grammar
@@ -32,7 +40,7 @@ SCANNED_SUFFIXES = (".md", ".txt", ".py", ".json", ".yaml", ".yml", ".toml")
 ROOT_MANIFESTS = ("server.json", "smithery.yaml", "gemini-extension.json", "mcpb/manifest.json", "package.json")
 
 # The release every current surface must name.
-EXPECTED_PINS = {"kinocut": "2.0.1", "mcp-video": "1.6.22"}
+EXPECTED_PINS = {"kinocut": "2.2.0", "mcp-video": "1.6.24"}
 
 # README-PYPI.md is the long description baked into the package it ships in, so it
 # names that package's own version, not the previous release. Otherwise the 2.0.0
@@ -174,12 +182,22 @@ def _current_files() -> list[Path]:
     return keep
 
 
+#: Source roots that ship inside the wheel; their pins follow pyproject.toml.
+PACKAGED_SOURCE_ROOTS = ("kinocut", "kinocut_sound")
+
+
+def _follows_the_release_being_cut(relative: Path) -> bool:
+    return relative.as_posix() == PACKAGE_DESCRIPTION or relative.parts[:1] in tuple(
+        (root,) for root in PACKAGED_SOURCE_ROOTS
+    )
+
+
 def _offenders(path: Path, relative: Path) -> list[str]:
     """The install instructions in one file that do not name the release."""
     offenders: list[str] = []
     text = path.read_text(encoding="utf-8", errors="replace")
     expected = dict(EXPECTED_PINS)
-    if relative.as_posix() == PACKAGE_DESCRIPTION:
+    if _follows_the_release_being_cut(relative):
         expected["kinocut"] = _package_version()
     section_version: str | None = None
     for number, line in enumerate(text.splitlines(), 1):
@@ -396,20 +414,20 @@ def test_a_wrong_or_missing_release_is_an_offender(tmp_path, line):
 @pytest.mark.parametrize(
     "line",
     [
-        "pip install kinocut==2.0.1",
-        'pip install "kinocut[image]==2.0.1"',
-        "uvx kinocut==2.0.1",
-        "uvx --from kinocut==2.0.1 kino",
-        '"args": ["--from", "kinocut==2.0.1", "kino"]',
-        "npm install kinocut@2.0.1",
-        "pip install -U mcp-video==1.6.22",
+        "pip install kinocut==2.2.0",
+        'pip install "kinocut[image]==2.2.0"',
+        "uvx kinocut==2.2.0",
+        "uvx --from kinocut==2.2.0 kino",
+        '"args": ["--from", "kinocut==2.2.0", "kino"]',
+        "npm install kinocut@2.2.0",
+        "pip install -U mcp-video==1.6.24",
         # The shim's launch forms, pinned to the release it ships.
-        "pipx run mcp-video==1.6.22",
-        "uvx mcp-video==1.6.22",
-        "uvx --from mcp-video==1.6.22 mcp-video doctor --json",
-        "uv run --no-project --with mcp-video==1.6.22 python workflow.py",
-        '"args": ["--from", "mcp-video==1.6.22", "mcp-video"]',
-        '"args": ["--with", "mcp-video==1.6.22"]',
+        "pipx run mcp-video==1.6.24",
+        "uvx mcp-video==1.6.24",
+        "uvx --from mcp-video==1.6.24 mcp-video doctor --json",
+        "uv run --no-project --with mcp-video==1.6.24 python workflow.py",
+        '"args": ["--from", "mcp-video==1.6.24", "mcp-video"]',
+        '"args": ["--with", "mcp-video==1.6.24"]',
     ],
 )
 def test_the_current_release_is_not_an_offender(tmp_path, line):

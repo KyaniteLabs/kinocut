@@ -28,6 +28,7 @@ from .ffmpeg_helpers import (
     _validate_output_path,
 )
 from .limits import FFPROBE_TIMEOUT, MAX_SHADER_FRAMES
+from .process_tree import sanitized_subprocess_env
 from .validation_errors import exception_kind
 
 # Path to the CRUSH.js module bundled with Kinocut
@@ -81,6 +82,7 @@ def _crush_canvas_available() -> bool:
             text=True,
             timeout=30,
             cwd=str(_CRUSH_JS_DIR),
+            env=sanitized_subprocess_env(),
         )
     except (OSError, subprocess.TimeoutExpired):
         raise ProcessingError(
@@ -194,7 +196,7 @@ def _check_shader_dependencies() -> None:
     if not _crush_canvas_available():
         raise MCPVideoError(
             "The `canvas` npm package needed for GPU shader rendering is not installed. "
-            f"Run: npm install (in {_CRUSH_JS_DIR}). "
+            "Install the optional `canvas` npm package in Kinocut's bundled CRUSH shader directory. "
             "The FFmpeg-based glitch_* tools work without it.",
             error_type="dependency_error",
             code="missing_canvas",
@@ -203,7 +205,7 @@ def _check_shader_dependencies() -> None:
 
 def _run_node_render(node: str, render_params: dict[str, Any]) -> None:
     """Run the Node.js CRUSH render subprocess."""
-    env = os.environ.copy()
+    env = sanitized_subprocess_env()
     env["MCP_VIDEO_CRUSH_PATH"] = _resolve_crush_path()
     render_cmd = [node, str(_RENDER_SCRIPT), json.dumps(render_params)]
     try:
@@ -243,6 +245,18 @@ def _validate_shader_frame_count(frame_count: int, input_path: str, max_frames: 
         )
 
 
+def _probe_shader_input(input_path: str) -> str | None:
+    """Return audio source path if present and reject videos exceeding MAX_SHADER_FRAMES before extraction."""
+    from .engine_probe import probe
+
+    probe_info = probe(input_path)
+    est_duration = getattr(probe_info, "duration", 0.0) or 0.0
+    est_fps = getattr(probe_info, "fps", 0.0) or 0.0
+    if est_duration > 0 and est_fps > 0 and int(est_duration * est_fps) > MAX_SHADER_FRAMES:
+        _validate_shader_frame_count(int(est_duration * est_fps), input_path)
+    return input_path if probe_info.audio_codec is not None else None
+
+
 def _run_shader_effect(
     effect_name: str,
     input_path: str,
@@ -268,10 +282,9 @@ def _run_shader_effect(
             code="missing_shader_renderer",
         )
     _check_shader_dependencies()
-    from .engine_probe import probe
 
     # Copy audio from the original container to retain codec priming and timing.
-    audio_path = input_path if probe(input_path).audio_codec is not None else None
+    audio_path = _probe_shader_input(input_path)
 
     with tempfile.TemporaryDirectory(prefix="crush_shader_") as tmp:
         frames_dir = os.path.join(tmp, "frames")
@@ -301,7 +314,8 @@ def _run_shader_effect(
         # Run Node.js render
         _run_node_render(node, render_params)
 
-        # Check rendered frames
+        # Check rendered frames: the Node renderer exits nonzero on a failed
+        # frame, but the count is the contract, so verify it here too.
         rendered = sorted(Path(rendered_dir).glob("frame_*.png"))
         if not rendered:
             raise MCPVideoError(
@@ -309,11 +323,17 @@ def _run_shader_effect(
                 error_type="processing_error",
                 code="shader_no_output",
             )
+        if len(rendered) != frame_count:
+            raise MCPVideoError(
+                f"Shader render produced {len(rendered)} of {frame_count} frames",
+                error_type="processing_error",
+                code="shader_partial_output",
+            )
 
         # Assemble video
         _assemble_video(rendered_dir, audio_path, output, fps)
 
-    return {"output": output, "effect": effect_name, "frames_processed": frame_count}
+    return {"output": output, "effect": effect_name, "frames_processed": len(rendered)}
 
 
 # ---------------------------------------------------------------------------

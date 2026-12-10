@@ -26,7 +26,7 @@ def test_catalog_keeps_original_required_operator_ids_and_provenance():
     required = runner.required_paths(catalog)
     ids = [path["id"] for path in required]
 
-    assert len(ids) == 26
+    assert len(ids) == 31
     assert len(ids) == len(set(ids))
     assert {
         "clean-environment",
@@ -50,7 +50,7 @@ def test_catalog_keeps_original_required_operator_ids_and_provenance():
         "source-alias-guard",
         "mcp-video_doctor",
         "mcp-video_info",
-        "mcp-search_tools",
+        "mcp-list_operations",
         "mcp-protocol",
         "static-review-ui",
         "hyperframes-preview",
@@ -117,9 +117,9 @@ def test_mcp_inventory_is_reported_separately_from_action_coverage():
         catalog,
     )
 
-    assert summary["required_path_count"] == 26
+    assert summary["required_path_count"] == 31
     assert summary["reported_path_count"] == 3
-    assert summary["required_operator_action_path_count"] == 20
+    assert summary["required_operator_action_path_count"] == 25
     assert summary["passed_operator_action_path_count"] == 1
     assert summary["discovery_passed_path_ids"] == ["mcp-protocol"]
 
@@ -156,12 +156,12 @@ def test_incomplete_catalog_cannot_hide_coverage_gaps():
         runner.validate_catalog(catalog)
 
 
-def test_search_tool_results_include_required_parameters():
+def test_list_operations_results_include_required_parameters():
     runner = load_runner()
     assert runner.subtitle_search_matches(
-        {"success": True, "tools": [{"name": "video_subtitles", "required_params": ["input_path"]}]}
+        {"success": True, "operations": [{"name": "video_subtitles", "required_params": ["input_path"]}]}
     ) == ["video_subtitles"]
-    assert runner.subtitle_search_matches({"success": True, "tools": [{"name": "video_subtitles"}]}) == []
+    assert runner.subtitle_search_matches({"success": True, "operations": [{"name": "video_subtitles"}]}) == []
 
 
 def test_empty_gap_list_requires_an_exhaustive_live_inventory_mapping():

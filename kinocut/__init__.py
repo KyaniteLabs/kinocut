@@ -5,7 +5,7 @@ from __future__ import annotations
 import importlib
 from typing import Any
 
-__version__ = "2.0.1"
+__version__ = "2.3.0"
 
 # Heavy engines and Client stay off the import path until first attribute
 # access (PEP 562). Submodule imports such as ``from kinocut import
@@ -34,6 +34,7 @@ _LAZY: dict[str, tuple[str, str | None]] = {
     "audio_synthesize": (".audio_engine", "audio_synthesize"),
     "auto_chapters": (".effects_engine", "auto_chapters"),
     "contracts": (".contracts", None),
+    "music_grid": (".music_grid", None),
     "design_quality_check": (".design_quality", "design_quality_check"),
     "effect_chromatic_aberration": (".effects_engine", "effect_chromatic_aberration"),
     "effect_glow": (".effects_engine", "effect_glow"),
@@ -88,6 +89,7 @@ __all__ = [
     "layout_pip",
     "mograph_count",
     "mograph_progress",
+    "music_grid",
     "quality_check",
     "text_animated",
     "text_subtitles",
@@ -109,7 +111,9 @@ def __getattr__(name: str) -> Any:
     try:
         return importlib.import_module(f"{__name__}.{name}")
     except ModuleNotFoundError as exc:
-        raise AttributeError(f"module {__name__!r} has no attribute {name!r}") from exc
+        if exc.name == f"{__name__}.{name}":
+            raise AttributeError(f"module {__name__!r} has no attribute {name!r}") from exc
+        raise
 
 
 def __dir__() -> list[str]:

@@ -30,9 +30,51 @@ from . import intent
 from . import revideo
 
 
+class _KinocutArgumentParser(argparse.ArgumentParser):
+    """ArgumentParser that resolves unified positional/``-i`` single-input arguments."""
+
+    def parse_known_args(self, args=None, namespace=None):
+        ns, extras = super().parse_known_args(args, namespace)
+        if getattr(ns, "_single_input_command", False):
+            pos_val = getattr(ns, "input", None)
+            flag_val = getattr(ns, "input_flag", None)
+            if pos_val is not None and flag_val is not None:
+                self.error("provide the input path either positionally or with -i/--input, not both")
+            resolved = flag_val if flag_val is not None else pos_val
+            if resolved is None:
+                self.error("the following arguments are required: input (positional or -i/--input)")
+            ns.input = resolved
+            ns._single_input_command = False
+        return ns, extras
+
+
+def _enable_input_flag(subparsers: argparse._SubParsersAction) -> None:
+    """Allow single-input subcommands to accept both positional <input> and -i/--input."""
+    for subparser in subparsers.choices.values():
+        positionals = [a for a in subparser._actions if not a.option_strings]
+        if len(positionals) != 1:
+            continue
+        pos = positionals[0]
+        if pos.dest != "input" or pos.nargs is not None:
+            continue
+        opts = subparser._option_string_actions
+        if "--input" in opts:
+            continue
+        pos.nargs = "?"
+        pos.default = None
+        flags = ("--input",) if "-i" in opts else ("-i", "--input")
+        subparser.add_argument(
+            *flags,
+            dest="input_flag",
+            metavar="INPUT",
+            help="Input file path (alternative to positional input)",
+        )
+        subparser.set_defaults(_single_input_command=True)
+
+
 def build_parser() -> argparse.ArgumentParser:
     """Build and return the Kinocut CLI argument parser."""
-    parser = argparse.ArgumentParser(
+    parser = _KinocutArgumentParser(
         prog="kino",
         description="Kinocut - trusted video editing for AI agents (and humans)",
         epilog=(
@@ -100,5 +142,6 @@ def build_parser() -> argparse.ArgumentParser:
     sound.add_parsers(subparsers)
     intent.add_parsers(subparsers)
     revideo.add_parsers(subparsers)
+    _enable_input_flag(subparsers)
 
     return parser

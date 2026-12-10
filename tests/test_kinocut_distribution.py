@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import os
 import platform
 import re
 import shutil
@@ -19,11 +20,11 @@ import pytest
 
 
 ROOT = Path(__file__).resolve().parents[1]
-KINOCUT_VERSION = "2.0.1"
+KINOCUT_VERSION = "2.3.0"
 # Marketplace bundles consume the published registry release independently of
 # this checkout's product version; reconciliation must preserve canonical code.
-PLUGIN_RUNTIME_VERSION = "2.0.1"
-SHIM_VERSION = "1.6.22"
+PLUGIN_RUNTIME_VERSION = "2.2.0"
+SHIM_VERSION = "1.6.25"
 
 
 def _toml(path: Path) -> dict:
@@ -45,7 +46,37 @@ def test_kinocut_is_the_canonical_distribution_with_compatible_commands() -> Non
     assert wheel["force-include"] == {"mcp_video.py": "mcp_video.py"}
 
 
-def test_wheel_and_sdist_ship_complete_revideo_template(tmp_path) -> None:
+def _no_build_frontend():
+    message = "Python build frontend is unavailable: install `.[dev]` (ships build) or put `uv` on PATH"
+    if os.environ.get("CI"):
+        pytest.fail(f"{message}. CI runs the distribution contract; it must never skip it.")
+    pytest.skip(message)
+
+
+def test_distribution_contract_skips_only_off_ci(monkeypatch) -> None:
+    monkeypatch.setenv("CI", "true")
+    with pytest.raises(pytest.fail.Exception, match="must never skip"):
+        _no_build_frontend()
+    monkeypatch.delenv("CI")
+    with pytest.raises(pytest.skip.Exception, match="build frontend is unavailable"):
+        _no_build_frontend()
+
+
+@pytest.fixture(scope="module")
+def built_distributions(tmp_path_factory: pytest.TempPathFactory) -> tuple[Path, Path]:
+    out_dir = tmp_path_factory.mktemp("dist")
+    if importlib.util.find_spec("build") is not None:
+        command = [sys.executable, "-m", "build", "--outdir", str(out_dir)]
+    elif uv := shutil.which("uv"):
+        command = [uv, "build", "--out-dir", str(out_dir), str(ROOT)]
+    else:
+        _no_build_frontend()
+    result = subprocess.run(command, cwd=ROOT, capture_output=True, text=True, timeout=180, check=False)
+    assert result.returncode == 0, result.stderr
+    return next(out_dir.glob("*.whl")), next(out_dir.glob("*.tar.gz"))
+
+
+def test_wheel_and_sdist_ship_complete_revideo_template(built_distributions: tuple[Path, Path]) -> None:
     required = {
         "README.md",
         "package.json",
@@ -56,25 +87,74 @@ def test_wheel_and_sdist_ship_complete_revideo_template(tmp_path) -> None:
         "src/project.ts",
         "src/scene.ts",
     }
-    out_dir = tmp_path / "dist"
-    if importlib.util.find_spec("build") is not None:
-        command = [sys.executable, "-m", "build", "--wheel", "--sdist", "--outdir", str(out_dir)]
-    elif uv := shutil.which("uv"):
-        command = [uv, "build", "--wheel", "--sdist", "--out-dir", str(out_dir), str(ROOT)]
-    else:
-        pytest.skip("Python build frontend is unavailable")
-    result = subprocess.run(command, cwd=ROOT, capture_output=True, text=True, timeout=180, check=False)
-    assert result.returncode == 0, result.stderr
-
-    wheel = next(out_dir.glob("*.whl"))
+    wheel, sdist = built_distributions
     with zipfile.ZipFile(wheel) as archive:
         wheel_files = set(archive.namelist())
     assert {f"kinocut/revideo_template/{name}" for name in required} <= wheel_files
 
-    sdist = next(out_dir.glob("*.tar.gz"))
     with tarfile.open(sdist, "r:gz") as archive:
         sdist_files = {name.partition("/")[2] for name in archive.getnames()}
     assert {f"kinocut/revideo_template/{name}" for name in required} <= sdist_files
+
+
+def test_sdist_ships_host_plugin_payload_without_adding_it_to_the_wheel(
+    built_distributions: tuple[Path, Path],
+) -> None:
+    required = {".cursor-plugin/marketplace.json", "gemini-extension.json"} | {
+        f"plugins/kinocut/{name}"
+        for name in (
+            ".claude-plugin/plugin.json",
+            ".cursor-plugin/plugin.json",
+            ".mcp.json",
+            ".minimax-plugin/plugin.json",
+            "LICENSE",
+            "NOTICE",
+            "README.md",
+            "assets/icon.png",
+            "desktop/plugin.js",
+            "icon.png",
+            "kimi.plugin.json",
+            "kinocut.mcp.json",
+            "mcp.json",
+            "opencode-plugin/README.md",
+            "opencode-plugin/index.js",
+            "opencode-plugin/opencode.json",
+            "plugin.json",
+            "skills/kinocut-repurpose/SKILL.md",
+            "skills/kinocut/SKILL.md",
+        )
+    }
+
+    def is_host_plugin_path(name: str) -> bool:
+        return name == "gemini-extension.json" or name.startswith(("plugins/", ".cursor-plugin/"))
+
+    # E7 owns this subtree inside the bundle. Its files ship because of where they
+    # live and are byte-checked below, but they are not a supported surface in this
+    # contract: T3 Code acceptance stays E7's gate.
+    carried_subtrees = ("plugins/kinocut/t3-code/",)
+
+    wheel, sdist = built_distributions
+    with tarfile.open(sdist, "r:gz") as archive:
+        files = {
+            path: member
+            for member in archive.getmembers()
+            if member.isfile() and is_host_plugin_path(path := member.name.partition("/")[2])
+        }
+        assert required <= files.keys(), sorted(required - files.keys())
+        # Fail closed: a file under the host-plugin paths is a contract change, not
+        # something the archive may pick up by accident of its path.
+        unaccounted = sorted(name for name in files.keys() - required if not name.startswith(carried_subtrees))
+        assert not unaccounted, unaccounted
+        for path, member in files.items():
+            packaged = archive.extractfile(member)
+            assert packaged is not None
+            with packaged:
+                assert packaged.read() == (ROOT / path).read_bytes(), path
+        # Chrome is E6's surface and stays out of the archive until E6's gates pass.
+        assert not [name for name in archive.getnames() if name.partition("/")[2].startswith("extensions/")]
+
+    with zipfile.ZipFile(wheel) as archive:
+        assert not any(is_host_plugin_path(name) for name in archive.namelist())
 
 
 def test_kinocut_import_is_a_public_facade_over_the_compatible_runtime() -> None:
@@ -173,7 +253,7 @@ def test_shim_sdist_and_wheel_ship_the_apache_license_text(tmp_path) -> None:
     elif uv := shutil.which("uv"):
         command = [uv, "build", "--wheel", "--sdist", "--out-dir", str(out_dir), str(shim_dir)]
     else:
-        pytest.skip("Python build frontend is unavailable")
+        _no_build_frontend()
     result = subprocess.run(command, cwd=ROOT, capture_output=True, text=True, timeout=180, check=False)
     assert result.returncode == 0, result.stderr
 
@@ -270,7 +350,7 @@ def test_mcpb_distribution_is_truthful_and_buildable(tmp_path) -> None:
     # MCPB operator docs stay in-repo (docs/MCPB.md) but are not shipped under /docs/
     # in the sdist — publish artifact checks forbid that path.
     assert {"/mcpb", "/scripts/build-mcpb.py"} <= sdist_includes
-    assert project["tool"]["hatch"]["build"]["targets"]["sdist"]["force-include"] == {"mcpb/icon.png": "mcpb/icon.png"}
+    assert project["tool"]["hatch"]["build"]["targets"]["sdist"]["force-include"]["mcpb/icon.png"] == "mcpb/icon.png"
     assert "/docs/MCPB.md" not in sdist_includes
     assert "/kinocut_sound" in sdist_includes
     assert '["-m", "kinocut", "--mcp"]' in launcher
@@ -404,7 +484,8 @@ def test_release_workflow_builds_and_publishes_canonical_shim_and_npm_packages()
     assert "needs: [publish, publish-npm, publish-npm-recovery]" in workflow
     assert "needs.publish-npm.result == 'success'" in workflow
     assert "github.event_name == 'workflow_dispatch'" in workflow
-    assert "build-mcpb.py" not in workflow
+    # The release build validates the MCPB bundle before anything is published.
+    assert "scripts/build-mcpb.py --output-dir mcpb-dist" in workflow
 
 
 def test_npm_publish_uses_local_tarball_and_has_oidc_recovery_dispatch() -> None:
@@ -462,7 +543,11 @@ def test_integration_smoke_adds_nonpublishing_exact_head_onboarding_job() -> Non
     assert "pull_request:" in workflow
     job = _workflow_job(workflow, "clean-wheel-onboarding")
     assert "needs: changes" in job
-    assert "github.event_name != 'push'" in job.split("if:", 1)[1].split("\n", 1)[0]
+    condition = job.split("if:", 1)[1].split("\n", 1)[0]
+    # A master push runs unless its tree was already tested on its pull request.
+    assert "github.event_name == 'push'" in condition
+    assert "needs.changes.outputs.tested != 'true'" in condition
+    assert "needs.changes.outputs.relevant == 'true'" in condition
     assert "runs-on: ubuntu-24.04" in job
     assert "timeout-minutes: 30" in job
     assert '$2 == "subtitles" && $3 == "V->V"' in job

@@ -2,10 +2,10 @@
 
 from __future__ import annotations
 
-from .ffmpeg_helpers import _atomic_output, _build_ffmpeg_cmd
+from .ffmpeg_helpers import _build_ffmpeg_cmd
 from .ffmpeg_helpers import _validate_input_path, _validate_output_path
 from .engine_probe import probe
-from .engine_runtime_utils import _build_edit_result, _timed_operation
+from .engine_runtime_utils import _build_edit_result, _transactional_edit
 from .paths import _auto_output
 from .ffmpeg_helpers import _run_ffmpeg, _sanitize_ffmpeg_number
 from .errors import MCPVideoError
@@ -43,11 +43,11 @@ def speed(
     output = output_path or _auto_output(input_path, f"speed_{factor}x")
     _validate_output_path(output)
 
-    # Use setpts for video, atempo for audio
-    video_filter = f"setpts={1 / factor}*PTS"
+    # Use PTS-STARTPTS so non-zero start_time clips do not drift; ensure even dims for libx264
+    video_filter = rf"setpts=(PTS-STARTPTS)/{factor},pad=iw+mod(iw\,2):ih+mod(ih\,2)"
     audio_filter = _speed_audio_filter(factor)
 
-    # Check if input has audio
+    # Check if input has audio (and how many audio tracks to preserve)
     info = probe(input_path)
     if info.duration / factor > MAX_VIDEO_DURATION:
         raise MCPVideoError(
@@ -56,35 +56,39 @@ def speed(
             code="duration_too_long",
         )
     has_audio = info.audio_codec is not None
+    audio_tracks = max(1, getattr(info, "audio_stream_count", 1) or 1) if has_audio else 0
 
-    with _atomic_output(output) as staged:
-        _validate_output_path(staged)
-        with _timed_operation() as timing:
-            if has_audio:
-                _run_ffmpeg(
-                    _build_ffmpeg_cmd(
-                        input_path,
-                        output_path=staged,
-                        extra=[
-                            "-filter_complex",
-                            f"[0:v]{video_filter}[v];[0:a]{audio_filter}[a]",
-                            "-map",
-                            "[v]",
-                            "-map",
-                            "[a]",
-                        ],
-                    )
+    def render(staged: str) -> None:
+        if has_audio:
+            audio_chains = [f"[0:a:{idx}]{audio_filter}[a{idx}]" for idx in range(audio_tracks)]
+            audio_maps = [item for idx in range(audio_tracks) for item in ("-map", f"[a{idx}]")]
+            filter_graph = ";".join([f"[0:v]{video_filter}[v]", *audio_chains])
+            _run_ffmpeg(
+                _build_ffmpeg_cmd(
+                    input_path,
+                    output_path=staged,
+                    extra=[
+                        "-filter_complex",
+                        filter_graph,
+                        "-map",
+                        "[v]",
+                        *audio_maps,
+                        "-pix_fmt",
+                        "yuv420p",
+                    ],
                 )
-            else:
-                _run_ffmpeg(
-                    _build_ffmpeg_cmd(
-                        input_path,
-                        output_path=staged,
-                        video_filter=video_filter,
-                        audio_codec=None,
-                        extra=["-an"],
-                    )
+            )
+        else:
+            _run_ffmpeg(
+                _build_ffmpeg_cmd(
+                    input_path,
+                    output_path=staged,
+                    video_filter=video_filter,
+                    audio_codec=None,
+                    extra=["-an", "-pix_fmt", "yuv420p"],
                 )
-        result = _build_edit_result(staged, "speed", timing)
+            )
 
-    return result.model_copy(update={"output_path": output})
+    return _transactional_edit(
+        output, "speed", render, build_result=lambda staged: _build_edit_result(staged, "speed", {"elapsed_ms": None})
+    )

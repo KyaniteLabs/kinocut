@@ -16,7 +16,9 @@ from pathlib import Path
 
 from ..errors import InputFileError, MCPVideoError, ProcessingError
 from ..ffmpeg_helpers import (
+    _atomic_output,
     _get_video_duration,
+    _open_staged_writer,
     _run_command,
     _run_ffprobe_json,
     _validate_input_path,
@@ -112,8 +114,6 @@ def audio_spatial(
         )
 
     _validate_output_path(output)
-    output_path = Path(output)
-    output_path.parent.mkdir(parents=True, exist_ok=True)
 
     # All methods currently fall back to simple spatial processing
     # HRTF and VBAP require specialized filters not yet implemented
@@ -210,6 +210,15 @@ def _spatial_channel_gains(pan_value: float) -> tuple[float, float]:
     return left_gain, right_gain
 
 
+def _spatial_pan_matrix(pan_value: float) -> tuple[float, float, float, float]:
+    """Return stereo pan matrix ``(ll, lr, rl, rr)`` preserving stereo separation at center."""
+    p = max(-1.0, min(1.0, float(pan_value)))
+    if p < 0.0:
+        amount = -p
+        return (1.0, amount, 0.0, 1.0 - amount)
+    return (1.0 - p, 0.0, p, 1.0)
+
+
 def _render_spatial_segment(
     video: str,
     i: int,
@@ -239,17 +248,15 @@ def _render_spatial_segment(
     # Convert to pan and volume values
     pan_value = _azimuth_to_pan(azimuth)
     volume_value = _elevation_to_volume(elevation)
-    left_gain, right_gain = _spatial_channel_gains(pan_value)
+    ll, lr, rl, rr = _spatial_pan_matrix(pan_value)
 
     # Output segment file
     segment_file = tmpdir_path / f"segment_{i:04d}.mp4"
 
     # Build FFmpeg command for this segment
-    # Extract segment, apply pan and volume
+    # Extract segment, apply balance-preserving stereo pan and volume
     filter_complex = (
-        f"[0:a]volume={volume_value},"
-        f"pan=stereo|c0={left_gain:.3f}*c0+{left_gain:.3f}*c1|"
-        f"c1={right_gain:.3f}*c0+{right_gain:.3f}*c1[aout]"
+        f"[0:a]volume={volume_value},pan=stereo|c0={ll:.3f}*c0+{lr:.3f}*c1|c1={rl:.3f}*c0+{rr:.3f}*c1[aout]"
     )
 
     cmd = [
@@ -285,32 +292,36 @@ def _concatenate_spatial_segments(
     tmpdir_path: Path,
     output: str,
 ) -> None:
-    """Concatenate rendered spatial segments into the final output video."""
+    """Concatenate rendered spatial segments into the final output video atomically."""
     if len(segment_files) == 1:
-        # Single segment - just copy
-        shutil.copy2(str(segment_files[0]), output)
+        with (
+            _atomic_output(output) as staged,
+            open(segment_files[0], "rb") as reader,
+            _open_staged_writer(staged) as writer,
+        ):
+            shutil.copyfileobj(reader, writer)
         return
 
     # Multiple segments - use concat demuxer
     concat_list = tmpdir_path / "concat_list.txt"
-    with open(concat_list, "w") as f:
+    with open(concat_list, "w", encoding="utf-8") as f:
         for seg_file in segment_files:
             # Escape single quotes in path
             escaped_path = str(seg_file).replace("'", "'\\''")
             f.write(f"file '{escaped_path}'\n")
 
-    cmd = [
-        "ffmpeg",
-        "-y",
-        "-f",
-        "concat",
-        "-safe",
-        "0",
-        "-i",
-        str(concat_list),
-        "-c",
-        "copy",
-        output,
-    ]
-
-    _run_command(cmd, timeout=DEFAULT_FFMPEG_TIMEOUT)
+    with _atomic_output(output) as staged:
+        cmd = [
+            "ffmpeg",
+            "-y",
+            "-f",
+            "concat",
+            "-safe",
+            "0",
+            "-i",
+            str(concat_list),
+            "-c",
+            "copy",
+            staged,
+        ]
+        _run_command(cmd, timeout=DEFAULT_FFMPEG_TIMEOUT)

@@ -45,20 +45,16 @@ python3 -m pytest tests/test_aivideo_*.py tests/test_body_swap.py tests/test_wav
 python3 -m pytest tests/test_public_surface.py -q --tb=short
 ```
 
-## Test Suite: `tests/test_real_all_features.py`
+## Test Suite: `tests/test_real_media.py`
 
 ### Running the Tests
 
 ```bash
-# Run all tests
-python -m pytest tests/test_real_all_features.py -v
-
-# Run specific category
-python -m pytest tests/test_real_all_features.py::TestAIFeatures -v
-python -m pytest tests/test_real_all_features.py::TestCoreVideoEditing -v
+# Run real-media integration tests
+python -m pytest tests/test_real_media.py -v
 
 # Skip slow tests (those marked with @pytest.mark.slow)
-python -m pytest tests/test_real_all_features.py -v -m "not slow"
+python -m pytest tests/test_real_media.py -v -m "not slow"
 ```
 
 ### Coverage Areas
@@ -128,13 +124,13 @@ environment. Keep quality inspection and human visual review pending.
 ### 4. AI Stem Separation (`test_43_ai_stem_separation`)
 - Uses Facebook Demucs
 - Separates vocals, drums, bass, other
-- Provided by the `kinocut[ai]==2.0.1` extra (`demucs`, `torch`, `torchaudio`, `torchcodec`)
+- Provided by the `kinocut[ai]==2.2.0` extra (`demucs`, `torch`, `torchaudio`, `torchcodec`)
 
 ### 5. AI Upscale (`test_44_ai_upscale`)
 - OpenCV DNN with FSRCNN model (57KB, fast)
 - Real-ESRGAN path only where BasicSR can build; Python 3.13 uses the OpenCV fallback
 - 2x and 4x upscaling
-- Provided by the `kinocut[ai]==2.0.1` extra (`opencv-contrib-python`, `numpy`)
+- Provided by the `kinocut[ai]==2.2.0` extra (`opencv-contrib-python`, `numpy`)
 
 ### 6. AI Color Grade (`test_45_ai_color_grade`)
 - Auto color grading
@@ -162,7 +158,7 @@ ffmpeg -filters | grep vidstab
 ### Python Packages
 ```bash
 # Install the optional AI stack
-pip install "kinocut[ai]==2.0.1"
+pip install "kinocut[ai]==2.2.0"
 
 # Or install individual packages if you only need a subset
 pip install demucs torch torchaudio torchcodec openai-whisper imagehash numpy opencv-contrib-python
@@ -215,7 +211,7 @@ The test suite is designed for CI:
 ## Adding New Tests
 
 When adding features:
-1. Add test to appropriate class in `test_real_all_features.py`
+1. Add test to appropriate class in `tests/test_real_media.py`
 2. Use `sample_clips` or `short_test_clip` fixtures for speed
 3. Mark slow tests with `@pytest.mark.slow`
 4. Skip conditionally if dependencies optional:

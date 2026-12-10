@@ -37,6 +37,52 @@ def _render_import_failure(exc: ImportError) -> str:
     return escape(text)
 
 
+@contextlib.contextmanager
+def _isolated_mcp_stdio():
+    """Redirect fd 1 / sys.stdout to stderr before server import and yield the private JSON-RPC fd."""
+    try:
+        stdout_fd = sys.stdout.fileno()
+        stderr_fd = sys.stderr.fileno()
+    except (AttributeError, OSError, ValueError):
+        yield None
+        return
+    import os
+
+    proto_fd = os.dup(stdout_fd)
+    saved_stdout = sys.stdout
+    try:
+        sys.stdout.flush()
+        os.dup2(stderr_fd, stdout_fd)
+        sys.stdout = sys.stderr
+        yield proto_fd
+    finally:
+        with contextlib.suppress(OSError):
+            os.dup2(proto_fd, stdout_fd)
+        with contextlib.suppress(OSError):
+            os.close(proto_fd)
+        sys.stdout = saved_stdout
+
+
+def _run_mcp_stdio_isolated(mcp: Any, proto_fd: int | None = None) -> None:
+    """Run MCP stdio server over ``proto_fd`` when isolated, else fall back to ``mcp.run()``."""
+    lowlevel = getattr(mcp, "_mcp_server", None)
+    if lowlevel is None or proto_fd is None:
+        mcp.run()
+        return
+    import io
+    import os
+    import anyio
+    from mcp.server.stdio import stdio_server
+
+    async def _serve() -> None:
+        raw_proto = os.fdopen(proto_fd, "wb", buffering=0, closefd=False)
+        text_proto = io.TextIOWrapper(raw_proto, encoding="utf-8")
+        async with stdio_server(stdout=anyio.wrap_file(text_proto)) as (read_stream, write_stream):
+            await lowlevel.run(read_stream, write_stream, lowlevel.create_initialization_options())
+
+    anyio.run(_serve)
+
+
 def _run_mcp_mode(import_server: Callable[[], Any] = _import_mcp_server) -> None:
     """Start the MCP server, reporting import failures under their real cause.
 
@@ -47,16 +93,17 @@ def _run_mcp_mode(import_server: Callable[[], Any] = _import_mcp_server) -> None
     """
 
     try:
-        mcp = import_server()
-        from ._mcpb_observation import observe_mcp_run_boundary
-        from .errors import MCPVideoError
+        with _isolated_mcp_stdio() as proto_fd:
+            mcp = import_server()
+            from ._mcpb_observation import observe_mcp_run_boundary
+            from .errors import MCPVideoError
 
-        try:
-            observe_mcp_run_boundary()
-        except MCPVideoError:
-            err_console.print("[red]MCP mode failed to start:[/red] supervised process observation failed.")
-            sys.exit(1)
-        mcp.run()
+            try:
+                observe_mcp_run_boundary()
+            except MCPVideoError:
+                err_console.print("[red]MCP mode failed to start:[/red] supervised process observation failed.")
+                sys.exit(1)
+            _run_mcp_stdio_isolated(mcp, proto_fd)
     except ValueError as exc:
         # Invalid KINOCUT_TOOLS configuration: surface selection raises
         # ValueError listing the allowed modes/profiles. Report it as a
@@ -70,8 +117,10 @@ def _run_mcp_mode(import_server: Callable[[], Any] = _import_mcp_server) -> None
     except ImportError as exc:
         missing = getattr(exc, "name", None)
         if isinstance(exc, ModuleNotFoundError) and (missing == "mcp" or str(missing).startswith("mcp.")):
+            from ._install_hints import pip_install_hint
+
             err_console.print(
-                "[red]MCP mode requires the 'mcp' package.[/red]\nInstall with: [bold]pip install kinocut==2.0.1[/bold]",
+                f"[red]MCP mode requires the 'mcp' package.[/red]\nInstall with: [bold]{pip_install_hint(quoted=False)}[/bold]",
             )
         else:
             err_console.print(f"[red]MCP mode failed to start:[/red] {_render_import_failure(exc)}")
@@ -250,17 +299,18 @@ def main() -> None:
     except Exception as e:
         if use_json:
             from .errors import MCPVideoError, retry_context, retry_message
+            from .request_log import redact_text
 
             if isinstance(e, MCPVideoError):
                 try:
-                    with retry_context(getattr(args, "command", "kino"), vars(args)):
+                    with retry_context(getattr(args, "command", "kino"), vars(args), cli=True):
                         err_data = e.to_dict()
                 except Exception as exc:
                     logger.warning("MCPVideoError.to_dict() failed: %s", exc)
                     err_data = {
                         "type": "internal_error",
                         "code": "to_dict_failed",
-                        "message": retry_message(str(e), "to_dict_failed"),
+                        "message": retry_message(redact_text(str(e)), "to_dict_failed"),
                     }
                 print(json.dumps({"success": False, "error": err_data}, indent=2), file=sys.stderr)
             else:
@@ -268,7 +318,7 @@ def main() -> None:
                     json.dumps(
                         {
                             "success": False,
-                            "error": {"type": "unknown", "message": retry_message(str(e), "unknown")},
+                            "error": {"type": "unknown", "message": retry_message(redact_text(str(e)), "unknown")},
                         },
                         indent=2,
                     ),

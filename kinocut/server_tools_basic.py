@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from pathlib import PurePath
 from typing import Annotated, Any
 
 from mcp.types import ToolAnnotations
@@ -80,23 +81,6 @@ def speed(*args: Any, **kwargs: Any) -> Any:
     from .engine_speed import speed as run_speed
 
     return run_speed(*args, **kwargs)
-
-
-def _attach_add_audio_receipt(result: dict[str, Any], duration_policy: str) -> dict[str, Any]:
-    """Record the chosen duration_policy (and any preservation warning) in the receipt.
-
-    Additive only: an ``ai_video`` section is attached without touching any legacy
-    result field. ``shortest`` records the ``outro_may_be_trimmed`` warning code.
-    """
-
-    if not isinstance(result, dict) or not result.get("success"):
-        return result
-    from .contracts.receipt_ai_video import AiVideoReceiptSection
-    from .receipts_ai_video import attach_ai_video_section
-
-    warnings = ("outro_may_be_trimmed",) if duration_policy == "shortest" else ()
-    section = AiVideoReceiptSection(project_id="add_audio", duration_policy=duration_policy, warnings=warnings)
-    return attach_ai_video_section(result, section)
 
 
 ExistingVideoPath = Annotated[
@@ -465,7 +449,9 @@ def video_add_audio(
             duration_policy=duration_policy,
         )
     )
-    return _attach_add_audio_receipt(result, duration_policy)
+    from .receipts_ai_video import attach_add_audio_receipt
+
+    return attach_add_audio_receipt(result, duration_policy)
 
 
 @mcp.tool()
@@ -518,7 +504,8 @@ def video_resize(
     description=(
         "Transcode a video into a different container or codec (mp4, webm, gif, mov, ...). "
         "Returns JSON {success, output_path}. Use for format conversion; prefer video_export for delivery presets. "
-        "Pass input_path as the source video and format as the target container; long renders stream MCP progress."
+        "Set format or provide a destination ending in .mp4, .webm, .gif, or .mov. "
+        "Long renders stream MCP progress."
     ),
     annotations=ToolAnnotations(
         title="Convert video format",
@@ -532,9 +519,9 @@ def video_resize(
 async def video_convert(
     input_path: ExistingVideoPath,
     format: Annotated[
-        str,
-        Field(description="Target output format: mp4, webm, gif, mov, hevc, av1, or prores."),
-    ] = "mp4",
+        str | None,
+        Field(description="Target format: mp4, webm, gif, mov, hevc, av1, or prores. Defaults based on output_path."),
+    ] = None,
     quality: Annotated[
         str,
         Field(description="Encoding quality preset: low, medium, high, or ultra."),
@@ -553,8 +540,9 @@ async def video_convert(
 
     Args:
         input_path: Absolute path to the existing input video. The source is read only.
-        format: Target output format. Supported values are mp4, webm, gif, mov,
-            hevc, av1, and prores.
+        format: Target output format. Choose mp4, webm, gif, mov, hevc, av1, or
+            prores. If omitted, infer mp4, webm, gif, or mov from the output
+            extension and use mp4 when there is no matching extension.
         quality: Encoding quality preset. Supported values come from QUALITY_PRESETS:
             low, medium, high, and ultra.
         output_path: Destination video path. Auto-generated if omitted; may be overwritten
@@ -562,6 +550,9 @@ async def video_convert(
         two_pass: Encode in two passes (mp4 or mov); requires target_bitrate.
         target_bitrate: Target video bitrate in kbps for two-pass encoding.
     """
+    if format is None:
+        extension = PurePath(output_path or "").suffix.lower().removeprefix(".")
+        format = extension if extension in {"mp4", "webm", "gif", "mov"} else "mp4"
     if format not in VALID_FORMATS:
         return _validation_error(f"Invalid format: {rejected_value(format)}. Must be one of {sorted(VALID_FORMATS)}")
     if quality not in QUALITY_PRESETS:

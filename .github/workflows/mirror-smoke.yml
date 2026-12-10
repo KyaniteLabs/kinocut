@@ -10,12 +10,13 @@ permissions:
 
 concurrency:
   group: mirror-smoke-${{ github.ref }}
-  cancel-in-progress: true
+  # Master-only workflow: never cancel an exact-head run the Forgejo sync gate waits on.
+  cancel-in-progress: false
 
 jobs:
   canonical-surface:
     name: Canonical package and public surface
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

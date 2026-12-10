@@ -8,13 +8,73 @@ Clean SIGTERM/SIGHUP paths keep ProcessTree.close() / killpg as before.
 
 import contextlib
 import os
+import selectors
 import signal
 import subprocess
 import threading
 import time
 
-from .defaults import DEFAULT_RENDER_STOP_POLL_INTERVAL, DEFAULT_RENDER_STOP_TIMEOUT
+from .defaults import DEFAULT_RENDER_STOP_TIMEOUT
 from .errors import MCPVideoError, ProcessingError
+
+_SENSITIVE_SUBPROCESS_ENV_VARS = frozenset(
+    {
+        "ANTHROPIC_API_KEY",
+        "OPENAI_API_KEY",
+        "KINOCUT_VISION_API_KEY",
+        "GEMINI_API_KEY",
+        "GOOGLE_API_KEY",
+        "GROQ_API_KEY",
+        "XAI_API_KEY",
+        "DEEPSEEK_API_KEY",
+        "OPENROUTER_API_KEY",
+        "HF_TOKEN",
+        "HUGGING_FACE_HUB_TOKEN",
+        "HUGGINGFACE_HUB_TOKEN",
+        "AWS_ACCESS_KEY_ID",
+        "AWS_SECRET_ACCESS_KEY",
+        "AWS_SESSION_TOKEN",
+        "GITHUB_TOKEN",
+        "GH_TOKEN",
+        "GITLAB_TOKEN",
+        "NPM_TOKEN",
+        "NODE_AUTH_TOKEN",
+        "NODE_OPTIONS",
+        "PYPI_TOKEN",
+        "TWINE_PASSWORD",
+    }
+)
+_SENSITIVE_SUBPROCESS_ENV_SUFFIXES = (
+    "_API_KEY",
+    "_SECRET_KEY",
+    "_ACCESS_TOKEN",
+    "_AUTH_TOKEN",
+    "_PRIVATE_KEY",
+)
+_PROXY_ENV_VARS = frozenset({"HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "NO_PROXY"})
+
+
+def sanitized_subprocess_env(
+    base_env: dict[str, str] | None = None,
+    *,
+    extra: dict[str, str] | None = None,
+    strip_proxies: bool = False,
+) -> dict[str, str]:
+    """Return a subprocess environment with ambient credentials and injection vars scrubbed."""
+    source = getattr(os, "environ", {}) if base_env is None else base_env
+    cleaned: dict[str, str] = {}
+    for key, value in source.items():
+        upper = key.upper()
+        if upper in _SENSITIVE_SUBPROCESS_ENV_VARS:
+            continue
+        if strip_proxies and upper in _PROXY_ENV_VARS:
+            continue
+        if any(upper.endswith(suffix) for suffix in _SENSITIVE_SUBPROCESS_ENV_SUFFIXES):
+            continue
+        cleaned[key] = value
+    if extra:
+        cleaned.update(extra)
+    return cleaned
 
 
 class ProcessTree:
@@ -38,12 +98,20 @@ class ProcessTree:
     """
 
     def __init__(
-        self, cmd: list[str], *, stdout=subprocess.PIPE, stderr=subprocess.PIPE, pass_fds: tuple[int, ...] = ()
+        self,
+        cmd: list[str],
+        *,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        pass_fds: tuple[int, ...] = (),
+        env: dict[str, str] | None = None,
     ):
+        from .offline import offline_media_command
         from .process_windows import CREATE_SUSPENDED, WindowsJob
 
         from .process_guardian_owner import prepare_guardian
 
+        cmd = offline_media_command(cmd)
         self.guardian = prepare_guardian(cmd, pass_fds)
         if self.guardian is not None:
             cmd, pass_fds = self.guardian.cmd, self.guardian.pass_fds
@@ -52,7 +120,10 @@ class ProcessTree:
         self.lock = threading.Lock()
         self.closed = False
         self.exitcode: int | None = None
+        self._exit_event: threading.Event | None = None
+        self._exit_thread: threading.Thread | None = None
         self.command = cmd
+        child_env = sanitized_subprocess_env(env)
         try:
             # Popen has no timeout; caller owns a deadline and waits with a timeout.
             self.process = subprocess.Popen(  # noqa: S603 - trusted argv, no shell.
@@ -60,6 +131,7 @@ class ProcessTree:
                 stdin=subprocess.DEVNULL,
                 stdout=stdout,
                 stderr=stderr,
+                env=child_env,
                 start_new_session=os.name == "posix",
                 creationflags=CREATE_SUSPENDED if os.name == "nt" else 0,
                 pass_fds=pass_fds,
@@ -116,14 +188,44 @@ class ProcessTree:
                     )
                 if self.exitcode is not None:
                     return self.exitcode
-            remaining = None if deadline is None else deadline - time.monotonic()
-            if timeout is not None and remaining is not None and remaining <= 0:
+                remaining = None if deadline is None else deadline - time.monotonic()
+                if remaining is not None and remaining <= 0:
+                    raise subprocess.TimeoutExpired(self.command, timeout)
+                descriptor = None
+                if self.guardian is not None and self.guardian.retaining:
+                    descriptor = os.dup(self.guardian.status_read)
+                else:
+                    event = self._native_exit_event(process.pid)
+            if descriptor is None:
+                ready = event.wait(remaining)
+            else:
+                try:
+                    with selectors.DefaultSelector() as selector:
+                        selector.register(descriptor, selectors.EVENT_READ)
+                        ready = bool(selector.select(remaining))
+                finally:
+                    os.close(descriptor)
+            if not ready:
                 raise subprocess.TimeoutExpired(self.command, timeout)
-            time.sleep(
-                DEFAULT_RENDER_STOP_POLL_INTERVAL
-                if remaining is None
-                else min(DEFAULT_RENDER_STOP_POLL_INTERVAL, remaining)
-            )
+
+    def _native_exit_event(self, pid: int) -> threading.Event:
+        """One non-reaping observer shared by timed waits and concurrent waiters."""
+        if self._exit_event is None:
+            event = threading.Event()
+
+            def observe():
+                try:
+                    os.waitid(os.P_PID, pid, os.WEXITED | os.WNOWAIT)
+                except OSError:
+                    pass  # wait() checks ownership again under the lock.
+                finally:
+                    event.set()
+
+            thread = threading.Thread(target=observe, daemon=True)
+            thread.start()
+            self._exit_thread = thread
+            self._exit_event = event
+        return self._exit_event
 
     def _kill(self):
         if self.process is None:
@@ -192,6 +294,8 @@ class ProcessTree:
                     self.guardian.close()
                 if self.job is not None:
                     self.job.close()
+                if self._exit_thread is not None and self._exit_thread is not threading.current_thread():
+                    self._exit_thread.join(timeout=DEFAULT_RENDER_STOP_TIMEOUT)
                 self.closed = True
             if failure is not None:
                 raise failure

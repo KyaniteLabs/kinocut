@@ -18,13 +18,99 @@ above. The hot path is `video_info`, `video_trim`, `video_merge`,
 `video_doctor`. Every other tool is an operation inside one family; see
 [MCP_TOOL_FAMILIES.md](MCP_TOOL_FAMILIES.md).
 
+## Request log (opt-in)
+
+Kinocut can keep a local log of `(request → chosen operation)` pairs so routing
+experiments have real data to draw on. It is **off by default**; nothing is
+recorded unless you enable it:
+
+```bash
+KINOCUT_REQUEST_LOG=1        # log to <state dir>/request_log.jsonl
+KINOCUT_REQUEST_LOG=/path/to/corpus.jsonl
+```
+
+The state dir is `KINOCUT_STATE_DIR` if set, else `XDG_STATE_HOME`, else
+`~/.local/state/kinocut`. Every operation invoked through the MCP surface is
+logged — family dispatch (`video_plan_ops(operation=..., params=...)`) and
+direct calls both capture the chosen operation; discovery tools
+(`list_operations`, `describe_operation`, `search_tools`) are not operations
+and are not logged.
+
+Each JSONL record has exactly four fields: `request_text` (the redacted tool
+arguments), `chosen_operation`, `timestamp` (ISO-8601 UTC) and `session_id`
+(identifies the server process that handled the call).
+
+**Redaction.** Nothing is written until every string in the request has been
+redacted, in this order:
+
+* **Keys.** A request key whose name contains — in any separator style
+  (`snake_case`, `kebab-case`, `camelCase` or none) — a credential word
+  (`token`, `key`, `secret`, `password`, `passwd`, `auth`, `cookie`,
+  `credential`, `signature`, JWT, bearer, session id) or a person-identifying
+  word (`artist`, `performer`, `composer`, `conductor`, `author`, `writer`,
+  `creator`, `copyright`, `speaker`, `narrator`, `voice`, `person`, `people`,
+  `client`, `customer`, `owner`) has its whole value replaced with
+  `<redacted>`. The rule is on the key name only; no name recognition runs on
+  the text. Because `voice` is on that list, the TTS arguments `voice`,
+  `list_voices` and `voice_source` are redacted too.
+* **Path keys.** Keys named like a path (`path`, `file`, `source`, `input`,
+  `output`, `directory`, … or ending in `_path`, `_file`, `_dir`) have their
+  string, list and nested values reduced to `<path>` whatever the text looks
+  like, spaced folder names included.
+* **Text.** Every remaining string is rewritten by an ordered rule table
+  (`_REDACTIONS` in `kinocut/request_log.py`; this table is the privacy review
+  surface): PEM private key blocks; `Authorization` / `auth` /
+  `proxy-authorization` headers (scheme name kept, credential dropped, with or
+  without `Basic` / `Bearer` / `Digest` / `Token`); a bare
+  `Basic|Bearer|Digest|Token <credential>`; credential assignments in any
+  style (`api_key=`, `key=`, `access_token=`, `"token":`, `password:`,
+  `signature=`, `cookie:`, `openai_key=`, compound names); JWT triples
+  (`eyJ…`); known token shapes (`sk-…`, `AKIA…`, `ghp_…`, `xox…`,
+  `github_pat_…`); dense secret-shaped runs (32+ base64 or hex characters);
+  URL userinfo (dropped) and URL query strings and `#fragments` (replaced);
+  `file://` URIs, absolute, home-relative (`~`), Windows drive (either
+  separator) and UNC (`\\host\share`) paths, relative paths with a dotted
+  filename, and bare media/document filenames — all `<path>`; emails and
+  `@handles` — `<email>` / `<handle>`. Word pairs such as `and/or` or `24/7`
+  are left alone.
+
+**Not detected (by design).** Free-text personal names in content fields
+(caption, title, prompt, comment, lyrics, any script); phone numbers; IP or
+LAN hostnames; URL path identifiers (unlisted-share ids, profile URLs — URLs
+keep scheme, host and path on purpose); short secrets with no credential label
+next to them. Treat `request_text` as de-identified, not anonymous.
+
+Records are capped at 8 KiB of request text; very deep or very wide arguments
+are truncated (`<truncated>`), and the caps bound both the stored text and the
+walk that produces it.
+
+**Local only.** The log is one JSONL file on the machine that ran the
+operation, created with `0600` permissions under a `0700` directory. A
+destination that is a symlink, a FIFO, or owned by another user is refused.
+There is no network upload and no telemetry endpoint, and a failure to write
+the log never fails the tool call that produced it.
+
+Harvest it with:
+
+```bash
+python -m kinocut.request_log [--path /path/to/log.jsonl] [--limit N]
+```
+
+which re-emits the records as JSONL on stdout, skipping (and reporting)
+malformed lines. Harvested records are pseudonymised personal data, not
+anonymous data: scrub them for PII and have a person spot-check before you
+commit or share any harvested file, and never commit a raw
+`request_log.jsonl`.
+
 ## Quick start for agents
 
 1. Inspect with `video_info` (CLI `kino info`). Run `video_doctor` (`kino doctor`) before
    a long job.
 2. If the hot path lacks the operation, call `list_operations` with a family or a query,
    then `describe_operation` for its full schema, then call the family with
-   `{"operation": ..., "params": ...}`.
+   `{"operation": ..., "params": ...}`. A call may also put operation arguments
+   beside `operation` when it omits `params`; use `params` for names that collide
+   with the family envelope, and do not mix both forms.
 3. Write to an explicit new output path, read the result and receipt, run the quality
    checks, and ask a person to review before anything is published.
 
@@ -331,7 +417,7 @@ Layer `alpha_mode` is `straight` by default; `premultiplied` image/video inputs 
 | `video_review_decide` | Human accept/reject/revise on a `review_run` artifact. If `review_run.artifact_kind` is `360_assembly_plan`, `approve`/`accept`/`reject` that plan and optionally render when `output_path` is set. | — |
 | `video_ai_scene_detect` | ML-enhanced scene change detection (perceptual hashing) | [imagehash](https://pypi.org/project/imagehash/), Pillow |
 | `video_ai_stem_separation` | Isolate vocals, drums, bass, other instruments | [demucs](https://pypi.org/project/demucs/), Torch, TorchAudio, TorchCodec |
-| `video_ai_upscale` | AI super-resolution upscaling (2x or 4x) | [opencv-contrib-python](https://pypi.org/project/opencv-contrib-python/); Real-ESRGAN/BasicSR where supported |
+| `video_ai_upscale` | AI super-resolution upscaling (2x or 4x) | [opencv-contrib-python](https://pypi.org/project/opencv-contrib-python/) |
 | `video_ai_color_grade` | Color grading with style presets, reference matching or an explicit `lut_path` | FFmpeg |
 | `video_quality_check` | Check brightness, contrast, saturation, audio levels, color balance |
 | `video_design_quality_check` | Full design quality analysis: layout, typography, color, motion, composition |
@@ -341,11 +427,11 @@ Layer `alpha_mode` is `straight` by default; `premultiplied` image/video inputs 
 Install only the AI dependencies you need:
 
 ```bash
-pip install "kinocut[transcribe]==2.0.1"  # Whisper transcription
-pip install "kinocut[ai-scene]==2.0.1"    # perceptual scene hashing
-pip install "kinocut[stems]==2.0.1"       # Demucs stem separation
-pip install "kinocut[upscale]==2.0.1"     # OpenCV upscaling; Real-ESRGAN/BasicSR where supported
-pip install "kinocut[ai]==2.0.1"          # all AI extras, kept for compatibility
+pip install "kinocut[transcribe]==2.2.0"  # Whisper transcription
+pip install "kinocut[ai-scene]==2.2.0"    # perceptual scene hashing
+pip install "kinocut[stems]==2.2.0"       # Demucs stem separation
+pip install "kinocut[upscale]==2.2.0"     # OpenCV DNN upscaling
+pip install "kinocut[ai]==2.2.0"          # all AI extras, kept for compatibility
 pip install yt-dlp                   # only for downloading platform URLs (YouTube/Vimeo/...)
 ```
 
@@ -357,8 +443,9 @@ The default test suite verifies these admission and publication controls with
 native media and simulated inference. It does not establish model execution or
 equivalent quality between OpenCV and Real-ESRGAN. BasicSR 1.4.2 retains an
 unpatched advisory in its unused distributed initializer and a legacy import
-incompatibility with modern TorchVision; consult [fleet upgrade guidance](FLEET_UPGRADE.md)
-before enabling optional backends.
+incompatibility with modern TorchVision. Real-ESRGAN and BasicSR are not bundled
+with the extras. If you maintain a separate compatible environment, `kino doctor`
+checks the backend imports without loading model weights.
 
 ---
 
@@ -390,7 +477,7 @@ Create videos programmatically using [Hyperframes](https://hyperframes.io/) — 
 | `hyperframes_capture` | Capture a website as editable Hyperframes components |
 | `hyperframes_tts` | Generate speech audio with local Hyperframes TTS or list available voices |
 | `hyperframes_transcribe` | Transcribe media to word-level timestamps or import transcripts |
-| `hyperframes_remove_background` | Cut a person (default `u2net_human_seg`) or a product/object (`model="birefnet-general"`, `kinocut[object-matte]==2.0.1`) out of a still or video. `info=true` lists models without downloading. No new tool name. Guide: [PRODUCT_MATTE.md](PRODUCT_MATTE.md) |
+| `hyperframes_remove_background` | Cut a person (default `u2net_human_seg`) or a product/object (`model="birefnet-general"`, `kinocut[object-matte]==2.2.0`) out of a still or video. `info=true` lists models without downloading. No new tool name. Guide: [PRODUCT_MATTE.md](PRODUCT_MATTE.md) |
 | `hyperframes_doctor` | Run Hyperframes environment diagnostics |
 | `hyperframes_benchmark` | Compare render speed and output size, with configurable run count |
 | `hyperframes_compositions` | List all compositions in a project |
@@ -446,7 +533,7 @@ See [STREAM_SHORTS.md](STREAM_SHORTS.md).
 | `shorts_plan_show` | Load a saved plan and return source-free proposals for review |
 | `shorts_review` | Append one human decision (`approve` / `reject` / trim / title / sensitivity) |
 | `shorts_render` | Render platform drafts for an approved candidate; cache unchanged digests |
-| `shorts_package` | Write portable packages (video, SRT, thumbnail, metadata, manifest) |
+| `shorts_package` | Gate and atomically publish portable packages (video, SRT, thumbnail, metadata, manifest) |
 
 ---
 
@@ -610,7 +697,7 @@ Every entry below is generated from the code, so nothing is missing. The section
 | `video_cleanup` | Delete intermediate video files after a workflow. |
 | `video_compare_quality` | Compare video quality between original and processed versions. |
 | `video_composite_layers` | Composite ordered image/video layers from a JSON spec. |
-| `video_convert` | Transcode a video into a different container or codec (mp4, webm, gif, mov, ...). Returns JSON {success, output_path}. Use for format conversion; prefer video_export for delivery presets. Pass input_path as the source video and format as the target container; long renders stream MCP progress. |
+| `video_convert` | Transcode a video into a different container or codec (mp4, webm, gif, mov, ...). Returns JSON {success, output_path}. Use for format conversion; prefer video_export for delivery presets. Set format or provide a destination ending in .mp4, .webm, .gif, or .mov. Long renders stream MCP progress. |
 | `video_create_from_images` | Create a frame-exact video from a sequence of images. |
 | `video_crop` | Crop an existing video to a rectangular region or centered percentage crop and render a new output file. The source video is read only; x/y default to a centered crop when omitted. |
 | `video_detect_scenes` | Detect scene changes in a video. |
@@ -737,7 +824,7 @@ Every entry below is generated from the code, so nothing is missing. The section
 
 | Tool | Summary |
 | --- | --- |
-| `video_benchmark_run` | Run the AI-video benchmark corpus against host capabilities. |
+| `video_benchmark_run` | Count which AI-video corpus capabilities are available on this host. |
 | `video_capabilities` | Probe host capabilities (ffmpeg, whisper, c2pa) and return a capability report. |
 | `video_cost_ledger` | Sum known USD cost events by category for the project. |
 | `video_doctor` | Return a read-only JSON readiness verdict for the next video job. |
@@ -749,7 +836,7 @@ Every entry below is generated from the code, so nothing is missing. The section
 | `video_publish_gate` | Evaluate the fail-closed publish gate; any blocking finding blocks publishing. |
 | `video_recipe_capture` | Capture a workflow recipe (writer); idempotent by canonical digest. |
 | `video_record_motion_acceptance` | Record an authorized human caller's explicit whole-film motion attestation. |
-| `video_review_decision` | Record a human review decision (writer); corrections supersede by record id. |
+| `video_review_decision` | Record a review decision (writer); corrections supersede by record id. |
 | `video_review_package` | Assemble a review package and publish-gate verdict for a candidate artifact. |
 | `video_validate_text_layout` | Validate a set of text overlays for visual failure modes before rendering. |
 

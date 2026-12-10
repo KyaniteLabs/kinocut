@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from kinocut.errors import InputFileError
 from pathlib import Path
 
 import pytest
@@ -27,7 +28,8 @@ def test_goal_compiles_valid_vertical_cutfile() -> None:
     ops = [o["op"] for o in cf["ops"]]
     assert "trim" in ops
     assert "resize" in ops
-    assert "add_text" in ops
+    assert "add_text" not in ops
+    assert cf.get("requires_transcription") is True
     assert any(o.get("duration") == 15 for o in cf["ops"] if o["op"] == "trim")
 
 
@@ -105,7 +107,7 @@ def test_edl_apply_requires_approval() -> None:
     timeline = _tiny_timeline()
     edit = make_edit(operation=EditOperation.DELETE, target_span=timeline.words[0], rationale="drop filler")
     edl = create_edl(timeline, edits=(edit,))
-    with pytest.raises(Exception):
+    with pytest.raises(InputFileError):
         render_approved_edl(
             "missing.mp4",
             edl=edl.model_dump(mode="json"),

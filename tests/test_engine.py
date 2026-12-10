@@ -647,7 +647,7 @@ class TestBuildAddAudioArgs:
         args = _build_add_audio_args("vid.mp4", "aud.wav", [], False, 1.5, True, "out.mp4")
         assert "-filter_complex" in args
         fc_idx = args.index("-filter_complex")
-        assert "adelay=1500|1500" in args[fc_idx + 1]
+        assert "adelay=1500:all=1" in args[fc_idx + 1]
 
     def test_replace_with_filters(self):
         from mcp_video.engine_audio_ops import _build_add_audio_args
@@ -704,7 +704,7 @@ class TestNormalizeClips:
         assert "pad=640:480" in vf
         assert len(result) == 1
 
-    def test_normalize_applies_transpose_for_rotation(self, monkeypatch, tmp_path):
+    def test_normalize_relies_on_autorotate_and_normalizes_sar(self, monkeypatch, tmp_path):
         from mcp_video.engine_merge import _normalize_clips
 
         calls = []
@@ -725,8 +725,11 @@ class TestNormalizeClips:
         _normalize_clips(clips, infos, 640, 480, str(tmp_path))
 
         assert len(calls) == 2
-        assert "transpose=2" in calls[0][calls[0].index("-vf") + 1]
-        assert "transpose=1" in calls[1][calls[1].index("-vf") + 1]
+        vf0 = calls[0][calls[0].index("-vf") + 1]
+        vf1 = calls[1][calls[1].index("-vf") + 1]
+        assert "transpose=" not in vf0
+        assert "transpose=" not in vf1
+        assert "setsar=1" in vf0 and "setsar=1" in vf1
 
 
 class TestMergeSingleClip:

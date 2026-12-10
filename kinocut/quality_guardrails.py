@@ -7,10 +7,12 @@ from __future__ import annotations
 
 import json
 import logging
+import math
 import subprocess
 from pathlib import Path
 from typing import Any
 
+from .engine_runtime_utils import _ffmpeg
 from .ffmpeg_helpers import _validate_input_path
 from .errors import MCPVideoError
 from .defaults import (
@@ -20,42 +22,27 @@ from .defaults import (
     QUALITY_SIGNALSTATS_CACHE_MAX_ENTRIES,
 )
 from .limits import QUALITY_GUARDRAILS_TIMEOUT
+from .quality_lavfi import frame_tags_command, movie_source
+from .quality_lead import BlackLeadWindow
 from .quality_signal_reader import read_signalstats, read_ffmpeg_signalstats
 from .quality_source import QualitySourceMixin
+from .quality_framing import (
+    NO_AUDIO_STREAM_REASON,
+    collect_gate_failures,
+    framing_gate_failure,
+    profile_gate_failures,
+    report_missing_audio_stream,
+)
 from .quality_guardrail_checks import QualityChecksMixin
 from .quality_guardrail_types import QualityReport, _diagnostic
 from .quality_profiles import (
     DEFAULT_QUALITY_PROFILE,
     QUALITY_PROFILES,
-    VISUAL_PROFILE_CHECKS,
     QualityProfile,
     resolve_quality_profile,
 )
 
 logger = logging.getLogger(__name__)
-
-# Value of `details.reason` on an audio_levels report that failed because the
-# video has no audio stream at all (as opposed to measurable-but-bad audio).
-NO_AUDIO_STREAM_REASON = "no_audio_stream"
-
-
-def _escape_lavfi_path(path: str) -> str:
-    """Escape special characters in a file path for FFmpeg lavfi movie= filter.
-
-    Characters that must be escaped: \\ ' : [ ] , ; =
-    """
-    for char, escaped in [
-        ("\\", "\\\\"),
-        ("'", "\\'"),
-        (":", "\\:"),
-        ("[", "\\["),
-        ("]", "\\]"),
-        (",", "\\,"),
-        (";", "\\;"),
-        ("=", "\\="),
-    ]:
-        path = path.replace(char, escaped)
-    return path
 
 
 class VisualQualityGuardrails(QualityChecksMixin, QualitySourceMixin):
@@ -106,6 +93,7 @@ class VisualQualityGuardrails(QualityChecksMixin, QualitySourceMixin):
 
     def __init__(self, max_analyze_seconds: float | None = None, profile: str | None = None) -> None:
         self.max_analyze_seconds = max_analyze_seconds
+        self._black_lead_window = BlackLeadWindow()
         if profile is not None and profile != DEFAULT_QUALITY_PROFILE:
             self.profile = resolve_quality_profile(profile)
             self.BRIGHTNESS_TARGET_MIN = self.profile.brightness.target_min
@@ -116,15 +104,34 @@ class VisualQualityGuardrails(QualityChecksMixin, QualitySourceMixin):
             self.SATURATION_MAX = self.profile.saturation.target_max
 
     def _movie_source(self, video: str, tail: str) -> str:
-        # Quote the value: FFmpeg runs two unescaping passes over filter args,
-        # so a single-escaped drive-letter colon ("D\:") is re-split on pass 2
-        # and the movie filter receives only "D". Quoting survives both passes
-        # on Windows and is a no-op for colon-free POSIX paths.
-        movie = f"movie='{_escape_lavfi_path(video)}'"
-        limit = self.max_analyze_seconds
-        if limit and limit > 0:
-            movie = f"{movie},trim=duration={float(limit):.3f},setpts=PTS-STARTPTS"
-        return f"{movie},{tail}"
+        return movie_source(video, tail, self.max_analyze_seconds, start=self._analysis_start(video))
+
+    def _detect_black_lead(self, video: str) -> tuple[float | None, str]:
+        """Detect the clip's hard black opening, scanning once per source."""
+        window = getattr(self, "_black_lead_window", None)
+        if window is None:
+            window = BlackLeadWindow()
+            self._black_lead_window = window
+        return window.detect(video, max_analyze_seconds=self.max_analyze_seconds)
+
+    def _analysis_start(self, video: str) -> float:
+        """Seconds to skip before the first picture frame; 0.0 when there is none.
+
+        A hard black leader is not picture the author chose, so every
+        measurement window starts at the first picture frame instead of t=0.
+        """
+        lead, _note = self._detect_black_lead(video)
+        return lead or 0.0
+
+    def _analysis_start_filter(self, video: str) -> str:
+        """The filter prefix that skips the clip's hard black leader."""
+        offset = self._analysis_start(video)
+        if offset <= 0:
+            return ""
+        return f"trim=start={offset:.6f},setpts=PTS-STARTPTS,"
+
+    def _frame_tags_command(self, video: str, tail: str, tags: str) -> list[str]:
+        return frame_tags_command(self._movie_source(video, self._quality_input_filter(video, tail)), tags)
 
     def _input_limit_args(self) -> list[str]:
         limit = self.max_analyze_seconds
@@ -169,21 +176,8 @@ class VisualQualityGuardrails(QualityChecksMixin, QualitySourceMixin):
                 self._signalstats_cache[cache_key] = means  # refresh LRU order
                 return means
 
-        cmd = [
-            "ffprobe",
-            "-v",
-            "error",
-            "-f",
-            "lavfi",
-            "-i",
-            self._movie_source(video, "signalstats"),
-            "-show_entries",
-            f"frame=pix_fmt,color_range,color_transfer:frame_tags={self._SIGNALSTATS_ALL_TAGS}",
-            "-of",
-            "json",
-        ]
         try:
-            cmd[6] = self._movie_source(video, self._quality_input_filter(video, "signalstats"))
+            cmd = self._frame_tags_command(video, "signalstats", self._SIGNALSTATS_ALL_TAGS)
             reduction = read_signalstats(cmd)
             means = reduction.means()
             if not means:
@@ -200,21 +194,8 @@ class VisualQualityGuardrails(QualityChecksMixin, QualitySourceMixin):
 
     def _run_ffprobe(self, video: str, filter_name: str) -> dict[str, Any]:
         """Run ffprobe with signalstats filter and parse results."""
-        cmd = [
-            "ffprobe",
-            "-v",
-            "error",
-            "-f",
-            "lavfi",
-            "-i",
-            self._movie_source(video, "signalstats"),
-            "-show_entries",
-            f"frame=pix_fmt,color_range,color_transfer:frame_tags={filter_name}",
-            "-of",
-            "json",
-        ]
         try:
-            cmd[6] = self._movie_source(video, self._quality_input_filter(video, "signalstats"))
+            cmd = self._frame_tags_command(video, "signalstats", filter_name)
             reduction = read_signalstats(cmd, retain_values=True)
             values = reduction.values.get(filter_name)
             if not values:
@@ -239,7 +220,7 @@ class VisualQualityGuardrails(QualityChecksMixin, QualitySourceMixin):
     def _run_ffmpeg_signalstats(self, video: str) -> dict[str, Any]:
         """Run ffmpeg with signalstats filter to get video statistics."""
         cmd = [
-            "ffmpeg",
+            _ffmpeg(),
             "-i",
             video,
             *self._input_limit_args(),
@@ -255,7 +236,8 @@ class VisualQualityGuardrails(QualityChecksMixin, QualitySourceMixin):
         ]
         try:
             filter_index = cmd.index("-vf") + 1
-            cmd[filter_index] = self._quality_input_filter(video, cmd[filter_index])
+            chain = self._analysis_start_filter(video) + cmd[filter_index]
+            cmd[filter_index] = self._quality_input_filter(video, chain)
             reduction = read_ffmpeg_signalstats(cmd)
             return {tag.rsplit(".", 1)[-1].lower(): value for tag, value in reduction.means().items()}
         except subprocess.TimeoutExpired:
@@ -280,7 +262,7 @@ class VisualQualityGuardrails(QualityChecksMixin, QualitySourceMixin):
     def _analyze_loudnorm(self, video: str) -> dict[str, Any]:
         """Analyze audio loudness using loudnorm filter."""
         cmd = [
-            "ffmpeg",
+            _ffmpeg(),
             "-i",
             video,
             *self._input_limit_args(),
@@ -291,6 +273,9 @@ class VisualQualityGuardrails(QualityChecksMixin, QualitySourceMixin):
             "null",
             "-",
         ]
+        from .offline import offline_media_command
+
+        cmd = offline_media_command(cmd)
         try:
             result = subprocess.run(  # noqa: S603
                 cmd, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=QUALITY_GUARDRAILS_TIMEOUT
@@ -339,13 +324,44 @@ class VisualQualityGuardrails(QualityChecksMixin, QualitySourceMixin):
             diagnostic = _diagnostic("ffprobe_rgb_means", "batch signalstats returned incomplete YUV values")
             logger.warning("batch signalstats returned incomplete YUV values")
             return {"_error": diagnostic}
-        y = y_raw
-        u = u_raw - 128
-        v = v_raw - 128
+        # Signalstats reports 8-bit limited-range TV YUV (Y in [16, 235], U/V in [16, 240]).
+        # Convert to full-range BT.601 RGB with the black-level offset (Y - 16) * 1.16438.
+        y = max(0.0, (y_raw - 16.0) * (255.0 / 219.0))
+        u = (u_raw - 128.0) * (255.0 / 224.0)
+        v = (v_raw - 128.0) * (255.0 / 224.0)
         r = max(0.0, min(255.0, y + 1.402 * v))
         g = max(0.0, min(255.0, y - 0.344136 * u - 0.714136 * v))
         b = max(0.0, min(255.0, y + 1.772 * u))
         return {"r": r, "g": g, "b": b}
+
+    @staticmethod
+    def _finite_float_or_none(raw_val: Any, default: str) -> float | None:
+        try:
+            parsed = float(raw_val if raw_val is not None else default)
+        except (TypeError, ValueError):
+            return None
+        return parsed if math.isfinite(parsed) else None
+
+    def _evaluate_audio_loudness(self, input_i: float, input_tp: float | None) -> tuple[bool, float, str]:
+        loudness_ok = self.AUDIO_LUFS_MIN <= input_i <= self.AUDIO_LUFS_MAX
+        peak_ok = input_tp is None or input_tp <= self.AUDIO_TRUE_PEAK_MAX
+        passed = loudness_ok and peak_ok
+
+        deviation = abs(input_i - self.AUDIO_LUFS_TARGET)
+        score = float(max(0, 100 - (deviation / 10) * 20))
+        if input_tp is not None and input_tp > self.AUDIO_TRUE_PEAK_MAX:
+            score = float(score * 0.5)  # Penalize clipping heavily
+
+        messages = []
+        if input_i < self.AUDIO_LUFS_MIN:
+            messages.append(f"Audio is too quiet ({input_i:.1f} LUFS). Target: {self.AUDIO_LUFS_TARGET} LUFS")
+        elif input_i > self.AUDIO_LUFS_MAX:
+            messages.append(f"Audio is too loud ({input_i:.1f} LUFS). Target: {self.AUDIO_LUFS_TARGET} LUFS")
+        else:
+            messages.append(f"Audio loudness is good ({input_i:.1f} LUFS)")
+        if input_tp is not None and input_tp > self.AUDIO_TRUE_PEAK_MAX:
+            messages.append(f"Audio is clipping ({input_tp:.1f} dBTP). Reduce volume to prevent distortion.")
+        return passed, score, " ".join(messages)
 
     def check_audio_levels(self, video: str) -> QualityReport:
         """Check audio isn't clipping or too quiet."""
@@ -362,7 +378,6 @@ class VisualQualityGuardrails(QualityChecksMixin, QualitySourceMixin):
             )
 
         loudness_data = self._analyze_loudnorm(video)
-
         if not loudness_data or loudness_data.get("_error"):
             details: dict[str, Any] = {"has_audio": has_audio}
             if loudness_data and loudness_data.get("_error"):
@@ -375,41 +390,30 @@ class VisualQualityGuardrails(QualityChecksMixin, QualitySourceMixin):
                 details=details,
             )
 
-        # Parse loudnorm output
-        input_i = float(loudness_data.get("input_i", "-70"))  # Integrated LUFS
-        input_tp = float(loudness_data.get("input_tp", "-10"))  # True peak dBTP
-        input_lra = float(loudness_data.get("input_lra", "1"))  # Loudness range
+        input_i = self._finite_float_or_none(loudness_data.get("input_i"), "-70")
+        input_tp = self._finite_float_or_none(loudness_data.get("input_tp"), "-10")
+        input_lra = self._finite_float_or_none(loudness_data.get("input_lra"), "1")
+        if input_i is None:
+            return QualityReport(
+                check_name="audio_levels",
+                passed=False,
+                score=0.0,
+                message=f"Audio is silent or unmeasurable (-inf LUFS). Target: {self.AUDIO_LUFS_TARGET} LUFS",
+                details={
+                    "lufs": None,
+                    "true_peak": input_tp,
+                    "loudness_range": input_lra,
+                    "target_lufs": self.AUDIO_LUFS_TARGET,
+                    "silent": True,
+                },
+            )
 
-        # Check against thresholds
-        loudness_ok = self.AUDIO_LUFS_MIN <= input_i <= self.AUDIO_LUFS_MAX
-        peak_ok = input_tp <= self.AUDIO_TRUE_PEAK_MAX
-
-        passed = loudness_ok and peak_ok
-
-        # Calculate score
-        target_lufs = self.AUDIO_LUFS_TARGET
-        deviation = abs(input_i - target_lufs)
-        score = float(max(0, 100 - (deviation / 10) * 20))  # 20 points per dB deviation
-
-        if input_tp > self.AUDIO_TRUE_PEAK_MAX:
-            score = float(score * 0.5)  # Penalize clipping heavily
-
-        messages = []
-        if input_i < self.AUDIO_LUFS_MIN:
-            messages.append(f"Audio is too quiet ({input_i:.1f} LUFS). Target: {self.AUDIO_LUFS_TARGET} LUFS")
-        elif input_i > self.AUDIO_LUFS_MAX:
-            messages.append(f"Audio is too loud ({input_i:.1f} LUFS). Target: {self.AUDIO_LUFS_TARGET} LUFS")
-        else:
-            messages.append(f"Audio loudness is good ({input_i:.1f} LUFS)")
-
-        if input_tp > self.AUDIO_TRUE_PEAK_MAX:
-            messages.append(f"Audio is clipping ({input_tp:.1f} dBTP). Reduce volume to prevent distortion.")
-
+        passed, score, message = self._evaluate_audio_loudness(input_i, input_tp)
         return QualityReport(
             check_name="audio_levels",
             passed=passed,
             score=score,
-            message=" ".join(messages),
+            message=message,
             details={
                 "lufs": input_i,
                 "true_peak": input_tp,
@@ -433,23 +437,21 @@ class VisualQualityGuardrails(QualityChecksMixin, QualitySourceMixin):
 
         r, g, b = rgb["r"], rgb["g"], rgb["b"]
 
-        # Calculate deviation from neutral gray (all channels should be similar)
+        # Calculate deviation from neutral gray (floor denominator so dark scenes
+        # do not amplify modest shadow tints by dividing by near-zero mean luma).
         avg = (r + g + b) / 3
-        if avg == 0:
-            avg = 1  # Prevent division by zero
+        denom = max(avg, 64.0)
 
-        r_dev = abs(r - avg) / avg * 100
-        g_dev = abs(g - avg) / avg * 100
-        b_dev = abs(b - avg) / avg * 100
+        r_dev = abs(r - avg) / denom * 100
+        g_dev = abs(g - avg) / denom * 100
+        b_dev = abs(b - avg) / denom * 100
 
         max_deviation = max(r_dev, g_dev, b_dev)
 
-        # Threshold for color cast detection (15% deviation)
-        threshold = 15.0
+        threshold = self.profile.color_balance_max_deviation
         passed = max_deviation < threshold
 
-        # Calculate score
-        score = float(max(0, 100 - max_deviation * 3))  # 3 points per % deviation
+        score = float(max(0, 100 - max_deviation * 45 / threshold))
 
         # Determine color cast
         cast = []
@@ -468,7 +470,9 @@ class VisualQualityGuardrails(QualityChecksMixin, QualitySourceMixin):
         elif b < avg * 0.9:
             cast.append("yellow")
 
-        if cast:
+        if cast and passed and threshold != QUALITY_PROFILES[DEFAULT_QUALITY_PROFILE].color_balance_max_deviation:
+            message = f"Color cast within {self.profile.name} tolerance (max deviation: {max_deviation:.1f}%)"
+        elif cast:
             cast_str = "/".join(cast)
             message = (
                 f"Color cast detected: {cast_str} (max deviation: {max_deviation:.1f}%). "
@@ -487,6 +491,7 @@ class VisualQualityGuardrails(QualityChecksMixin, QualitySourceMixin):
                 "g_mean": g,
                 "b_mean": b,
                 "max_deviation": max_deviation,
+                "max_allowed_deviation": threshold,
                 "color_cast": cast if cast else None,
             },
         )
@@ -499,21 +504,8 @@ class VisualQualityGuardrails(QualityChecksMixin, QualitySourceMixin):
         Returns ``mean``, ``median``, ``static_fraction`` and ``frames``, or an
         ``_error`` diagnostic if analysis fails. Requires only FFmpeg.
         """
-        cmd = [
-            "ffprobe",
-            "-v",
-            "error",
-            "-f",
-            "lavfi",
-            "-i",
-            self._movie_source(video, DEFAULT_QUALITY_MOTION_FILTER),
-            "-show_entries",
-            "frame=pix_fmt,color_range,color_transfer:frame_tags=lavfi.signalstats.YAVG",
-            "-of",
-            "json",
-        ]
         try:
-            cmd[6] = self._movie_source(video, self._quality_input_filter(video, DEFAULT_QUALITY_MOTION_FILTER))
+            cmd = self._frame_tags_command(video, DEFAULT_QUALITY_MOTION_FILTER, "lavfi.signalstats.YAVG")
             reduction = read_signalstats(cmd, retain_values=True, difference=True)
             values = reduction.values.get("lavfi.signalstats.YAVG", [])
             # tblend emits one fewer diff frame than source frames; a single
@@ -603,27 +595,29 @@ class VisualQualityGuardrails(QualityChecksMixin, QualitySourceMixin):
             self.check_saturation(video),
             self.check_audio_levels(video),
             self.check_color_balance(video),
+            self.check_framing(video),
             self.check_motion(video),
         ]
         return checks
 
-    # Checks that are advisory only: they surface as recommendations but do not
-    # flip the binary technical gate (all_passed) or weight the overall score.
-    # Temporal motion is advisory because a deliberately calm shot is valid
-    # creative output; the goal (issue #10) is to *warn* about unintended
-    # slideshows, not to hard-fail an otherwise technically clean video.
+    # Warn about slideshows without hard-failing a deliberately calm shot.
     ADVISORY_CHECKS = ("temporal_motion",)
 
     def generate_report(self, video: str) -> dict[str, Any]:
         """Generate comprehensive quality report."""
         checks = self.run_all_checks(video)
 
-        # The technical gate (overall_score, all_passed) is computed from the
-        # non-advisory checks only, so a low-motion finding stays a
-        # recommendation instead of silently failing a clean video.
         gating = [c for c in checks if c.check_name not in self.ADVISORY_CHECKS]
         overall_score = sum(c.score for c in gating) / len(gating) if gating else 0.0
         all_passed = all(c.passed for c in gating)
+        framing_failed = any(c.check_name == "framing" and not c.passed for c in checks)
+
+        recommendations = [
+            c.message for c in checks if not c.passed and not (framing_failed and c.check_name == "saturation")
+        ]
+        saturation_advisory = [
+            c.message for c in checks if framing_failed and c.check_name == "saturation" and not c.passed
+        ]
 
         report: dict[str, Any] = {
             "video": video,
@@ -647,8 +641,10 @@ class VisualQualityGuardrails(QualityChecksMixin, QualitySourceMixin):
                 }
                 for c in checks
             ],
-            "recommendations": [c.message for c in checks if not c.passed],
+            "recommendations": recommendations,
         }
+        if saturation_advisory:
+            report["secondary_diagnostics"] = saturation_advisory
         if self.profile.name != DEFAULT_QUALITY_PROFILE:
             report["profile_baseline"] = self._default_profile_baseline(video, gating)
         return report
@@ -663,6 +659,7 @@ class VisualQualityGuardrails(QualityChecksMixin, QualitySourceMixin):
         """
         baseline = VisualQualityGuardrails(max_analyze_seconds=self.max_analyze_seconds)
         baseline._signalstats_cache = getattr(self, "_signalstats_cache", {})
+        baseline._black_lead_window = getattr(self, "_black_lead_window", BlackLeadWindow())
         visual = {
             c.check_name: c
             for c in (
@@ -671,6 +668,8 @@ class VisualQualityGuardrails(QualityChecksMixin, QualitySourceMixin):
                 baseline.check_saturation(video),
             )
         }
+        if self.profile.color_balance_max_deviation != baseline.profile.color_balance_max_deviation:
+            visual["color_balance"] = baseline.check_color_balance(video)
         rescored = [visual.get(c.check_name, c) for c in gating]
         score = sum(c.score for c in rescored) / len(rescored) if rescored else 0.0
         return {
@@ -709,27 +708,6 @@ def quality_check(
     return report
 
 
-def _report_missing_audio_stream(report: dict[str, Any]) -> bool:
-    """Whether a quality report's audio_levels check failed for having no audio stream."""
-    for check in report.get("checks", []):
-        if check.get("name") != "audio_levels":
-            continue
-        details = check.get("details") or {}
-        return details.get("reason") == NO_AUDIO_STREAM_REASON and check.get("passed") is not True
-    return False
-
-
-def _profile_gate_failures(report: dict[str, Any]) -> list[str]:
-    """Visual checks that fail a profile which makes its bands hard limits."""
-    if not (report.get("profile") or {}).get("visual_checks_gate"):
-        return []
-    return [
-        check["name"]
-        for check in report.get("checks", [])
-        if check.get("name") in VISUAL_PROFILE_CHECKS and check.get("passed") is not True
-    ]
-
-
 def assert_quality(
     video: str,
     min_score: float = DEFAULT_QUALITY_GATE_SCORE,
@@ -740,19 +718,17 @@ def assert_quality(
 ) -> dict[str, Any]:
     """Hard quality gate for agent workflows before publishing output.
 
-    A video with no audio stream fails this gate even when its overall score
-    meets ``min_score``; pass ``require_audio=False`` to opt out explicitly.
-    Under a non-default ``profile`` the relaxed picture bands are hard limits:
-    any failed brightness/contrast/saturation check fails the gate.
-
-    If the cut fails under the default profile, a non-default profile passes only
-    with a ``profile_reason`` ("screen recording of a dark editor"), recorded with
-    both scores in ``profile_override``.
+    A video with no audio stream or framing padding/letterboxing fails this gate
+    even when its overall score meets ``min_score``; pass ``require_audio=False``
+    to opt out of audio presence explicitly. Under a non-default ``profile`` the
+    relaxed picture bands are hard limits: any failed brightness/contrast/saturation
+    check fails the gate.
     """
     report = quality_check(video, fail_on_warning=False, max_analyze_seconds=max_analyze_seconds, profile=profile)
-    audio_missing = require_audio and _report_missing_audio_stream(report)
+    audio_missing = require_audio and report_missing_audio_stream(report)
+    framing_failure = framing_gate_failure(report)
     score_ok = report["overall_score"] >= min_score
-    profile_failures = _profile_gate_failures(report)
+    profile_failures = profile_gate_failures(report)
     baseline, reason = report.get("profile_baseline"), (profile_reason or "").strip()[:200]
     default_would_fail = bool(baseline) and float(baseline["overall_score"]) < min_score
     unexplained_switch = default_would_fail and not reason
@@ -764,29 +740,26 @@ def assert_quality(
             "default_score": baseline["overall_score"],
             "default_failed_checks": baseline["failed_checks"],
         }
-    # ``all_passed`` stays the per-check aggregate from ``quality_check``; the
-    # score gate gets its own fields so a passing gate never reads as
-    # "every check passed" over failed checks.
     advisory = VisualQualityGuardrails.ADVISORY_CHECKS
-    report["gate_passed"] = score_ok and not audio_missing and not profile_failures and not unexplained_switch
+    report["gate_passed"] = (
+        score_ok and not audio_missing and not framing_failure and not profile_failures and not unexplained_switch
+    )
     report["min_score"] = min_score
     report["failed_checks"] = [
         c["name"] for c in report.get("checks", []) if not c.get("passed") and c.get("name") not in advisory
     ]
     if not report["gate_passed"]:
-        failures: list[str] = []
-        overall_score = float(report["overall_score"])
-        if not score_ok:
-            failures.append(f"score {overall_score:.1f} < {min_score:.1f}")
-        if audio_missing:
-            failures.append("no audio stream detected (audio required)")
-        if profile_failures:
-            failures.append(f"{report['profile']['name']} profile limits failed: {', '.join(profile_failures)}")
-        if unexplained_switch:
-            failures.append(
-                f"{report['profile']['name']} scores {overall_score:.1f} but the default profile scores "
-                f"{float(baseline['overall_score']):.1f}; pass profile_reason to say why this profile fits the cut"
-            )
+        failures = collect_gate_failures(
+            report,
+            min_score=min_score,
+            score_ok=score_ok,
+            audio_missing=audio_missing,
+            framing_failure=framing_failure,
+            profile_failures=profile_failures,
+            unexplained_switch=unexplained_switch,
+            baseline=baseline,
+            advisory_checks=advisory,
+        )
         recommendations = "; ".join(report.get("recommendations", []))
         raise MCPVideoError(
             f"Quality gate failed: {'; '.join(failures)}. {recommendations}",
@@ -794,7 +767,12 @@ def assert_quality(
             code="quality_gate_failed",
             suggested_action={
                 "auto_fix": False,
-                "description": "Inspect storyboard/thumbnail, fix visual/audio issues, then rerun quality checks.",
+                "description": (
+                    "Fix vertical framing/padding issues (e.g. resize with crop/blur/reframe), "
+                    if framing_failure
+                    else ""
+                )
+                + "Inspect storyboard/thumbnail, fix visual/audio issues, then rerun quality checks.",
             },
         )
     return report

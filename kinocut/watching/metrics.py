@@ -242,6 +242,9 @@ def _integrated_lufs(path: str) -> float | None:
         "null",
         "-",
     ]
+    from ..offline import offline_media_command
+
+    cmd = offline_media_command(cmd)
     try:
         proc = subprocess.run(  # noqa: S603
             cmd,
@@ -253,6 +256,8 @@ def _integrated_lufs(path: str) -> float | None:
         )
     except (OSError, subprocess.TimeoutExpired):
         return None
+    if proc.returncode != 0:
+        return None
     stderr = proc.stderr or ""
     # loudnorm prints JSON block at end of stderr
     m = re.search(r"\{[^{}]*\"input_i\"[^{}]*\}", stderr, re.S)
@@ -260,6 +265,7 @@ def _integrated_lufs(path: str) -> float | None:
         return None
     try:
         data = json.loads(m.group(0))
-        return float(data.get("input_i"))
+        value = float(data.get("input_i"))
+        return value if math.isfinite(value) else None
     except (json.JSONDecodeError, TypeError, ValueError):
         return None

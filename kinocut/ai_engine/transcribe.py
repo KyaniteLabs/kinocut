@@ -8,18 +8,33 @@ Optional dependencies:
 
 from __future__ import annotations
 
+import http.client
 import logging
 import math
 import os
+import socket
 import tempfile
+import urllib.error
 from pathlib import Path
 from typing import Any
 
+from .._install_hints import pip_install_hint
+from ..defaults import DEFAULT_LONGFORM_TRANSCRIBE_SECONDS
 from ..errors import InputFileError, MCPVideoError
-from ..ffmpeg_helpers import _get_video_duration, _run_command, _seconds_to_srt_time, _validate_output_path
+from ..ffmpeg_helpers import (
+    _atomic_artifact,
+    _get_video_duration,
+    _open_staged_writer,
+    _run_command,
+    _seconds_to_srt_time,
+    _validate_artifact_path,
+    _validate_output_path as _validate_output_path,
+)
+from ..host_probes import whisper_model_path
 from ..limits import DEFAULT_FFMPEG_TIMEOUT, MAX_AI_TRANSCRIBE_DURATION
+from ..offline import is_offline_mode, require_offline_local_artifact
 from ..validation import VALID_WHISPER_MODELS
-from ..validation_errors import rejected_value
+from ..validation_errors import exception_kind, rejected_value
 
 logger = logging.getLogger(__name__)
 
@@ -33,7 +48,7 @@ def _validate_whisper_model(model: str) -> None:
         )
 
 
-def _validate_transcribe_duration(video_path: str) -> None:
+def _validate_transcribe_duration(video_path: str) -> float:
     duration = _get_video_duration(video_path)
     if duration > MAX_AI_TRANSCRIBE_DURATION:
         raise MCPVideoError(
@@ -41,6 +56,7 @@ def _validate_transcribe_duration(video_path: str) -> None:
             error_type="validation_error",
             code="duration_too_long",
         )
+    return duration
 
 
 def _extract_audio_segment(
@@ -149,76 +165,129 @@ def ai_transcribe(
     output_srt: str | None = None,
     model: str = "base",
     language: str | None = None,
+    *,
+    chunk_longform: bool | None = None,
+    backend: str | None = None,
 ) -> dict[str, Any]:
-    """Speech-to-text transcription using OpenAI Whisper.
-
-    Args:
-        video: Input video path
-        output_srt: Optional output SRT file path
-        model: Whisper model size (tiny, base, small, medium, large)
-        language: Language code (auto-detect if None)
-
-    Returns:
-        Dict with transcript, segments, language
-
-    Raises:
-        RuntimeError: If whisper is not installed
-        FileNotFoundError: If video file doesn't exist
-    """
-    _validate_whisper_model(model)
+    """Transcribe with Whisper or the optional local LFM3-Audio backend."""
+    selected = (backend or os.environ.get("KINOCUT_ASR_BACKEND") or "whisper").strip().lower()
+    if selected not in {"whisper", "lfm3-audio"}:
+        raise MCPVideoError("ASR backend must be whisper or lfm3-audio", code="invalid_parameter")
     if "\x00" in video:
         raise InputFileError(video, "Invalid path: contains null bytes")
+    whisper = _import_whisper(model) if selected == "whisper" else None
+    video_path = Path(video)
+    if not video_path.exists():
+        raise InputFileError(video)
+    if output_srt:
+        _validate_artifact_path(output_srt, allow_recorded=True)
+    duration = _validate_transcribe_duration(str(video_path))
+    if selected == "lfm3-audio":
+        from .lfm3_audio import transcribe_video
 
-    # Check for whisper availability
+        result = transcribe_video(video_path, duration, language)
+    elif chunk_longform is True or (chunk_longform is None and duration > DEFAULT_LONGFORM_TRANSCRIBE_SECONDS):
+        from .transcribe_longform import transcribe_longform
+
+        raw_segments: list[dict[str, Any]] = []
+        merged = transcribe_longform(
+            str(video_path),
+            model=model,
+            language=language,
+            scene_aware=False,
+            deduplicate_segments=True,
+            _raw_segments_out=raw_segments,
+        )
+        result = {"transcript": merged.transcript, "segments": raw_segments, "language": merged.language}
+    else:
+        result = _single_pass(video_path, whisper, model, language)
+    if output_srt:
+        with _atomic_artifact(output_srt, allow_recorded=True) as staged, _open_staged_writer(staged) as stream:
+            stream.write(_format_srt(result["segments"]).encode("utf-8"))
+    return result
+
+
+def _offline_whisper_path(model: str) -> Path:
+    return require_offline_local_artifact(
+        whisper_model_path(model), feature="Whisper", env_hint="Stage Whisper weights under the local cache."
+    )
+
+
+def _import_whisper(model: str) -> Any:
+    _validate_whisper_model(model)
+    if is_offline_mode():
+        _offline_whisper_path(model)
     try:
         import whisper
     except ImportError:
+        # The hint must name the version that is actually running, not the
+        # release this message was written against (audit row 78).
+        hint = pip_install_hint("transcribe")
         raise MCPVideoError(
-            'Whisper not installed. Install with: pip install "kinocut[transcribe]==2.0.1"',
+            f"Whisper not installed. Install with: {hint}",
             error_type="dependency_error",
             code="missing_whisper",
             suggested_action={
                 "auto_fix": False,
-                "description": 'Run: pip install "kinocut[transcribe]==2.0.1" to enable transcription',
+                "description": f"Run: {hint} to enable transcription",
             },
         ) from None
 
-    # Validate input file
-    video_path = Path(video)
-    if not video_path.exists():
-        raise InputFileError(video)
-    _validate_transcribe_duration(str(video_path))
+    return whisper
 
-    # Step 1: Extract audio to temp WAV file
+
+_NETWORK_ERRNOS = frozenset({-3, -2, 101, 110, 111, 113})
+_DEFAULT_WHISPER_HOST = "openaipublic.azureedge.net"
+
+
+def _load_whisper_model(whisper: Any, model: str) -> Any:
+    if is_offline_mode():
+        path = _offline_whisper_path(model).absolute()
+        return whisper.load_model(str(path), download_root=str(path.parent))
     try:
-        # Extract audio using ffmpeg: 16kHz mono 16-bit PCM (Whisper optimal format)
-        with tempfile.NamedTemporaryFile(suffix=".wav", delete=False) as tmp:
-            audio_path = tmp.name
+        return whisper.load_model(model)
+    except MCPVideoError:
+        raise
+    except (
+        urllib.error.URLError,
+        socket.gaierror,
+        ConnectionError,
+        TimeoutError,
+        http.client.HTTPException,
+        OSError,
+    ) as exc:
+        is_net = (
+            isinstance(
+                exc, (urllib.error.URLError, socket.gaierror, ConnectionError, TimeoutError, http.client.HTTPException)
+            )
+            or getattr(exc, "errno", None) in _NETWORK_ERRNOS
+        )
+        if not is_net:
+            raise
+        logger.warning("Whisper model download failed (%s): %s", exception_kind(exc), exc)
+        raise MCPVideoError(
+            f"Failed to download Whisper model weights from {_DEFAULT_WHISPER_HOST} ({exception_kind(exc)}). "
+            "Retry once network connectivity is restored or pre-stage Whisper weights in the local cache.",
+            error_type="network_error",
+            code="whisper_download_failed",
+            suggested_action={
+                "auto_fix": False,
+                "description": f"Check network/DNS access to {_DEFAULT_WHISPER_HOST} and retry once connected.",
+            },
+        ) from None
 
+
+def _single_pass(video_path: Path, whisper: Any, model: str, language: str | None) -> dict[str, Any]:
+    with tempfile.NamedTemporaryFile(suffix=".wav", delete=False) as tmp:
+        audio_path = tmp.name
+    try:
         _extract_transcription_audio(video_path, audio_path)
-
-        # Step 2: Load whisper model
-        whisper_model = whisper.load_model(model)
-
-        # Step 3: Transcribe with timestamps
-        transcribe_options: dict[str, Any] = {}
-        if language:
-            transcribe_options["language"] = language
-
-        result_data = whisper_model.transcribe(audio_path, **transcribe_options)
-
-        # Step 4: Format as SRT if output_srt provided
-        if output_srt:
-            _validate_output_path(output_srt)
-            srt_content = _format_srt(result_data.get("segments", []))
-            Path(output_srt).write_text(srt_content, encoding="utf-8")
-
-        return _build_transcription_result(result_data)
-
+        whisper_model = _load_whisper_model(whisper, model)
+        return _build_transcription_result(
+            whisper_model.transcribe(audio_path, **({"language": language} if language else {}))
+        )
     finally:
-        # Clean up temp audio file
-        if "audio_path" in locals():
-            Path(audio_path).unlink(missing_ok=True)
+        Path(audio_path).unlink(missing_ok=True)
 
 
 def _format_srt(segments: list[dict[str, Any]]) -> str:
@@ -294,6 +363,11 @@ def _format_json_transcript(
         "segment_count": len(segments),
         "segments": [
             {
+                **{
+                    key: value
+                    for key, value in seg.items()
+                    if key not in {"id", "start", "end", "text", "tokens", "avg_logprob", "no_speech_prob"}
+                },
                 "id": seg.get("id", i),
                 "start": seg.get("start", 0.0),
                 "end": seg.get("end", 0.0),

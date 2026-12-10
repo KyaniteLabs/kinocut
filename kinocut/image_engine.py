@@ -1,16 +1,21 @@
 """Image analysis engine — color extraction, palette generation, product analysis.
 
 Pure Python (no FFmpeg). Requires optional deps: Pillow, scikit-learn, webcolors.
-Install with: pip install kinocut[image]==2.0.1
+The pinned install command for the ``image`` extra comes from
+``kinocut._install_hints.pip_install_hint("image")``.
 """
 
 from __future__ import annotations
 
 import colorsys
+import contextlib
+import ipaddress
+import socket
 from typing import Any
 import os
-from urllib.parse import urlparse
+from urllib.parse import urlsplit
 
+from ._install_hints import pip_install_hint, pinned_requirement
 from .defaults import (
     DEFAULT_PRODUCT_DESCRIPTION_MAX_TOKENS,
     ENV_PRODUCT_DESCRIPTION_MAX_TOKENS,
@@ -28,6 +33,8 @@ from .image_models import (
     ProductAnalysisResult,
 )
 from .validation_errors import rejected_value
+from .offline import is_loopback_url, require_offline_allowed_url
+from .openai_compat import chat_completion, completions_url
 
 SUPPORTED_EXTENSIONS = frozenset({".jpg", ".jpeg", ".png", ".bmp", ".gif", ".tiff", ".tif", ".webp"})
 MAX_IMAGE_PIXELS = 50_000_000  # ~50 MP (e.g. 7168x7168); guards against decompression bombs (H5)
@@ -36,12 +43,14 @@ MAX_IMAGE_PIXELS = 50_000_000  # ~50 MP (e.g. 7168x7168); guards against decompr
 # of endpoint configuration and credentials; host image inspection needs neither.
 ENV_VISION_BASE_URL = "KINOCUT_VISION_BASE_URL"
 ENV_VISION_MODEL = "KINOCUT_VISION_MODEL"
-_LOCAL_VISION_HOSTS = frozenset({"localhost", "127.0.0.1", "::1"})
+VISION_LOCAL_HINT = "Set KINOCUT_VISION_BASE_URL to your loopback LFM3-VL-2B server."
 
 
 def resolve_vision_endpoint(
     base_url: str | None = None,
     model: str | None = None,
+    *,
+    environ=None,
 ) -> dict[str, Any]:
     """Resolve the AI-description endpoint (param > env). No network call.
 
@@ -49,32 +58,62 @@ def resolve_vision_endpoint(
     endpoint kind ("local" / "custom" / None when no endpoint override is set).
     Remote non-Anthropic endpoints must use HTTPS; raises MCPVideoError otherwise.
     """
-    resolved_url = (base_url or os.environ.get(ENV_VISION_BASE_URL) or "").strip() or None
-    resolved_model = (model or os.environ.get(ENV_VISION_MODEL) or "").strip() or None
+    env = os.environ if environ is None else environ
+    resolved_url = (base_url or env.get(ENV_VISION_BASE_URL) or env.get("LFM3_VL_URL") or "").strip() or None
+    resolved_model = (model or env.get(ENV_VISION_MODEL) or "").strip() or None
+    style = env.get("KINOCUT_VISION_API_STYLE", "").strip().lower()
+    if style not in {"", "openai", "anthropic"}:
+        raise MCPVideoError("KINOCUT_VISION_API_STYLE must be openai or anthropic", code="invalid_parameter")
     kind = None
     if resolved_url:
-        parsed = urlparse(resolved_url)
-        host = (parsed.hostname or "").lower()
-        scheme = (parsed.scheme or "").lower()
-        if not host or scheme not in {"http", "https"} or parsed.username or parsed.password:
+        try:
+            parsed = urlsplit(resolved_url)
+            if (
+                not parsed.hostname
+                or parsed.scheme not in {"http", "https"}
+                or parsed.username is not None
+                or parsed.password is not None
+                or parsed.fragment
+                or parsed.query
+                or parsed.port == 0
+                or any(char.isspace() for char in resolved_url)
+                or "\\" in resolved_url
+            ):
+                raise ValueError
+        except ValueError:
             raise MCPVideoError(
                 "Vision endpoint must be an HTTP(S) URL without credentials", error_type="validation_error"
-            )
-        if host not in _LOCAL_VISION_HOSTS:
-            if scheme != "https":
+            ) from None
+        if not is_loopback_url(resolved_url):
+            if parsed.scheme != "https":
                 raise MCPVideoError(
-                    f"Remote vision endpoints must use HTTPS (got {scheme}://{host}). "
-                    "Use a local loopback endpoint for HTTP.",
+                    "Remote vision endpoints must use HTTPS. Use a local loopback endpoint for HTTP.",
                     error_type="validation_error",
                     code="insecure_endpoint",
                 )
             kind = "custom"
         else:
             kind = "local"
+            path = parsed.path.rstrip("/")
+            if not style:
+                # A loopback base URL names an OpenAI-compatible server unless
+                # its path says otherwise; a bare host keeps the legacy
+                # Anthropic-compatible Messages route.
+                if path.endswith("/v1/messages"):
+                    style = "anthropic"
+                elif (
+                    path.endswith("/v1")
+                    or path.endswith("/v1/chat/completions")
+                    or (not base_url and not env.get(ENV_VISION_BASE_URL) and env.get("LFM3_VL_URL"))
+                ):
+                    style = "openai"
+    if style == "openai" and not resolved_url:
+        raise MCPVideoError("OpenAI-compatible vision requires KINOCUT_VISION_BASE_URL", code="invalid_parameter")
     return {
         "base_url": resolved_url,
-        "model": resolved_model or DEFAULT_VISION_MODEL,
+        "model": resolved_model or ("LFM3-VL-2B" if style == "openai" else DEFAULT_VISION_MODEL),
         "endpoint_kind": kind,
+        **({"api_style": style} if style else {}),
     }
 
 
@@ -109,6 +148,49 @@ def _resolve_vision_api_key(endpoint: dict[str, Any]) -> str:
     )
 
 
+def _require_public_vision_endpoint(url: str) -> None:
+    """Refuse to send KINOCUT_VISION_API_KEY to a host that resolves off the public internet.
+
+    The endpoint was already checked for an HTTPS scheme; this closes the
+    DNS-rebinding case where a public-looking name resolves to a loopback,
+    link-local, private or otherwise non-global address.
+    """
+    host = urlsplit(url).hostname or ""
+    try:
+        infos = socket.getaddrinfo(host, None, type=socket.SOCK_STREAM)
+        addresses = [_public_address(info[4][0]) for info in infos]
+    except (OSError, ValueError) as exc:
+        raise MCPVideoError(
+            "Remote vision endpoint host could not be resolved to a public address",
+            error_type="validation_error",
+            code="unsafe_endpoint",
+        ) from exc
+    if not addresses or any(address is None for address in addresses):
+        raise MCPVideoError(
+            "Remote vision endpoints must resolve to public addresses; private, loopback and "
+            "link-local destinations are refused",
+            error_type="validation_error",
+            code="ssrf_blocked",
+        )
+
+
+def _public_address(value: str) -> str | None:
+    try:
+        address = ipaddress.ip_address(value)
+    except ValueError:
+        return None
+    for candidate in (address.ipv4_mapped if address.version == 6 else None, address):
+        if candidate is None:
+            continue
+        if candidate.version == 6 and candidate.sixtofour is not None:
+            candidate = candidate.sixtofour
+        if candidate.version == 6 and candidate.teredo is not None:
+            candidate = candidate.teredo[1]
+        if not candidate.is_global or candidate.is_multicast:
+            return None
+    return value
+
+
 # ---------------------------------------------------------------------------
 # Private helpers
 # ---------------------------------------------------------------------------
@@ -119,16 +201,16 @@ def _require_image_deps() -> None:
     try:
         import PIL.Image  # noqa: F401
     except ImportError:
+        hint = pip_install_hint("image")
         raise MCPVideoError(
-            "Image analysis requires optional dependencies. Install with: pip install kinocut[image]==2.0.1"
-            " (under the Hermes plugin's uvx launcher, start the server with"
-            " uvx --from 'kinocut[image]==2.0.1' kinocut instead)",
+            f"Image analysis requires optional dependencies. Install with: {hint}"
+            f" (under the Hermes plugin's uvx launcher, start the server with"
+            f" uvx --from '{pinned_requirement('image')}' kinocut instead)",
             error_type="dependency_error",
             code="missing_optional_dep",
             suggested_action={
                 "auto_fix": False,
-                "description": "Run: pip install kinocut[image]==2.0.1, or for the uvx launcher: "
-                "uvx --from 'kinocut[image]==2.0.1' kinocut",
+                "description": f"Run: {hint}, or for the uvx launcher: uvx --from '{pinned_requirement('image')}' kinocut",
             },
         ) from None
 
@@ -167,8 +249,28 @@ def _extract_frame_if_video(path: str) -> str:
     import tempfile
 
     frame_path = os.path.join(tempfile.gettempdir(), f"mcp_video_frame_{secrets.token_hex(16)}.jpg")
-    result = thumbnail(path, output_path=frame_path)
+    try:
+        result = thumbnail(path, output_path=frame_path)
+    except BaseException:
+        _remove_quietly(frame_path)
+        raise
     return result.frame_path
+
+
+def _remove_quietly(path: str) -> None:
+    with contextlib.suppress(OSError):
+        os.remove(path)
+
+
+@contextlib.contextmanager
+def _analysis_image(path: str):
+    """Yield the image to analyze, always removing a frame extracted from a video."""
+    frame_path = _extract_frame_if_video(path)
+    try:
+        yield frame_path
+    finally:
+        if frame_path != path:
+            _remove_quietly(frame_path)
 
 
 def _open_image_safe(path: str) -> Any:
@@ -262,11 +364,6 @@ def extract_colors(
     _require_image_deps()
     _validate_image(image_path)
 
-    # If video input, extract a representative frame
-    frame_path = _extract_frame_if_video(image_path)
-    if frame_path != image_path:
-        image_path = frame_path
-
     if n_colors < 1 or n_colors > 20:
         raise MCPVideoError(
             "n_colors must be between 1 and 20",
@@ -277,45 +374,48 @@ def extract_colors(
     import numpy as np
     from sklearn.cluster import MiniBatchKMeans
 
-    img = _open_image_safe(image_path).convert("RGB")
-    # Resize for speed — max 200px on the longest side
-    img.thumbnail((200, 200))
-    pixels = np.array(img).reshape(-1, 3).astype(float)
-    if len(pixels) > 50000:
-        pixels = pixels[:50000]
+    # A video input is analyzed through a representative frame that is
+    # removed afterwards; the result keeps the path the caller supplied.
+    with _analysis_image(image_path) as frame_path:
+        img = _open_image_safe(frame_path).convert("RGB")
+        # Resize for speed — max 200px on the longest side
+        img.thumbnail((200, 200))
+        pixels = np.array(img).reshape(-1, 3).astype(float)
+        if len(pixels) > 50000:
+            pixels = pixels[:50000]
 
-    kmeans = MiniBatchKMeans(n_clusters=n_colors, random_state=42, n_init=3)
-    labels = kmeans.fit_predict(pixels)
+        kmeans = MiniBatchKMeans(n_clusters=n_colors, random_state=42, n_init=3)
+        labels = kmeans.fit_predict(pixels)
 
-    # Count pixels per cluster
-    histogram = np.bincount(labels)
-    counts = {label: int(histogram[label]) for label in dict.fromkeys(labels.tolist())}
-    total = len(labels)
+        # Count pixels per cluster
+        histogram = np.bincount(labels)
+        counts = {label: int(histogram[label]) for label in dict.fromkeys(labels.tolist())}
+        total = len(labels)
 
-    # Sort by pixel count descending
-    sorted_clusters = sorted(counts.items(), key=lambda x: x[1], reverse=True)
+        # Sort by pixel count descending
+        sorted_clusters = sorted(counts.items(), key=lambda x: x[1], reverse=True)
 
-    colors: list[DominantColor] = []
-    for cluster_id, count in sorted_clusters:
-        center = kmeans.cluster_centers_[cluster_id]
-        r, g, b = round(center[0]), round(center[1]), round(center[2])
-        r = max(0, min(255, r))
-        g = max(0, min(255, g))
-        b = max(0, min(255, b))
-        colors.append(
-            DominantColor(
-                hex=_rgb_to_hex(r, g, b),
-                rgb=(r, g, b),
-                name=_closest_color_name(r, g, b),
-                percentage=round(count / total * 100, 1),
+        colors: list[DominantColor] = []
+        for cluster_id, count in sorted_clusters:
+            center = kmeans.cluster_centers_[cluster_id]
+            r, g, b = round(center[0]), round(center[1]), round(center[2])
+            r = max(0, min(255, r))
+            g = max(0, min(255, g))
+            b = max(0, min(255, b))
+            colors.append(
+                DominantColor(
+                    hex=_rgb_to_hex(r, g, b),
+                    rgb=(r, g, b),
+                    name=_closest_color_name(r, g, b),
+                    percentage=round(count / total * 100, 1),
+                )
             )
-        )
 
-    return ColorExtractionResult(
-        image_path=image_path,
-        colors=colors,
-        n_colors=n_colors,
-    )
+        return ColorExtractionResult(
+            image_path=image_path,
+            colors=colors,
+            n_colors=n_colors,
+        )
 
 
 def generate_palette(
@@ -327,11 +427,6 @@ def generate_palette(
     _require_image_deps()
     _validate_image(image_path)
 
-    # If video input, extract a representative frame
-    frame_path = _extract_frame_if_video(image_path)
-    if frame_path != image_path:
-        image_path = frame_path
-
     valid_harmonies = {"complementary", "analogous", "triadic", "split_complementary"}
     if harmony not in valid_harmonies:
         raise MCPVideoError(
@@ -340,49 +435,50 @@ def generate_palette(
             code="invalid_harmony",
         )
 
-    # Get dominant color
-    extraction = extract_colors(image_path, n_colors=n_colors)
-    source = extraction.colors[0]
-    r, g, b = source.rgb
+    with _analysis_image(image_path) as frame_path:
+        # Get dominant color
+        extraction = extract_colors(frame_path, n_colors=n_colors)
+        source = extraction.colors[0]
+        r, g, b = source.rgb
 
-    # Convert to HSL for harmony math
-    h, lightness, s = _rgb_to_hsl(r, g, b)
+        # Convert to HSL for harmony math
+        h, lightness, s = _rgb_to_hsl(r, g, b)
 
-    # Harmony rotation rules
-    harmony_offsets: dict[str, list[float]] = {
-        "complementary": [0.0, 0.5],
-        "analogous": [0.0, 1 / 12, -1 / 12, 2 / 12, -2 / 12],
-        "triadic": [0.0, 1 / 3, 2 / 3],
-        "split_complementary": [0.0, 150 / 360, 210 / 360],
-    }
-    offsets = harmony_offsets[harmony]
+        # Harmony rotation rules
+        harmony_offsets: dict[str, list[float]] = {
+            "complementary": [0.0, 0.5],
+            "analogous": [0.0, 1 / 12, -1 / 12, 2 / 12, -2 / 12],
+            "triadic": [0.0, 1 / 3, 2 / 3],
+            "split_complementary": [0.0, 150 / 360, 210 / 360],
+        }
+        offsets = harmony_offsets[harmony]
 
-    role_names: dict[str, list[str]] = {
-        "complementary": ["base", "complement"],
-        "analogous": ["base", "analogous1", "analogous2", "analogous3", "analogous4"],
-        "triadic": ["base", "triadic1", "triadic2"],
-        "split_complementary": ["base", "split1", "split2"],
-    }
+        role_names: dict[str, list[str]] = {
+            "complementary": ["base", "complement"],
+            "analogous": ["base", "analogous1", "analogous2", "analogous3", "analogous4"],
+            "triadic": ["base", "triadic1", "triadic2"],
+            "split_complementary": ["base", "split1", "split2"],
+        }
 
-    palette: list[PaletteColor] = []
-    for i, offset in enumerate(offsets):
-        new_h = (h + offset) % 1.0
-        nr, ng, nb = _hsl_to_rgb(new_h, s, lightness)
-        role = role_names[harmony][i] if i < len(role_names[harmony]) else f"accent{i}"
-        palette.append(
-            PaletteColor(
-                hex=_rgb_to_hex(nr, ng, nb),
-                rgb=(nr, ng, nb),
-                role=role,
+        palette: list[PaletteColor] = []
+        for i, offset in enumerate(offsets):
+            new_h = (h + offset) % 1.0
+            nr, ng, nb = _hsl_to_rgb(new_h, s, lightness)
+            role = role_names[harmony][i] if i < len(role_names[harmony]) else f"accent{i}"
+            palette.append(
+                PaletteColor(
+                    hex=_rgb_to_hex(nr, ng, nb),
+                    rgb=(nr, ng, nb),
+                    role=role,
+                )
             )
-        )
 
-    return PaletteResult(
-        image_path=image_path,
-        harmony=harmony,
-        palette=palette,
-        source_color=source,
-    )
+        return PaletteResult(
+            image_path=image_path,
+            harmony=harmony,
+            palette=palette,
+            source_color=source,
+        )
 
 
 def _strip_vision_bearer_auth(request: Any) -> None:
@@ -397,13 +493,72 @@ def _describe_product_with_vision(
 ) -> str:
     """Return an AI text description of ``image_path`` (opt-in vision call).
 
-    KINOCUT_VISION_MODE must explicitly permit this route. Local endpoints use
-    the legacy Anthropic-compatible protocol, with no proxy, redirect or retry.
+    KINOCUT_VISION_MODE must explicitly permit this route.
     """
-    from .vision_policy import require_vision_provider
+    from .vision_policy import require_vision_provider, strip_think_blocks
 
+    require_offline_allowed_url(
+        (
+            base_url or os.environ.get(ENV_VISION_BASE_URL) or os.environ.get("LFM3_VL_URL") or DEFAULT_VISION_BASE_URL
+        ).strip(),
+        feature="Vision",
+        local_alternative=VISION_LOCAL_HINT,
+    )
     endpoint = resolve_vision_endpoint(base_url, model)
     require_vision_provider(endpoint["endpoint_kind"])
+    if endpoint.get("api_style") == "openai":
+        if endpoint["endpoint_kind"] == "custom":
+            _require_public_vision_endpoint(endpoint["base_url"])
+        mime_type, img_data = _encoded_vision_image(image_path)
+        text = chat_completion(
+            completions_url(endpoint["base_url"]),
+            {
+                "model": endpoint["model"],
+                "max_tokens": token_budget(ENV_PRODUCT_DESCRIPTION_MAX_TOKENS, DEFAULT_PRODUCT_DESCRIPTION_MAX_TOKENS),
+                "messages": [
+                    {
+                        "role": "user",
+                        "content": [
+                            {"type": "text", "text": _PRODUCT_PROMPT},
+                            _openai_image(mime_type, img_data),
+                        ],
+                    }
+                ],
+            },
+            feature="Vision",
+            local_alternative=VISION_LOCAL_HINT,
+            key=_openai_vision_key(endpoint),
+        )
+        return strip_think_blocks(text)
+    return _describe_anthropic(endpoint, image_path)
+
+
+def _openai_vision_key(endpoint: dict[str, Any]) -> str | None:
+    """Bearer key for the OpenAI-compatible route; loopback servers may require one."""
+    if endpoint["endpoint_kind"] == "custom":
+        return _resolve_vision_api_key(endpoint)
+    return os.environ.get("KINOCUT_VISION_API_KEY") or None
+
+
+_PRODUCT_PROMPT = (
+    "Describe this product image concisely in 2-3 sentences. "
+    "Focus on the product type, colors, and key visual features."
+)
+
+
+def _openai_image(mime_type: str, data: str) -> dict:
+    return {"type": "image_url", "image_url": {"url": f"data:{mime_type};base64,{data}"}}
+
+
+def _encoded_vision_image(image_path: str) -> tuple[str, str]:
+    import base64
+    import mimetypes
+
+    with open(image_path, "rb") as source:
+        return mimetypes.guess_type(image_path)[0] or "image/jpeg", base64.b64encode(source.read()).decode()
+
+
+def _describe_anthropic(endpoint: dict, image_path: str) -> str:
     if os.environ.get("ANTHROPIC_CUSTOM_HEADERS", "").strip():
         raise MCPVideoError(
             "The vision adapter does not accept ANTHROPIC_CUSTOM_HEADERS; unset it to prevent inherited "
@@ -411,28 +566,26 @@ def _describe_product_with_vision(
             error_type="validation_error",
             code="unsafe_vision_headers",
         )
+    if endpoint["endpoint_kind"] == "custom":
+        _require_public_vision_endpoint(endpoint["base_url"])
     try:
         import anthropic
     except ImportError:
+        hint = pip_install_hint("image-ai")
         raise MCPVideoError(
-            "AI description requires the anthropic package. Install with: pip install kinocut[image-ai]==2.0.1",
+            f"AI description requires the anthropic package. Install with: {hint}",
             error_type="dependency_error",
             code="missing_ai_dep",
             suggested_action={
                 "auto_fix": False,
-                "description": "Run: pip install kinocut[image-ai]==2.0.1",
+                "description": f"Run: {hint}",
             },
         ) from None
 
-    import base64
     import httpx
-    import mimetypes
 
     api_key = _resolve_vision_api_key(endpoint)
-
-    mime_type = mimetypes.guess_type(image_path)[0] or "image/jpeg"
-    with open(image_path, "rb") as f:
-        img_data = base64.b64encode(f.read()).decode("utf-8")
+    mime_type, img_data = _encoded_vision_image(image_path)
 
     with httpx.Client(
         trust_env=endpoint["endpoint_kind"] != "local",
@@ -469,8 +622,7 @@ def _request_product_description(client: Any, model: str, mime_type: str, img_da
                     },
                     {
                         "type": "text",
-                        "text": "Describe this product image concisely in 2-3 sentences. "
-                        "Focus on the product type, colors, and key visual features.",
+                        "text": _PRODUCT_PROMPT,
                     },
                 ],
             }
@@ -500,16 +652,12 @@ def analyze_product(
     _require_image_deps()
     _validate_image(image_path)
 
-    # If video input, extract a representative frame
-    frame_path = _extract_frame_if_video(image_path)
-    if frame_path != image_path:
-        image_path = frame_path
+    with _analysis_image(image_path) as frame_path:
+        colors_result = extract_colors(frame_path, n_colors=n_colors)
 
-    colors_result = extract_colors(image_path, n_colors=n_colors)
-
-    description: str | None = None
-    if use_ai:
-        description = _describe_product_with_vision(image_path, base_url, model)
+        description: str | None = None
+        if use_ai:
+            description = _describe_product_with_vision(frame_path, base_url, model)
 
     return ProductAnalysisResult(
         image_path=image_path,

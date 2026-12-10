@@ -57,15 +57,25 @@ EXPECTED_PATH_IDS = {
     "source-alias-guard",
     "mcp-video_doctor",
     "mcp-video_info",
-    "mcp-search_tools",
+    "mcp-list_operations",
     "mcp-protocol",
     "static-review-ui",
     "hyperframes-preview",
     "brand-render",
 }
+OPTIONAL_V210_PATH_IDS = frozenset(
+    {
+        "trim-music-grid",
+        "direct-plan-and-apply",
+        "quality-check-dark-grade",
+        "offline-doctor",
+        "hermes-desktop-plugin",
+    }
+)
 PLACEHOLDER = re.compile(r"\{\{([a-z_]+)\}\}")
-COMMAND_ALLOWLIST = {"kino", "ffmpeg", "ffprobe", "uv", "{{python}}", "{{venv_python}}"}
+COMMAND_ALLOWLIST = {"kino", "ffmpeg", "ffprobe", "uv", "node", "{{python}}", "{{venv_python}}"}
 BRAND_RENDER_ASSET = Path("assets") / "kinocut-wordmark.svg"
+HYPERFRAMES_VERSION = "0.8.104"
 FLEET_ROOT_ENV = "KINOCUT_QA_FLEET_ROOT"
 
 
@@ -73,10 +83,27 @@ class CatalogError(ValueError):
     """The versioned catalog is malformed or unsafe to interpret."""
 
 
+def _browser_temp_root() -> str:
+    """Return a short, portable temp root for browser sockets via tempfile."""
+    candidate = tempfile.gettempdir()
+    if len(candidate) < 40 and os.path.isdir(candidate):
+        return candidate
+    saved = {key: os.environ.pop(key, None) for key in ("TMPDIR", "TEMP", "TMP")}
+    saved_cache = tempfile.tempdir
+    try:
+        tempfile.tempdir = None
+        return tempfile.gettempdir()
+    finally:
+        tempfile.tempdir = saved_cache
+        for key, value in saved.items():
+            if value is not None:
+                os.environ[key] = value
+
+
 @contextmanager
 def browser_tempdir():
     """Keep Playwright sockets short and remove only our own directory."""
-    with tempfile.TemporaryDirectory(prefix="kinoqa-", dir="/tmp") as directory:
+    with tempfile.TemporaryDirectory(prefix="kinoqa-", dir=_browser_temp_root()) as directory:
         previous = os.environ.get("TMPDIR")
         os.environ["TMPDIR"] = directory
         try:
@@ -162,9 +189,10 @@ def validate_catalog(catalog: dict[str, Any]) -> None:
     ids = [item for item in raw_ids if isinstance(item, str)]
     if len(ids) != len(set(ids)):
         raise CatalogError("duplicate required path id")
-    if set(ids) != EXPECTED_PATH_IDS:
-        missing = sorted(EXPECTED_PATH_IDS - set(ids))
-        extra = sorted(set(ids) - EXPECTED_PATH_IDS)
+    id_set = set(ids)
+    missing = sorted(EXPECTED_PATH_IDS - id_set)
+    extra = sorted(id_set - (EXPECTED_PATH_IDS | OPTIONAL_V210_PATH_IDS))
+    if missing or extra:
         raise CatalogError(f"required path set drift (missing={missing}, extra={extra})")
     for entry in entries:
         if not isinstance(entry.get("sources"), list) or not entry["sources"]:
@@ -344,19 +372,29 @@ def measured_waveform(data: dict[str, Any] | None) -> bool:
     return (
         isinstance(peaks, list)
         and len(peaks) == 8
-        and all(isinstance(p, dict) and isinstance(p.get("time"), (int, float))
-                and isinstance(p.get("level"), (int, float)) and math.isfinite(p["level"]) for p in peaks)
+        and all(
+            isinstance(p, dict)
+            and isinstance(p.get("time"), (int, float))
+            and isinstance(p.get("level"), (int, float))
+            and math.isfinite(p["level"])
+            for p in peaks
+        )
         and any(p["level"] > -50 for p in peaks)
     )
 
 
 def subtitle_search_matches(data: dict[str, Any]) -> list[str]:
-    tools = data.get("tools")
+    tools = data.get("operations")
     if data.get("success") is False or not isinstance(tools, list):
         return []
-    return [item["name"] for item in tools if isinstance(item, dict)
-            and isinstance(item.get("name"), str) and "subtitle" in item["name"].lower()
-            and isinstance(item.get("required_params"), list)]
+    return [
+        item["name"]
+        for item in tools
+        if isinstance(item, dict)
+        and isinstance(item.get("name"), str)
+        and "subtitle" in item["name"].lower()
+        and isinstance(item.get("required_params"), list)
+    ]
 
 
 def sound_plan_rejection(cp: subprocess.CompletedProcess[str]) -> dict[str, Any] | None:
@@ -492,7 +530,10 @@ class OperatorRunner:
     ) -> subprocess.CompletedProcess[str]:
         executable = argv[0] if argv else ""
         trusted_paths = {str(Path(sys.executable).resolve()), str(self.python.resolve()), str(self.kino.resolve())}
-        trusted = executable in {"git", "kino", "ffmpeg", "ffprobe", "uv"} or str(Path(executable).resolve()) in trusted_paths
+        trusted = (
+            executable in {"git", "kino", "ffmpeg", "ffprobe", "uv", "node"}
+            or str(Path(executable).resolve()) in trusted_paths
+        )
         if self.hyperframes_executable and str(Path(executable).resolve()) == str(
             Path(self.hyperframes_executable).resolve()
         ):
@@ -550,19 +591,15 @@ class OperatorRunner:
                 return entry
         raise CatalogError(f"required path not found: {path_id}")
 
-    def _fleet_root(self) -> Path:
-        configured = os.environ.get(FLEET_ROOT_ENV)
-        root = Path(configured).expanduser() if configured else Path.home() / "fleet"
-        return root.resolve()
-
     def _values(self) -> dict[str, Any]:
+        fleet_root = os.environ.get(FLEET_ROOT_ENV)
         return {
             "qa_work": self.work,
             "product_root": self.product_root,
             "venv": self.venv,
             "python": sys.executable,
             "venv_python": self.python,
-            "fleet_root": self._fleet_root(),
+            **({"fleet_root": Path(fleet_root).expanduser().resolve()} if fleet_root else {}),
         }
 
     def _expanded(self, entry: dict[str, Any], key: str = "argv") -> list[str]:
@@ -619,8 +656,18 @@ class OperatorRunner:
             "source-alias-guard",
         ):
             self._run_operator(self._entry(path_id))
+        present_ids = {entry["id"] for entry in required_paths(self.catalog)}
+        for path_id in (
+            "trim-music-grid",
+            "direct-plan-and-apply",
+            "quality-check-dark-grade",
+            "offline-doctor",
+            "hermes-desktop-plugin",
+        ):
+            if path_id in present_ids:
+                self._run_selected(self._entry(path_id))
         self._run_mcp_protocol()
-        for path_id in ("mcp-video_doctor", "mcp-video_info", "mcp-search_tools"):
+        for path_id in ("mcp-video_doctor", "mcp-video_info", "mcp-list_operations"):
             self._run_mcp_call(self._entry(path_id))
         self._run_static_review(self._entry("static-review-ui"))
         self._run_hyperframes(self._entry("hyperframes-preview"))
@@ -681,7 +728,11 @@ class OperatorRunner:
                     self._fail(entry, f"CLI help failed in the supplied checkout: {tail}", code=install.returncode)
                 return
         check = self._run(
-            [str(self.python), "-c", "import kinocut,pathlib,importlib.metadata; print(pathlib.Path(kinocut.__file__).resolve()); print(importlib.metadata.version('kinocut'))"],
+            [
+                str(self.python),
+                "-c",
+                "import kinocut,pathlib,importlib.metadata; print(pathlib.Path(kinocut.__file__).resolve()); print(importlib.metadata.version('kinocut'))",
+            ],
             cwd=self.work,
             timeout=30,
         )
@@ -889,6 +940,12 @@ class OperatorRunner:
         if quality is None or receipt is None or self._decode(output / "final_clip.mp4").returncode != 0:
             self._fail(entry, "golden-path artifact JSON or full media decode failed")
             return
+        if quality.get("all_passed") is not True or float(quality.get("overall_score") or 0) < 80:
+            self._fail(
+                entry,
+                f"golden-path quality gate did not pass: all_passed={quality.get('all_passed')} score={quality.get('overall_score')}",
+            )
+            return
         self._pass(
             entry, "isolated exact-SHA clone wrote receipt/quality/checkpoint/media; human review remains pending"
         )
@@ -897,6 +954,22 @@ class OperatorRunner:
         return self._run(self._expanded(entry), timeout=timeout)
 
     def _run_operator(self, entry: dict[str, Any]) -> None:
+        path_id = entry.get("id")
+        if path_id == "trim-music-grid":
+            self._run_trim_music_grid(entry)
+            return
+        if path_id == "direct-plan-and-apply":
+            self._run_direct_plan_and_apply(entry)
+            return
+        if path_id == "quality-check-dark-grade":
+            self._run_quality_check_dark_grade(entry)
+            return
+        if path_id == "offline-doctor":
+            self._run_offline_doctor(entry)
+            return
+        if path_id == "hermes-desktop-plugin":
+            self._run_hermes_desktop_plugin(entry)
+            return
         if not self.installed:
             self._blocked(entry, "target checkout install unavailable")
             return
@@ -1013,12 +1086,18 @@ class OperatorRunner:
             if entry["id"] == "info":
                 probe = self._ffprobe(self.work / "fixtures" / "input.mp4")
                 data = _read_json_object(cp.stdout)
+                info = data.get("data") if isinstance(data, dict) and isinstance(data.get("data"), dict) else data
+                info_res = info.get("resolution") if isinstance(info, dict) else None
+                dims_match = isinstance(info, dict) and (
+                    (info.get("width") == probe["width"] and info.get("height") == probe["height"])
+                    or info_res == f"{probe['width']}x{probe['height']}"
+                )
                 if (
                     not probe
                     or probe["width"] != 320
                     or probe["height"] != 180
                     or not probe["has_audio"]
-                    or data is None
+                    or not dims_match
                 ):
                     self._fail(entry, "CLI info did not return JSON metadata matching independent ffprobe")
                     return
@@ -1076,7 +1155,13 @@ class OperatorRunner:
         if self.product_problem or not self.product_sha:
             self._blocked(entry, self.product_problem or "exact product SHA is unavailable")
             return
+        if not os.environ.get(FLEET_ROOT_ENV):
+            self._blocked(entry, f"set {FLEET_ROOT_ENV} to the external brand-gate checkout")
+            return
         argv = self._expanded(entry)
+        if not Path(argv[1]).is_file():
+            self._blocked(entry, f"brand gate is absent from the configured {FLEET_ROOT_ENV}")
+            return
         try:
             report_path = Path(argv[argv.index("--json") + 1])
         except (ValueError, IndexError):
@@ -1088,7 +1173,7 @@ class OperatorRunner:
         # but must also see the interpreter's Pillow install, which the product
         # PYTHONNOUSERSITE guard would hide.
         base_env = self._base_env()
-        with tempfile.TemporaryDirectory(prefix="kinoqa-brand-", dir="/tmp") as chrome_tmp:
+        with tempfile.TemporaryDirectory(prefix="kinoqa-brand-") as chrome_tmp:
             env = {
                 "PATH": base_env["PATH"],
                 "HOME": base_env["HOME"],
@@ -1150,12 +1235,16 @@ class OperatorRunner:
                 problems.append(f"{label}: gate ok={item.get('ok')!r} {detail}")
             if not isinstance(ink, int) or ink <= 0:
                 problems.append(f"{label}: ink_pixels={ink!r} is not a positive measured count")
-            if not isinstance(bbox, list) or len(bbox) != 4 or not all(
-                isinstance(value, (int, float)) for value in bbox
+            if (
+                not isinstance(bbox, list)
+                or len(bbox) != 4
+                or not all(isinstance(value, (int, float)) for value in bbox)
             ):
                 problems.append(f"{label}: ink_bbox={bbox!r} is not a measured box")
-            if not isinstance(canvas, list) or len(canvas) != 4 or not all(
-                isinstance(value, (int, float)) for value in canvas
+            if (
+                not isinstance(canvas, list)
+                or len(canvas) != 4
+                or not all(isinstance(value, (int, float)) for value in canvas)
             ):
                 problems.append(f"{label}: canvas={canvas!r} is not a measured canvas")
             if (
@@ -1167,18 +1256,11 @@ class OperatorRunner:
             ):
                 left, top, right, bottom = (float(value) for value in bbox)
                 x, y, width, height = (float(value) for value in canvas)
-                if (
-                    left < x - 0.5
-                    or top < y - 0.5
-                    or right > x + width + 0.5
-                    or bottom > y + height + 0.5
-                ):
+                if left < x - 0.5 or top < y - 0.5 or right > x + width + 0.5 or bottom > y + height + 0.5:
                     problems.append(f"{label}: ink bbox {_format_box(bbox)} lies outside canvas {_format_box(canvas)}")
             if item.get("outside_edges"):
                 problems.append(f"{label}: outside_edges={item.get('outside_edges')}")
-            measured.append(
-                f"{label} ink_pixels={ink} ink_bbox={_format_box(bbox)} canvas={_format_box(canvas)}"
-            )
+            measured.append(f"{label} ink_pixels={ink} ink_bbox={_format_box(bbox)} canvas={_format_box(canvas)}")
         evidence = "; ".join(measured)
         if problems:
             self._fail(entry, f"{'; '.join(problems)}; measured: {evidence}", code=cp.returncode)
@@ -1189,7 +1271,213 @@ class OperatorRunner:
             code=cp.returncode,
         )
 
+    def _entry_commands(self, entry: dict[str, Any]) -> list[list[str]]:
+        if entry.get("commands"):
+            return [expand_argv(cmd, self._values()) for cmd in entry["commands"]]
+        if entry.get("argv"):
+            return [self._expanded(entry)]
+        return []
+
+    def _entry_env(self, entry: dict[str, Any], *, extra: dict[str, str] | None = None) -> dict[str, str]:
+        env = self._base_env()
+        declared = entry.get("env")
+        if isinstance(declared, dict):
+            for key, value in declared.items():
+                if isinstance(key, str) and value is not None:
+                    env[key] = str(expand_data(str(value), self._values()))
+        if extra:
+            env.update(extra)
+        return env
+
+    @staticmethod
+    def _argv_output_path(argv: list[str]) -> Path | None:
+        for index, token in enumerate(argv):
+            if token in {"-o", "--output"} and index + 1 < len(argv):
+                return Path(argv[index + 1])
+            if token.startswith("--output="):
+                return Path(token.split("=", 1)[1])
+        return None
+
+    def _run_trim_music_grid(self, entry: dict[str, Any]) -> None:
+        if not self.installed:
+            self._blocked(entry, "target checkout install unavailable")
+            return
+        if not self.fixtures_ready:
+            self._blocked(entry, "required synthetic fixture generation did not pass")
+            return
+        commands = self._entry_commands(entry)
+        if not commands:
+            self._fail(entry, "trim-music-grid entry declares no command")
+            return
+        argv = commands[0]
+        cp = self._run(argv, timeout=240, env=self._entry_env(entry))
+        if cp.returncode != 0:
+            self._fail(entry, f"music-grid trim failed: {cp.stderr[-600:] or cp.stdout[-600:]}", code=cp.returncode)
+            return
+        data = _read_json_object(cp.stdout)
+        if data is not None and data.get("success") is False:
+            self._fail(entry, f"music-grid trim reported success=false: {cp.stdout[-400:]}", code=cp.returncode)
+            return
+        out = self._argv_output_path(argv)
+        if out is None and isinstance(data, dict) and isinstance(data.get("output_path"), str):
+            out = Path(data["output_path"])
+        if out is None:
+            out = self.work / "artifacts" / "trim-music-grid.mp4"
+        probe = self._ffprobe(out) if out.is_file() else None
+        if probe and probe["duration"] > 0 and probe["has_audio"] and self._decode(out).returncode == 0:
+            self._pass(
+                entry,
+                f"music-grid trim produced decodable {probe['duration']:.2f}s output with audio",
+                code=cp.returncode,
+            )
+        else:
+            self._fail(entry, f"music-grid trim output missing or failed probe/decode: {out}", code=cp.returncode)
+
+    def _run_direct_plan_and_apply(self, entry: dict[str, Any]) -> None:
+        if not self.installed:
+            self._blocked(entry, "target checkout install unavailable")
+            return
+        if not self.fixtures_ready:
+            self._blocked(entry, "required synthetic fixture generation did not pass")
+            return
+        commands = self._entry_commands(entry)
+        if not commands:
+            self._fail(entry, "direct-plan-and-apply entry declares no command")
+            return
+        last_cp: subprocess.CompletedProcess[str] | None = None
+        last_data: dict[str, Any] | None = None
+        output_path: Path | None = None
+        for argv in commands:
+            cp = self._run(argv, timeout=240, env=self._entry_env(entry))
+            last_cp = cp
+            if cp.returncode != 0:
+                self._fail(
+                    entry,
+                    f"kino direct step failed: {cp.stderr[-600:] or cp.stdout[-600:]}",
+                    code=cp.returncode,
+                )
+                return
+            data = _read_json_object(cp.stdout)
+            if data is None or data.get("success") is False:
+                self._fail(
+                    entry,
+                    f"kino direct did not return structured success JSON: {cp.stdout[-500:] or cp.stderr[-500:]}",
+                    code=cp.returncode,
+                )
+                return
+            last_data = data
+            candidate = self._argv_output_path(argv)
+            if candidate is not None:
+                output_path = candidate
+        if output_path is None and isinstance(last_data, dict):
+            for key in ("output_path", "final_output"):
+                found = _deep_find(last_data, key)
+                if found and isinstance(found[0], str):
+                    output_path = Path(found[0])
+                    break
+        if any("--apply" in argv for argv in commands) and (
+            output_path is None or not output_path.is_file() or self._decode(output_path).returncode != 0
+        ):
+            self._fail(
+                entry,
+                f"direct --apply did not produce a decodable output file ({output_path})",
+                code=last_cp.returncode if last_cp else None,
+            )
+            return
+        self._pass(
+            entry,
+            "direct plan/apply returned structured success JSON and verified rendered output",
+            code=last_cp.returncode if last_cp else 0,
+        )
+
+    def _run_quality_check_dark_grade(self, entry: dict[str, Any]) -> None:
+        if not self.installed:
+            self._blocked(entry, "target checkout install unavailable")
+            return
+        if not self.fixtures_ready:
+            self._blocked(entry, "required synthetic fixture generation did not pass")
+            return
+        commands = self._entry_commands(entry)
+        if not commands:
+            self._fail(entry, "quality-check-dark-grade entry declares no command")
+            return
+        cp = self._run(commands[0], timeout=240, env=self._entry_env(entry))
+        if cp.returncode != 0:
+            self._fail(
+                entry,
+                f"dark-grade quality check failed: {cp.stderr[-600:] or cp.stdout[-600:]}",
+                code=cp.returncode,
+            )
+            return
+        data = _read_json_object(cp.stdout)
+        profiles = _deep_find(data, "profile") if data is not None else []
+        has_dark_grade = "dark-grade" in profiles or any(
+            isinstance(item, dict) and item.get("name") == "dark-grade" for item in profiles
+        )
+        if data is not None and data.get("success") is not False and has_dark_grade:
+            self._pass(entry, "video-quality-check recorded dark-grade profile in structured JSON", code=cp.returncode)
+        else:
+            self._fail(
+                entry,
+                f"video-quality-check did not return structured dark-grade report: {cp.stdout[-500:]}",
+                code=cp.returncode,
+            )
+
+    def _run_offline_doctor(self, entry: dict[str, Any]) -> None:
+        if not self.installed:
+            self._blocked(entry, "target checkout install unavailable")
+            return
+        commands = self._entry_commands(entry)
+        argv = commands[0] if commands else ["kino", "--format", "json", "doctor"]
+        env = self._entry_env(entry, extra={"KINOCUT_OFFLINE": "1"})
+        cp = self._run(argv, timeout=120, env=env)
+        report = self._doctor_report(cp)
+        summary = report.get("summary") if isinstance(report, dict) else None
+        checks = report.get("checks") if isinstance(report, dict) else None
+        has_offline_check = isinstance(checks, list) and any(
+            isinstance(item, dict) and item.get("name") == "offline_readiness" for item in checks
+        )
+        if (
+            cp.returncode == 0
+            and isinstance(summary, dict)
+            and summary.get("required_ok") is True
+            and has_offline_check
+        ):
+            self._pass(
+                entry,
+                "KINOCUT_OFFLINE=1 kino doctor reports required_ok=true and exposes offline_readiness check",
+                code=cp.returncode,
+            )
+        else:
+            self._fail(
+                entry,
+                f"offline doctor did not satisfy required_ok/offline_readiness assertions: {cp.stderr[-500:] or cp.stdout[-500:]}",
+                code=cp.returncode,
+            )
+
+    def _run_hermes_desktop_plugin(self, entry: dict[str, Any]) -> None:
+        env = self._entry_env(entry)
+        if not shutil.which("node", path=env["PATH"]):
+            self._blocked(entry, "node is unavailable; no installation attempted")
+            return
+        commands = self._entry_commands(entry)
+        argv = (
+            commands[0]
+            if commands
+            else ["node", "--test", str(self.product_root / "plugins" / "kinocut" / "desktop" / "plugin.test.mjs")]
+        )
+        cp = self._run(argv, cwd=self.product_root, timeout=120, env=env)
+        if cp.returncode == 0:
+            self._pass(entry, "Hermes Desktop plugin unit tests passed via node --test", code=cp.returncode)
+        else:
+            self._fail(
+                entry,
+                f"Hermes Desktop plugin tests failed: {cp.stderr[-600:] or cp.stdout[-600:]}",
+                code=cp.returncode,
+            )
+
     def _run_selected(self, entry: dict[str, Any]) -> None:
+        path_id = entry.get("id")
         action = entry.get("action")
         if action == "isolate_environment":
             self._run_clean_environment()
@@ -1211,6 +1499,16 @@ class OperatorRunner:
             self._run_static_review(entry)
         elif action == "hyperframes_preview":
             self._run_hyperframes(entry)
+        elif path_id == "trim-music-grid" or action == "trim_music_grid":
+            self._run_trim_music_grid(entry)
+        elif path_id == "direct-plan-and-apply" or action == "direct_plan_and_apply":
+            self._run_direct_plan_and_apply(entry)
+        elif path_id == "quality-check-dark-grade" or action == "quality_check_dark_grade":
+            self._run_quality_check_dark_grade(entry)
+        elif path_id == "offline-doctor" or action == "offline_doctor":
+            self._run_offline_doctor(entry)
+        elif path_id == "hermes-desktop-plugin" or action in {"hermes_desktop_plugin", "node_test"}:
+            self._run_hermes_desktop_plugin(entry)
         else:
             self._run_operator(entry)
 
@@ -1423,7 +1721,8 @@ class OperatorRunner:
         try:
             request = entry["request"]
             args = expand_data(request.get("arguments", {}), self._values())
-            _, data, raw, is_error = self._mcp_call("default", entry["argv"], request["tool"], args)
+            tool = request["tool"]
+            _, data, raw, is_error = self._mcp_call("default", entry["argv"], tool, args)
         except ImportError:
             self._blocked(entry, "MCP Python SDK is not available locally; no dependency installation attempted")
             return
@@ -1452,9 +1751,9 @@ class OperatorRunner:
         else:
             names = subtitle_search_matches(data)
             if names:
-                self._pass(entry, f"actual stdio search_tools returned subtitle operations ({len(names)} matches)")
+                self._pass(entry, f"actual stdio list_operations returned subtitle operations ({len(names)} matches)")
             else:
-                self._fail(entry, "search_tools returned no structured subtitle operation matches")
+                self._fail(entry, "list_operations returned no structured subtitle operation matches")
 
     @staticmethod
     def _free_port() -> int:
@@ -1589,19 +1888,26 @@ class OperatorRunner:
             return
         self.preview_process = process
         http_code = None
+        html = ""
         try:
+            import http.client
+
             url = f"http://127.0.0.1:{port}/review.html?media=input.mp4"
             deadline = time.monotonic() + 5
             while time.monotonic() < deadline:
+                conn = http.client.HTTPConnection("127.0.0.1", port, timeout=1)
                 try:
-                    with urllib.request.urlopen(url, timeout=1) as response:
-                        http_code = response.status
-                        html = response.read().decode("utf-8", errors="replace")
+                    conn.request("GET", "/review.html?media=input.mp4")
+                    response = conn.getresponse()
+                    http_code = response.status
+                    html = response.read().decode("utf-8", errors="replace")
                     break
-                except (urllib.error.URLError, TimeoutError):
+                except (OSError, http.client.HTTPException):
                     if process.poll() is not None:
                         break
                     time.sleep(0.1)
+                finally:
+                    conn.close()
             if http_code != 200 or 'id="player"' not in html or "setInterval(load, 2000)" not in html:
                 self._fail(
                     entry,
@@ -1610,9 +1916,15 @@ class OperatorRunner:
                 )
                 return
             for name in ("timeline.json", "input.mp4"):
-                with urllib.request.urlopen(f"http://127.0.0.1:{port}/{name}", timeout=5) as response:
+                conn = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+                try:
+                    conn.request("GET", f"/{name}")
+                    response = conn.getresponse()
+                    response.read()
                     if response.status != 200:
                         raise RuntimeError(f"HTTP {response.status} for {name}")
+                finally:
+                    conn.close()
             try:
                 sync_playwright = importlib.import_module("playwright.sync_api").sync_playwright
             except ImportError:
@@ -1630,7 +1942,11 @@ class OperatorRunner:
             try:
                 with browser_tempdir() as browser_tmp, sync_playwright() as playwright:
                     try:
-                        browser = playwright.chromium.launch(headless=True, executable_path=os.environ.get("QA_CHROMIUM_EXECUTABLE"), env={**self._base_env(), "TMPDIR": browser_tmp})
+                        browser = playwright.chromium.launch(
+                            headless=True,
+                            executable_path=os.environ.get("QA_CHROMIUM_EXECUTABLE"),
+                            env={**self._base_env(), "TMPDIR": browser_tmp},
+                        )
                     except Exception as exc:
                         browser_log.write_text(
                             json.dumps({"console": console_lines, "requests": requests, "page_errors": page_errors}),
@@ -1759,7 +2075,7 @@ class OperatorRunner:
         self.hyperframes_executable = executable
         version_cp = self._run([executable, "--version"], cwd=self.work, timeout=15)
         version = version_cp.stdout.strip() or version_cp.stderr.strip()
-        if version_cp.returncode or not any(tag in version for tag in ("0.8.104", "0.8.140")):
+        if version_cp.returncode or version != HYPERFRAMES_VERSION:
             self._blocked(
                 entry,
                 f"installed Hyperframes CLI version is not verified as supported by target docs: {version!r}; no package install attempted",
@@ -1837,7 +2153,11 @@ class OperatorRunner:
         try:
             with browser_tempdir() as browser_tmp, sync_playwright() as playwright:
                 try:
-                    browser = playwright.chromium.launch(headless=True, executable_path=os.environ.get("QA_CHROMIUM_EXECUTABLE"), env={**self._base_env(), "TMPDIR": browser_tmp})
+                    browser = playwright.chromium.launch(
+                        headless=True,
+                        executable_path=os.environ.get("QA_CHROMIUM_EXECUTABLE"),
+                        env={**self._base_env(), "TMPDIR": browser_tmp},
+                    )
                 except Exception as exc:
                     browser_log.write_text(
                         json.dumps({"console": console_lines, "requests": requests, "page_errors": page_errors}),

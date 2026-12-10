@@ -75,7 +75,7 @@ inspection, decision, protection, derivative, and re-review sequence.
 
 ## Intent, review, and cutfiles
 
-Published surface (since 1.14.1; current 2.0.1). The existing intent/review commands
+Published surface (since 1.14.1; current 2.2.0). The existing intent/review commands
 gain goal compilation and 360 handling in published 1.16.0; there is no separate `kino 360` command.
 
 | Command | Description |
@@ -143,11 +143,11 @@ obtain the human decision before invoking acceptance. Rendering rechecks source 
 | `templates` | List available video templates |
 | `template` | Apply a video template (tiktok, youtube-shorts, etc.) |
 | `repurpose-plan` | Create a dry-run platform package manifest |
-| `repurpose` | Render local platform-ready variants and review artifacts. Default `--min-score` is 80. Pass `--min-score 0` or `--skip-release-checkpoint` to skip the hard gate. Since 1.16.0, MCP `video_repurpose` is a durable job and applies `min_score` before job success; the worker enforces its frozen checkpoint policy. 1.15.3 did not. |
+| `repurpose` | Render local platform-ready variants and review artifacts. Default `--min-score` is 80. Pass `--min-score 0` or `--skip-release-checkpoint` to skip the hard gate. Burned captions must also pass caption QA (safe area, reading speed, timing): a failed verdict exits 1 with `caption_qa_failed`, removes every rendered file, and leaves `repurpose_manifest.json` as a failure record naming the failed gates; neither flag lifts that gate. Captions on 9:16 variants are laid out for the platform safe area (64 px, word-wrapped, anchored at 90 % of the height) and the safe-area verdict is read from ink measured on the rendered captions, so a cue no layout fits is refused as `safe_area`. Since 1.16.0, MCP `video_repurpose` is a durable job and applies `min_score` before job success; the worker enforces its frozen checkpoint policy. 1.15.3 did not. |
 | `shorts-plan-show` | Show proposals from a saved shorts plan (source-free) |
 | `shorts-review` | Append a human review decision to a saved shorts plan |
 | `shorts-render` | Render approved platform drafts from a saved shorts plan |
-| `shorts-package` | Package approved platform renders from a saved shorts plan. Fails closed on quality unless `--allow-fail`. |
+| `shorts-package` | Package approved platform renders from a saved shorts plan. The legacy `--allow-fail` flag no longer bypasses QC. |
 | `sound-capabilities` | Discover the bounded public sound operation set |
 | `sound-plan-validate` | Validate a SoundPlan JSON payload (`--plan-json` optional); explicit empty or invalid plans fail. See [input validation](SOUND_INPUT_VALIDATION.md). |
 | `sound-voice-batch` | Retained local caption speech (`--request-json`, `--project-root`) with V2 [dry/distance profiles](SOUND_SPEECH_SPATIAL.md); legacy synthetic demo (`--plan-json` optional). See [caption speech](SOUND_DUB_REQUESTS.md). |
