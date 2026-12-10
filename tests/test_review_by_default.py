@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import os
 
 from kinocut import review_card, server_tools_basic
@@ -77,15 +78,30 @@ def test_a_unexpected_card_failure_does_not_fail_the_edit(sample_video, tmp_path
     result = _trim(sample_video, tmp_path)
     assert result["success"] is True
     assert os.path.isfile(result["output_path"])
-    assert result["review_card"] == {
-        "created": False,
-        "error": {
-            "type": "processing_error",
-            "code": "review_card_failed",
-            "message": "render backend crashed",
-        },
-    }
+    assert result["review_card"]["created"] is False
+    error = result["review_card"]["error"]
+    assert error["type"] == "processing_error"
+    assert error["code"] == "review_card_failed"
+    assert error["message"].startswith("Could not write review card: RuntimeError")
+    assert "render backend crashed" not in json.dumps(result)
     assert "preview_directive" not in result
+
+
+def test_a_card_failure_never_returns_the_exception_text(sample_video, tmp_path, monkeypatch):
+    sentinel = "SENTINEL-SECRET-7c1f3e9b"
+    failure = type(f"Card{sentinel}Failure", (Exception,), {})
+
+    def broken(*_args, **_kwargs):
+        raise failure(f"cannot read /srv/private/{sentinel}/render.ppk")
+
+    monkeypatch.setattr(review_card, "write_review_card", broken)
+    result = _trim(sample_video, tmp_path)
+    assert result["success"] is True
+    assert result["review_card"]["created"] is False
+    error = result["review_card"]["error"]
+    assert (error["type"], error["code"]) == ("processing_error", "review_card_failed")
+    assert error["message"].startswith("Could not write review card: <foreign-exception>")
+    assert sentinel not in json.dumps(result)
 
 
 def test_failed_edit_gets_no_card(tmp_path):
