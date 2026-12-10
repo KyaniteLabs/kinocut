@@ -6,6 +6,11 @@ At kinocut ``be71423b`` a rendered ``tiktok`` package whose captions failed QA
 never read the caption verdict. These tests pin the fail-closed contract. The
 package is refused before export, nothing it rendered is left behind, and the
 failure record on disk names the caption gate and its reason.
+
+Since the caption layout (``kinocut.subtitle_layout``) the gate also trusts the
+right evidence: 9:16 captions are laid out for the safe area and the verdict is
+read from the ink libass rendered, so a cue no layout fits and a renderer that
+drifts from the layout are both refused as ``safe_area``.
 """
 
 from __future__ import annotations
@@ -49,13 +54,13 @@ PASSED_QA = {
     "findings": {},
 }
 
-# Derived from the first whisper cue of the refused package (75 characters over
-# 5 s, the first of six cues the vertical safe-area check rejected), shortened to
-# stay under the 25 characters/s reading-speed ceiling. The safe-area check is
-# then the only finding, so the failure isolates it. Compliant captions for the
-# control: one short line, well inside the 28-character line limit.
+# A cue no allowed layout fits: one 44-character word is wider than the vertical safe box at
+# every font size the renderer may use, and 44 characters over 1.8 s stays under the 25
+# characters/s reading-speed ceiling, so the safe-area check is the only finding and the
+# refusal isolates it. Compliant captions for the control: one short line, well inside the box.
 OVERFLOW_CAPTIONS = ROOT / "tests" / "fixtures" / "repurpose_caption_safe_area_overflow.srt"
 COMPLIANT_CAPTIONS = "1\n00:00:00,100 --> 00:00:01,900\nHello vertical world\n"
+SAFE_BOX = [86, 154, 994, 1766]  # the vertical profile's title-safe box, in display pixels
 
 
 def _stub_render(monkeypatch, *, caption_qa: dict | None) -> list[str]:
@@ -544,7 +549,76 @@ def test_rendered_captions_outside_the_safe_area_refuse_the_package(tmp_path, mo
     assert captions["rendered"] is True
     assert captions["qa"]["status"] == "failed"
     assert captions["qa"]["safe_area_violations"] == 1
+    assert captions["qa"]["geometry"] == "rendered"  # the verdict was read from ink, not estimated
+    assert captions["qa"]["safe_area_px"] == SAFE_BOX
+    assert captions["qa"]["cue_ink_px"] == [None]  # the one cue has no layout that fits
     assert not {"output_path", "thumbnail", "storyboard", "release_checkpoint"} & record["variants"][0].keys()
+
+
+@needs_ffmpeg
+def test_ink_outside_the_safe_area_refuses_the_package_even_when_the_plan_fits(tmp_path, monkeypatch, wide_clip):
+    """The gate trusts pixels, not the plan: a renderer that drifts from the layout is still caught.
+
+    The plan for this short cue fits, but the style is forced to draw it as a strip 10 px above
+    the bottom edge, which is how every caption rendered before the layout existed.
+    """
+    from kinocut import subtitle_layout
+
+    package = tmp_path / "package"
+    captions = tmp_path / "captions.srt"
+    captions.write_text(COMPLIANT_CAPTIONS, encoding="utf-8")
+    style = subtitle_layout.caption_style
+    monkeypatch.setattr(
+        subtitle_layout,
+        "caption_style",
+        lambda profile, font_size: subtitle_layout.CaptionStyle(
+            font=style(profile, font_size).font,
+            font_size=font_size,
+            outline=2,
+            shadow=1,
+            margin_l=10,
+            margin_r=10,
+            margin_v=10,
+        ),
+    )
+
+    with pytest.raises(MCPVideoError) as refusal:
+        repurpose(
+            wide_clip,
+            output_dir=str(package),
+            platforms=["tiktok"],
+            captions_srt=str(captions),
+            include_release_checkpoint=True,
+        )
+
+    assert refusal.value.code == "caption_qa_failed"
+    assert "safe_area" in str(refusal.value)
+    assert [path.name for path in package.iterdir()] == ["repurpose_manifest.json"]
+    record = _record(package)
+    assert record["failed_gates"][0]["reasons"] == ["safe_area"]
+    ink = record["variants"][0]["captions"]["qa"]["cue_ink_px"][0]
+    assert ink is not None and ink[1] + ink[3] > SAFE_BOX[3]  # measured ink ends below the safe edge
+
+
+@needs_ffmpeg
+def test_compliant_captions_pass_on_measured_ink_inside_the_safe_area(tmp_path, wide_clip):
+    package = tmp_path / "package"
+    captions = tmp_path / "captions.srt"
+    captions.write_text(COMPLIANT_CAPTIONS, encoding="utf-8")
+
+    result = repurpose(
+        wide_clip,
+        output_dir=str(package),
+        platforms=["tiktok"],
+        captions_srt=str(captions),
+        include_release_checkpoint=True,
+    )
+
+    qa = result["variants"][0]["captions"]["qa"]
+    assert qa["status"] == "passed" and qa["geometry"] == "rendered"
+    assert len(qa["cue_ink_px"]) == qa["cue_count"] == 1
+    x, y, width, height = qa["cue_ink_px"][0]
+    assert SAFE_BOX[0] <= x and x + width <= SAFE_BOX[2] and SAFE_BOX[1] <= y and y + height <= SAFE_BOX[3]
 
 
 @needs_ffmpeg

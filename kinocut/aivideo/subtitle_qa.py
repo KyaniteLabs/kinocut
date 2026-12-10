@@ -42,6 +42,7 @@ from kinocut.ffmpeg_helpers import (
     _run_ffprobe_json,
     _validate_input_path,
 )
+from kinocut.subtitle_layout import plan_caption_layout
 from kinocut.subtitles_eof import ClampWarning, clamp_segments_to_eof
 from kinocut.validation import SUBTITLE_SAFE_AREA_PROFILES
 
@@ -117,6 +118,7 @@ class SubtitleQaReport:
     eof_seconds: float
     profile_name: str | None
     max_cps: float = 0.0
+    geometry: str = "estimated"  # "rendered": the safe-area verdict came from ink measured on the burn
 
 
 # --------------------------------------------------------------------------- #
@@ -504,12 +506,12 @@ def qa_subtitle_safe_area(
     target_id: str | None = None,
     created_by: str = _AGENT_IDENTITY,
     overlay_regions: Sequence[Mapping[str, float]] = (),
+    boxes: Sequence[Sequence[int] | None] | None = None,
 ) -> tuple[DefectFinding, ...]:
     """Flag subtitle/overlay safe-area collisions at full display resolution.
 
-    For each cue, estimates the text bounding box in pixels at the platform's
-    full display resolution, checks whether it fits within the title-safe area,
-    and checks whether it collides with any provided overlay region.
+    Each cue's box is the layout the burn renderer would give it, or ink measured on rendered
+    captions when ``boxes`` is given (``None``: a cue not drawn inside its budget).
     """
     valid = _validate_cues(cues)
     _validate_project_id(project_id)
@@ -518,10 +520,12 @@ def qa_subtitle_safe_area(
     _validate_safe_area_profile(profile)
     _validate_created_by(created_by)
     tid = _resolve_target_id(valid, target_id)
+    if boxes is not None and len(boxes) != len(valid):
+        raise _qa_error("ink boxes must match the cue count")
 
     findings: list[DefectFinding] = []
-    for cue in valid:
-        box = _estimate_subtitle_box(cue.text, profile)
+    for cue, measured in zip(valid, boxes if boxes is not None else (None,) * len(valid), strict=True):
+        box = _estimate_subtitle_box(cue.text, profile) if boxes is None else _ink_box(measured)
         finding = _safe_area_overflow_finding(cue, box, profile, project_id, tid, created_by)
         if finding is not None:
             findings.append(finding)
@@ -531,7 +535,7 @@ def qa_subtitle_safe_area(
 
 @dataclass(frozen=True)
 class _PixelBox:
-    """Estimated subtitle bounding box in full-resolution pixels."""
+    """Subtitle bounding box in full-resolution pixels; ``fits`` is false when no layout kept the cue in budget."""
 
     x: int
     y: int
@@ -539,27 +543,24 @@ class _PixelBox:
     width: int
     height: int
 
+    fits: bool = True
+
+
+def _ink_box(box: Sequence[int] | None) -> _PixelBox:
+    """An ink box measured on rendered captions; ``None`` is a cue that was not drawn inside its budget."""
+    if box is None:
+        return _PixelBox(x=0, y=0, width=0, height=0, fits=False)
+    if len(box) != 4 or any(type(value) is not int or value < 0 for value in box):
+        raise _qa_error("ink boxes must be four non-negative integers")
+    return _PixelBox(x=box[0], y=box[1], width=box[2], height=box[3])
+
 
 def _estimate_subtitle_box(text: str, profile: SafeAreaProfile) -> _PixelBox:
-    """Estimate the subtitle bounding box at full display resolution.
-
-    Approximates glyph width as ``font_size * 0.6`` and line height as
-    ``font_size * 1.2``, matching the shipped design-guardrails heuristic so the
-    check is deterministic without rendering.
-    """
-    stripped = text.strip()
-    chars = len(stripped)
-    if chars == 0:
-        chars = 1
-    effective_lines = min(math.ceil(chars / profile.max_chars_per_line), profile.max_lines)
-    chars_in_longest_line = min(chars, profile.max_chars_per_line)
-    box_w = math.ceil(chars_in_longest_line * profile.subtitle_font_size_px * _CHAR_WIDTH_FACTOR)
-    box_h = math.ceil(effective_lines * profile.subtitle_font_size_px * _LINE_HEIGHT_FACTOR)
-    center_x = round(profile.subtitle_anchor_x_pct * profile.display_width)
-    bottom_y = round(profile.subtitle_anchor_y_pct * profile.display_height)
-    x = center_x - box_w // 2
-    y = bottom_y - box_h
-    return _PixelBox(x=x, y=y, width=box_w, height=box_h)
+    """Box of the layout the burn renderer gives this cue: same font, size, wrap, margins and anchor."""
+    layout = plan_caption_layout(
+        text, profile=profile, char_width_factor=_CHAR_WIDTH_FACTOR, line_height_factor=_LINE_HEIGHT_FACTOR
+    )
+    return _PixelBox(layout.x, layout.y, layout.width, layout.height, fits=not layout.overflows)
 
 
 def _safe_area_overflow_finding(
@@ -570,7 +571,7 @@ def _safe_area_overflow_finding(
     target_id: str,
     created_by: str,
 ) -> DefectFinding | None:
-    """Return a finding if the box exceeds any safe-area boundary, else None."""
+    """Return a finding if the cue has no safe layout or its box exceeds a safe-area boundary."""
     margin_x = round(profile.title_safe_margin_pct * profile.display_width)
     margin_y = round(profile.title_safe_margin_pct * profile.display_height)
     safe_left = margin_x
@@ -583,7 +584,7 @@ def _safe_area_overflow_finding(
     overflow_top = max(0, safe_top - box.y)
     overflow_bottom = max(0, (box.y + box.height) - safe_bottom)
 
-    if not any((overflow_left, overflow_right, overflow_top, overflow_bottom)):
+    if box.fits and not any((overflow_left, overflow_right, overflow_top, overflow_bottom)):
         return None
 
     return _make_finding(
@@ -605,6 +606,7 @@ def _safe_area_overflow_finding(
             {"name": "overflow_right_px", "value": overflow_right, "unit": "px"},
             {"name": "overflow_top_px", "value": overflow_top, "unit": "px"},
             {"name": "overflow_bottom_px", "value": overflow_bottom, "unit": "px"},
+            {"name": "layout_fits", "value": float(box.fits), "unit": "boolean"},
             {"name": "cue_index", "value": cue.index, "unit": "index"},
         ),
     )
@@ -691,6 +693,7 @@ def subtitle_qa(
     reading_speed_cps_threshold: float = DEFAULT_READING_SPEED_CPS,
     gap_seconds_threshold: float = DEFAULT_GAP_SECONDS_THRESHOLD,
     overlay_regions: Sequence[Mapping[str, float]] = (),
+    ink_boxes: Sequence[Sequence[int] | None] | None = None,
 ) -> SubtitleQaReport:
     """Probe media, parse subtitles, and run temporal + safe-area QA.
 
@@ -702,6 +705,7 @@ def subtitle_qa(
             If omitted, the profile is derived deterministically from the
             probed display dimensions.
         overlay_regions: Optional normalized overlay regions for collision checks.
+        ink_boxes: Ink box per cue measured on rendered captions; given, the safe-area verdict uses them.
     """
     _validate_created_by(created_by)
     _validate_project_id(project_id)
@@ -731,6 +735,7 @@ def subtitle_qa(
             target_id=tid,
             created_by=created_by,
             overlay_regions=overlay_regions,
+            boxes=ink_boxes,
         )
     )
     return SubtitleQaReport(
@@ -739,6 +744,7 @@ def subtitle_qa(
         eof_seconds=eof_seconds,
         profile_name=profile_obj.platform,
         max_cps=max((cue.cps for cue in cues), default=0.0),
+        geometry="rendered" if ink_boxes is not None else "estimated",
     )
 
 
