@@ -11,24 +11,45 @@ This project follows a simple release-note style:
 
 ## Unreleased
 
-### Security
+## 2.3.0 - 2026-12-10 (release candidate; not published)
 
-- **Request log redaction — follow-up to the Legal & Privacy review of #845.** The opt-in request log
-  now strips `file://`, UNC and forward-slash drive paths (usernames no longer survive), keeps the scheme
-  but drops the credential for `Basic`/`Bearer`/`Digest`/`Token` auth headers, redacts credential keys in
-  any naming style (`accessToken`, `refreshToken`, bare `openai_key`, free-text `key=` / `signature=`),
-  and redacts person-identifying keys (`artist`, `album_artist`, `voice`, `client`, `owner`, …) by key
-  name. JWT triples are redacted. `docs/TOOLS.md` carries the full rule table and the list of what is
-  not detected. (card t_d677705e)
+Kinocut now fills a vertical frame instead of padding it with black bars, fails a release checkpoint on
+a padded picture, and refuses a `repurpose` package whose captions failed QA. It adds a T3 Code plugin,
+`blur` and `reframe` fill modes, and a conversion format inferred from the destination. This is a minor
+release: it adds backward-compatible capabilities.
+
+### Added
+
+- **T3 Code plugin (`plugins/kinocut/t3-code/`).** A local host plugin that launches Kinocut over stdio through `uvx`;
+  it ships in the sdist with the other host-plugin files. (#891, #909)
+- **`blur` and `reframe` fill modes.** `kino resize --fill-mode` and `kino repurpose --fill-mode` (alias `--fit-mode`)
+  take `crop`, `blur` (a Gaussian-blurred copy of the frame behind the picture) or `reframe` (an activity-weighted
+  crop); `crop` is the default for vertical targets. Python `resize()` takes the same `fit_mode`. (#900)
+- **`-i` / `--input` on single-input commands.** `kino info -i input.mp4` works beside the positional input on every
+  single-input command, including `kino video-ai-transcribe`; conflicting or missing inputs are rejected. (#900)
+- **`video_convert` infers its format from the destination** (`mp4`, `webm`, `gif` or `mov`), and `video_speed` and
+  `video_rotate` accept `speed`, `angle_degrees` and `direction` beside their canonical arguments. (#907)
 
 ### Fixed
 
+- **16:9 to 9:16 conversions fill the frame.** An omitted fit mode on a vertical target resolved to `pad`, which
+  letterboxed the picture. It now resolves to `crop`; square and horizontal targets keep `pad`. (#900)
+- **`release-checkpoint` reads the picture geometry.** A padded or letterboxed vertical now fails with a named reason
+  (black-bar percentage, active picture, non-native vertical geometry) instead of passing, and brand-dark footage with
+  saturated accents is no longer rejected as desaturated. (#900)
+- **A clip that opens on black is measured after the black leader**, in every picture window, so a hard cut from black
+  no longer fails the framing gate. A clip that stays black still fails. When a checkpoint fails, `repurpose` removes
+  only the files it created in that run. (#903)
+- **The captions pipeline fails before rendering and cleans up after itself.** `repurpose` renders its caption and
+  end-card overlays, or omits caption blocks when transcription is unavailable. `kino direct` probes Whisper at plan
+  time (`missing_whisper` with an install hint), a failed apply removes the files it rendered so a retry does not hit
+  `output_exists`, and a failed Whisper model download raises `whisper_download_failed`, not a bad-flags error. (#900)
 - **`repurpose` fails closed on failed caption QA.** A rendered package whose burned captions failed QA (for example
   safe-area violations) used to report `success=true` with `release_checkpoint.quality.gate_passed=true`. The caption
   verdict is now a gate: a failed, unavailable or missing verdict refuses the whole package with `caption_qa_failed`
   before export, removes every file it rendered, and leaves `repurpose_manifest.json` as a failure record that names
   the failed gates and their reasons. `--min-score 0` and `--skip-release-checkpoint` do not lift it. A refusal no
-  longer blocks its own retry: the next run replaces the failure record. (card t_fe756044)
+  longer blocks its own retry: the next run replaces the failure record. (#905)
 - **9:16 captions render inside the platform safe area, and caption QA agrees with the pixels.**
   `repurpose` burned SRT/VTT captions with a 22 px legacy style 10 px above the bottom edge while caption
   QA estimated a 64 px, 28-character cue at 90 % of the frame: on a 7-cue whisper track every cue rendered
@@ -38,7 +59,37 @@ This project follows a simple release-note style:
   half size), the estimator reports that same layout, and the safe-area verdict is read from ink measured on
   what libass rendered. A cue no allowed layout fits is refused as `safe_area`. The caption QA summary and
   the failure record carry `geometry: rendered`, `safe_area_px` and per-cue `cue_ink_px`. The Shorts flow
-  (`video_shorts`) and `kino subtitles` keep the legacy style and an estimated verdict. (card t_0d02fff5)
+  (`video_shorts`) and `kino subtitles` keep the legacy style and an estimated verdict. (#910)
+- **`direct` keeps a later clip-selection instruction.** "Make it 30 seconds, louder, but keep the ending" no longer
+  drops the ending, and politeness after a removal ("remove the pauses please") no longer raises a question. (#886)
+
+### Security
+
+- **Request log redaction — follow-up to the Legal & Privacy review of #845.** The opt-in request log
+  now strips `file://`, UNC and forward-slash drive paths (usernames no longer survive), keeps the scheme
+  but drops the credential for `Basic`/`Bearer`/`Digest`/`Token` auth headers, redacts credential keys in
+  any naming style (`accessToken`, `refreshToken`, bare `openai_key`, free-text `key=` / `signature=`),
+  and redacts person-identifying keys (`artist`, `album_artist`, `voice`, `client`, `owner`, …) by key
+  name. JWT triples are redacted. `docs/TOOLS.md` carries the full rule table and the list of what is
+  not detected. (#892, which reconciles the allowlist masking that #889 had merged)
+
+### Changed
+
+- **The sdist carries all 21 supported host-plugin files**, the wheel carries none, and the distribution test fails
+  closed when one is missing. (#890, #909)
+- **A release tag is gated on a fail-closed version-drift check.** `scripts/check_version_drift.py` runs as a CI job
+  on every pull request and on the tagged tree before anything is built, and the release cutover sweeps the
+  packaged-source `kinocut[...]==` hints before the tag, so a wheel no longer tells its users to install the previous
+  release. (#888)
+- **Required CI checks report on prose-only pull requests**, so a documentation-only change can merge. (#906)
+- `actions/setup-node` 7.1.0 → 7.2.0 and Pyright 1.1.408 → 1.1.414. (#898, #887)
+
+### Documentation and internal tooling
+
+- ADR 0009 records the Chrome extension transport decision. (#904)
+- The task benchmark verifies edits, tracks first-call success and records a 120-trial three-model MCP benchmark in
+  `docs/research/KINOCUT_TASK_BENCHMARK.md`. (#908)
+- The 2.2.0 post-publish cutover is complete: plugin manifests, install pins and published claims name 2.2.0. (#885)
 
 ## 2.2.0 - 2026-11-25
 

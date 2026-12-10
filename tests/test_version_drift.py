@@ -136,9 +136,20 @@ def test_master_tree_has_no_drift():
 
 
 def test_the_release_being_cut_is_what_the_tag_will_name():
-    """The candidate and published anchors agree on master, so a tag cut here
-    names the same release everywhere."""
-    assert drift._anchor(_ROOT, drift.CANDIDATE) == drift._anchor(_ROOT, drift.PUBLISHED)
+    """A tag cut here names the candidate release everywhere that ships with it.
+
+    The published anchor moves only once PyPI serves the release
+    (docs/RELEASE_PREPARATION.md), so between the prepare and post-publish
+    phases the two anchors differ. In that window the candidate is the prepared
+    ``release_candidate_version`` and is newer than what PyPI serves: a tag
+    never names a release older than the published one.
+    """
+    candidate = drift._anchor(_ROOT, drift.CANDIDATE)
+    published = drift._anchor(_ROOT, drift.PUBLISHED)
+    claims = json.loads((_ROOT / "docs/public_claims.json").read_text(encoding="utf-8"))
+    assert candidate == claims["release_candidate_version"]
+    if candidate != published:
+        assert tuple(map(int, candidate.split("."))) > tuple(map(int, published.split(".")))
 
 
 # -- the inventory is complete ---------------------------------------------
