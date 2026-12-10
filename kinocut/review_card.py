@@ -515,7 +515,9 @@ def attach_review_card(result: dict[str, Any], review: bool) -> dict[str, Any]:
     """Add a review card for the rendered output to a successful media-writing result.
 
     The edit already succeeded, so a card that cannot be made is reported
-    beside the result rather than failing it.
+    beside the result rather than failing it. What is reported is a stable
+    code and the failure's kind; the exception's own text is caller data
+    and is never published.
     """
     output_path = result.get("output_path")
     if not review or not result.get("success") or not output_path:
@@ -530,6 +532,14 @@ def attach_review_card(result: dict[str, Any], review: bool) -> dict[str, Any]:
             f"Could not write review card: {exception_kind(exc)}",
             error_type="processing_error",
             code="review_card_io_error",
+        )
+        result["review_card"] = {"created": False, "error": err.to_dict()}
+        return result
+    except Exception as exc:
+        err = MCPVideoError(
+            f"Could not write review card: {exception_kind(exc)}",
+            error_type="processing_error",
+            code="review_card_failed",
         )
         result["review_card"] = {"created": False, "error": err.to_dict()}
         return result
