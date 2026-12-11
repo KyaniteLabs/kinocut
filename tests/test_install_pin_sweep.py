@@ -33,14 +33,18 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 DATED_PARTS = ("research", "plans", "archive", "retired", "adr", "release-notes", "proofs")
-DATED_FILES = ("CHANGELOG.md", "public_claims.json", "DIRECTORY_REBRAND_STATUS.md")
+DATED_FILES = ("CHANGELOG.md", "public_claims.json", "DIRECTORY_REBRAND_STATUS.md", "VERIFICATION.md")
+#: A ``VERIFICATION.md`` is a dated observation record (the T3 Code plugin's was observed on
+#: 2026-12-02 against the 2.2.0 runtime). Its pins are what was observed, not an instruction, so a
+#: release never rewrites them: measured on the 2.2.2 cutover, where the sweep would have turned
+#: the host's own echo of its launch arguments into a 2.2.2 run that never happened.
 # The current status file is a current surface, not a dated record.
 CURRENT_FILES = ("docs/status/NOW.md",)
 SCANNED_SUFFIXES = (".md", ".txt", ".py", ".json", ".yaml", ".yml", ".toml")
 ROOT_MANIFESTS = ("server.json", "smithery.yaml", "gemini-extension.json", "mcpb/manifest.json", "package.json")
 
 # The release every current surface must name.
-EXPECTED_PINS = {"kinocut": "2.2.0", "mcp-video": "1.6.24"}
+EXPECTED_PINS = {"kinocut": "2.2.2", "mcp-video": "1.6.25"}
 
 # README-PYPI.md is the long description baked into the package it ships in, so it
 # names that package's own version, not the previous release. Otherwise the 2.0.0
@@ -350,6 +354,8 @@ def test_a_dated_record_keeps_its_own_history():
     # same place, so the classifier reads the name, not the folder.
     assert _is_dated(Path("docs/notes/2024-01-01-notes.md")) is True
     assert _is_dated(Path("docs/status/OLD.md")) is False
+    # A verification record keeps the version it observed.
+    assert _is_dated(Path("plugins/kinocut/t3-code/VERIFICATION.md")) is True
 
 
 def test_an_obsolete_release_record_keeps_its_own_version(tmp_path):
@@ -414,20 +420,20 @@ def test_a_wrong_or_missing_release_is_an_offender(tmp_path, line):
 @pytest.mark.parametrize(
     "line",
     [
-        "pip install kinocut==2.2.0",
-        'pip install "kinocut[image]==2.2.0"',
-        "uvx kinocut==2.2.0",
-        "uvx --from kinocut==2.2.0 kino",
-        '"args": ["--from", "kinocut==2.2.0", "kino"]',
-        "npm install kinocut@2.2.0",
-        "pip install -U mcp-video==1.6.24",
+        "pip install kinocut==2.2.2",
+        'pip install "kinocut[image]==2.2.2"',
+        "uvx kinocut==2.2.2",
+        "uvx --from kinocut==2.2.2 kino",
+        '"args": ["--from", "kinocut==2.2.2", "kino"]',
+        "npm install kinocut@2.2.2",
+        "pip install -U mcp-video==1.6.25",
         # The shim's launch forms, pinned to the release it ships.
-        "pipx run mcp-video==1.6.24",
-        "uvx mcp-video==1.6.24",
-        "uvx --from mcp-video==1.6.24 mcp-video doctor --json",
-        "uv run --no-project --with mcp-video==1.6.24 python workflow.py",
-        '"args": ["--from", "mcp-video==1.6.24", "mcp-video"]',
-        '"args": ["--with", "mcp-video==1.6.24"]',
+        "pipx run mcp-video==1.6.25",
+        "uvx mcp-video==1.6.25",
+        "uvx --from mcp-video==1.6.25 mcp-video doctor --json",
+        "uv run --no-project --with mcp-video==1.6.25 python workflow.py",
+        '"args": ["--from", "mcp-video==1.6.25", "mcp-video"]',
+        '"args": ["--with", "mcp-video==1.6.25"]',
     ],
 )
 def test_the_current_release_is_not_an_offender(tmp_path, line):
