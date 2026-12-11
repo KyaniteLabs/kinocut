@@ -7,7 +7,7 @@ description: Use when agents edit local video safely with Kinocut. MCP, Python, 
 
 Use Kinocut when an agent needs a structured video-editing surface instead of hand-writing FFmpeg commands. It exposes MCP tools, a Python client, and a CLI for editing, analysis, subtitles, audio, Hyperframes, layered compositing, and local repurposing workflows.
 
-Published 2.2.0 serves 208 MCP tools / 178 CLI commands with `KINOCUT_TOOLS=all`; the default registration is an 18-tool default (an 8-tool hot path, eight operation families, and `list_operations` / `describe_operation`, which reach every operation). Inspect the installed schemas before using additions.
+Published 2.2.2 serves 208 MCP tools / 178 CLI commands with `KINOCUT_TOOLS=all`; the default registration is an 18-tool default (an 8-tool hot path, eight operation families, and `list_operations` / `describe_operation`, which reach every operation). Inspect the installed schemas before using additions.
 
 **Tool surface.** This plugin's own launch (`mcp.json`) registers the
 18-tool default, and the `kino` CLI exposes its 178 commands independently.
@@ -36,7 +36,7 @@ work is described in `docs/PLATFORM_PARITY.md`.
 
 ## Default path (do this first)
 
-1. Call the MCP `video_doctor` tool, then `video_info` on the file. (The bundle launches through uvx, so there is no `kino` on PATH; to use the CLI, run `uvx --from kinocut==2.2.0 kino <command>`.)
+1. Call the MCP `video_doctor` tool, then `video_info` on the file. (The bundle launches through uvx, so there is no `kino` on PATH; to use the CLI, run `uvx --from kinocut==2.2.2 kino <command>`.)
 2. For an unfamiliar task, call `list_operations` with a short query from the user's task (for example, "silence" or "face"), then `describe_operation` for the required inputs. Plan with `video_intent` for supported intents (optional `goal=` compiles a cutfile; a 360/desk/table/`x4` goal also proposes a `360_assembly_plan`). Check that the proposal actually satisfies the request before rendering.
 3. Render (`video_cutfile_render`, `video_edit`, workflow, or a single engine tool). For 360: `video_review_decide` approve/reject on that plan, then render — never render a `proposed` plan. `.insv` is rejected; need a stitched 360 MP4. Guide: `docs/360_ASSEMBLY.md`.
 4. `video-quality-check` / `assert_quality`. Sync `repurpose` and `shorts-package` fail-closed at score 80 unless skipped/`allow_fail`. Sync `repurpose` also refuses the package when its burned captions fail caption QA (`caption_qa_failed`: safe area, reading speed, timing); no flag skips that gate.
@@ -111,7 +111,7 @@ and `video_release_checkpoint`, then require human visual review.
 ## Start Here
 
 - Read `../../README.md` for runtime requirements, network disclosures, and the safety contract.
-- Call `video_doctor` (CLI: `uvx --from kinocut==2.2.0 kino doctor`) before FFmpeg / Hyperframes / AI extras.
+- Call `video_doctor` (CLI: `uvx --from kinocut==2.2.2 kino doctor`) before FFmpeg / Hyperframes / AI extras.
 
 ## Choose A Surface
 
@@ -156,12 +156,12 @@ directors never write pixels.
   `Client.estimate_operation` return local heuristics, dimensionless cost units,
   and no billing currency. Do not present them as measured cloud latency/cost.
 
-## Product / object matte (published in 1.15.1; current in 2.2.0)
+## Product / object matte (published in 1.15.1; current in 2.2.2)
 
-The optional object-matte extra is available in published 2.2.0. Use the **existing** `hyperframes-remove-background` / `hyperframes_remove_background` command. Default model is people. For catalog SKUs, jewelry, bottles, shoes, packaging, or anything that is not a person:
+The optional object-matte extra is available in published 2.2.2. Use the **existing** `hyperframes-remove-background` / `hyperframes_remove_background` command. Default model is people. For catalog SKUs, jewelry, bottles, shoes, packaging, or anything that is not a person:
 
 1. `hyperframes_remove_background(info=true)` — lists models, no download.
-2. The optional extra belongs in the server's uvx arguments, pinned to the same version as `mcp.json`: replace its `kinocut==2.2.0` argument with `kinocut[object-matte]==2.2.0`. Installing the extra in a separate Python environment does not affect the uvx server. Have the operator configure this extra before using `model="birefnet-general"`.
+2. The optional extra belongs in the server's uvx arguments, pinned to the same version as `mcp.json`: replace its `kinocut==2.2.2` argument with `kinocut[object-matte]==2.2.2`. Installing the extra in a separate Python environment does not affect the uvx server. Have the operator configure this extra before using `model="birefnet-general"`.
 3. Optional `--mask-interval 3` on product video. Optional equipment overlay for leftover turntable/stand/tripod/sweep.
 4. Composite onto a shop plate with `composite-layers`. Keep every `src` inside the spec directory.
 
@@ -284,7 +284,7 @@ Receipts store workspace-relative paths only — keep specs and example receipts
 
 ## Workflow
 
-1. Inspect the input first: the MCP `video_info` tool (CLI: `uvx --from kinocut==2.2.0 kino info <file>`).
+1. Inspect the input first: the MCP `video_info` tool (CLI: `uvx --from kinocut==2.2.2 kino info <file>`).
 2. Make a low-risk plan: trim, resize, normalize audio, subtitles, overlays, effects, or Hyperframes render.
 3. Prefer previews or dry-run manifests before expensive or destructive exports:
    - `preview` for quick visual review.
@@ -312,7 +312,7 @@ Receipts store workspace-relative paths only — keep specs and example receipts
 
 ## CLI Examples
 
-These need the CLI on PATH (for example `pip install kinocut==2.2.0`); under the uvx bundle prefix each with `uvx --from kinocut==2.2.0`.
+These need the CLI on PATH (for example `pip install kinocut==2.2.2`); under the uvx bundle prefix each with `uvx --from kinocut==2.2.2`.
 
 ```bash
 kino doctor
