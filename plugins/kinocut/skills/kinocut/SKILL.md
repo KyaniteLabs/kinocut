@@ -39,7 +39,7 @@ work is described in `docs/PLATFORM_PARITY.md`.
 1. Call the MCP `video_doctor` tool, then `video_info` on the file. (The bundle launches through uvx, so there is no `kino` on PATH; to use the CLI, run `uvx --from kinocut==2.2.2 kino <command>`.)
 2. For an unfamiliar task, call `list_operations` with a short query from the user's task (for example, "silence" or "face"), then `describe_operation` for the required inputs. Plan with `video_intent` for supported intents (optional `goal=` compiles a cutfile; a 360/desk/table/`x4` goal also proposes a `360_assembly_plan`). Check that the proposal actually satisfies the request before rendering.
 3. Render (`video_cutfile_render`, `video_edit`, workflow, or a single engine tool). For 360: `video_review_decide` approve/reject on that plan, then render — never render a `proposed` plan. `.insv` is rejected; need a stitched 360 MP4. Guide: `docs/360_ASSEMBLY.md`.
-4. `video-quality-check` / `assert_quality`. Sync `repurpose` and `shorts-package` fail-closed at score 80 unless skipped/`allow_fail`. Sync `repurpose` also refuses the package when its burned captions fail caption QA (`caption_qa_failed`: safe area, reading speed, timing); no flag skips that gate. `kino repurpose --legacy-captions` keeps the old caption placement on 16:9 and 1:1 variants, and their verdict then reports the captions as outside the safe area.
+4. `video-quality-check` / `assert_quality`. Sync `repurpose` and `shorts-package` fail-closed at score 80 unless skipped/`allow_fail`. Sync `repurpose` also refuses the package when its burned captions fail caption QA (`caption_qa_failed`: safe area, reading speed, timing); no flag skips that gate. On 2.3.0+ / master (not published 2.2.2), `kino repurpose --legacy-captions` keeps the old caption placement on 16:9 and 1:1 variants, and their verdict then reports the captions as outside the safe area.
 5. Human visual/audio review. Never treat a receipt as published. In Hermes, show the cut with `video_review_card` (family `video_edit_ops`) and put its `preview_directive` on its own line in your reply; Hermes then renders the card inline with Approve & export, Dig in and Try another range.
 
 When you mention a file in a reply, use its file name or a `~/` path, never the absolute path: it carries the user's account name into every screenshot.
@@ -321,7 +321,7 @@ kino trim interview.mp4 -s 00:02:15 -d 45
 kino video-ai-transcribe clip.mp4 --output captions.srt
 kino subtitles clip.mp4 captions.srt
 # subtitles accept .srt, .vtt, or authored .ass; SRT/VTT render dimension-aware.
-# --caption-profile vertical|horizontal|square lays captions out for the safe area and
+# (2.3.0+ / master only) --caption-profile vertical|horizontal|square lays captions out for the safe area and
 # reports the caption verdict; the default style and placement stay otherwise.
 # Add --style "FontSize=24,PrimaryColour=&H00FFFFFF&" to override force_style;
 # omit --style to preserve an authored .ass file's PlayRes, styles, and positions.

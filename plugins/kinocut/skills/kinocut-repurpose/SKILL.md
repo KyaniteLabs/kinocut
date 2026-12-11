@@ -60,7 +60,7 @@ kino video-quality-check repurpose-out/youtube_shorts.mp4
    record naming the failed gates. Fix the captions and rerun; `--min-score 0` and
    `--skip-release-checkpoint` do not lift that gate. Captions on every variant are laid out
    for its platform safe area and the safe-area verdict is read from the rendered pixels, so a
-   cue no layout fits is refused as `safe_area`; shorten or re-time it. `--legacy-captions`
+   cue no layout fits is refused as `safe_area`; shorten or re-time it. On 2.3.0+ / master (not published 2.2.2), `--legacy-captions`
    keeps the old caption style and placement on 16:9 and 1:1 variants: their verdict then
    reports the captions as outside the safe area and the package is not refused for that alone.
    The `youtube` preset carries no caption block, so a YouTube package burns no captions.

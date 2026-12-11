@@ -32,7 +32,7 @@ from kinocut.ffmpeg_helpers import _run_ffmpeg
 from kinocut.models import EditResult
 from kinocut.product import shorts_flow
 from kinocut.repurpose_captions import caption_layout
-from kinocut.subtitle_layout import platform_profile_for, safe_bounds
+from kinocut.subtitle_layout import CaptionRenderSpec, platform_profile_for, resolve_caption_render_spec, safe_bounds
 from kinocut.subtitles_common import BURN_STYLE_MARK, parse_force_style, recorded_burn_style
 from tests.test_caption_layout import _bright_ink, _frame, _inside, _write_srt
 from tests.test_cli import run_cli, run_cli_json
@@ -422,6 +422,8 @@ def test_legacy_captions_restore_the_old_placement_and_the_package_is_still_rend
     assert captions["layout"] == "legacy"
     verdict = captions["qa"]
     assert verdict["status"] == "failed" and verdict["passed"] is False and verdict["geometry"] == "rendered"
+    assert verdict["export_blocking"] is False
+    assert verdict["policy_exception"] == "legacy_caption_placement"
     assert verdict["findings"] == {"safe_area": len(CUE_TEXTS)}
     output = result["variants"][0]["output_path"]
     assert Path(output).is_file()  # not refused for where the old captions sit
@@ -492,3 +494,91 @@ def test_the_16x9_youtube_package_burns_no_captions_and_reports_no_verdict(tmp_p
         burned, bare = _frame(handed["output_path"], at), _frame(control["output_path"], at)
         assert len(burned) == len(bare) == 1920 * 1080
         assert max(abs(a - b) for a, b in zip(burned, bare, strict=True)) <= 8, at
+
+
+def test_caption_render_spec_ties_renderer_margins_to_safe_area():
+    for name in ("vertical", "square", "horizontal"):
+        profile = PLATFORM_PROFILES[name]
+        spec = resolve_caption_render_spec(profile, profile.subtitle_font_size_px)
+        assert isinstance(spec, CaptionRenderSpec)
+        assert spec.display_width == profile.display_width
+        assert spec.display_height == profile.display_height
+        assert spec.safe_area_px == safe_bounds(profile)
+        assert spec.alignment == 2
+        pad = spec.style.outline + spec.style.shadow
+        assert spec.style.margin_l == spec.safe_area_px[0] + pad
+        assert spec.style.margin_r == (spec.display_width - spec.safe_area_px[2]) + pad
+
+
+def _diff_ink_box(
+    captioned: bytes, control: bytes, width: int, height: int, delta: int = 24
+) -> tuple[int, int, int, int] | None:
+    """Differential pixel bounding box between identical filtergraphs with vs without captions."""
+    top = None
+    bottom = left = right = 0
+    for y in range(height):
+        start = y * width
+        row_diffs = [x for x in range(width) if abs(captioned[start + x] - control[start + x]) > delta]
+        if not row_diffs:
+            continue
+        if top is None:
+            top, left = y, row_diffs[0]
+        else:
+            left = min(left, row_diffs[0])
+        bottom, right = y + 1, max(right, row_diffs[-1] + 1)
+    return None if top is None else (left, top, right - left, bottom - top)
+
+
+@needs_ffmpeg
+@pytest.mark.parametrize(("profile_name", "width", "height"), [("square", 1080, 1080), ("horizontal", 1920, 1080)])
+def test_lossless_differential_filtergraph_matches_measured_cue_ink_px(tmp_path, profile_name, width, height):
+    """Compare identical textured renders WITH vs WITHOUT captions against QA's cue_ink_px."""
+    src = str(tmp_path / f"textured-{profile_name}.mp4")
+    _run_ffmpeg(
+        [
+            "-v",
+            "error",
+            "-y",
+            "-f",
+            "lavfi",
+            "-i",
+            f"color=c=#243447:s={width}x{height}:r=25:d={REEL_SECONDS}",
+            "-c:v",
+            "libx264",
+            "-preset",
+            "ultrafast",
+            "-crf",
+            "0",
+            "-pix_fmt",
+            "yuv420p",
+            src,
+        ]
+    )
+    _cues, srt = _cues_and_srt(tmp_path / "cues.srt")
+    out = str(tmp_path / f"captioned-{profile_name}.mp4")
+
+    _edit, verdict = burn_subtitles(src, srt, output_path=out, check_captions=True, caption_profile=profile_name)
+
+    assert verdict["status"] == "passed" and verdict["geometry"] == "rendered"
+    for box, at in zip(verdict["cue_ink_px"], _midpoints(), strict=True):
+        assert box is not None and _inside(box, SAFE[profile_name])
+        diff_box = _diff_ink_box(_frame(out, at), _frame(src, at), width, height)
+        assert diff_box is not None and _brackets(box, diff_box, LAID_OUT_SLACK), (profile_name, box, diff_box)
+
+
+@needs_ffmpeg
+def test_caption_profile_rejects_conflicting_style_and_unknown_profile(tmp_path):
+    reel = _reel(tmp_path / "reel.mp4", 1080, 1920)
+    _cues, srt = _cues_and_srt(tmp_path / "cues.srt")
+
+    with pytest.raises(MCPVideoError) as style_conflict:
+        subtitles(reel, srt, output_path=str(tmp_path / "c1.mp4"), style="FontSize=24", caption_profile="vertical")
+    assert style_conflict.value.code == "invalid_parameter"
+
+    with pytest.raises(MCPVideoError) as bad_profile:
+        subtitles(reel, srt, output_path=str(tmp_path / "c2.mp4"), caption_profile="ultrawide")
+    assert bad_profile.value.code == "caption_profile_mismatch"
+
+    with pytest.raises(MCPVideoError) as bad_shorts_type:
+        shorts_flow._style_options({"caption_profile": 123})
+    assert bad_shorts_type.value.code == "invalid_parameter"

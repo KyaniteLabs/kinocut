@@ -107,6 +107,28 @@ class CaptionStyle:
 
 
 @dataclass(frozen=True)
+class CaptionRenderSpec:
+    """Single immutable caption rendering spec shared by ASS rendering and QA."""
+
+    display_width: int
+    display_height: int
+    safe_area_px: tuple[int, int, int, int]
+    style: CaptionStyle
+    alignment: int = 2
+
+
+def resolve_caption_render_spec(profile: SafeAreaProfile, font_size: int) -> CaptionRenderSpec:
+    """Resolve display frame, title-safe box, and ASS style parameters together."""
+    return CaptionRenderSpec(
+        display_width=profile.display_width,
+        display_height=profile.display_height,
+        safe_area_px=safe_bounds(profile),
+        style=caption_style(profile, font_size),
+        alignment=2,
+    )
+
+
+@dataclass(frozen=True)
 class CaptionLayout:
     """One cue laid out for a platform profile at its full display resolution.
 
@@ -323,7 +345,7 @@ def caption_script(cues: Sequence[SubtitleCue], layouts: Sequence[CaptionLayout]
             error_type="validation_error",
             code="caption_anchor_unsupported",
         )
-    styles = {layout.font_size: caption_style(profile, layout.font_size) for layout in layouts}
+    specs = {layout.font_size: resolve_caption_render_spec(profile, layout.font_size) for layout in layouts}
     lines = [
         "[Script Info]",
         "; Kinocut caption layout: one event per cue, wrapped and sized for the platform safe area.",
@@ -336,10 +358,11 @@ def caption_script(cues: Sequence[SubtitleCue], layouts: Sequence[CaptionLayout]
         "[V4+ Styles]",
         _ASS_STYLE_FORMAT,
     ]
-    for font_size, style in sorted(styles.items(), reverse=True):
+    for font_size, spec in sorted(specs.items(), reverse=True):
+        style = spec.style
         lines.append(
             f"Style: {_style_name(font_size)},{style.font},{font_size},&H00FFFFFF,&H000000FF,&H00000000,&H00000000,"
-            f"0,0,0,0,100,100,0,0,1,{style.outline},{style.shadow},2,{style.margin_l},{style.margin_r},{style.margin_v},1"
+            f"0,0,0,0,100,100,0,0,1,{style.outline},{style.shadow},{spec.alignment},{style.margin_l},{style.margin_r},{style.margin_v},1"
         )
     lines += ["", "[Events]", _ASS_EVENT_FORMAT]
     for cue, layout in zip(cues, layouts, strict=True):

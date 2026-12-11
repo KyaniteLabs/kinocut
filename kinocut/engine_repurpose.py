@@ -276,6 +276,8 @@ def _assert_caption_qa(variant: dict[str, Any]) -> None:
         return
     excused = sum(int(counts.get(kind) or 0) for kind in exempt)
     if status == "failed" and qa.get("passed") is False and not findings and excused and cue_count:
+        qa["export_blocking"] = False
+        qa["policy_exception"] = "legacy_caption_placement"
         return  # nothing refuses the package but the caption placement the caller asked for
     if findings:
         reasons = sorted(findings)
@@ -379,6 +381,10 @@ def _sanitize_caption_qa(qa: Any) -> dict[str, Any]:
             )
     if "findings" in qa or findings:
         sanitized["findings"] = findings
+    if isinstance(qa.get("export_blocking"), bool):
+        sanitized["export_blocking"] = qa["export_blocking"]
+    if qa.get("policy_exception") == "legacy_caption_placement":
+        sanitized["policy_exception"] = "legacy_caption_placement"
     return sanitized
 
 
