@@ -49,10 +49,12 @@ Usage::
 from __future__ import annotations
 
 import argparse
+import base64
 import json
 import re
 import sys
 import tomllib
+import urllib.parse
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -339,6 +341,80 @@ def check_tree(root: Path, expect_version: str | None = None) -> list[Drift]:
     return drifts
 
 
+def _changelog_heading_problems(root: Path, version: str) -> list[str]:
+    changelog = root / "CHANGELOG.md"
+    if not changelog.is_file():
+        return ["CHANGELOG.md is missing"]
+    pattern = re.compile(rf"^##\s+{re.escape(version)}\b(.*)$", re.MULTILINE)
+    matches = list(pattern.finditer(changelog.read_text(encoding="utf-8")))
+    if not matches:
+        return [f"CHANGELOG.md has no ## {version} heading"]
+    problems = []
+    for match in matches:
+        tail = match.group(1).lower()
+        if "release candidate" in tail or "not published" in tail:
+            problems.append(f"CHANGELOG.md heading '## {version}{match.group(1)}' still marks it unpublished")
+    return problems
+
+
+def _install_link_problems(root: Path, expected_version: str) -> list[str]:
+    problems: list[str] = []
+    vscode_re = re.compile(r"vscode:mcp/install\?([^\"'\s<>]+)")
+    cursor_re = re.compile(r"cursor://anysphere\.cursor-deeplink/mcp/install\?([^\"'\s<>]+)")
+    for rel in ("README.md", "docs/INSTALL_PLATFORMS.md"):
+        path = root / rel
+        if not path.is_file():
+            problems.append(f"{rel} is missing")
+            continue
+        text = path.read_text(encoding="utf-8")
+        for match in vscode_re.finditer(text):
+            try:
+                payload = json.loads(urllib.parse.unquote(match.group(1)))
+                args = payload.get("args") or []
+            except Exception as exc:
+                problems.append(f"{rel} has invalid VS Code install link ({exc})")
+                continue
+            pins = _pins(" ".join(str(a) for a in args))
+            if pins != [expected_version]:
+                problems.append(f"{rel} VS Code install link pins {pins}, expected [{expected_version!r}]")
+        for match in cursor_re.finditer(text):
+            try:
+                qs = urllib.parse.parse_qs(match.group(1))
+                raw_cfg = base64.b64decode(qs["config"][0]).decode("utf-8")
+                payload = json.loads(raw_cfg)
+                args = payload.get("args") or []
+            except Exception as exc:
+                problems.append(f"{rel} has invalid Cursor install link ({exc})")
+                continue
+            pins = _pins(" ".join(str(a) for a in args))
+            if pins != [expected_version]:
+                problems.append(f"{rel} Cursor install link pins {pins}, expected [{expected_version!r}]")
+    return problems
+
+
+def check_release_phase(root: Path, phase: str) -> list[str]:
+    """Verify invariant completeness for a release phase ('prepared' or 'cutover-complete')."""
+    errors: list[str] = []
+    candidate = _anchor(root, CANDIDATE)
+    published = _anchor(root, PUBLISHED)
+    claims = _json(root, "docs/public_claims.json")
+    if claims.get("release_candidate_version") != candidate:
+        errors.append(
+            f"docs/public_claims.json:release_candidate_version is {claims.get('release_candidate_version')}, expected {candidate}"
+        )
+    if phase == "prepared":
+        errors.extend(str(d) for d in check_tree(root, expect_version=candidate))
+        return errors
+    if published != candidate:
+        errors.append(
+            f"cutover incomplete: published_version={published} != candidate={candidate}"
+        )
+    errors.extend(str(d) for d in check_tree(root))
+    errors.extend(_changelog_heading_problems(root, published))
+    errors.extend(_install_link_problems(root, published))
+    return errors
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--root", default=str(ROOT), help="the tree to check (default: this repository)")
@@ -346,8 +422,27 @@ def main(argv: list[str] | None = None) -> int:
         "--expect-version",
         help="the release being cut; every candidate and artifact surface must name it",
     )
+    parser.add_argument(
+        "--phase",
+        choices=("prepared", "cutover-complete"),
+        help="verify release-phase invariants (changelog, published claims, install links, and drift)",
+    )
     args = parser.parse_args(argv)
     root = Path(args.root).resolve()
+
+    if args.phase:
+        try:
+            errors = check_release_phase(root, args.phase)
+        except CheckError as exc:
+            print(f"version drift check could not complete: {exc}", file=sys.stderr)
+            return 2
+        if errors:
+            print(f"release phase {args.phase} incomplete: {len(errors)} issue(s)", file=sys.stderr)
+            for err in errors:
+                print(f"  {err}", file=sys.stderr)
+            return 1
+        print(f"release phase {args.phase}: ok")
+        return 0
 
     try:
         drifts = check_tree(root, args.expect_version)
