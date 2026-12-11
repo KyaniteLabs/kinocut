@@ -11,6 +11,20 @@ This project follows a simple release-note style:
 
 ## Unreleased
 
+### Fixed
+
+- **Release-phase cutover validation and sdist host-plugin pin parity.** `scripts/check_version_drift.py` adds
+  `--phase prepared` and `--phase cutover-complete` checks verifying `docs/public_claims.json` parity, published
+  `CHANGELOG.md` headings, decoded VS Code and Cursor one-click install links, and bundled `plugins/kinocut/`
+  pins inside built source distributions. Executable stdio MCP launcher contract tests (`tests/test_host_plugin_launchers.py`)
+  verify every host manifest and confirm clean JSON-RPC `initialize`, `tools/list` (`18` default / `208` full), and
+  read-only execution. (#919)
+
+### Security
+
+- **Consistent `pillow>=13.0.0` floor across optional extras.** Aligns `ai-scene`, `ai`, and `all-ai` in
+  `pyproject.toml` to the `>=13.0.0` Pillow security floor already enforced on core client, image, and dev groups. (#919)
+
 ## 2.2.2 - 2026-12-10
 
 Kinocut now fills a vertical frame instead of padding it with black bars, fails a release checkpoint on

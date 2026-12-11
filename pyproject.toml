@@ -63,7 +63,7 @@ audio-analysis = ["numpy>=1.24"]
 hyperframes = []  # External: Node.js + resolvable Hyperframes CLI
 transcribe = ["openai-whisper>=20231117", "torch>=2.13.0", "setuptools>=84.1.0", "urllib3>=2.8.0"]
 lfm3-audio = ["transformers>=5.20.2", "torch>=2.13.0", "accelerate", "librosa", "soundfile", "safetensors"]
-ai-scene = ["imagehash>=4.3", "Pillow>=12.3.0"]
+ai-scene = ["imagehash>=4.3", "pillow>=13.0.0"]
 stems = ["demucs>=4.0", "torch>=2.13.0", "torchaudio>=2.0", "torchcodec>=0.8", "setuptools>=84.1.0"]
 object-matte = ["onnxruntime>=1.17", "numpy>=1.26", "pillow>=13.0.0"]
 # The OpenCV backend is supported on its own. BasicSR 1.4.2 expects the
@@ -81,7 +81,7 @@ ai = [
     "torchaudio>=2.0",
     "torchcodec>=0.8",
     "imagehash>=4.3",
-    "Pillow>=12.3.0",
+    "pillow>=13.0.0",
     "urllib3>=2.8.0",
     "setuptools>=84.1.0",
 ]
@@ -94,7 +94,7 @@ all-ai = [
     "torchaudio>=2.0",
     "torchcodec>=0.8",
     "imagehash>=4.3",
-    "Pillow>=12.3.0",
+    "pillow>=13.0.0",
     "scipy>=1.10",
     "soundfile>=0.12",
     "urllib3>=2.8.0",

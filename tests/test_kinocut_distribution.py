@@ -153,6 +153,29 @@ def test_sdist_ships_host_plugin_payload_without_adding_it_to_the_wheel(
         # Chrome is E6's surface and stays out of the archive until E6's gates pass.
         assert not [name for name in archive.getnames() if name.partition("/")[2].startswith("extensions/")]
 
+        # When published_version matches candidate (cutover complete), verify no stale
+        # runtime version pin was packed into the sdist host-plugin manifests/launchers.
+        claims = json.loads((ROOT / "docs" / "public_claims.json").read_text(encoding="utf-8"))
+        if claims.get("published_version") == claims.get("release_candidate_version"):
+            expected = PLUGIN_RUNTIME_VERSION
+            for rel in (
+                "plugins/kinocut/.mcp.json",
+                "plugins/kinocut/mcp.json",
+                "plugins/kinocut/kinocut.mcp.json",
+                "plugins/kinocut/t3-code/.mcp.json",
+                "plugins/kinocut/opencode-plugin/opencode.json",
+            ):
+                payload = archive.extractfile(files[rel]).read().decode("utf-8")
+                pins = re.findall(r"kinocut(?:\[[a-z0-9,-]+\])?==([0-9][0-9A-Za-z.]*)", payload)
+                assert pins == [expected], (rel, pins)
+            opencode_js = archive.extractfile(files["plugins/kinocut/opencode-plugin/index.js"]).read().decode("utf-8")
+            m_rt = re.search(r'RUNTIME_VERSION\s*=\s*"([^"]+)"', opencode_js)
+            assert m_rt and m_rt.group(1) == expected
+            t3_plugin = json.loads(
+                archive.extractfile(files["plugins/kinocut/t3-code/.claude-plugin/plugin.json"]).read().decode("utf-8")
+            )
+            assert t3_plugin["mcpServers"] == "./.mcp.json"
+
     with zipfile.ZipFile(wheel) as archive:
         assert not any(is_host_plugin_path(name) for name in archive.namelist())
 
