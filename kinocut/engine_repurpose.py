@@ -9,6 +9,7 @@ import json
 import logging
 import os
 import shutil
+import uuid
 from typing import Any
 
 from ._install_hints import pip_install_hint
@@ -405,6 +406,9 @@ def _write_failure_record(
     record: dict[str, Any] = {
         "success": False,
         "gate_passed": False,
+        "stage": "gate_refusal",
+        "retryable": False,
+        **({"run_id": manifest["run_id"]} if manifest.get("run_id") else {}),
         "source": safe_source,
         "failed_gates": failed_gates,
         "error": exc.to_dict() if isinstance(exc, MCPVideoError) else {"type": "internal_error", "code": "unknown"},
@@ -482,7 +486,7 @@ def _build_manifest(
         if omitted:
             entry["omitted_blocks"] = omitted
         variants.append(entry)
-    return {
+    manifest_payload: dict[str, Any] = {
         "success": True,
         "source": {
             "path": input_path,
@@ -492,6 +496,9 @@ def _build_manifest(
         },
         "variants": variants,
     }
+    if render:
+        manifest_payload["run_id"] = uuid.uuid4().hex[:12]
+    return manifest_payload
 
 
 def _caption_ink(variant: dict[str, Any]) -> list[list[int]]:
@@ -737,6 +744,7 @@ def repurpose(
                 profile_reason=profile_reason,
                 produced=produced,
             )
+        manifest["manifest_path"] = _write_manifest(manifest, package_dir, RENDER_MANIFEST, allow_replace_owned=True)
     except Exception as exc:
         removed, kept = _discard_failed_render(produced, created_dirs, package_dir=package_dir)
         logger.warning("Repurpose failed: removed %d rendered path(s), kept %d", removed, kept)
@@ -745,5 +753,4 @@ def repurpose(
             _write_failure_record(manifest, package_dir, failed_gates, exc)
         raise
 
-    manifest["manifest_path"] = _write_manifest(manifest, package_dir, RENDER_MANIFEST, allow_replace_owned=True)
     return manifest

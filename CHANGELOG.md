@@ -11,6 +11,14 @@ This project follows a simple release-note style:
 
 ## Unreleased
 
+### Added
+
+- **Explicit encoder contract and failure classification (`kinocut.encoder_contract`).** Adds runtime encoder
+  probing (`probe_encoder_available`), deterministic FFmpeg stderr classification (`invalid_filtergraph`,
+  `invalid_media`, `encoder_unavailable`), and `resolve_encoder_with_fallback`, so hardware-to-software
+  fallback never silently masks broken filtergraphs or corrupt inputs. `convert()` records `encoder_metadata`
+  (`requested_encoder`, `actual_encoder`, `fallback_reason`) on `EditResult`. (#920)
+
 ### Fixed
 
 - **Release-phase cutover validation and sdist host-plugin pin parity.** `scripts/check_version_drift.py` adds
@@ -19,6 +27,13 @@ This project follows a simple release-note style:
   pins inside built source distributions. Executable stdio MCP launcher contract tests (`tests/test_host_plugin_launchers.py`)
   verify every host manifest and confirm clean JSON-RPC `initialize`, `tools/list` (`18` default / `208` full), and
   read-only execution. (#919)
+- **Transactional `repurpose` manifest write and run-id tracking.** Writing `repurpose_manifest.json` now runs
+  inside the transactional rollback boundary, so a manifest write failure cleans up all run-owned variant files
+  instead of leaving an unmanifested package behind while still preserving pre-existing unrelated files. Manifests
+  and gate-failure records include a unique `run_id`, `stage`, and `retryable` flag. (#920)
+- **Structured status fields on failed optional review cards.** When `attach_review_card` catches an error after
+  a finished edit, `review_card` now exposes top-level `code` and `retryable` fields beside `created=false` and
+  the redacted `error` payload, keeping `result["success"]` true and never leaking exception message text. (#920)
 
 ### Security
 

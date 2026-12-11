@@ -525,7 +525,12 @@ def attach_review_card(result: dict[str, Any], review: bool) -> dict[str, Any]:
     try:
         card = write_review_card(output_path, probe_info=result)
     except MCPVideoError as exc:
-        result["review_card"] = {"created": False, "error": exc.to_dict()}
+        result["review_card"] = {
+            "created": False,
+            "code": exc.code,
+            "retryable": exc.error_type == "processing_error",
+            "error": exc.to_dict(),
+        }
         return result
     except OSError as exc:
         err = MCPVideoError(
@@ -533,7 +538,12 @@ def attach_review_card(result: dict[str, Any], review: bool) -> dict[str, Any]:
             error_type="processing_error",
             code="review_card_io_error",
         )
-        result["review_card"] = {"created": False, "error": err.to_dict()}
+        result["review_card"] = {
+            "created": False,
+            "code": err.code,
+            "retryable": True,
+            "error": err.to_dict(),
+        }
         return result
     except Exception as exc:
         err = MCPVideoError(
@@ -541,7 +551,12 @@ def attach_review_card(result: dict[str, Any], review: bool) -> dict[str, Any]:
             error_type="processing_error",
             code="review_card_failed",
         )
-        result["review_card"] = {"created": False, "error": err.to_dict()}
+        result["review_card"] = {
+            "created": False,
+            "code": err.code,
+            "retryable": True,
+            "error": err.to_dict(),
+        }
         return result
     result["review_card"] = {
         "created": True,

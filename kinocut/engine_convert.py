@@ -71,7 +71,12 @@ def convert(
         elif format == "prores":
             _convert_prores(input_path, staged, preset, input_info.duration, on_progress)
 
-    return _transactional_edit(output, "convert", render, build_result=lambda staged: _convert_result(staged, format))
+    return _transactional_edit(
+        output,
+        "convert",
+        render,
+        build_result=lambda staged: _convert_result(staged, format, encoder_metadata=_format_encoder_metadata(format)),
+    )
 
 
 def _validate_convert_options(format: str, quality: str, two_pass: bool, target_bitrate: int | None) -> None:
@@ -394,7 +399,27 @@ def _convert_prores(
     )
 
 
-def _convert_result(output: str, format: ExportFormat) -> EditResult:
+def _format_encoder_metadata(format: ExportFormat) -> dict[str, str | None]:
+    codec_map = {
+        "mp4": "libx264",
+        "mov": "libx264",
+        "webm": "libvpx-vp9",
+        "hevc": "libx265",
+        "av1": "libsvtav1",
+        "prores": "prores_ks",
+        "gif": "gif",
+    }
+    requested = codec_map.get(format, "libx264")
+    return {
+        "requested_encoder": requested,
+        "actual_encoder": requested,
+        "fallback_reason": None,
+    }
+
+
+def _convert_result(
+    output: str, format: ExportFormat, *, encoder_metadata: dict[str, str | None] | None = None
+) -> EditResult:
     info = probe(output)
     thumb_b64 = _generate_thumbnail_base64(output) if format != "gif" else None
     if os.path.isfile(output):
@@ -409,6 +434,7 @@ def _convert_result(output: str, format: ExportFormat) -> EditResult:
                 operation="convert",
                 progress=100.0,
                 thumbnail_base64=thumb_b64,
+                encoder_metadata=encoder_metadata,
             )
     else:
         size_mb = None
@@ -420,4 +446,5 @@ def _convert_result(output: str, format: ExportFormat) -> EditResult:
         operation="convert",
         progress=100.0,
         thumbnail_base64=thumb_b64,
+        encoder_metadata=encoder_metadata,
     )

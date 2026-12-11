@@ -175,6 +175,10 @@ class EditResult(BaseModel):
         default=None,
         description="C2PA signing result when optional provenance signing was requested for a final export.",
     )
+    encoder_metadata: dict[str, Any] | None = Field(
+        default=None,
+        description="Resolved video encoder contract (requested_encoder, actual_encoder, fallback_reason).",
+    )
 
 
 class ErrorResult(BaseModel):
