@@ -119,6 +119,8 @@ CAPTION_QA_FAILED = "caption_qa_failed"
 # reach an error message.
 _CAPTION_QA_STATUSES = ("passed", "failed", "unavailable")
 _CAPTION_QA_PROFILES = ("vertical", "horizontal", "square")
+#: The layout names a variant records for its captions (``repurpose_captions.caption_layout``).
+_CAPTION_LAYOUTS = ("legacy", "safe-area")
 _CAPTION_QA_FINDINGS = (
     "eof_overflow",
     "gap",
@@ -256,10 +258,13 @@ def _assert_caption_qa(variant: dict[str, Any]) -> None:
     # own data (platform names, caption paths), so nothing read out of it is
     # repeated to the caller: each word is picked from a closed vocabulary.
     platform = next((name for name in PLATFORM_PRESETS if name == variant.get("platform")), "")
+    layout = next((word for word in _CAPTION_LAYOUTS if word == captions.get("layout")), "")
     status = next((word for word in _CAPTION_QA_STATUSES if word == qa.get("status")), "not_evaluated")
     raw = qa.get("findings")
     counts = raw if isinstance(raw, dict) else {}
-    exempt = caption_gate_exemptions(variant)
+    # The gate is handed the layout name it picked, never the variant: what it exempts is then a
+    # shipped word, like every other word below.
+    exempt = caption_gate_exemptions(layout)
     findings = {kind: int(counts.get(kind) or 0) for kind in _CAPTION_QA_FINDINGS if kind not in exempt}
     findings = {kind: count for kind, count in findings.items() if count}
     listed = sum(int(counts.get(kind) or 0) for kind in _CAPTION_QA_FINDINGS)
@@ -394,8 +399,10 @@ def _refused_variant(variant: dict[str, Any], failed_gates: list[dict[str, Any]]
             sanitized_captions["rendered"] = bool(captions["rendered"])
         if captions.get("reason") == "no_speech":
             sanitized_captions["reason"] = "no_speech"
-        if captions.get("layout") in ("safe-area", "legacy"):
-            sanitized_captions["layout"] = captions["layout"]
+        if captions.get("layout") in _CAPTION_LAYOUTS:
+            sanitized_captions["layout"] = next(
+                (word for word in _CAPTION_LAYOUTS if word == captions.get("layout")), ""
+            )
         if "qa" in captions:
             raw_qa = captions.get("qa")
             sanitized_captions["qa"] = None if raw_qa is None else _sanitize_caption_qa(raw_qa)

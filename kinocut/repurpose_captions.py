@@ -7,18 +7,16 @@ from typing import Any
 from .subtitle_layout import platform_profile_for
 
 
-def caption_gate_exemptions(variant: dict[str, Any]) -> frozenset[str]:
-    """Finding kinds the caption gate lets through for this variant.
+def caption_gate_exemptions(layout: str) -> frozenset[str]:
+    """Finding kinds the caption gate lets through for a caption layout name.
 
     The old caption placement draws a 22 px strip 10 px above the bottom edge, below the platform
     safe area by design, and its verdict now says so. A package that asked for that placement is
     not refused for where those captions sit; timing, reading speed and an unavailable verdict
-    refuse it as before.
+    refuse it as before. The answer is shipped words whatever ``layout`` holds, so the gate can
+    hand it the layout name alone and never the caller's variant.
     """
-    captions = variant.get("captions")
-    if isinstance(captions, dict) and captions.get("layout") == "legacy":
-        return frozenset({"safe_area"})
-    return frozenset()
+    return frozenset({"safe_area"}) if layout == "legacy" else frozenset()
 
 
 def caption_layout(variant: dict[str, Any], *, legacy_captions: bool) -> tuple[str | None, str]:

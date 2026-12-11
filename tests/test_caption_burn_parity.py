@@ -7,6 +7,10 @@ the change. A burn that keeps its own style is judged from the ink libass drew f
 1:1 ``repurpose`` variants lay captions out for their safe area, with ``legacy_captions`` as the way
 back; ``kino subtitles`` and ``video_shorts`` get an opt-in caption profile; and the default
 placement does not move (``tests/test_shorts_single_pass.py`` still pins its ink rows).
+
+The ``youtube`` preset carries no caption block, so at 16:9 nothing ships that burns captions
+(Product's ruling 1 on the card). 16:9 is proven on the engine path, and a YouTube package is proven
+to draw no caption and to report no caption verdict.
 """
 
 from __future__ import annotations
@@ -427,3 +431,64 @@ def test_legacy_captions_restore_the_old_placement_and_the_package_is_still_rend
         assert ink is not None and _brackets(box, ink), (box, ink)
     stored = json.loads((tmp_path / "package" / "repurpose_manifest.json").read_text(encoding="utf-8"))
     assert stored["variants"][0]["captions"]["layout"] == "legacy"
+
+
+# --------------------------------------------------------------------------- #
+# repurpose at 16:9: Product's ruling 1 (card comment 21187) replaces the 16:9 run by two checks
+# --------------------------------------------------------------------------- #
+
+#: The horizontal safe box as Product states it in ruling 1a, in display pixels of a 1920x1080 frame.
+HORIZONTAL_SAFE = (192, 108, 1728, 972)
+
+
+@needs_ffmpeg
+def test_the_16x9_engine_path_lays_captions_inside_the_horizontal_safe_box_and_judges_them_from_ink(tmp_path):
+    """Ruling 1a: the real 1920x1080 burn, with no stand-in for it.
+
+    The base line is this burn in its legacy style (card comment 21063): no cue inside the safe box
+    and up to 98 px past its bottom edge, reported ``passed`` from an estimate.
+    """
+    reel = _reel(tmp_path / "wide.mp4", 1920, 1080)
+    cues, srt = _cues_and_srt(tmp_path / "cues.srt")
+    out = str(tmp_path / "wide-captioned.mp4")
+
+    edit, verdict = burn_subtitles(reel, srt, output_path=out, check_captions=True, caption_profile="horizontal")
+
+    assert edit.output_path == out and Path(out).is_file()
+    assert verdict["status"] == "passed" and verdict["passed"] is True
+    assert verdict["profile"] == "horizontal" and verdict["geometry"] == "rendered"
+    assert verdict["cue_count"] == len(cues) and verdict["findings"] == {}
+    assert SAFE["horizontal"] == HORIZONTAL_SAFE and verdict["safe_area_px"] == list(HORIZONTAL_SAFE)
+    for box, at in zip(verdict["cue_ink_px"], _midpoints(), strict=True):
+        assert _inside(box, HORIZONTAL_SAFE), box
+        ink = _ink(out, at, 1920, 1080)
+        assert ink is not None and _brackets(box, ink, LAID_OUT_SLACK), (box, ink)
+        assert _inside(ink, HORIZONTAL_SAFE), ink
+
+
+@needs_ffmpeg
+def test_the_16x9_youtube_package_burns_no_captions_and_reports_no_verdict(tmp_path):
+    """Ruling 1b: the ``youtube`` preset carries no caption block, so a caption track handed to it
+    draws nothing and gets no verdict. ``passed`` from an estimate was the defect; none is right."""
+    reel = _reel(tmp_path / "wide.mp4", 1920, 1080, tone=True)
+    _cues, srt = _cues_and_srt(tmp_path / "cues.srt")
+    handed_dir, control_dir = tmp_path / "handed", tmp_path / "control"
+
+    def package(output: Path, **kwargs) -> dict:
+        return repurpose(
+            reel, output_dir=str(output), platforms=["youtube"], include_release_checkpoint=False, **kwargs
+        )
+
+    (handed,) = package(handed_dir, captions_srt=srt)["variants"]
+    (control,) = package(control_dir)["variants"]
+
+    assert handed["aspect_ratio"] == "16:9" and handed["rendered_blocks"] == ["yt-lower-third", "logo-outro"]
+    assert "captions" not in handed and "captions" not in control  # so there is no caption verdict
+    stored = json.loads((handed_dir / "repurpose_manifest.json").read_text(encoding="utf-8"))
+    assert "captions" not in stored["variants"][0]
+    assert not (handed_dir / "youtube" / "03_captioned.mp4").exists()  # no caption pass ran
+    # Every cue frame is the frame of the package rendered without a caption track.
+    for at in _midpoints():
+        burned, bare = _frame(handed["output_path"], at), _frame(control["output_path"], at)
+        assert len(burned) == len(bare) == 1920 * 1080
+        assert max(abs(a - b) for a, b in zip(burned, bare, strict=True)) <= 8, at
