@@ -11,7 +11,7 @@ This project follows a simple release-note style:
 
 ## Unreleased
 
-## 2.2.2 - 2026-12-10 (release candidate; not published)
+## 2.2.2 - 2026-12-10
 
 Kinocut now fills a vertical frame instead of padding it with black bars, fails a release checkpoint on
 a padded picture, and refuses a `repurpose` package whose captions failed QA. It adds a T3 Code plugin,
