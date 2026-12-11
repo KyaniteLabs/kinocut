@@ -165,9 +165,12 @@ def test_headline_baseline_numbers_are_pinned():
     to 15,357 B, 121,009 B and 82,508 B, respectively.
     Letting video_convert infer the format from the destination added 51 B
     to the all and editor schemas (121,060 B and 82,551 B).
+    video_subtitles' caption_profile and the video_shorts style note (#917)
+    then grew the totals to 15,540 B, 121,591 B and 83,082 B; tool counts are
+    unchanged.
     """
-    assert BASELINE["captured"]["git_commit"] == "5b0b19bc03ede18c9619560380a1a912e22179fe"
-    for mode, count, total in (("default", 18, 15_349), ("all", 208, 121_060), ("profile:editor", 115, 82_551)):
+    assert BASELINE["captured"]["git_commit"] == "aad6721ef5b7e46cebfc9dca8c69d5fec43d953c"
+    for mode, count, total in (("default", 18, 15_540), ("all", 208, 121_591), ("profile:editor", 115, 83_082)):
         assert BASELINE["modes"][mode]["tool_count"] == count, mode
         assert BASELINE["modes"][mode]["total_input_schema_bytes"] == total, mode
 
@@ -235,7 +238,7 @@ def _stdio_surface(mode: str, state: Path) -> tuple[int, int, list[str]]:
     return asyncio.run(capture())
 
 
-@pytest.mark.parametrize("mode,count,total", [("default", 18, 15_349), ("all", 208, 121_060)])
+@pytest.mark.parametrize("mode,count,total", [("default", 18, 15_540), ("all", 208, 121_591)])
 def test_stdio_wire_surface_matches_baseline(mode, count, total, tmp_path):
     wire_count, wire_total, names = _stdio_surface(mode, tmp_path)
     baseline = BASELINE["modes"][mode]

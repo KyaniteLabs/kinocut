@@ -1,9 +1,9 @@
 {
  "captured": {
-  "git_commit": "5b0b19bc03ede18c9619560380a1a912e22179fe",
+  "git_commit": "aad6721ef5b7e46cebfc9dca8c69d5fec43d953c",
   "kind": "repo-modes",
-  "kinocut_metadata_version": "2.2.0",
-  "kinocut_source_version": "2.2.0",
+  "kinocut_metadata_version": "2.2.2",
+  "kinocut_source_version": "2.2.2",
   "mcp_sdk_version": "1.30.0",
   "platform": "Linux-7.0.0-43-generic-x86_64-with-glibc2.39",
   "python_version": "3.14.10"
@@ -22,7 +22,7 @@
    "mode": "all",
    "server_info": {
     "name": "kinocut",
-    "version": "2.2.0"
+    "version": "2.2.2"
    },
    "tool_count": 208,
    "tool_names_sha256": "a2d01278d8b8745d855b83ab78426a958dd169d87511e2d7b3ef5b0367dce7b3",
@@ -3708,8 +3708,8 @@
      ]
     },
     {
-     "input_schema_bytes": 859,
-     "input_schema_sha256": "abd381d1189a4c9af0712c0795e4e8f5660ae8458f5366d1fb89578e04b2c38c",
+     "input_schema_bytes": 1050,
+     "input_schema_sha256": "9fb155c18850be2868a2af078546554f5ac5acc51f80ce207ce74e2a28ea240f",
      "module": "server_tools_shorts",
      "name": "video_shorts",
      "profiles": [
@@ -3809,8 +3809,8 @@
      ]
     },
     {
-     "input_schema_bytes": 820,
-     "input_schema_sha256": "e00ba4ae4611a1a139ec20cafbc2b4bd55898999b74ab25004783198414e65b7",
+     "input_schema_bytes": 1160,
+     "input_schema_sha256": "259f91edf5b345b46eac5f13cffc7327b8bf3c34cb2ff4703bffba4e0e57d147",
      "module": "server_tools_media",
      "name": "video_subtitles",
      "profiles": [
@@ -3818,6 +3818,7 @@
       "media"
      ],
      "properties": [
+      "caption_profile",
       "input_path",
       "output_path",
       "overwrite",
@@ -4172,7 +4173,7 @@
      ]
     }
    ],
-   "total_input_schema_bytes": 121060
+   "total_input_schema_bytes": 121591
   },
   "default": {
    "launch": {
@@ -4187,7 +4188,7 @@
    "mode": "default",
    "server_info": {
     "name": "kinocut",
-    "version": "2.2.0"
+    "version": "2.2.2"
    },
    "tool_count": 18,
    "tool_names_sha256": "cc1aa4345b6c2745cf40873d1c21f74f71ef7c7e0b0a77b3d8870b1cc3864b3e",
@@ -4464,8 +4465,8 @@
      ]
     },
     {
-     "input_schema_bytes": 859,
-     "input_schema_sha256": "abd381d1189a4c9af0712c0795e4e8f5660ae8458f5366d1fb89578e04b2c38c",
+     "input_schema_bytes": 1050,
+     "input_schema_sha256": "9fb155c18850be2868a2af078546554f5ac5acc51f80ce207ce74e2a28ea240f",
      "module": "server_tools_shorts",
      "name": "video_shorts",
      "profiles": [
@@ -4510,7 +4511,7 @@
      ]
     }
    ],
-   "total_input_schema_bytes": 15349
+   "total_input_schema_bytes": 15540
   },
   "profile:editor": {
    "launch": {
@@ -4525,7 +4526,7 @@
    "mode": "profile:editor",
    "server_info": {
     "name": "kinocut",
-    "version": "2.2.0"
+    "version": "2.2.2"
    },
    "tool_count": 115,
    "tool_names_sha256": "cd57c2dc55336cd23e6170c0e5a61ec9e8504a5140612ff0ee5c6d43c0a861b2",
@@ -6501,8 +6502,8 @@
      ]
     },
     {
-     "input_schema_bytes": 859,
-     "input_schema_sha256": "abd381d1189a4c9af0712c0795e4e8f5660ae8458f5366d1fb89578e04b2c38c",
+     "input_schema_bytes": 1050,
+     "input_schema_sha256": "9fb155c18850be2868a2af078546554f5ac5acc51f80ce207ce74e2a28ea240f",
      "module": "server_tools_shorts",
      "name": "video_shorts",
      "profiles": [
@@ -6602,8 +6603,8 @@
      ]
     },
     {
-     "input_schema_bytes": 820,
-     "input_schema_sha256": "e00ba4ae4611a1a139ec20cafbc2b4bd55898999b74ab25004783198414e65b7",
+     "input_schema_bytes": 1160,
+     "input_schema_sha256": "259f91edf5b345b46eac5f13cffc7327b8bf3c34cb2ff4703bffba4e0e57d147",
      "module": "server_tools_media",
      "name": "video_subtitles",
      "profiles": [
@@ -6611,6 +6612,7 @@
       "media"
      ],
      "properties": [
+      "caption_profile",
       "input_path",
       "output_path",
       "overwrite",
@@ -6880,7 +6882,7 @@
      ]
     }
    ],
-   "total_input_schema_bytes": 82551
+   "total_input_schema_bytes": 83082
   }
  },
  "note": "Deterministic baseline of the repository MCP surface. Regenerate after an intentional schema change with: python scripts/mcp_surface_baseline.py --regenerate-baseline — then review the diff; the regression tests fail until the baseline is consciously updated.",
