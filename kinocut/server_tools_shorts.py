@@ -30,6 +30,8 @@ async def video_shorts(
 
     Args:
         style: Caption style or options object. Set fit_mode to crop to fill 9:16; pad preserves the whole frame.
+            Set caption_profile to "vertical" to lay the captions out for the platform safe area and read the
+            caption verdict from the rendered pixels; without it the default style and placement stay.
         review: Also write a review card for the result (default). Reply with the
             returned preview_directive alone on its own line so Hermes Desktop shows it.
     """

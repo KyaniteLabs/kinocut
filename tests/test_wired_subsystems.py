@@ -183,16 +183,19 @@ def test_subtitle_burn_warns_without_modifying_authored_input(tmp_path, sample_v
         assert any("overlap=1" in warning for warning in result.warnings)
 
 
-@pytest.mark.parametrize(("text", "passed"), [("Hi", True), ("0123456789" * 15, False)])
-def test_vertical_shorts_qa_measures_generated_captions(tmp_path, sample_video, text, passed):
+@pytest.mark.parametrize(("text", "reading_speed"), [("Hi", 0), ("0123456789" * 15, 1)])
+def test_vertical_shorts_qa_measures_generated_captions(tmp_path, sample_video, text, reading_speed):
     result = video_shorts(sample_video, [(0, 1, text)], output_path=str(tmp_path / "short.mp4"))
     stage = next(step for step in result["receipt"]["steps"] if step["stage"] == "captions")
     summary = stage["subtitle_qa"]
-    assert summary["profile"] == "vertical" and summary["passed"] is passed
+    # The default style keeps its strip below the safe edge; since card t_5b03b397 the verdict is
+    # read from the ink that burn drew, so the strip is reported instead of passed.
+    assert summary["profile"] == "vertical" and summary["passed"] is False
     assert summary["cue_count"] == 1 and summary["overlap_count"] == 0
     assert summary["max_cps"] == pytest.approx(len(text), rel=0.15)
-    assert summary["safe_area_violations"] == summary["findings"].get("safe_area", 0)
-    assert summary["findings"].get("reading_speed", 0) == int(not passed)
+    assert summary["geometry"] == "rendered"
+    assert summary["safe_area_violations"] == summary["findings"]["safe_area"] == 1
+    assert summary["findings"].get("reading_speed", 0) == reading_speed
 
 
 def test_new_plan_ranks_evidence_before_saving_and_never_reranks_on_load(tmp_path, sample_video):

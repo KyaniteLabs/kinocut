@@ -229,7 +229,7 @@ The end-to-end sequence and stop conditions are in
 | Tool | Description |
 |------|-------------|
 | `video_doctor` | Read-only JSON verdict covering FFmpeg/FFprobe, Python and optional integrations, workspace permissions and free disk, and the effective guardrail defaults |
-| `video_shorts` | One local call for trim → supplied captions → 9:16 template → export; returns one receipt chain and never posts |
+| `video_shorts` | One local call for trim → supplied captions → 9:16 template → export; returns one receipt chain and never posts. `style.caption_profile: "vertical"` lays the captions out for the safe area and reads the caption verdict from the rendered pixels; the default burn-in keeps the old placement and its verdict reports it |
 
 **Python client:**
 ```python
@@ -377,7 +377,7 @@ download models, contact providers, or submit jobs. See
 | `video_filter` | Apply bounded visual/audio filters; Ken Burns defaults to one frame per input at source fps, noise reduction uses -50 dB by default with explicit `noise_level` override |
 | `video_chroma_key` | Remove solid color background (green screen) with bounded similarity/blend parameters |
 | `video_stabilize` | Stabilize shaky footage (requires FFmpeg with vidstab) |
-| `video_subtitles` | Burn `.srt`/`.vtt`/authored `.ass` subtitles into video; optional `style` force_style override (omit to preserve authored ASS PlayRes/styles/positions). SRT/VTT are rendered dimension-aware via a synthesized ASS whose PlayResX/Y match the probed display size |
+| `video_subtitles` | Burn `.srt`/`.vtt`/authored `.ass` subtitles into video; optional `style` force_style override (omit to preserve authored ASS PlayRes/styles/positions). SRT/VTT are rendered dimension-aware via a synthesized ASS whose PlayResX/Y match the probed display size. `caption_profile` lays SRT/VTT captions out for that platform safe area and returns the verdict as `caption_qa`, read from the rendered pixels |
 | `video_subtitles_styled` | Burn subtitles with custom styling (font, size, color, outline) |
 | `video_generate_subtitles` | Create SRT from text entries, optionally burn in |
 | `video_watermark` | Add image watermark with validated opacity and positioning |

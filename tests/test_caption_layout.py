@@ -356,15 +356,24 @@ def vertical_reel(tmp_path_factory) -> dict[str, object]:
 
 
 @needs_ffmpeg
-def test_the_layout_is_opt_in_a_profile_only_burn_keeps_the_legacy_style_and_an_estimate(tmp_path, vertical_reel):
-    """``qa_profile`` alone is the Shorts path: legacy style, estimated verdict, nothing moved."""
+def test_the_layout_is_opt_in_a_profile_only_burn_keeps_the_legacy_strip_and_is_judged_from_its_own_ink(
+    tmp_path, vertical_reel
+):
+    """``qa_profile`` alone is the Shorts path: legacy style and placement, nothing moved.
+
+    Since card t_5b03b397 the verdict is read from the ink that burn drew, so the strip it keeps
+    below the safe edge is reported instead of passed.
+    """
     from kinocut.engine_subtitles import burn_subtitles
 
     out = str(tmp_path / "legacy.mp4")
     _, summary = burn_subtitles(vertical_reel["clip"], vertical_reel["srt"], output_path=out, qa_profile="vertical")
-    assert summary["profile"] == "vertical" and "geometry" not in summary and "cue_ink_px" not in summary
+    assert summary["profile"] == "vertical" and summary["geometry"] == "rendered"
+    assert summary["passed"] is False and len(summary["cue_ink_px"]) == summary["cue_count"]
+    assert summary["safe_area_violations"] == summary["findings"]["safe_area"] == summary["cue_count"]
     frame = _bright_ink(_frame(out, 0.125), 1080, 1920)
     assert frame is not None and frame[1] > SAFE[3]  # the 22 px strip below the safe edge, as before
+    assert all(ink is not None and ink[1] + ink[3] > SAFE[3] for ink in summary["cue_ink_px"])
     with pytest.raises(MCPVideoError) as refused:
         burn_subtitles(
             vertical_reel["clip"],

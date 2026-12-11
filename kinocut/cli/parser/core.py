@@ -115,27 +115,7 @@ def _add_core_style_parsers(subparsers: argparse._SubParsersAction) -> None:
     template_p.add_argument("--outro", help="Outro video file (for youtube)")
     template_p.add_argument("-o", "--output", help="Output file path")
 
-    repurpose_plan_p = subparsers.add_parser("repurpose-plan", help="Create a dry-run repurposing manifest")
-    repurpose_plan_p.add_argument("input", help="Input video file")
-    repurpose_plan_p.add_argument("-o", "--output-dir", help="Package output directory")
-    repurpose_plan_p.add_argument("--platforms", nargs="+", help="Platforms to include")
-
-    repurpose_p = subparsers.add_parser("repurpose", help="Render a local repurposing package")
-    repurpose_p.add_argument("input", help="Input video file")
-    repurpose_p.add_argument("-o", "--output-dir", help="Package output directory")
-    repurpose_p.add_argument("--platforms", nargs="+", help="Platforms to include")
-    repurpose_p.add_argument(
-        "--fill-mode",
-        "--fit-mode",
-        dest="fit_mode",
-        default="crop",
-        choices=["crop", "blur", "reframe"],
-        help="Fill mode when aspect ratios differ: crop (default), blur, or reframe",
-    )
-    repurpose_p.add_argument("--skip-release-checkpoint", action="store_true")
-    from kinocut.defaults import DEFAULT_QUALITY_GATE_SCORE
-
-    repurpose_p.add_argument("--min-score", type=float, default=DEFAULT_QUALITY_GATE_SCORE)
+    _add_repurpose_parsers(subparsers)
 
     # Effect commands
 
@@ -158,3 +138,36 @@ def _add_core_style_parsers(subparsers: argparse._SubParsersAction) -> None:
     eframe_p.add_argument("input", help="Input video file")
     eframe_p.add_argument("-t", "--timestamp", type=float, help="Time in seconds (default: 10%% of duration)")
     eframe_p.add_argument("-o", "--output", help="Output image path")
+
+
+def _add_repurpose_parsers(subparsers: argparse._SubParsersAction) -> None:
+    """Add `repurpose-plan` and `repurpose`."""
+    from ...defaults import DEFAULT_QUALITY_GATE_SCORE
+
+    repurpose_plan_p = subparsers.add_parser("repurpose-plan", help="Create a dry-run repurposing manifest")
+    repurpose_plan_p.add_argument("input", help="Input video file")
+    repurpose_plan_p.add_argument("-o", "--output-dir", help="Package output directory")
+    repurpose_plan_p.add_argument("--platforms", nargs="+", help="Platforms to include")
+
+    repurpose_p = subparsers.add_parser("repurpose", help="Render a local repurposing package")
+    repurpose_p.add_argument("input", help="Input video file")
+    repurpose_p.add_argument("-o", "--output-dir", help="Package output directory")
+    repurpose_p.add_argument("--platforms", nargs="+", help="Platforms to include")
+    repurpose_p.add_argument(
+        "--fill-mode",
+        "--fit-mode",
+        dest="fit_mode",
+        default="crop",
+        choices=["crop", "blur", "reframe"],
+        help="Fill mode when aspect ratios differ: crop (default), blur, or reframe",
+    )
+    repurpose_p.add_argument("--skip-release-checkpoint", action="store_true")
+    repurpose_p.add_argument(
+        "--legacy-captions",
+        action="store_true",
+        help=(
+            "Keep the old caption style and placement on 16:9 and 1:1 variants instead of the platform "
+            "safe-area layout; their caption QA then reports the captions as outside the safe area"
+        ),
+    )
+    repurpose_p.add_argument("--min-score", type=float, default=DEFAULT_QUALITY_GATE_SCORE)

@@ -171,6 +171,32 @@ def subtitle_burn_workdir(output_path: str) -> str:
     return filter_safe_ass_workdir(os.path.dirname(os.path.abspath(output_path)))
 
 
+#: After the burn, a staged script records the force_style it was burned with under a last
+#: comment line, so the advisory can render each burned event again with the same style. ASS
+#: ignores a ``;`` line, and the ffmpeg subtitle demuxer probes a file by its first lines.
+BURN_STYLE_MARK = "; kinocut burn style:"
+
+
+def _record_burn_style(path: str, style: str | None) -> None:
+    """Append the burn's force_style to the staged script. The burn is over when this runs."""
+    if style is None:
+        return
+    with open(path, "ab") as handle:
+        handle.write(f"{BURN_STYLE_MARK} {style}\n".encode())
+
+
+def recorded_burn_style(script: str) -> str | None:
+    """The force_style a staged script recorded, validated again as if a caller had passed it.
+
+    ``None`` when the script recorded none, so it is rendered as written. A recorded line that does
+    not pass the closed style parser is refused: the record is file content, never a trusted option.
+    """
+    for line in script.splitlines():
+        if line.startswith(BURN_STYLE_MARK):
+            return parse_force_style(line[len(BURN_STYLE_MARK) :].strip())
+    return None
+
+
 @dataclass(frozen=True)
 class StagedBurnSource:
     path: str
@@ -179,13 +205,18 @@ class StagedBurnSource:
     #: Per-cue plans when the ASS is a profile caption layout; the advisory then judges the
     #: ink libass really drew instead of estimating it.
     layouts: tuple[CaptionLayout, ...] | None = None
+    #: The style text the burn applied through ``force_style`` after the script, when it applied one.
+    force_style: str | None = None
 
     def advisory(self, media: str, *, profile: str | None = None) -> dict[str, Any]:
         from .aivideo.subtitle_advisory import subtitle_advisory
 
-        if self.layouts is None:
-            return subtitle_advisory(media, self.original_path, profile=profile, burn_ass=self.path)
-        return subtitle_advisory(media, self.original_path, profile=profile, burn_ass=self.path, layouts=self.layouts)
+        if self.layouts is not None:
+            return subtitle_advisory(
+                media, self.original_path, profile=profile, burn_ass=self.path, layouts=self.layouts
+            )
+        _record_burn_style(self.path, self.force_style)
+        return subtitle_advisory(media, self.original_path, profile=profile, burn_ass=self.path)
 
 
 def _copy_authored_ass(source: str, fd: int) -> None:
@@ -323,7 +354,7 @@ def staged_burn_source(
             if fd >= 0:
                 with contextlib.suppress(OSError):
                     os.close(fd)
-        yield StagedBurnSource(path, video_filter, source, layouts)
+        yield StagedBurnSource(path, video_filter, source, layouts, style)
     finally:
         if path is not None:
             with contextlib.suppress(OSError):

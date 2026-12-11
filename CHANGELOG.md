@@ -18,6 +18,26 @@ This project follows a simple release-note style:
   `invalid_media`, `encoder_unavailable`), and `resolve_encoder_with_fallback`, so hardware-to-software
   fallback never silently masks broken filtergraphs or corrupt inputs. `convert()` records `encoder_metadata`
   (`requested_encoder`, `actual_encoder`, `fallback_reason`) on `EditResult`. (#920)
+- **`kino subtitles --caption-profile vertical|horizontal|square`** and `video_subtitles(caption_profile=...)` lay SRT/VTT
+  captions out for that platform's safe area and return the caption verdict as `caption_qa`, read from the rendered pixels.
+  Without it the default style and placement stay as they were. (#917)
+- **`video_shorts` takes `caption_profile` in its `style` object** (`{"caption_profile": "vertical"}`): the burn-in uses the
+  safe-area layout and the ink-judged verdict. The default burn-in keeps the old placement. (#917)
+
+### Changed
+
+- **Every caption verdict describes the pixels its own burn drew.** A burn that kept the default style (`video_shorts`, a
+  `kino subtitles` run with `check_captions`, the 16:9 and 1:1 `repurpose` variants) passed caption QA from an estimate of a
+  layout it never rendered, while its 22 px captions sat up to 144 px below the platform safe edge. A judged burn is now read
+  from the ink libass drew for it (`geometry: rendered`), so that placement is reported as `safe_area` instead of `passed`.
+  The default `kino subtitles` run judges nothing and is unchanged. (#917)
+- **`kino repurpose` lays captions out for every variant's safe area.** The 16:9 and 1:1 variants now use the `horizontal` and
+  `square` layouts and the ink-judged caption gate, as the 9:16 variants have since #910, and the end card is lifted against
+  the variant's own safe top. `kino repurpose --legacy-captions` (Python `repurpose(..., legacy_captions=True)`) is the way
+  back on those two variants: the old style and placement return, the verdict reports the captions as outside the safe area,
+  and the package is not refused for that alone (timing and reading speed still refuse it). 9:16 variants are not affected. (#917)
+- **YouTube (`16:9`) repurpose default remains unchanged when no captions are burned.** The horizontal production preset still
+  adds no captions unless caption blocks/SRT are supplied, and produces no fabricated passing verdict when nothing is burned. (#917)
 
 ### Fixed
 
@@ -44,8 +64,7 @@ This project follows a simple release-note style:
 
 Kinocut now fills a vertical frame instead of padding it with black bars, fails a release checkpoint on
 a padded picture, and refuses a `repurpose` package whose captions failed QA. It adds a T3 Code plugin,
-`blur` and `reframe` fill modes, and a conversion format inferred from the destination. (Re-versioned
-from `2.3.0` to `2.2.2` per CEO release directive so all pending changes ship as `2.2.2` first.)
+`blur` and `reframe` fill modes, and a conversion format inferred from the destination.
 
 ### Added
 

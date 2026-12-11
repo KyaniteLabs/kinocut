@@ -458,6 +458,9 @@ SUBTITLE_SAFE_AREA_PROFILES: tuple[SubtitleSafeAreaProfileData, ...] = (
     ),
 )
 
+#: The profile names of ``SUBTITLE_SAFE_AREA_PROFILES``, in the same order, for argument choices.
+SUBTITLE_SAFE_AREA_PROFILE_NAMES: tuple[str, ...] = tuple(item.platform for item in SUBTITLE_SAFE_AREA_PROFILES)
+
 
 def _validate_color(color: str) -> None:
     """Validate a color value to prevent FFmpeg filter injection.

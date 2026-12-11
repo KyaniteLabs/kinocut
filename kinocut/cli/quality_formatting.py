@@ -145,3 +145,38 @@ def format_cli_error(
                 title="Error",
             )
         )
+
+
+#: The words a caption verdict may put on a panel: everything else it carries is a count.
+_CAPTION_QA_WORDS = frozenset(
+    {"passed", "failed", "unavailable", "rendered", "estimated", "vertical", "horizontal", "square"}
+)
+_CAPTION_QA_FINDINGS = (
+    "eof_overflow",
+    "gap",
+    "missing_text",
+    "overlap",
+    "overlay_collision",
+    "reading_speed",
+    "safe_area",
+)
+
+
+def caption_qa_lines(qa: Any) -> list[str]:
+    """One panel line for a caption verdict, built from closed words and counts only.
+
+    A verdict is returned data that already reached agents as JSON, so nothing of it is repeated
+    as markup: only a word from ``_CAPTION_QA_WORDS`` and integer counts are printed.
+    """
+    if not isinstance(qa, dict):
+        return []
+    status = qa.get("status") if qa.get("status") in _CAPTION_QA_WORDS else "unavailable"
+    geometry = qa.get("geometry") if qa.get("geometry") in _CAPTION_QA_WORDS else "estimated"
+    profile = qa.get("profile") if qa.get("profile") in _CAPTION_QA_WORDS else ""
+    counts = qa.get("findings") if isinstance(qa.get("findings"), dict) else {}
+    findings = ", ".join(
+        f"{kind}={counts[kind]}" for kind in _CAPTION_QA_FINDINGS if type(counts.get(kind)) is int and counts[kind] > 0
+    )
+    cues = int(qa.get("cue_count")) if type(qa.get("cue_count")) is int else 0
+    detail = f"{geometry}, {profile}, {cues} cues" if profile else f"{geometry}, {cues} cues"
+    return [f"[bold green]Caption QA:[/bold green] {status} ({detail}{'; ' + findings if findings else ''})"]

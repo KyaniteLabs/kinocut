@@ -29,7 +29,17 @@ from .output_ledger import owns as owns_output
 from .paths import _auto_output_dir
 from .quality_guardrails import assert_quality
 from .repurpose_policy import repurpose_release_policy
+from .repurpose_captions import (
+    _CAPTION_LAYOUTS,
+    _CAPTION_QA_FINDINGS,
+    _CAPTION_QA_STATUSES,
+    _pixel_box,
+    _sanitize_caption_qa,
+    caption_gate_exemptions,
+    caption_layout,
+)
 from .repurpose_end_card import measure_end_card_layout, write_overlay_ass
+from .subtitle_layout import platform_profile_for
 
 logger = logging.getLogger(__name__)
 
@@ -111,21 +121,6 @@ RENDER_MANIFEST = "repurpose_manifest.json"
 CAPTION_QA_GATE = "caption_qa"
 RELEASE_QUALITY_GATE = "release_quality"
 CAPTION_QA_FAILED = "caption_qa_failed"
-
-# The words the caption gate may publish: verdicts and finding kinds. Everything
-# else it reports is a count, so no value read out of a caller-built variant can
-# reach an error message.
-_CAPTION_QA_STATUSES = ("passed", "failed", "unavailable")
-_CAPTION_QA_PROFILES = ("vertical", "horizontal", "square")
-_CAPTION_QA_FINDINGS = (
-    "eof_overflow",
-    "gap",
-    "missing_text",
-    "overlap",
-    "overlay_collision",
-    "reading_speed",
-    "safe_area",
-)
 
 
 def _prepare_output_dir(
@@ -240,7 +235,9 @@ def _assert_caption_qa(variant: dict[str, Any]) -> None:
 
     Only a ``passed`` verdict passes. A ``failed`` verdict, an advisory that
     could not inspect the captions, or no verdict at all all refuse the package:
-    a gate without evidence is not a pass.
+    a gate without evidence is not a pass. One exception, for a variant that
+    asked for the old caption placement: where those captions sit is not a
+    refusal (see ``caption_gate_exemptions``); every other finding still is.
     """
     captions = variant.get("captions")
     if not isinstance(captions, dict) or captions.get("rendered") is not True:
@@ -252,17 +249,27 @@ def _assert_caption_qa(variant: dict[str, Any]) -> None:
     # own data (platform names, caption paths), so nothing read out of it is
     # repeated to the caller: each word is picked from a closed vocabulary.
     platform = next((name for name in PLATFORM_PRESETS if name == variant.get("platform")), "")
+    layout = next((word for word in _CAPTION_LAYOUTS if word == captions.get("layout")), "")
     status = next((word for word in _CAPTION_QA_STATUSES if word == qa.get("status")), "not_evaluated")
     raw = qa.get("findings")
     counts = raw if isinstance(raw, dict) else {}
-    findings = {kind: int(counts.get(kind) or 0) for kind in _CAPTION_QA_FINDINGS}
+    # The gate is handed the layout name it picked, never the variant: what it exempts is then a
+    # shipped word, like every other word below.
+    exempt = caption_gate_exemptions(layout)
+    findings = {kind: int(counts.get(kind) or 0) for kind in _CAPTION_QA_FINDINGS if kind not in exempt}
     findings = {kind: count for kind, count in findings.items() if count}
-    unlisted = sum(int(value) for value in counts.values() if value) - sum(findings.values())
+    listed = sum(int(counts.get(kind) or 0) for kind in _CAPTION_QA_FINDINGS)
+    unlisted = sum(int(value) for value in counts.values() if value) - listed
     if unlisted:
         findings["unlisted"] = unlisted
     cue_count = int(qa.get("cue_count") or 0)
     if status == "passed" and qa.get("passed") is True and not findings:
         return
+    excused = sum(int(counts.get(kind) or 0) for kind in exempt)
+    if status == "failed" and qa.get("passed") is False and not findings and excused and cue_count:
+        qa["export_blocking"] = False
+        qa["policy_exception"] = "legacy_caption_placement"
+        return  # nothing refuses the package but the caption placement the caller asked for
     if findings:
         reasons = sorted(findings)
         summary = "caption QA failed with " + ", ".join(f"{kind}={findings[kind]}" for kind in reasons)
@@ -311,63 +318,6 @@ def _gate_failures(exc: Exception, *, platform: str | None) -> list[dict[str, An
     return None
 
 
-def _pixel_box(value: Any) -> list[int] | None:
-    """A closed-vocabulary ``[x, y, w, h]`` of pixel counts, or ``None`` for anything else."""
-    if not isinstance(value, (list, tuple)) or len(value) != 4:
-        return None
-    if any(isinstance(number, bool) or not isinstance(number, int) or number < 0 for number in value):
-        return None
-    return list(value)
-
-
-def _sanitize_caption_qa(qa: Any) -> dict[str, Any]:
-    """Return a closed-vocabulary copy of a caption QA summary with no caller text or paths."""
-    if not isinstance(qa, dict):
-        fallback_status = "not_evaluated"
-        return {"status": fallback_status, "passed": False, "cue_count": 0, "findings": {}}
-    status = next((word for word in _CAPTION_QA_STATUSES if word == qa.get("status")), "not_evaluated")
-    raw = qa.get("findings")
-    counts = raw if isinstance(raw, dict) else {}
-    findings = {kind: int(counts.get(kind) or 0) for kind in _CAPTION_QA_FINDINGS}
-    findings = {kind: count for kind, count in findings.items() if count}
-    unlisted = sum(int(value) for value in counts.values() if value) - sum(findings.values())
-    if unlisted:
-        findings["unlisted"] = unlisted
-    sanitized: dict[str, Any] = {
-        "status": status,
-        "passed": qa.get("passed") if qa.get("passed") in (True, False, None) else False,
-    }
-    if "profile" in qa:
-        profile = qa.get("profile")
-        if profile is None or profile in _CAPTION_QA_PROFILES:
-            sanitized["profile"] = profile
-    if "cue_count" in qa:
-        sanitized["cue_count"] = int(qa.get("cue_count") or 0)
-    if "max_cps" in qa and isinstance(qa.get("max_cps"), int | float) and not isinstance(qa.get("max_cps"), bool):
-        sanitized["max_cps"] = float(qa["max_cps"])
-    if "overlap_count" in qa:
-        sanitized["overlap_count"] = int(qa.get("overlap_count") or 0)
-    if "safe_area_violations" in qa:
-        sanitized["safe_area_violations"] = int(qa.get("safe_area_violations") or 0)
-    # A verdict read from rendered pixels carries its measurements: pixel counts only, nothing else.
-    if qa.get("geometry") == "rendered":
-        area = _pixel_box(qa.get("safe_area_px"))
-        ink = qa.get("cue_ink_px")
-        if (
-            area is not None
-            and isinstance(ink, list)
-            and all(box is None or _pixel_box(box) is not None for box in ink)
-        ):
-            sanitized.update(
-                geometry="rendered",
-                safe_area_px=area,
-                cue_ink_px=[None if box is None else _pixel_box(box) for box in ink],
-            )
-    if "findings" in qa or findings:
-        sanitized["findings"] = findings
-    return sanitized
-
-
 def _refused_variant(variant: dict[str, Any], failed_gates: list[dict[str, Any]]) -> dict[str, Any]:
     """Describe a variant of a refused package without advertising output or leaking paths/caller text."""
     entry = {
@@ -385,6 +335,10 @@ def _refused_variant(variant: dict[str, Any], failed_gates: list[dict[str, Any]]
             sanitized_captions["rendered"] = bool(captions["rendered"])
         if captions.get("reason") == "no_speech":
             sanitized_captions["reason"] = "no_speech"
+        if captions.get("layout") in _CAPTION_LAYOUTS:
+            sanitized_captions["layout"] = next(
+                (word for word in _CAPTION_LAYOUTS if word == captions.get("layout")), ""
+            )
         if "qa" in captions:
             raw_qa = captions.get("qa")
             sanitized_captions["qa"] = None if raw_qa is None else _sanitize_caption_qa(raw_qa)
@@ -529,6 +483,7 @@ def _apply_variant_blocks(
     *,
     captions_srt: str | None = None,
     produced: list[str] | None = None,
+    legacy_captions: bool = False,
 ) -> str:
     current = video_path
     if not os.path.isfile(current):
@@ -549,7 +504,8 @@ def _apply_variant_blocks(
             if tx.get("transcript", "").strip() and tx.get("segments"):
                 srt_path = candidate_srt
         if srt_path is not None and os.path.isfile(srt_path):
-            qa_prof = "vertical" if variant["aspect_ratio"] == "9:16" else None
+            # Captions are laid out for this aspect's platform safe area and judged from rendered ink.
+            qa_prof, layout = caption_layout(variant, legacy_captions=legacy_captions)
             if produced is not None:
                 _expect(produced, os.path.join(platform_dir, "03_captioned.mp4"))
             burned, qa = burn_subtitles(
@@ -557,13 +513,17 @@ def _apply_variant_blocks(
                 srt_path,
                 output_path=os.path.join(platform_dir, "03_captioned.mp4"),
                 check_captions=True,
-                # 9:16 captions are laid out for the vertical safe area and judged from rendered ink;
-                # other aspects keep the legacy style and an estimated verdict.
                 caption_profile=qa_prof,
             )
             current = burned.output_path
             rendered.append(cap_block)
-            variant["captions"] = {"block": cap_block, "rendered": True, "srt_path": srt_path, "qa": qa}
+            variant["captions"] = {
+                "block": cap_block,
+                "rendered": True,
+                "srt_path": srt_path,
+                "qa": qa,
+                "layout": layout,
+            }
         else:
             variant["captions"] = {"block": cap_block, "rendered": False, "reason": "no_speech"}
 
@@ -575,7 +535,12 @@ def _apply_variant_blocks(
             _expect(produced, ass_path, os.path.join(platform_dir, "04_overlaid.mp4"))
         size = {"width": variant["width"], "height": variant["height"]}
         margin_v, covered = measure_end_card_layout(
-            overlay_blocks, _OVERLAY_LABELS, duration=info.duration, caption_ink=_caption_ink(variant), **size
+            overlay_blocks,
+            _OVERLAY_LABELS,
+            duration=info.duration,
+            caption_ink=_caption_ink(variant),
+            profile=platform_profile_for(variant["width"], variant["height"]),
+            **size,
         )
         if covered:
             # The card cannot be placed without covering caption ink: refuse before burning either.
@@ -648,6 +613,7 @@ def _render_variant(
     profile: str | None,
     profile_reason: str | None,
     produced: list[str],
+    legacy_captions: bool = False,
 ) -> None:
     resize_kwargs: dict[str, Any] = {
         "aspect_ratio": variant["aspect_ratio"],
@@ -664,7 +630,12 @@ def _render_variant(
     normalized = normalize_audio(resized.output_path, target_lufs=variant["target_lufs"], output_path=normalized_path)
     _expect(produced, normalized.output_path)
     staged_video = _apply_variant_blocks(
-        normalized.output_path, platform_dir, variant, captions_srt=captions_srt, produced=produced
+        normalized.output_path,
+        platform_dir,
+        variant,
+        captions_srt=captions_srt,
+        produced=produced,
+        legacy_captions=legacy_captions,
     )
     _assert_caption_qa(variant)  # before export: a caption track without a passing verdict is never packaged
     _expect(produced, variant["output_path"])
@@ -698,6 +669,7 @@ def repurpose(
     *,
     fit_mode: str = "crop",
     captions_srt: str | None = None,
+    legacy_captions: bool = False,
 ) -> dict[str, Any]:
     """Render a local content repurposing package and manifest.
 
@@ -705,6 +677,12 @@ def repurpose(
     rendered, so no variant is left behind without a manifest and a retry starts
     clean. A failed gate is recorded: the manifest stays as a failure record that
     names the failed gates, and the next run replaces it.
+
+    Captions on every variant are laid out for that platform's safe area and the
+    caption gate is read from the ink libass drew. ``legacy_captions`` asks for
+    the old style and placement on the 16:9 and 1:1 variants instead; their
+    verdict then reports the captions as outside the safe area, and the package
+    is not refused for that alone.
     """
     if fit_mode not in VALID_FIT_MODES:
         raise MCPVideoError(
@@ -743,6 +721,7 @@ def repurpose(
                 profile=profile,
                 profile_reason=profile_reason,
                 produced=produced,
+                legacy_captions=legacy_captions,
             )
         manifest["manifest_path"] = _write_manifest(manifest, package_dir, RENDER_MANIFEST, allow_replace_owned=True)
     except Exception as exc:
