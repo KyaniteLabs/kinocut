@@ -29,7 +29,9 @@ from .output_ledger import owns as owns_output
 from .paths import _auto_output_dir
 from .quality_guardrails import assert_quality
 from .repurpose_policy import repurpose_release_policy
+from .repurpose_captions import caption_gate_exemptions, caption_layout
 from .repurpose_end_card import measure_end_card_layout, write_overlay_ass
+from .subtitle_layout import platform_profile_for
 
 logger = logging.getLogger(__name__)
 
@@ -240,7 +242,9 @@ def _assert_caption_qa(variant: dict[str, Any]) -> None:
 
     Only a ``passed`` verdict passes. A ``failed`` verdict, an advisory that
     could not inspect the captions, or no verdict at all all refuse the package:
-    a gate without evidence is not a pass.
+    a gate without evidence is not a pass. One exception, for a variant that
+    asked for the old caption placement: where those captions sit is not a
+    refusal (see ``caption_gate_exemptions``); every other finding still is.
     """
     captions = variant.get("captions")
     if not isinstance(captions, dict) or captions.get("rendered") is not True:
@@ -255,14 +259,19 @@ def _assert_caption_qa(variant: dict[str, Any]) -> None:
     status = next((word for word in _CAPTION_QA_STATUSES if word == qa.get("status")), "not_evaluated")
     raw = qa.get("findings")
     counts = raw if isinstance(raw, dict) else {}
-    findings = {kind: int(counts.get(kind) or 0) for kind in _CAPTION_QA_FINDINGS}
+    exempt = caption_gate_exemptions(variant)
+    findings = {kind: int(counts.get(kind) or 0) for kind in _CAPTION_QA_FINDINGS if kind not in exempt}
     findings = {kind: count for kind, count in findings.items() if count}
-    unlisted = sum(int(value) for value in counts.values() if value) - sum(findings.values())
+    listed = sum(int(counts.get(kind) or 0) for kind in _CAPTION_QA_FINDINGS)
+    unlisted = sum(int(value) for value in counts.values() if value) - listed
     if unlisted:
         findings["unlisted"] = unlisted
     cue_count = int(qa.get("cue_count") or 0)
     if status == "passed" and qa.get("passed") is True and not findings:
         return
+    excused = sum(int(counts.get(kind) or 0) for kind in exempt)
+    if status == "failed" and qa.get("passed") is False and not findings and excused and cue_count:
+        return  # nothing refuses the package but the caption placement the caller asked for
     if findings:
         reasons = sorted(findings)
         summary = "caption QA failed with " + ", ".join(f"{kind}={findings[kind]}" for kind in reasons)
@@ -385,6 +394,8 @@ def _refused_variant(variant: dict[str, Any], failed_gates: list[dict[str, Any]]
             sanitized_captions["rendered"] = bool(captions["rendered"])
         if captions.get("reason") == "no_speech":
             sanitized_captions["reason"] = "no_speech"
+        if captions.get("layout") in ("safe-area", "legacy"):
+            sanitized_captions["layout"] = captions["layout"]
         if "qa" in captions:
             raw_qa = captions.get("qa")
             sanitized_captions["qa"] = None if raw_qa is None else _sanitize_caption_qa(raw_qa)
@@ -529,6 +540,7 @@ def _apply_variant_blocks(
     *,
     captions_srt: str | None = None,
     produced: list[str] | None = None,
+    legacy_captions: bool = False,
 ) -> str:
     current = video_path
     if not os.path.isfile(current):
@@ -549,7 +561,8 @@ def _apply_variant_blocks(
             if tx.get("transcript", "").strip() and tx.get("segments"):
                 srt_path = candidate_srt
         if srt_path is not None and os.path.isfile(srt_path):
-            qa_prof = "vertical" if variant["aspect_ratio"] == "9:16" else None
+            # Captions are laid out for this aspect's platform safe area and judged from rendered ink.
+            qa_prof, layout = caption_layout(variant, legacy_captions=legacy_captions)
             if produced is not None:
                 _expect(produced, os.path.join(platform_dir, "03_captioned.mp4"))
             burned, qa = burn_subtitles(
@@ -557,13 +570,17 @@ def _apply_variant_blocks(
                 srt_path,
                 output_path=os.path.join(platform_dir, "03_captioned.mp4"),
                 check_captions=True,
-                # 9:16 captions are laid out for the vertical safe area and judged from rendered ink;
-                # other aspects keep the legacy style and an estimated verdict.
                 caption_profile=qa_prof,
             )
             current = burned.output_path
             rendered.append(cap_block)
-            variant["captions"] = {"block": cap_block, "rendered": True, "srt_path": srt_path, "qa": qa}
+            variant["captions"] = {
+                "block": cap_block,
+                "rendered": True,
+                "srt_path": srt_path,
+                "qa": qa,
+                "layout": layout,
+            }
         else:
             variant["captions"] = {"block": cap_block, "rendered": False, "reason": "no_speech"}
 
@@ -575,7 +592,12 @@ def _apply_variant_blocks(
             _expect(produced, ass_path, os.path.join(platform_dir, "04_overlaid.mp4"))
         size = {"width": variant["width"], "height": variant["height"]}
         margin_v, covered = measure_end_card_layout(
-            overlay_blocks, _OVERLAY_LABELS, duration=info.duration, caption_ink=_caption_ink(variant), **size
+            overlay_blocks,
+            _OVERLAY_LABELS,
+            duration=info.duration,
+            caption_ink=_caption_ink(variant),
+            profile=platform_profile_for(variant["width"], variant["height"]),
+            **size,
         )
         if covered:
             # The card cannot be placed without covering caption ink: refuse before burning either.
@@ -648,6 +670,7 @@ def _render_variant(
     profile: str | None,
     profile_reason: str | None,
     produced: list[str],
+    legacy_captions: bool = False,
 ) -> None:
     resize_kwargs: dict[str, Any] = {
         "aspect_ratio": variant["aspect_ratio"],
@@ -664,7 +687,12 @@ def _render_variant(
     normalized = normalize_audio(resized.output_path, target_lufs=variant["target_lufs"], output_path=normalized_path)
     _expect(produced, normalized.output_path)
     staged_video = _apply_variant_blocks(
-        normalized.output_path, platform_dir, variant, captions_srt=captions_srt, produced=produced
+        normalized.output_path,
+        platform_dir,
+        variant,
+        captions_srt=captions_srt,
+        produced=produced,
+        legacy_captions=legacy_captions,
     )
     _assert_caption_qa(variant)  # before export: a caption track without a passing verdict is never packaged
     _expect(produced, variant["output_path"])
@@ -698,6 +726,7 @@ def repurpose(
     *,
     fit_mode: str = "crop",
     captions_srt: str | None = None,
+    legacy_captions: bool = False,
 ) -> dict[str, Any]:
     """Render a local content repurposing package and manifest.
 
@@ -705,6 +734,12 @@ def repurpose(
     rendered, so no variant is left behind without a manifest and a retry starts
     clean. A failed gate is recorded: the manifest stays as a failure record that
     names the failed gates, and the next run replaces it.
+
+    Captions on every variant are laid out for that platform's safe area and the
+    caption gate is read from the ink libass drew. ``legacy_captions`` asks for
+    the old style and placement on the 16:9 and 1:1 variants instead; their
+    verdict then reports the captions as outside the safe area, and the package
+    is not refused for that alone.
     """
     if fit_mode not in VALID_FIT_MODES:
         raise MCPVideoError(
@@ -743,6 +778,7 @@ def repurpose(
                 profile=profile,
                 profile_reason=profile_reason,
                 produced=produced,
+                legacy_captions=legacy_captions,
             )
         manifest["manifest_path"] = _write_manifest(manifest, package_dir, RENDER_MANIFEST, allow_replace_owned=True)
     except Exception as exc:

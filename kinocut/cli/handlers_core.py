@@ -189,10 +189,12 @@ def _register_text_commands(runner: CommandRunner) -> None:
         kwargs = {"subtitle_path": a.subtitle, "output_path": a.output}
         if a.style is not None:
             kwargs["style"] = a.style
+        if getattr(a, "caption_profile", None) is not None:
+            kwargs["caption_profile"] = a.caption_profile
         _out(
             _with_spinner("Burning subtitles...", subtitles, a.input, **kwargs),
             j,
-            _format_edit_text,
+            _format_subtitles_text,
         )
 
     runner.register("subtitles", _subs)
@@ -212,6 +214,16 @@ def _register_text_commands(runner: CommandRunner) -> None:
             preset="preset",
         ),
     )
+
+
+def _format_subtitles_text(result: Any) -> None:
+    """The edit result panel, then the caption verdict when the burn was judged."""
+    from .formatting import _model_dump, console
+    from .quality_formatting import caption_qa_lines
+
+    _format_edit_text(result)
+    for line in caption_qa_lines(_model_dump(result).get("caption_qa")):
+        console.print(line)
 
 
 def _register_audio_commands(runner: CommandRunner) -> None:

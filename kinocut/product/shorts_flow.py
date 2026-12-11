@@ -99,23 +99,31 @@ def _segment_parts(segment: Mapping[str, Any] | Sequence[Any], index: int) -> tu
     return start_f, end_f, text
 
 
-def _style_options(style: str | Mapping[str, Any] | None) -> tuple[str | None, QualityLevel, str]:
+def _style_options(style: str | Mapping[str, Any] | None) -> tuple[str | None, QualityLevel, str, str | None]:
+    """``(caption style, quality, fit mode, caption profile)`` from the ``style`` argument.
+
+    ``caption_profile`` opts the burn in to the shared safe-area layout and its ink-judged verdict;
+    without it the legacy style and placement stay as they were.
+    """
     if style is None:
-        return None, "high", "pad"
+        return None, "high", "pad", None
     if isinstance(style, str):
-        return style, "high", "pad"
+        return style, "high", "pad", None
     if not isinstance(style, Mapping):
         raise _flow_error("style must be a string or object")
     caption_style = style.get("caption_style") or style.get("subtitle_style")
     if caption_style is not None and not isinstance(caption_style, str):
         raise _flow_error("style.caption_style must be a string")
+    caption_profile = style.get("caption_profile")
+    if caption_profile is not None and not isinstance(caption_profile, str):
+        raise _flow_error("style.caption_profile must be a string")
     quality = style.get("quality", "high")
     if quality not in {"low", "medium", "high", "ultra"}:
         raise _flow_error("style.quality must be low, medium, high, or ultra")
     fit_mode = style.get("fit_mode", "pad")
     if fit_mode not in ("pad", "crop"):
         raise _flow_error("style.fit_mode must be pad or crop")
-    return caption_style, cast(QualityLevel, quality), fit_mode
+    return caption_style, cast(QualityLevel, quality), fit_mode, caption_profile
 
 
 def _default_output(input_path: str) -> str:
@@ -321,6 +329,7 @@ def _render_crop(
     quality: QualityLevel,
     duration: float,
     progress: Progress | None,
+    caption_profile: str | None = None,
 ) -> dict[str, Any] | None:
     """Frame the assembled master and, when present, paint captions in output coordinates."""
     size = ASPECT_RATIOS["9:16"]
@@ -328,9 +337,11 @@ def _render_crop(
     if srt is None:
         render_resize(assembled, output, framing, quality, duration, progress)
         return None
-    with staged_burn_source(srt, assembled, output, style=style, display_size=size) as burn:
+    with staged_burn_source(
+        srt, assembled, output, style=style, display_size=size, caption_profile=caption_profile
+    ) as burn:
         render_resize(assembled, output, f"{framing},{burn.video_filter}", quality, duration, progress)
-        return burn.advisory(assembled, profile="vertical")
+        return burn.advisory(assembled, profile=caption_profile or "vertical")
 
 
 def _parse_segments(
@@ -410,6 +421,7 @@ def _render_pad(
     workdir: str,
     seconds: float,
     progress: _StagedProgress,
+    caption_profile: str | None = None,
 ) -> tuple[str, dict[str, Any] | None]:
     """Resize to 9:16 first so captions render crisp at full vertical resolution."""
     if srt is None:
@@ -418,7 +430,10 @@ def _render_pad(
     vertical_path = os.path.join(workdir, "vertical.mp4")
     resized_path = _resize_with_pad(assembled, quality, vertical_path, progress.stage(seconds)).output_path
     progress.finish(seconds)
-    burned, caption_qa = burn_subtitles(resized_path, srt, output_path=output, style=style, qa_profile="vertical")
+    if caption_profile is not None:
+        burned, caption_qa = burn_subtitles(resized_path, srt, output_path=output, caption_profile=caption_profile)
+    else:
+        burned, caption_qa = burn_subtitles(resized_path, srt, output_path=output, style=style, qa_profile="vertical")
     return burned.output_path, caption_qa
 
 
@@ -480,7 +495,7 @@ def video_shorts(
         # input (Gate 2 P2-1: `video_shorts` could overwrite its source when
         # `overwrite=True` and `output_path == input_path`).
         source = _validate_input_path(input_path)
-        caption_style, quality, fit_mode = _style_options(style)
+        caption_style, quality, fit_mode, caption_profile = _style_options(style)
         final_output = output_path or _default_output(source)
 
         # Fail fast on an occupied destination (same guard the final resize
@@ -507,11 +522,26 @@ def video_shorts(
             caption_qa = None
             if fit_mode == "crop":
                 caption_qa = _render_crop(
-                    assembled_path, final_output, srt, caption_style, quality, seconds, progress.stage(seconds)
+                    assembled_path,
+                    final_output,
+                    srt,
+                    caption_style,
+                    quality,
+                    seconds,
+                    progress.stage(seconds),
+                    caption_profile,
                 )
             else:
                 final_output, caption_qa = _render_pad(
-                    assembled_path, final_output, srt, caption_style, quality, workdir, seconds, progress
+                    assembled_path,
+                    final_output,
+                    srt,
+                    caption_style,
+                    quality,
+                    workdir,
+                    seconds,
+                    progress,
+                    caption_profile,
                 )
             if caption_qa is not None:
                 caption_step["subtitle_qa"] = caption_qa

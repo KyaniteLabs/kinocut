@@ -422,8 +422,14 @@ def _ink_box(frame: bytes, width: int, height: int) -> tuple[int, int, int, int]
     return left, top, right - left, bottom - top
 
 
-def _probe(script: str, count: int, *, width: int, height: int, workdir: str) -> list[tuple[int, int, int, int] | None]:
-    """Render ``count`` one-frame events and return each frame's ink box."""
+def _probe(
+    script: str, count: int, *, width: int, height: int, workdir: str, options: str = ""
+) -> list[tuple[int, int, int, int] | None]:
+    """Render ``count`` one-frame events and return each frame's ink box.
+
+    ``options`` is appended to the ``subtitles`` filter exactly as a burn appended it (its
+    ``force_style``), so a styled burn is rendered with the style it was burned with.
+    """
     fd, path = tempfile.mkstemp(suffix=".ass", dir=workdir)
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as handle:
@@ -438,7 +444,7 @@ def _probe(script: str, count: int, *, width: int, height: int, workdir: str) ->
                 "-i",
                 f"color=c={_PROBE_BACKGROUND}:s={width}x{height}:r={_PROBE_FPS}:d={(count + 1) / _PROBE_FPS:.3f}",
                 "-vf",
-                f"subtitles={_escape_ffmpeg_filter_path(path)}",
+                f"subtitles={_escape_ffmpeg_filter_path(path)}{options}",
                 "-frames:v",
                 str(count),
                 "-f",
@@ -463,13 +469,13 @@ def _probe(script: str, count: int, *, width: int, height: int, workdir: str) ->
 
 
 def measure_caption_ink(
-    script: str, *, width: int, height: int, workdir: str
+    script: str, *, width: int, height: int, workdir: str, options: str = ""
 ) -> tuple[tuple[int, int, int, int] | None, ...]:
     """Ink box of every Dialogue event in ``script``, in display pixels.
 
     The probe re-times the events one frame apart and changes nothing else, so libass draws each
     cue with the style, the font and the script resolution the burn uses. ``None`` means an event
-    drew nothing measurable.
+    drew nothing measurable. ``options`` repeats the filter options the burn added after the script.
     """
     header, events = _split_events(script)
     per_run = max(1, MAX_FFMPEG_PIPE_BYTES // (width * height))
@@ -477,6 +483,37 @@ def measure_caption_ink(
     for first in range(0, len(events), per_run):
         count = min(per_run, len(events) - first)
         boxes.extend(
-            _probe(_probe_script(header, events, first, count), count, width=width, height=height, workdir=workdir)
+            _probe(
+                _probe_script(header, events, first, count),
+                count,
+                width=width,
+                height=height,
+                workdir=workdir,
+                options=options,
+            )
         )
     return tuple(boxes)
+
+
+_PLAYRES = re.compile(r"(?mi)^\s*PlayRes([XY])\s*:\s*(\d+)\s*$")
+
+
+def script_resolution(script: str) -> tuple[int, int] | None:
+    """The ``(PlayResX, PlayResY)`` a script states, or ``None`` when it states neither pair."""
+    axes = {axis: int(value) for axis, value in _PLAYRES.findall(script)}
+    if len(axes) != 2 or min(axes.values()) <= 0:
+        return None
+    return axes["X"], axes["Y"]
+
+
+def platform_profile_for(width: int, height: int) -> str | None:
+    """The platform profile whose display aspect ratio is ``width`` by ``height``, else ``None``."""
+    from .aivideo.subtitle_qa import PLATFORM_PROFILES
+
+    for name, profile in PLATFORM_PROFILES.items():
+        if (
+            abs(width * profile.display_height - height * profile.display_width)
+            <= 0.01 * height * profile.display_width
+        ):
+            return name
+    return None

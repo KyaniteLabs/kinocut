@@ -73,9 +73,12 @@ kino video-quality-check repurpose-out/youtube_shorts.mp4
    exits 1 with `caption_qa_failed`, the burned captions failed caption QA (safe area, reading
    speed, timing): the rendered files were removed and `repurpose_manifest.json` is the failure
    record naming the failed gates. Fix the captions and rerun; `--min-score 0` and
-   `--skip-release-checkpoint` do not lift that gate. Captions on 9:16 variants are laid out
-   for the platform safe area and the safe-area verdict is read from the rendered pixels, so a
-   cue no layout fits is refused as `safe_area`; shorten or re-time it.
+   `--skip-release-checkpoint` do not lift that gate. Captions on every variant are laid out
+   for its platform safe area and the safe-area verdict is read from the rendered pixels, so a
+   cue no layout fits is refused as `safe_area`; shorten or re-time it. `--legacy-captions`
+   keeps the old caption style and placement on 16:9 and 1:1 variants: their verdict then
+   reports the captions as outside the safe area and the package is not refused for that alone.
+   The `youtube` preset carries no caption block, so a YouTube package burns no captions.
 5. Inspect the rendered manifest, thumbnails, storyboards, and release checkpoint output.
 6. Stop at human review. Do not publish, schedule, upload, or claim final approval.
 

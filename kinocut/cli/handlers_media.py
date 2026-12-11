@@ -382,6 +382,7 @@ def _register_template_commands(runner: CommandRunner) -> None:
                 include_release_checkpoint=not a.skip_release_checkpoint,
                 min_score=a.min_score,
                 fit_mode=a.fit_mode,
+                legacy_captions=getattr(a, "legacy_captions", False),
             ),
             j,
             print,

@@ -149,6 +149,7 @@ def video_subtitles(
     subtitle_path: str,
     output_path: str | None = None,
     style: str | None = None,
+    caption_profile: str | None = None,
 ) -> dict[str, Any]:
     """Burn subtitles (SRT/VTT/authored ASS) into a video.
 
@@ -159,10 +160,21 @@ def video_subtitles(
         style: Optional force_style override applied to any subtitle format including
             authored ASS (e.g. "FontSize=24,PrimaryColour=&H00FFFFFF"). Omit to preserve
             an authored ASS file's own styling/positioning.
+        caption_profile: Optional platform profile ("vertical", "horizontal", "square"). Lays out
+            SRT/VTT captions for that safe area instead of the default style and returns the caption
+            QA verdict as `caption_qa`, read from the rendered pixels. Not with `style`.
     """
     input_path = _validate_input_path(input_path)
     subtitle_path = _validate_input_path(subtitle_path)
-    return _result(subtitles(input_path, subtitle_path=subtitle_path, output_path=output_path, style=style))
+    return _result(
+        subtitles(
+            input_path,
+            subtitle_path=subtitle_path,
+            output_path=output_path,
+            style=style,
+            caption_profile=caption_profile,
+        )
+    )
 
 
 @mcp.tool(

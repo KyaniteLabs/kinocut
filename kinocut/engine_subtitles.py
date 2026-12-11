@@ -11,6 +11,12 @@ from .paths import _auto_output
 from .subtitles_common import staged_burn_source, subtitle_burn_workdir as _synthesis_workdir
 
 
+class SubtitlesResult(EditResult):
+    """Result of a subtitle burn that was judged: ``caption_qa`` is the advisory's verdict."""
+
+    caption_qa: dict[str, Any] | None = None
+
+
 def subtitles(
     input_path: str,
     subtitle_path: str,
@@ -18,13 +24,26 @@ def subtitles(
     style: str | None = None,
     *,
     check_captions: bool = False,
+    caption_profile: str | None = None,
 ) -> EditResult:
-    """Burn SRT/VTT or authored ASS, preserving authored styling unless overridden."""
-    result, summary = burn_subtitles(input_path, subtitle_path, output_path, style, check_captions=check_captions)
-    if summary is not None and not summary["passed"]:
+    """Burn SRT/VTT or authored ASS, preserving authored styling unless overridden.
+
+    ``check_captions`` judges the burn and reports a verdict that is not a pass as a warning.
+    ``caption_profile`` lays SRT/VTT captions out for that platform's safe area instead of keeping
+    the legacy style, and always asks for the verdict. A judged burn returns a ``SubtitlesResult``
+    that carries the verdict as ``caption_qa``.
+    """
+    judged = {"caption_profile": caption_profile} if caption_profile is not None else {}
+    result, summary = burn_subtitles(
+        input_path, subtitle_path, output_path, style, check_captions=check_captions, **judged
+    )
+    if summary is None:
+        return result
+    judged_result = SubtitlesResult(**result.model_dump(), caption_qa=summary)
+    if not summary["passed"]:
         counts = ", ".join(f"{kind}={count}" for kind, count in summary.get("findings", {}).items())
-        result.warnings.append(f"Subtitle QA: {summary['status']} ({counts or 'no verified cues'}).")
-    return result
+        judged_result.warnings.append(f"Subtitle QA: {summary['status']} ({counts or 'no verified cues'}).")
+    return judged_result
 
 
 def burn_subtitles(
@@ -40,9 +59,9 @@ def burn_subtitles(
 ) -> tuple[EditResult, dict[str, Any] | None]:
     """Render captions and optionally return advisory evidence before discarding the ASS.
 
-    ``qa_profile`` judges the burn against a platform profile from the layout estimate. ``caption_profile``
-    instead lays SRT/VTT captions out for that platform's safe area and takes the verdict from the ink
-    libass rendered, so it always asks for the advisory.
+    ``qa_profile`` judges the burn against a platform profile, from the ink the burn drew: the
+    legacy style stays, and its verdict says ``rendered`` too. ``caption_profile`` instead lays
+    SRT/VTT captions out for that platform's safe area and takes the verdict from that ink.
     """
     input_path = _validate_input_path(input_path)
     output = output_path or _auto_output(input_path, "subtitled")

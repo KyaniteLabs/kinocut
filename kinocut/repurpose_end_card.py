@@ -81,8 +81,13 @@ def measure_end_card_layout(
     height: int,
     duration: float,
     caption_ink: list[list[int]],
+    profile: str | None = None,
 ) -> tuple[int, int]:
-    """Return ``(margin_v, covered captions)`` after measuring rendered end-card ink."""
+    """Return ``(margin_v, covered captions)`` after measuring rendered end-card ink.
+
+    ``profile`` names the platform the card is drawn for; its safe top is the highest the card may
+    be lifted to clear caption ink. It defaults to the vertical profile, which is the 9:16 frame.
+    """
     from .aivideo.subtitle_qa import PLATFORM_PROFILES
 
     margin_v = _legacy_margin(height)
@@ -100,7 +105,7 @@ def measure_end_card_layout(
         gap = max(8, height // DEFAULT_OVERLAY_CAPTION_GAP_DIVISOR)
         lift = max(_lift_above(box, caption_ink, gap=gap) for box in boxes)
         if lift:
-            safe_top = safe_bounds(PLATFORM_PROFILES["vertical"])[1]
+            safe_top = safe_bounds(PLATFORM_PROFILES[profile or "vertical"])[1]
             margin_v = max(margin_v, min(margin_v + lift, height - safe_top - max(box[3] for box in boxes)))
             boxes = drawn()
     covered = sum(1 for ink in caption_ink if any(_overlap(ink, box) for box in boxes))

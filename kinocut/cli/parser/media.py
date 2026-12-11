@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import argparse
 
-from ...validation import VALID_FORMATS
+from ...validation import SUBTITLE_SAFE_AREA_PROFILE_NAMES, VALID_FORMATS
 
 
 def add_parsers(subparsers: argparse._SubParsersAction) -> None:
@@ -76,7 +76,11 @@ def _add_basic_media_parsers(subparsers: argparse._SubParsersAction) -> None:
     storyboard_p.add_argument("-o", "--output-dir", help="Output directory")
     storyboard_p.add_argument("-n", "--frames", type=int, default=8, help="Number of frames (default: 8)")
 
-    # subtitles
+    _add_subtitles_parser(subparsers)
+
+
+def _add_subtitles_parser(subparsers: argparse._SubParsersAction) -> None:
+    """Add `subtitles`."""
     subs_p = subparsers.add_parser("subtitles", help="Burn .srt/.vtt/authored .ass subtitles into video")
     subs_p.add_argument("input", help="Input video file")
     subs_p.add_argument("subtitle", help="Subtitle file (.srt, .vtt, or authored .ass)")
@@ -85,6 +89,14 @@ def _add_basic_media_parsers(subparsers: argparse._SubParsersAction) -> None:
         help="force_style override applied to any subtitle format including authored .ass "
         "(e.g. FontSize=24,PrimaryColour=&H00FFFFFF); omit to preserve an authored .ass "
         "file's own styles/positions",
+    )
+    subs_p.add_argument(
+        "--caption-profile",
+        choices=list(SUBTITLE_SAFE_AREA_PROFILE_NAMES),
+        help=(
+            "Lay out SRT/VTT captions for a platform safe area instead of the default style "
+            "(vertical, horizontal, square) and report the caption QA verdict; not with --style"
+        ),
     )
     subs_p.add_argument("-o", "--output", help="Output file path")
 
