@@ -406,9 +406,7 @@ def check_release_phase(root: Path, phase: str) -> list[str]:
         errors.extend(str(d) for d in check_tree(root, expect_version=candidate))
         return errors
     if published != candidate:
-        errors.append(
-            f"cutover incomplete: published_version={published} != candidate={candidate}"
-        )
+        errors.append(f"cutover incomplete: published_version={published} != candidate={candidate}")
     errors.extend(str(d) for d in check_tree(root))
     errors.extend(_changelog_heading_problems(root, published))
     errors.extend(_install_link_problems(root, published))

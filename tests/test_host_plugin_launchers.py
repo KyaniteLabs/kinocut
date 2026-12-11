@@ -79,7 +79,9 @@ def test_release_phase_cutover_complete_passes_and_catches_regressions(tmp_path:
 
     # Simulated unpublished heading in CHANGELOG.md must fail cutover-complete
     bad_changelog = tmp_path / "CHANGELOG.md"
-    bad_changelog.write_text("# Changelog\n\n## 2.2.2 - 2026-12-10 (release candidate; not published)\n", encoding="utf-8")
+    bad_changelog.write_text(
+        "# Changelog\n\n## 2.2.2 - 2026-12-10 (release candidate; not published)\n", encoding="utf-8"
+    )
     fake_root = tmp_path / "repo"
     fake_root.mkdir()
     (fake_root / "CHANGELOG.md").write_text(bad_changelog.read_text(encoding="utf-8"), encoding="utf-8")
@@ -87,7 +89,9 @@ def test_release_phase_cutover_complete_passes_and_catches_regressions(tmp_path:
     assert problems and "unpublished" in problems[0]
 
     # Simulated stale Cursor deeplink must fail install-link validation
-    stale_payload = base64.b64encode(json.dumps({"command": "uvx", "args": ["--from", "kinocut==0.0.1", "kino", "--mcp"]}).encode()).decode()
+    stale_payload = base64.b64encode(
+        json.dumps({"command": "uvx", "args": ["--from", "kinocut==0.0.1", "kino", "--mcp"]}).encode()
+    ).decode()
     (fake_root / "README.md").write_text(
         f'<a href="cursor://anysphere.cursor-deeplink/mcp/install?name=kinocut&config={urllib.parse.quote(stale_payload)}">bad</a>\n',
         encoding="utf-8",
