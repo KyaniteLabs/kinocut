@@ -12,6 +12,7 @@ from .bounded_process import run_bounded
 from .engine_runtime_utils import _ffmpeg
 from .errors import MCPVideoError, ProcessingError
 from .limits import resolve_ffmpeg_timeout
+from .validation_errors import rejected_value
 
 # Precedence: specific corrupt/invalid media > specific filtergraph syntax/missing-filter >
 # encoder/device init failures > generic invalid-argument fallback.
@@ -192,7 +193,7 @@ def resolve_encoder_with_fallback(
             )
         if not allow_fallback or requested_encoder == fallback_encoder or not probe(fallback_encoder):
             raise MCPVideoError(
-                f"Requested encoder '{requested_encoder}' failed to initialize",
+                f"Requested encoder ({rejected_value(requested_encoder)}) failed to initialize",
                 error_type="dependency_error",
                 code="encoder_unavailable",
             )
@@ -206,7 +207,7 @@ def resolve_encoder_with_fallback(
         return EncoderSelection(requested_encoder=requested_encoder, actual_encoder=requested_encoder)
     if not allow_fallback or requested_encoder == fallback_encoder or not probe(fallback_encoder):
         raise MCPVideoError(
-            f"Requested encoder '{requested_encoder}' is unavailable",
+            f"Requested encoder ({rejected_value(requested_encoder)}) is unavailable",
             error_type="dependency_error",
             code="encoder_unavailable",
         )

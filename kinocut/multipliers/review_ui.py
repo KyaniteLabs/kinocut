@@ -19,6 +19,7 @@ from ..ffmpeg_helpers import (
     _validate_artifact_location,
     _validate_artifact_path,
 )
+from ..validation_errors import rejected_value
 
 DEFECT_TAGS: tuple[str, ...] = (
     "caption_overflow",
@@ -413,7 +414,7 @@ def _validate_blinded_surface_inputs(
     for name in (session_name, key_name, timeline_name):
         if not _SAFE_NAME_RE.fullmatch(name):
             raise MCPVideoError(
-                f"Expected safe relative filename, got {name!r}",
+                f"Expected safe relative filename, got {rejected_value(name)}",
                 error_type="validation_error",
                 code="invalid_parameter",
             )
@@ -431,7 +432,7 @@ def _build_blinded_pair_records(
         pair = raw_pair if isinstance(raw_pair, ABPair) else ABPair(**raw_pair)
         if not _SAFE_NAME_RE.fullmatch(pair.pair_id) or pair.pair_id in seen_ids:
             raise MCPVideoError(
-                f"Invalid or duplicate pair_id {pair.pair_id!r}",
+                f"Invalid or duplicate pair_id ({rejected_value(pair.pair_id)})",
                 error_type="validation_error",
                 code="invalid_parameter",
             )
@@ -552,11 +553,15 @@ def _unblind_single_vote(
     pair_id = vote.get("pair_id")
     if pair_id not in assignments:
         raise MCPVideoError(
-            f"Unknown pair_id in vote: {pair_id!r}", error_type="validation_error", code="invalid_parameter"
+            f"Unknown pair_id in vote ({rejected_value(pair_id)})",
+            error_type="validation_error",
+            code="invalid_parameter",
         )
     if pair_id in seen_pairs:
         raise MCPVideoError(
-            f"Duplicate vote for pair_id {pair_id!r}", error_type="validation_error", code="invalid_parameter"
+            f"Duplicate vote for pair_id ({rejected_value(pair_id)})",
+            error_type="validation_error",
+            code="invalid_parameter",
         )
     seen_pairs.add(pair_id)
 
@@ -564,14 +569,18 @@ def _unblind_single_vote(
     expected_commitment = _commitment_digest(salt, pair_id, meta["A"], meta["B"])
     if vote.get("commitment_sha256") != expected_commitment or meta.get("commitment_sha256") != expected_commitment:
         raise MCPVideoError(
-            f"Commitment verification failed for pair {pair_id!r}",
+            f"Commitment verification failed for pair ({rejected_value(pair_id)})",
             error_type="validation_error",
             code="commitment_mismatch",
         )
 
     choice = vote.get("choice")
     if choice not in {"A", "B", "tie"}:
-        raise MCPVideoError(f"Invalid vote choice {choice!r}", error_type="validation_error", code="invalid_parameter")
+        raise MCPVideoError(
+            f"Invalid vote choice ({rejected_value(choice)})",
+            error_type="validation_error",
+            code="invalid_parameter",
+        )
 
     winner = "tie" if choice == "tie" else meta[choice]
     raw_defects = vote.get("defect_tags") or {}

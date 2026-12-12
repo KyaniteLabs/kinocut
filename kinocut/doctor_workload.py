@@ -11,6 +11,7 @@ from typing import Any
 from .doctor_offline import check_offline_readiness
 from .host_probes import HostProbes, without_machine_paths
 from .offline import is_offline_mode
+from .validation_errors import rejected_value
 
 VALID_DOCTOR_WORKLOADS: tuple[str, ...] = (
     "repurpose",
@@ -194,7 +195,8 @@ def _resolve_workload_requirements(
 
     if workload not in VALID_DOCTOR_WORKLOADS:
         raise MCPVideoError(
-            f"Unknown doctor workload {workload!r}. Expected one of: {', '.join(VALID_DOCTOR_WORKLOADS)}",
+            f"Unknown doctor workload ({rejected_value(workload)}). "
+            f"Expected one of: {', '.join(VALID_DOCTOR_WORKLOADS)}",
             error_type="validation_error",
             code="invalid_parameter",
         )
@@ -353,7 +355,11 @@ def _evaluate_capability(key: str, *, required: bool, ctx: _WorkloadContext) -> 
         return _evaluate_encoder_capability(
             key, required=required, encoders=ctx.encoders, requested_encoder=ctx.requested_encoder
         )
-    raise MCPVideoError(f"Unsupported capability key {key!r}", error_type="internal_error", code="internal_error")
+    raise MCPVideoError(
+        f"Unsupported capability key ({rejected_value(key)})",
+        error_type="internal_error",
+        code="internal_error",
+    )
 
 
 def run_workload_diagnostics(
