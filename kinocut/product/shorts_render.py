@@ -26,6 +26,8 @@ from ..ffmpeg_helpers import (
 from ..publication import durable_receipt_ownership
 from ..subtitle_layout import platform_profile_for
 from .captions import CaptionConfig, WordTiming, build_caption_artifact
+
+build_loudnorm_audio_filter: Any = None
 from .clip_pipeline import clip_moment
 from .config import normalise_platform
 from .models import CandidateMoment, canonical_dedup_key
@@ -204,10 +206,11 @@ def _render_single_pass(
     from ..engine_repurpose import PLATFORM_PRESETS, _assert_caption_qa
     from ..repurpose_compiled import (
         _prepare_captions_for_variant,
-        build_loudnorm_audio_filter,
+        build_loudnorm_audio_filter as compiled_build_loudnorm_audio_filter,
         render_single_pass,
     )
 
+    loudnorm_fn = build_loudnorm_audio_filter or compiled_build_loudnorm_audio_filter
     preset = PLATFORM_PRESETS.get(platform, PLATFORM_PRESETS["youtube-shorts"])
     width = int(preset["width"])
     height = int(preset["height"])
@@ -218,7 +221,7 @@ def _render_single_pass(
     if audio_available:
         fade = float(audio_cfg.get("fade_seconds", 0.05))
         target_lufs = float(audio_cfg.get("lufs", preset["target_lufs"]))
-        audio_filter, _warnings = build_loudnorm_audio_filter(
+        audio_filter, _warnings = loudnorm_fn(
             source_path,
             target_lufs=target_lufs,
             true_peak_dbtp=DEFAULT_AUDIO_NORMALIZE_TRUE_PEAK_DBTP,
