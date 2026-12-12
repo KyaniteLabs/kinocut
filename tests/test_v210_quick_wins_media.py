@@ -35,26 +35,26 @@ def test_repurpose_forwards_profile_and_reason_to_assert_quality(tmp_path, monke
     seen: list[dict] = []
 
     monkeypatch.setattr(engine_repurpose, "_validate_input_path", lambda path: path)
+    monkeypatch.setattr(engine_repurpose, "_captions_ready", lambda _srt: False)
     monkeypatch.setattr(
         engine_repurpose,
         "probe",
-        lambda _path: SimpleNamespace(duration=5.0, display_resolution="1920x1080", aspect_ratio="16:9"),
+        lambda _path: SimpleNamespace(
+            duration=5.0,
+            width=1920,
+            height=1080,
+            display_resolution="1920x1080",
+            aspect_ratio="16:9",
+            audio_codec=None,
+        ),
     )
-    monkeypatch.setattr(
-        engine_repurpose,
-        "resize",
-        lambda _src, aspect_ratio, output_path: SimpleNamespace(output_path=output_path),
-    )
-    monkeypatch.setattr(
-        engine_repurpose,
-        "normalize_audio",
-        lambda _src, target_lufs, output_path: SimpleNamespace(output_path=output_path),
-    )
-    monkeypatch.setattr(
-        engine_repurpose,
-        "export_video",
-        lambda _src, output_path, quality, format: SimpleNamespace(output_path=output_path),
-    )
+
+    def fake_render_variant(compiled, *, analysis=None):
+        Path(compiled.output_path).parent.mkdir(parents=True, exist_ok=True)
+        Path(compiled.output_path).write_bytes(b"rendered")
+        return SimpleNamespace(output_path=compiled.output_path, encoder_metadata=None)
+
+    monkeypatch.setattr(engine_repurpose, "render_variant", fake_render_variant)
     monkeypatch.setattr(
         engine_repurpose,
         "thumbnail",
@@ -176,7 +176,10 @@ def test_sphere_render_forwards_profile_and_reason_to_assert_quality(tmp_path, m
 def test_shorts_flow_pad_mode_resizes_before_burning_subtitles(tmp_path, monkeypatch):
     source = tmp_path / "source.mp4"
     source.write_bytes(b"source")
-    order: list[tuple[str, str, str]] = []
+    import contextlib
+
+    renders: list[tuple[str, str, str]] = []
+    staged_display_sizes: list[tuple[int, int]] = []
 
     monkeypatch.setattr(shorts_flow, "_validate_input_path", lambda path: path)
     monkeypatch.setattr("kinocut.engine_probe.probe", lambda _path: SimpleNamespace(duration=10.0))
@@ -189,21 +192,23 @@ def test_shorts_flow_pad_mode_resizes_before_burning_subtitles(tmp_path, monkeyp
         Path(output_path).write_text("1\n00:00:00,000 --> 00:00:02,000\nHi\n", encoding="utf-8")
         return SimpleNamespace(srt_path=output_path, entry_count=1, entries=list(entries), warnings=[])
 
-    def fake_resize(input_path, *, aspect_ratio, output_path, quality, on_progress=None):
-        order.append(("resize", str(input_path), str(output_path)))
-        Path(output_path).write_bytes(b"vertical-9x16")
-        return SimpleNamespace(output_path=output_path)
+    @contextlib.contextmanager
+    def fake_staged_burn(srt, assembled, output, *, style=None, display_size=None, caption_profile=None):
+        staged_display_sizes.append(tuple(display_size))
+        yield SimpleNamespace(
+            video_filter="ass=captions.ass",
+            advisory=lambda _out, profile=None: {"profile": profile, "passed": True, "cue_count": 1},
+        )
 
-    def fake_burn(input_path, subtitle_path, output_path, style=None, *, qa_profile=None):
-        order.append(("burn_subtitles", str(input_path), str(output_path)))
-        assert qa_profile == "vertical"
-        Path(output_path).write_bytes(b"vertical-captioned")
-        return SimpleNamespace(output_path=output_path), {"profile": qa_profile, "passed": True, "cue_count": 1}
+    def fake_render_resize(input_path, output, video_filter, quality, duration, on_progress=None):
+        renders.append((str(input_path), str(output), str(video_filter)))
+        Path(output).write_bytes(b"vertical-captioned")
+        return SimpleNamespace(output_path=output)
 
     monkeypatch.setattr(shorts_flow, "trim", fake_trim)
     monkeypatch.setattr(shorts_flow, "generate_subtitles", fake_generate)
-    monkeypatch.setattr(shorts_flow, "resize", fake_resize)
-    monkeypatch.setattr(shorts_flow, "burn_subtitles", fake_burn)
+    monkeypatch.setattr(shorts_flow, "staged_burn_source", fake_staged_burn)
+    monkeypatch.setattr(shorts_flow, "render_resize", fake_render_resize)
 
     final_output = tmp_path / "out_pad.mp4"
     result = shorts_flow.video_shorts(
@@ -214,10 +219,12 @@ def test_shorts_flow_pad_mode_resizes_before_burning_subtitles(tmp_path, monkeyp
     )
 
     assert result["success"] is True
-    assert [step for step, _, _ in order] == ["resize", "burn_subtitles"]
-    # The resized 9:16 intermediate feeds directly into burn_subtitles, which writes final_output.
-    assert order[1][1] == order[0][2]
-    assert order[1][2] == str(final_output)
+    assert len(renders) == 1
+    assert renders[0][1] == str(final_output)
+    assert staged_display_sizes == [(1080, 1920)]
+    assert "pad=" in renders[0][2]
+    assert "ass=captions.ass" in renders[0][2]
+    assert renders[0][2].index("pad=") < renders[0][2].index("ass=captions.ass")
     assert [step["stage"] for step in result["receipt"]["steps"]] == [
         "trim",
         "merge",

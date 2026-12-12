@@ -24,13 +24,13 @@ def _stub_engines(monkeypatch, tmp_path) -> None:
         Path(output_path).write_bytes(b"merge")
         return SimpleNamespace(output_path=output_path)
 
-    def fake_resize(input_path, *, aspect_ratio, output_path, quality, on_progress=None):
-        Path(output_path).write_bytes(b"vertical")
-        return SimpleNamespace(output_path=output_path)
+    def fake_render_resize(input_path, output, video_filter, quality, duration, on_progress=None):
+        Path(output).write_bytes(b"vertical")
+        return SimpleNamespace(output_path=output)
 
     monkeypatch.setattr(shorts_flow, "trim", fake_trim)
     monkeypatch.setattr(shorts_flow, "merge", fake_merge)
-    monkeypatch.setattr(shorts_flow, "resize", fake_resize)
+    monkeypatch.setattr(shorts_flow, "render_resize", fake_render_resize)
     monkeypatch.setattr("kinocut.engine_probe.probe", lambda path: SimpleNamespace(duration=60.0))
 
 
