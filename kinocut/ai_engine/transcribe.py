@@ -152,10 +152,20 @@ def _extract_transcription_audio(video_path: Path, audio_path: str) -> None:
 
 
 def _build_transcription_result(result_data: dict[str, Any]) -> dict[str, Any]:
-    """Build the transcription result dict from Whisper output."""
+    """Build the transcription result dict from Whisper output, preserving word timings."""
+    raw_segments = result_data.get("segments", [])
+    segments: list[Any] = []
+    for seg in raw_segments:
+        if isinstance(seg, dict):
+            normalized = dict(seg)
+            if "words" in seg:
+                normalized["words"] = list(seg.get("words") or ())
+            segments.append(normalized)
+        else:
+            segments.append(seg)
     return {
         "transcript": result_data.get("text", "").strip(),
-        "segments": result_data.get("segments", []),
+        "segments": segments,
         "language": result_data.get("language", "unknown"),
     }
 
@@ -283,9 +293,10 @@ def _single_pass(video_path: Path, whisper: Any, model: str, language: str | Non
     try:
         _extract_transcription_audio(video_path, audio_path)
         whisper_model = _load_whisper_model(whisper, model)
-        return _build_transcription_result(
-            whisper_model.transcribe(audio_path, **({"language": language} if language else {}))
-        )
+        options: dict[str, Any] = {"word_timestamps": True}
+        if language:
+            options["language"] = language
+        return _build_transcription_result(whisper_model.transcribe(audio_path, **options))
     finally:
         Path(audio_path).unlink(missing_ok=True)
 

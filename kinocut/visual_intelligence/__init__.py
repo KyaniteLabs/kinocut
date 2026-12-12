@@ -1,6 +1,6 @@
 """Deterministic, planning-only visual intelligence contracts."""
 
-from .analysis import plan_visual_analysis
+from .analysis import analyze_local_subjects, extract_local_frame_evidence, plan_visual_analysis
 from .models import (
     CameraMotion,
     CropBudget,
@@ -8,12 +8,14 @@ from .models import (
     FrameEvidence,
     Landmark,
     LandmarkKind,
+    LocalSubjectTrackingResult,
     NormalizedBox,
     SafeRegion,
     SafeRegionKind,
     SourceVideo,
     SpeakerTurn,
     SubjectObservation,
+    TrackingBackend,
     VisualAnalysisPlan,
 )
 from .reframe import plan_subject_aware_reframe
@@ -36,6 +38,7 @@ __all__ = [
     "FrameEvidence",
     "Landmark",
     "LandmarkKind",
+    "LocalSubjectTrackingResult",
     "NormalizedBox",
     "ReframeRenderReceipt",
     "SafeRegion",
@@ -43,7 +46,10 @@ __all__ = [
     "SourceVideo",
     "SpeakerTurn",
     "SubjectObservation",
+    "TrackingBackend",
     "VisualAnalysisPlan",
+    "analyze_local_subjects",
+    "extract_local_frame_evidence",
     "plan_stabilization",
     "plan_subject_aware_reframe",
     "plan_visual_analysis",

@@ -156,7 +156,8 @@ def test_single_pass_and_chunk_overrides(sample_video, monkeypatch, duration, ch
     monkeypatch.setattr("kinocut.ai_engine.transcribe._get_video_duration", lambda _: duration)
     result = ai_transcribe(sample_video, chunk_longform=chunk)
     assert result["transcript"] == "hello"
-    assert model.transcribe.call_args.kwargs.get("word_timestamps", False) is chunked
+    assert model.transcribe.call_args.kwargs.get("word_timestamps") is True
+    assert (model.transcribe.call_args.kwargs.get("task") == "transcribe") is chunked
     assert not Path(model.transcribe.call_args.args[0]).exists()
 
 

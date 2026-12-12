@@ -24,10 +24,15 @@ weighting, sensitivity escalation, context, rationale, and review warnings.
 
 from __future__ import annotations
 
+import math
 import re
+import struct
 from collections.abc import Sequence
+from dataclasses import dataclass
 from itertools import pairwise
+from typing import Literal
 
+from ..ffmpeg_helpers import _run_ffmpeg_bytes, _validate_input_path
 from .models import (
     CandidateMoment,
     HighlightDiscoveryConfig,
@@ -37,6 +42,48 @@ from .models import (
     TranscriptSegment,
     canonical_dedup_key,
 )
+
+ClipMode = Literal["auto", "highlight", "full"]
+_VALID_CLIP_MODES = frozenset({"auto", "highlight", "full"})
+_DEFAULT_AUTO_CEILING_SECONDS = 60.0
+_DEFAULT_HIGHLIGHT_TARGET_SECONDS = 45.0
+
+_STOPWORDS = frozenset(
+    {
+        "a",
+        "an",
+        "and",
+        "are",
+        "as",
+        "at",
+        "be",
+        "by",
+        "for",
+        "from",
+        "in",
+        "is",
+        "it",
+        "of",
+        "on",
+        "or",
+        "that",
+        "the",
+        "this",
+        "to",
+        "was",
+        "we",
+        "with",
+        "you",
+    }
+)
+_FILLER_WORDS = frozenset({"ah", "eh", "er", "erm", "hmm", "uh", "um"})
+_DISCOURSE_MARKER_RE = re.compile(
+    r"\b(?:actually|always|because|changed|critical|evidence|finally|first|how|however|important|"
+    r"instead|learned|lesson|mistake|never|payoff|problem|result|revealed|secret|solution|therefore|"
+    r"truth|what|why)\b",
+    re.IGNORECASE,
+)
+_NUMBER_RE = re.compile(r"\b\d+(?:\.\d+)?%?\b")
 
 # A period only counts as a sentence end when it is *not* a known abbreviation
 # (single-letter initials, honorifics, Latin/English abbreviations) or a decimal
@@ -140,6 +187,12 @@ def _candidate_for_anchor(
         return None
     end_segment = segments[end_index]
     excerpt = " ".join(parts)
+    window_duration = max(0.01, end_segment.end - anchor.start)
+    speech_duration = sum(
+        max(0.0, seg.end - seg.start)
+        for seg in segments[anchor_index : end_index + 1]
+        if not seg.is_silence and seg.text.strip()
+    )
     sensitivity = "unsafe" if _UNSAFE_RE.search(excerpt) else "none"
     key = canonical_dedup_key(
         start=anchor.start,
@@ -163,7 +216,13 @@ def _candidate_for_anchor(
             ),
         )
     )
-    confidence = _confidence(excerpt, window_signals, config.signal_weight)
+    confidence = _confidence(
+        excerpt,
+        window_signals,
+        config.signal_weight,
+        duration=window_duration,
+        speech_duration=speech_duration,
+    )
     example_matches = _example_matches(excerpt, examples)
     if examples:
         example_score = max((score for score, _example in example_matches), default=0.0)
@@ -215,19 +274,76 @@ def _is_decorative_period(text: str, index: int) -> bool:
     )
 
 
-def _transcript_score(excerpt: str) -> float:
-    words = len(excerpt.split())
-    terminals = sum(1 for token in excerpt.split() if _is_complete(token))
-    density = min(1.0, words / 60.0)
-    completeness = min(1.0, terminals / 2.0)
-    return round(min(1.0, 0.6 * density + 0.4 * completeness), 4)
+def _transcript_score(
+    excerpt: str,
+    *,
+    duration: float | None = None,
+    speech_duration: float | None = None,
+) -> float:
+    """Compute a non-saturating editorial quality score in ``(0, 0.99]``.
+
+    Uses smooth hyperbolic saturation for word richness and sentence completeness,
+    lexical diversity, discourse/hook markers, filler penalties, and optional
+    speaking-rate / pause density so long speech segments differentiate instead
+    of collapsing to ``1.0``.
+    """
+    tokens = excerpt.split()
+    word_count = len(tokens)
+    if word_count == 0:
+        return 0.0
+    alpha_words = re.findall(r"[A-Za-z0-9']+", excerpt.casefold())
+    terminals = sum(1 for token in tokens if _is_complete(token))
+    emphatic = sum(1 for token in tokens if token.rstrip("\"')]}").endswith(("!", "?")))
+
+    word_richness = word_count / (word_count + 32.0)
+    completeness = min(0.98, (terminals / (terminals + 1.5)) + 0.08 * min(1.0, emphatic / 2.0))
+
+    content_words = [w for w in alpha_words if w not in _STOPWORDS and len(w) > 2]
+    lexical_diversity = len(set(content_words)) / max(1, len(alpha_words))
+    marker_hits = len(_DISCOURSE_MARKER_RE.findall(excerpt)) + len(_NUMBER_RE.findall(excerpt))
+    discourse = marker_hits / (marker_hits + 3.0)
+    filler_hits = sum(1 for w in alpha_words if w in _FILLER_WORDS)
+    filler_penalty = min(0.18, 0.045 * filler_hits)
+    salience = max(0.0, min(0.98, 0.55 * lexical_diversity + 0.45 * discourse - filler_penalty))
+
+    if duration is not None and duration > 0:
+        active = speech_duration if (speech_duration is not None and speech_duration > 0) else duration
+        wps = word_count / active
+        rate_score = max(0.0, 1.0 - min(1.0, abs(wps - 2.4) / 2.8))
+        speech_ratio = min(1.0, active / duration)
+        pacing = 0.6 * rate_score + 0.4 * speech_ratio
+        raw = 0.32 * word_richness + 0.26 * completeness + 0.28 * salience + 0.14 * pacing
+    else:
+        raw = 0.38 * word_richness + 0.30 * completeness + 0.32 * salience
+    return round(min(0.99, max(0.01, raw)), 4)
 
 
-def _confidence(excerpt: str, signals: tuple[SourceSignal, ...], weight: float) -> float:
-    transcript_score = _transcript_score(excerpt)
+def _signal_score(signals: tuple[SourceSignal, ...]) -> float:
+    """Aggregate in-window acoustic/scene signals without single-spike saturation."""
+    if len(signals) == 1:
+        return signals[0].score
+    peak = max(signal.score for signal in signals)
+    mean = sum(signal.score for signal in signals) / len(signals)
+    base = 0.55 * peak + 0.45 * mean
+    energy_vals = [signal.score for signal in signals if signal.kind == "audio_energy"]
+    if len(energy_vals) >= 2:
+        dynamics = min(1.0, (max(energy_vals) - min(energy_vals)) * 1.2)
+        base = min(1.0, base + 0.08 * dynamics * (1.0 - base))
+    return base
+
+
+def _confidence(
+    excerpt: str,
+    signals: tuple[SourceSignal, ...],
+    weight: float,
+    *,
+    duration: float | None = None,
+    speech_duration: float | None = None,
+) -> float:
+    transcript_score = _transcript_score(excerpt, duration=duration, speech_duration=speech_duration)
     if not signals:
         return transcript_score
-    signal_score = max(signal.score for signal in signals)
+    signal_score = _signal_score(signals)
     return round((1.0 - weight) * transcript_score + weight * signal_score, 4)
 
 
@@ -318,5 +434,236 @@ def _candidate_id(segment_id: str, dedup_key: str) -> str:
     return f"{prefix[:57]}-{dedup_key[:6]}"
 
 
-def _sort_key(candidate: CandidateMoment) -> tuple[float, float, float, str]:
-    return (-candidate.confidence, candidate.start, candidate.end, candidate.candidate_id)
+def _sort_key(candidate: CandidateMoment) -> tuple[float, bool, float, float, str]:
+    """Rank by confidence, deterministically preferring non-0:00 starts on ties."""
+    return (-candidate.confidence, candidate.start == 0.0, candidate.start, candidate.end, candidate.candidate_id)
+
+
+@dataclass(frozen=True)
+class ClipWindowSelection:
+    """Resolved source range under ``clip_mode`` and ``target_duration`` rules."""
+
+    mode_applied: Literal["explicit", "full", "highlight"]
+    clip_mode: ClipMode
+    start: float
+    end: float
+    effective_ceiling: float | None
+    candidate: CandidateMoment | None = None
+    reason: str = ""
+
+
+def _require_positive_finite(value: float, name: str) -> float:
+    if (
+        isinstance(value, bool)
+        or not isinstance(value, (int, float))
+        or not math.isfinite(float(value))
+        or value <= 0.0
+    ):
+        raise ValueError(f"{name} must be a positive finite number")
+    return float(value)
+
+
+def _validate_positive_finite(value: float | None, name: str) -> float | None:
+    if value is None:
+        return None
+    return _require_positive_finite(value, name)
+
+
+def resolve_effective_ceiling(
+    clip_mode: ClipMode = "auto",
+    *,
+    target_duration: float | None = None,
+    preset_max_duration: float | None = None,
+) -> float | None:
+    """Compute the duration cutoff governing ``clip_mode`` selection."""
+    if clip_mode not in _VALID_CLIP_MODES:
+        raise ValueError(f"clip_mode must be one of {sorted(_VALID_CLIP_MODES)}, got {clip_mode!r}")
+    target = _validate_positive_finite(target_duration, "target_duration")
+    preset_cap = _validate_positive_finite(preset_max_duration, "preset_max_duration")
+    if clip_mode == "full":
+        return preset_cap
+    if clip_mode == "highlight":
+        ceiling = (
+            target
+            if target is not None
+            else (preset_cap if preset_cap is not None else _DEFAULT_HIGHLIGHT_TARGET_SECONDS)
+        )
+        return min(ceiling, preset_cap) if preset_cap is not None else ceiling
+    # clip_mode == "auto"
+    if target is not None:
+        return min(target, preset_cap) if preset_cap is not None else target
+    if preset_cap is not None:
+        return min(preset_cap, _DEFAULT_AUTO_CEILING_SECONDS)
+    return _DEFAULT_AUTO_CEILING_SECONDS
+
+
+def extract_audio_energy_signals(
+    media_path: str,
+    *,
+    window_seconds: float = 1.0,
+    sample_rate: int = 8000,
+) -> tuple[SourceSignal, ...]:
+    """Measure local RMS + prosody contrast per window via bounded FFmpeg PCM decode."""
+    _validate_positive_finite(window_seconds, "window_seconds")
+    source = _validate_input_path(media_path)
+    raw = _run_ffmpeg_bytes(
+        [
+            "-v",
+            "error",
+            "-i",
+            source,
+            "-vn",
+            "-acodec",
+            "pcm_s16le",
+            "-ar",
+            str(sample_rate),
+            "-ac",
+            "1",
+            "-f",
+            "s16le",
+            "pipe:1",
+        ]
+    )
+    if len(raw) < 2:
+        return ()
+    total_samples = len(raw) // 2
+    samples = struct.unpack(f"<{total_samples}h", raw[: total_samples * 2])
+    win_samples = max(1, round(window_seconds * sample_rate))
+    rms_values: list[tuple[float, float]] = []
+    for start_idx in range(0, total_samples, win_samples):
+        chunk = samples[start_idx : start_idx + win_samples]
+        if not chunk:
+            continue
+        rms = math.sqrt(sum(s * s for s in chunk) / len(chunk)) / 32768.0
+        ts = round((start_idx + len(chunk) / 2.0) / sample_rate, 3)
+        rms_values.append((ts, rms))
+    if not rms_values:
+        return ()
+    sorted_rms = sorted(val for _, val in rms_values)
+    median_rms = sorted_rms[len(sorted_rms) // 2]
+    max_rms = max(sorted_rms)
+    if max_rms <= 1e-6:
+        return ()
+    spread = max(1e-4, max_rms - median_rms)
+    signals: list[SourceSignal] = []
+    for ts, rms in rms_values:
+        norm_level = min(1.0, rms / max_rms)
+        contrast = max(0.0, min(1.0, (rms - median_rms) / spread))
+        score = round(min(1.0, max(0.0, 0.55 * norm_level + 0.45 * contrast)), 4)
+        signals.append(SourceSignal(kind="audio_energy", timestamp=ts, score=score, label="rms_prosody"))
+    return tuple(signals)
+
+
+def _signal_fallback_span(
+    source_duration: float,
+    target_length: float,
+    signals: Sequence[SourceSignal],
+) -> tuple[float, float, str]:
+    """Select an energetic non-0:00 span when transcript candidates are unavailable."""
+    window = min(source_duration, target_length)
+    if not signals or source_duration <= window:
+        return 0.0, window, "fallback_full_span"
+    # Prefer the strongest non-zero-timestamp signal cluster when scores tie or peak later.
+    best = max(signals, key=lambda s: (s.score, s.timestamp > 0.0, s.timestamp))
+    start = max(0.0, min(source_duration - window, best.timestamp - window * 0.35))
+    return round(start, 3), round(start + window, 3), "fallback_signal_peak"
+
+
+def select_clip_window(
+    source_duration: float,
+    transcript: Sequence[TranscriptSegment] = (),
+    *,
+    clip_mode: ClipMode = "auto",
+    target_duration: float | None = None,
+    preset_max_duration: float | None = None,
+    explicit_start: float | None = None,
+    explicit_end: float | None = None,
+    signals: Sequence[SourceSignal] = (),
+    examples: Sequence[SelectionExample] = (),
+    min_duration: float | None = None,
+) -> ClipWindowSelection:
+    """Resolve the source span to cut using explicit overrides or ``clip_mode`` rules."""
+    duration = _require_positive_finite(source_duration, "source_duration")
+    if explicit_start is not None or explicit_end is not None:
+        start = max(0.0, min(duration, float(explicit_start or 0.0)))
+        end = duration if explicit_end is None else max(start, min(duration, float(explicit_end)))
+        return ClipWindowSelection(
+            mode_applied="explicit",
+            clip_mode=clip_mode,
+            start=round(start, 3),
+            end=round(end, 3),
+            effective_ceiling=resolve_effective_ceiling(
+                clip_mode, target_duration=target_duration, preset_max_duration=preset_max_duration
+            ),
+            reason="explicit_span",
+        )
+
+    ceiling = resolve_effective_ceiling(
+        clip_mode,
+        target_duration=target_duration,
+        preset_max_duration=preset_max_duration,
+    )
+    if clip_mode == "full":
+        end = min(duration, ceiling) if ceiling is not None else duration
+        return ClipWindowSelection(
+            mode_applied="full",
+            clip_mode=clip_mode,
+            start=0.0,
+            end=round(end, 3),
+            effective_ceiling=ceiling,
+            reason="clip_mode_full",
+        )
+    if clip_mode == "auto" and ceiling is not None and duration <= ceiling:
+        return ClipWindowSelection(
+            mode_applied="full",
+            clip_mode=clip_mode,
+            start=0.0,
+            end=round(duration, 3),
+            effective_ceiling=ceiling,
+            reason="source_within_effective_ceiling",
+        )
+
+    max_dur = min(duration, ceiling if ceiling is not None else _DEFAULT_HIGHLIGHT_TARGET_SECONDS)
+    if max_dur <= 0.5:
+        return ClipWindowSelection(
+            mode_applied="full",
+            clip_mode=clip_mode,
+            start=0.0,
+            end=round(duration, 3),
+            effective_ceiling=ceiling,
+            reason="source_too_short_for_highlight",
+        )
+    default_min = min(15.0, max_dur * 0.5)
+    resolved_min = min(min_duration if min_duration is not None else default_min, max_dur * 0.85)
+    resolved_min = max(0.5, min(resolved_min, max_dur - 0.1))
+
+    if transcript:
+        cfg = HighlightDiscoveryConfig(
+            min_duration=resolved_min,
+            max_duration=max_dur,
+            min_clips=1,
+            max_clips=8,
+        )
+        discovery = discover_highlights(transcript, signals=signals, examples=examples, config=cfg)
+        safe = [c for c in discovery.candidates if not c.unsuitable]
+        if safe:
+            chosen = safe[0]
+            return ClipWindowSelection(
+                mode_applied="highlight",
+                clip_mode=clip_mode,
+                start=round(chosen.start, 3),
+                end=round(chosen.end, 3),
+                effective_ceiling=ceiling,
+                candidate=chosen,
+                reason="highlight_discovery",
+            )
+
+    fb_start, fb_end, fb_reason = _signal_fallback_span(duration, max_dur, signals)
+    return ClipWindowSelection(
+        mode_applied="highlight",
+        clip_mode=clip_mode,
+        start=fb_start,
+        end=fb_end,
+        effective_ceiling=ceiling,
+        reason=fb_reason,
+    )
