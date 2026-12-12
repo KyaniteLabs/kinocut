@@ -7,6 +7,7 @@ import math
 import os
 from typing import Annotated, Any
 
+from mcp.server.fastmcp import Context
 from mcp.types import ToolAnnotations
 from pydantic import Field
 
@@ -25,7 +26,7 @@ from .engine import (
 )
 from .errors import MCPVideoError
 from .models import _validate_position
-from .server_app import _error_result, _result, _safe_tool, _validation_error, mcp
+from .server_app import _error_result, _mcp_progress_reporter, _result, _safe_tool, _validation_error, mcp
 from .templates import TEMPLATES, preview_template
 from .validation import VALID_AUDIO_FORMATS, VALID_FORMATS, VALID_PRESETS
 from .ffmpeg_helpers import _get_video_duration, _validate_input_path
@@ -79,6 +80,7 @@ def video_preview(
     input_path: str,
     output_path: str | None = None,
     scale_factor: int = 4,
+    ctx: Context | None = None,
 ) -> dict[str, Any]:
     """Generate a fast low-resolution preview for quick review.
 
@@ -102,6 +104,7 @@ def video_storyboard(
     input_path: str,
     output_dir: str | None = None,
     frame_count: int = 8,
+    ctx: Context | None = None,
 ) -> dict[str, Any]:
     """Extract key frames and create a storyboard grid for human review.
 
@@ -150,6 +153,7 @@ def video_subtitles(
     output_path: str | None = None,
     style: str | None = None,
     caption_profile: str | None = None,
+    ctx: Context | None = None,
 ) -> dict[str, Any]:
     """Burn subtitles (SRT/VTT/authored ASS) into a video.
 
@@ -216,6 +220,7 @@ def video_watermark(
     output_path: OptionalOutputVideoPath = None,
     crf: OptionalCrf = None,
     preset: OptionalPreset = None,
+    ctx: Context | None = None,
 ) -> dict[str, Any]:
     """Add an image watermark to a video and render a new output file.
 
@@ -291,6 +296,7 @@ def video_export(
         str | None,
         Field(description="Optional C2PA manifest definition JSON to sign the final mp4 export."),
     ] = None,
+    ctx: Context | None = None,
 ) -> dict[str, Any]:
     """Export a video for final delivery with quality tuning.
 
@@ -314,6 +320,7 @@ def video_export(
             output_path=output_path,
             quality=quality,
             format=format,
+            on_progress=_mcp_progress_reporter(ctx),
             c2pa_manifest_path=c2pa_manifest_path,
         )
     )
@@ -357,6 +364,7 @@ def video_crop(
         float | None,
         Field(description="Centered crop percentage of original dimensions, such as 50 for the center 50%."),
     ] = None,
+    ctx: Context | None = None,
 ) -> dict[str, Any]:
     """Crop a video to a rectangular region and render a new output file.
 
@@ -418,6 +426,7 @@ def video_rotate(
         Field(description="Mirror the video vertically after rotation when true."),
     ] = False,
     output_path: OptionalOutputVideoPath = None,
+    ctx: Context | None = None,
 ) -> dict[str, Any]:
     """Rotate and/or flip a video and render a new output file.
 
@@ -470,6 +479,7 @@ def video_fade(
     output_path: OptionalOutputVideoPath = None,
     crf: OptionalCrf = None,
     preset: OptionalPreset = None,
+    ctx: Context | None = None,
 ) -> dict[str, Any]:
     """Add fade-in and/or fade-out effects to a video and render a new output file.
 
@@ -508,6 +518,7 @@ def video_fade(
 def video_edit(
     timeline: dict[str, Any] | str,
     output_path: str | None = None,
+    ctx: Context | None = None,
 ) -> dict[str, Any]:
     """Execute a full timeline-based edit from a JSON specification.
 
@@ -626,6 +637,7 @@ def video_extract_audio(
     input_path: str,
     output_path: str | None = None,
     format: str = "mp3",
+    ctx: Context | None = None,
 ) -> dict[str, Any]:
     """Extract the audio track from a video file.
 

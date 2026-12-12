@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+from contextvars import ContextVar
 import functools
 import inspect
 from collections.abc import Callable
@@ -75,6 +76,18 @@ def _validation_error(message: str, code: str = "invalid_parameter") -> dict[str
     return _error_result(MCPVideoError(message, error_type="validation_error", code=code))
 
 
+_MCP_LOOP: ContextVar[asyncio.AbstractEventLoop | None] = ContextVar("kinocut_mcp_loop", default=None)
+_PROGRESS_REPORTER: ContextVar[Callable[[float], None] | None] = ContextVar("kinocut_progress_reporter", default=None)
+
+
+def _attach_media_metadata(res: Any, read_only_flag: bool) -> Any:
+    if read_only_flag or not isinstance(res, dict):
+        return res
+    from .review_card import attach_review_metadata
+
+    return attach_review_metadata(res)
+
+
 def _safe_tool(fn: Any) -> Any:
     """Decorator that wraps an MCP tool handler with standard error handling.
 
@@ -95,30 +108,51 @@ def _safe_tool(fn: Any) -> Any:
 
     from .output_policy import with_output_policy
 
+    is_read_only = bool(getattr(fn, "_kinocut_read_only", False))
     fn = with_output_policy(fn)
     if inspect.iscoroutinefunction(fn):
 
         @functools.wraps(fn, assigned=(*functools.WRAPPER_ASSIGNMENTS, "__annotations__"))
         async def async_wrapper(*args: Any, **kwargs: Any) -> dict[str, Any]:
             with retry_context(fn.__name__, kwargs):
+                reporter = None if is_read_only else _mcp_progress_reporter(kwargs.get("ctx"))
+                token = _PROGRESS_REPORTER.set(reporter) if reporter is not None else None
                 try:
-                    return await fn(*args, **kwargs)
+                    if reporter is not None:
+                        reporter(0.0)
+                    res = await fn(*args, **kwargs)
+                    if reporter is not None and isinstance(res, dict) and res.get("success") is True:
+                        reporter(100.0)
+                    return _attach_media_metadata(res, is_read_only)
                 except MCPVideoError as e:
                     return _error_result(e)
                 except Exception as e:
                     return _error_result(e)
+                finally:
+                    if token is not None:
+                        _PROGRESS_REPORTER.reset(token)
 
         return async_wrapper
 
     @functools.wraps(fn, assigned=(*functools.WRAPPER_ASSIGNMENTS, "__annotations__"))
     def wrapper(*args: Any, **kwargs: Any) -> dict[str, Any]:
         with retry_context(fn.__name__, kwargs):
+            reporter = None if is_read_only else _mcp_progress_reporter(kwargs.get("ctx"))
+            token = _PROGRESS_REPORTER.set(reporter) if reporter is not None else None
             try:
-                return fn(*args, **kwargs)
+                if reporter is not None:
+                    reporter(0.0)
+                res = fn(*args, **kwargs)
+                if reporter is not None and isinstance(res, dict) and res.get("success") is True:
+                    reporter(100.0)
+                return _attach_media_metadata(res, is_read_only)
             except MCPVideoError as e:
                 return _error_result(e)
             except Exception as e:
                 return _error_result(e)
+            finally:
+                if token is not None:
+                    _PROGRESS_REPORTER.reset(token)
 
     return wrapper
 
@@ -127,14 +161,19 @@ def _mcp_progress_reporter(ctx: Context | None) -> Callable[[float], None] | Non
     """Bridge a sync engine ``on_progress(percent)`` callback to MCP progress
     notifications.
 
-    Must be called from inside an async tool (a running event loop): the engine
-    invokes the callback from its stderr-reader thread, so notifications are
-    scheduled with ``run_coroutine_threadsafe``. Progress reporting must never
+    Works both from async tools (running on the event loop) and from sync tools
+    offloaded to worker threads via ``_MCP_LOOP``. Progress reporting must never
     break a render — failures are swallowed.
     """
     if ctx is None:
         return None
-    loop = asyncio.get_running_loop()
+    loop: asyncio.AbstractEventLoop | None = None
+    try:
+        loop = asyncio.get_running_loop()
+    except RuntimeError:
+        loop = _MCP_LOOP.get()
+    if loop is None:
+        return None
 
     def report(percent: float) -> None:
         with contextlib.suppress(Exception):

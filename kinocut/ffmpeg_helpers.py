@@ -156,15 +156,37 @@ def _run_command(
     return result
 
 
+def _ambient_input_duration(args: list[str]) -> float | None:
+    """Best-effort cached duration lookup for ambient MCP progress reporting."""
+    from .engine_probe import probe
+
+    for idx, arg in enumerate(args[:-1]):
+        if arg == "-i":
+            candidate = args[idx + 1]
+            if isinstance(candidate, str) and os.path.isfile(candidate):
+                with contextlib.suppress(Exception):
+                    dur = probe(candidate).duration
+                    if dur and dur > 0:
+                        return float(dur)
+    return None
+
+
 def _run_ffmpeg(
     args: list[str], *, pass_fds: tuple[int, ...] = (), timeout: float | None = None
 ) -> subprocess.CompletedProcess[str]:
     """Run FFmpeg with raw args (resolved binary and ``-y`` are prepended)."""
     from .engine_runtime_utils import _ffmpeg
     from .limits import resolve_ffmpeg_timeout
+    from .server_app import _PROGRESS_REPORTER
 
     if args and args[0] in {"ffmpeg", "ffprobe"}:
         raise ValueError("_run_ffmpeg takes raw FFmpeg arguments; use _run_command for full command lists")
+    if not pass_fds and timeout is None:
+        progress_cb = _PROGRESS_REPORTER.get()
+        if progress_cb is not None:
+            duration = _ambient_input_duration(args)
+            if duration is not None:
+                return _run_ffmpeg_with_progress(args, duration, progress_cb)
     effective_timeout = resolve_ffmpeg_timeout(timeout, default=DEFAULT_FFMPEG_TIMEOUT)
     cmd = _offline_media_command([_ffmpeg(), "-y", *args])
 

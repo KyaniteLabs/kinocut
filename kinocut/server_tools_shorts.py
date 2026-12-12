@@ -115,6 +115,7 @@ def shorts_render(
     plan_path_or_dir: str,
     candidate_id: str,
     output_path: str | None = None,
+    ctx: Context | None = None,
 ) -> dict[str, Any]:
     """Render platform drafts for an approved candidate from a saved plan."""
     from .product.shorts_render import render_approved_candidate

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 from typing import Any
 
 from .ffmpeg_helpers import _validate_input_path
@@ -44,14 +45,22 @@ def video_repurpose(
     from .projectstore.repurpose import durable_repurpose
 
     project_dir = output_dir or _auto_output_dir(input_path, "repurpose-project")
-    return _result(
-        durable_repurpose(
-            input_path,
-            project_dir,
-            platforms=platforms,
-            start=start_job,
-            moment_selection_record_id=moment_selection_record_id,
-            include_release_checkpoint=include_release_checkpoint,
-            min_score=min_score,
-        )
+    abs_project_dir = os.path.abspath(project_dir)
+    payload = durable_repurpose(
+        input_path,
+        project_dir,
+        platforms=platforms,
+        start=start_job,
+        moment_selection_record_id=moment_selection_record_id,
+        include_release_checkpoint=include_release_checkpoint,
+        min_score=min_score,
     )
+    if isinstance(payload, dict):
+        payload.setdefault("project_dir", abs_project_dir)
+        for clip in payload.get("clips") or ():
+            if isinstance(clip, dict):
+                if isinstance(clip.get("output"), str) and "output_path" not in clip:
+                    clip["output_path"] = os.path.abspath(os.path.join(abs_project_dir, clip["output"]))
+                if isinstance(clip.get("receipt_ref"), str) and "receipt_path" not in clip:
+                    clip["receipt_path"] = os.path.abspath(os.path.join(abs_project_dir, clip["receipt_ref"]))
+    return _result(payload)

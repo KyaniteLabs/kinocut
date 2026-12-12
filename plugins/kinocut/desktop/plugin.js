@@ -1,20 +1,37 @@
 // Kinocut desktop plugin for Hermes Desktop (opt-in).
 //
-// Shows the running Kinocut tool (and its percent, when the tool reports one) in the
-// status bar, and a "Kinocut renders" pane that keeps renders apart from lookups. Both
-// are fed by the gateway tool.start / tool.progress / tool.complete events.
-// Plain uncompiled ESM: no JSX, only `@hermes/plugin-sdk`, `react` and
-// `react/jsx-runtime` resolve, and relative imports do not (so the reducer below is
-// inlined; plugin.test.mjs extracts the marked block to test it).
-import { host, PALETTE_AREA, STATUSBAR_AREAS } from '@hermes/plugin-sdk'
+// Registers:
+//   1. `TOOL_MEDIA_RENDERER_AREA` (`mcp__kinocut__*`) for native HTTP-range inline video QC cards
+//      with audio, QC metadata strip, CSS SVG safe-zone overlays, and session-targeted composer actions.
+//   2. `host.openWorkspace('kinocut-renders', { surface: 'tool-panel', ... })` Studio drawer with
+//      persistent `ctx.storage` history, gateway disconnect tracking, family `args.operation` unwrap,
+//      and `ctx.os.revealPath` / `captureGatewayFileDownload` / `writeClipboardText` file actions.
+//   3. Quiet persistent `STATUSBAR_AREAS.right` chip, `PALETTE_AREA` command, and optional `ctx.pet?.say`.
+//
+// Plain uncompiled ESM: no JSX, zero relative/URL imports; `@hermes/plugin-sdk`, `react`, and
+// `react/jsx-runtime` only. Newer SDK symbols are feature-detected via namespace import.
+import * as sdk from '@hermes/plugin-sdk'
 import { useEffect, useState } from 'react'
 import { jsx, jsxs } from 'react/jsx-runtime'
+
+const host = sdk.host || {}
+const STATUSBAR_AREAS = sdk.STATUSBAR_AREAS || { left: 'statusBar.left', right: 'statusBar.right' }
+const PALETTE_AREA = sdk.PALETTE_AREA || 'commandPalette'
+const TOOL_MEDIA_RENDERER_AREA =
+  typeof sdk.TOOL_MEDIA_RENDERER_AREA === 'string' && sdk.TOOL_MEDIA_RENDERER_AREA
+    ? sdk.TOOL_MEDIA_RENDERER_AREA
+    : null
+const captureGatewayFileDownload =
+  typeof sdk.captureGatewayFileDownload === 'function' ? sdk.captureGatewayFileDownload : null
+const writeClipboardText =
+  typeof sdk.writeClipboardText === 'function' ? sdk.writeClipboardText : null
 
 // --- reducer:begin (pure; no SDK use; keep self-contained) ---
 const MAX_RECENT = 10
 const MAX_ACTIVE = 50
 const STALL_GAP_MS = 10_000
 const STALE_ACTIVE_MS = 5 * 60 * 1000
+const STORAGE_KEY = 'recent-renders-v1'
 
 // Inspection tools appear in Activity; tests/test_desktop_plugin_lookups.py checks this list.
 export const LOOKUP_TOOLS = new Set([
@@ -27,14 +44,81 @@ export const LOOKUP_TOOLS = new Set([
   'video_info_detailed'
 ])
 
+// Additional read-only/inspection/planning operations (direct or unwrapped from family dispatchers).
+export const ACTIVITY_OPS = new Set([
+  'hyperframes_catalog',
+  'hyperframes_compositions',
+  'hyperframes_doctor',
+  'hyperframes_info',
+  'hyperframes_inspect',
+  'hyperframes_validate',
+  'shorts_plan_show',
+  'sound_capabilities',
+  'sound_plan_validate',
+  'sound_qa_asr',
+  'sound_qa_loudness',
+  'video_ai_scene_detect',
+  'video_analyze',
+  'video_audio_waveform',
+  'video_capabilities',
+  'video_compare_quality',
+  'video_cost_ledger',
+  'video_design_quality_check',
+  'video_detect_scenes',
+  'video_dub_plan',
+  'video_estimate_operation',
+  'video_find_moments',
+  'video_hook_candidates',
+  'video_inspect_temporal',
+  'video_intent',
+  'video_job_status',
+  'video_language_coverage',
+  'video_learning_report',
+  'video_metric_qc',
+  'video_preflight',
+  'video_propose_broll',
+  'video_publish_validate',
+  'video_punch_zoom_plan',
+  'video_qc_narrative',
+  'video_qc_vision',
+  'video_quality_check',
+  'video_read_metadata',
+  'video_release_checkpoint',
+  'video_repurpose_plan',
+  'video_rescue_inspect',
+  'video_rescue_plan',
+  'video_review_decide',
+  'video_review_run',
+  'video_seek_frame',
+  'video_template_preview',
+  'video_timeline_ir_validate',
+  'video_workflow_inspect',
+  'video_workflow_plan',
+  'video_workflow_validate'
+])
+
+export const FAMILY_TOOLS = new Set([
+  'audio_ops',
+  'image_ops',
+  'platform_ops',
+  'video_ai_ops',
+  'video_edit_ops',
+  'video_effects_ops',
+  'video_plan_ops',
+  'video_qc_ops'
+])
+
 export function runKind(tool) {
-  return LOOKUP_TOOLS.has(tool) ? 'activity' : 'render'
+  return LOOKUP_TOOLS.has(tool) || ACTIVITY_OPS.has(tool) ? 'activity' : 'render'
 }
 
 // Keep the newest MAX_RECENT of each kind, so a burst of lookups never pushes renders out.
 function capPerKind(items) {
   const seen = { render: 0, activity: 0 }
-  return items.filter(item => ++seen[item.kind] <= MAX_RECENT)
+  return items.filter(item => {
+    const k = item.kind === 'activity' ? 'activity' : 'render'
+    return ++seen[k] <= MAX_RECENT
+  })
 }
 
 export function initialRenders() {
@@ -52,6 +136,34 @@ export function isKinocutTool(name) {
   // Namespaced MCP calls belong to Kinocut only when the server is Kinocut.
   if (parts[0] === 'mcp' && parts.length >= 3) return parts[1].toLowerCase().includes('kinocut')
   return /^(video_|audio_|kinocut)/i.test(name)
+}
+
+function parseArgsObject(rawArgs) {
+  if (!rawArgs) return null
+  if (typeof rawArgs === 'object' && !Array.isArray(rawArgs)) return rawArgs
+  if (typeof rawArgs === 'string') {
+    const trimmed = rawArgs.trim()
+    if (trimmed.startsWith('{')) {
+      try {
+        const parsed = JSON.parse(trimmed)
+        return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : null
+      } catch {
+        return null
+      }
+    }
+  }
+  return null
+}
+
+export function unwrapOperationName(rawTool, payloadArgs, existingOp = null, resultOp = null) {
+  if (!FAMILY_TOOLS.has(rawTool)) return rawTool
+  const args = parseArgsObject(payloadArgs)
+  const candidate =
+    (args && (nonEmptyString(args.operation) || nonEmptyString(args.name) || nonEmptyString(args.op) || nonEmptyString(args.operation_name))) ||
+    nonEmptyString(existingOp) ||
+    nonEmptyString(resultOp)
+  if (candidate && !FAMILY_TOOLS.has(candidate)) return candidate
+  return rawTool
 }
 
 export function clampPercent(value) {
@@ -94,11 +206,38 @@ function nonEmptyString(value) {
   return typeof value === 'string' && value.trim() ? value.trim() : null
 }
 
+function finiteNumber(value) {
+  return typeof value === 'number' && Number.isFinite(value) ? value : null
+}
+
+function normalizeClip(clip, projectDir) {
+  if (!clip || typeof clip !== 'object') return null
+  const outputRel = nonEmptyString(clip.output)
+  const outputPath =
+    nonEmptyString(clip.output_path) ||
+    (projectDir && outputRel ? `${projectDir.replace(/\/+$/, '')}/${outputRel.replace(/^\/+/, '')}` : null)
+  const receiptRel = nonEmptyString(clip.receipt_ref)
+  const receiptPath =
+    nonEmptyString(clip.receipt_path) ||
+    (projectDir && receiptRel ? `${projectDir.replace(/\/+$/, '')}/${receiptRel.replace(/^\/+/, '')}` : null)
+  return {
+    platform: nonEmptyString(clip.platform) || nonEmptyString(clip.output_id) || '',
+    output: outputRel,
+    outputPath,
+    receiptPath,
+    mediaLine: nonEmptyString(clip.media_line),
+    jobId: nonEmptyString(clip.job_id),
+    exists: typeof clip.exists === 'boolean' ? clip.exists : null
+  }
+}
+
 function extractArtifacts(obj) {
   if (!obj || typeof obj !== 'object') {
     return {
       jobId: null,
+      projectDir: null,
       outputPath: null,
+      mediaLine: null,
       reviewCardPath: null,
       previewDirective: null,
       playsInline: null,
@@ -108,12 +247,16 @@ function extractArtifacts(obj) {
   }
   const jobObj = obj.job && typeof obj.job === 'object' ? obj.job : null
   const reviewCard = obj.review_card && typeof obj.review_card === 'object' ? obj.review_card : null
+  const reviewObj = obj.review && typeof obj.review === 'object' ? obj.review : null
+  const projectDir = nonEmptyString(obj.project_dir)
   const jobId = nonEmptyString(obj.job_id) || nonEmptyString(jobObj?.job_id) || nonEmptyString(obj.jobId)
   const outputPath =
     nonEmptyString(obj.output_path) ||
+    nonEmptyString(reviewObj?.output_path) ||
     nonEmptyString(obj.output) ||
     nonEmptyString(obj.video_path) ||
     nonEmptyString(obj.file)
+  const mediaLine = nonEmptyString(obj.media_line) || nonEmptyString(reviewObj?.media_line)
   const reviewCardPath =
     nonEmptyString(reviewCard?.output_path) ||
     (obj.operation === 'review_card' ? nonEmptyString(obj.output_path) : null)
@@ -123,16 +266,31 @@ function extractArtifacts(obj) {
     nonEmptyString(obj.input_sha256) ||
     nonEmptyString(reviewCard?.input_sha256) ||
     nonEmptyString(obj.artifact_sha256) ||
+    nonEmptyString(reviewObj?.sha256) ||
     nonEmptyString(obj.approval_digest) ||
     nonEmptyString(obj.sha256)
-  const clips = Array.isArray(obj.clips) ? obj.clips : []
-  return { jobId, outputPath, reviewCardPath, previewDirective, playsInline, artifactSha256, clips }
+  const clips = Array.isArray(obj.clips)
+    ? obj.clips.map(c => normalizeClip(c, projectDir)).filter(Boolean)
+    : []
+  return {
+    jobId,
+    projectDir,
+    outputPath,
+    mediaLine,
+    reviewCardPath,
+    previewDirective,
+    playsInline,
+    artifactSha256,
+    clips
+  }
 }
 
 function mergeArtifacts(a, b) {
   return {
     jobId: b.jobId || a.jobId,
+    projectDir: b.projectDir || a.projectDir,
     outputPath: b.outputPath || a.outputPath,
+    mediaLine: b.mediaLine || a.mediaLine,
     reviewCardPath: b.reviewCardPath || a.reviewCardPath,
     previewDirective: b.previewDirective || a.previewDirective,
     playsInline: b.playsInline !== null ? b.playsInline : a.playsInline,
@@ -147,6 +305,7 @@ function hasConcreteResultEvidence(obj) {
   if (
     nonEmptyString(obj.output_path) ||
     nonEmptyString(obj.output) ||
+    nonEmptyString(obj.media_line) ||
     nonEmptyString(obj.preview_directive) ||
     Number.isFinite(obj.size_bytes) ||
     Number.isFinite(obj.size_mb)
@@ -242,6 +401,61 @@ export function unwrapResult(value) {
   return result && typeof result === 'object' ? result : null
 }
 
+function formatCaptionQa(raw) {
+  if (typeof raw === 'string' && raw.trim()) return raw.trim()
+  if (typeof raw === 'boolean') return raw ? 'pass' : 'fail'
+  if (raw && typeof raw === 'object') {
+    if (typeof raw.passed === 'boolean') return raw.passed ? 'pass' : 'fail'
+    if (typeof raw.verdict === 'string' && raw.verdict.trim()) return raw.verdict.trim()
+  }
+  return null
+}
+
+function formatQcVerdict(obj, review) {
+  const raw = obj?.qc_verdict ?? review?.qc_verdict ?? obj?.verdict ?? review?.verdict
+  if (typeof raw === 'string' && raw.trim()) return raw.trim()
+  const passed = typeof obj?.passed === 'boolean' ? obj.passed : typeof review?.passed === 'boolean' ? review.passed : null
+  if (passed !== null) return passed ? 'pass' : 'fail'
+  return null
+}
+
+export function extractQcMeta(value) {
+  const details = inspectResult(value)
+  const obj = details.result && typeof details.result === 'object' ? details.result : {}
+  const review = obj.review && typeof obj.review === 'object' ? obj.review : {}
+  const info = obj.info && typeof obj.info === 'object' ? obj.info : {}
+  const src = { ...info, ...obj, ...review }
+
+  const duration = finiteNumber(src.duration) ?? finiteNumber(src.duration_s)
+  const width = finiteNumber(src.width)
+  const height = finiteNumber(src.height)
+  const resolution =
+    nonEmptyString(src.resolution) ||
+    (width && height ? `${Math.round(width)}x${Math.round(height)}` : null)
+  const fps = finiteNumber(src.fps)
+  const codec = nonEmptyString(src.codec) || nonEmptyString(src.video_codec)
+  const sizeBytes = outputSize(src)
+  const audioLufs = finiteNumber(src.audio_lufs) ?? finiteNumber(src.lufs)
+  const captionQa = formatCaptionQa(src.caption_qa)
+  const qcVerdict = formatQcVerdict(obj, review)
+  const sha256 = details.artifacts.artifactSha256
+
+  return {
+    duration,
+    resolution,
+    fps,
+    codec,
+    sizeBytes,
+    audioLufs,
+    captionQa,
+    qcVerdict,
+    sha256,
+    mediaLine: details.artifacts.mediaLine,
+    outputPath: details.artifacts.outputPath,
+    reviewCardPath: details.artifacts.reviewCardPath
+  }
+}
+
 function failureOf(r) {
   if (!r || typeof r !== 'object') return false
   if (r.error || r.ok === false || r.success === false || r.isError === true || r.is_error === true) return true
@@ -268,7 +482,7 @@ function classifyComplete(payload, details) {
     details.lifecycle !== 'done' &&
     payloadLifecycle !== 'done' &&
     !details.artifacts.outputPath &&
-    details.artifacts.clips.length === 0
+    !details.artifacts.clips.some(c => c.exists === true)
   ) {
     return details.explicitSuccess || payload.ok === true || payload.success === true ? 'submitted' : 'unknown'
   }
@@ -335,6 +549,34 @@ function runKey(scope, id) {
   return scope ? `${scope}#${id}` : String(id)
 }
 
+export function serializeRenders(renders) {
+  const recent = Array.isArray(renders?.recent) ? capPerKind(renders.recent) : []
+  const nextHistoryId = Number.isInteger(renders?.nextHistoryId) && renders.nextHistoryId > 0 ? renders.nextHistoryId : 1
+  return { recent, nextHistoryId }
+}
+
+export function hydrateRenders(saved) {
+  if (!saved || typeof saved !== 'object' || !Array.isArray(saved.recent)) return initialRenders()
+  const validRows = saved.recent.filter(
+    r => r && typeof r === 'object' && typeof r.tool === 'string' && typeof r.status === 'string'
+  )
+  const recent = capPerKind(
+    validRows.map(r => ({
+      ...r,
+      kind: runKind(r.tool),
+      clips: Array.isArray(r.clips) ? r.clips : []
+    }))
+  )
+  const maxId = recent.reduce((m, r) => (Number.isInteger(r.historyId) && r.historyId > m ? r.historyId : m), 0)
+  const savedNext = Number.isInteger(saved.nextHistoryId) ? saved.nextHistoryId : 1
+  return {
+    active: {},
+    recent,
+    finished: [],
+    nextHistoryId: Math.max(1, savedNext, maxId + 1)
+  }
+}
+
 function evictOverflowActive(activeMap, recentList, now) {
   const entries = Object.values(activeMap)
   if (entries.length <= MAX_ACTIVE) return { active: activeMap, recent: recentList }
@@ -359,7 +601,9 @@ function evictOverflowActive(activeMap, recentList, now) {
       durationMs: typeof now === 'number' && now >= evicted.startedAt ? now - evicted.startedAt : null,
       sizeBytes: null,
       jobId: null,
+      projectDir: null,
       outputPath: null,
+      mediaLine: null,
       reviewCardPath: null,
       previewDirective: null,
       playsInline: null,
@@ -477,10 +721,13 @@ export function reduceRenders(state, event) {
   // Accept progress/complete for an already-tracked active run even if `name` is omitted.
   const name = typeof payload.name === 'string' && payload.name ? payload.name : existing ? existing.name : ''
   if (!isKinocutTool(name)) return prev
-  const tool = shortToolName(name)
+  const rawTool = shortToolName(name)
+  const payloadArgs = payload.args ?? payload.arguments
 
   if (event.type === 'start' || event.type === 'progress') {
     if (event.type === 'progress' && finished.includes(key)) return prev
+    const tool = unwrapOperationName(rawTool, payloadArgs, existing?.operation)
+    const operation = FAMILY_TOOLS.has(rawTool) && tool !== rawTool ? tool : existing?.operation || null
     const percent = event.type === 'progress' ? clampPercent(payload.percent) : null
     if (percent !== null && existing?.percent != null && percent < existing.percent) return prev
     const historyId = existing ? existing.historyId : nextHistoryId
@@ -523,6 +770,7 @@ export function reduceRenders(state, event) {
       tool_id: id,
       name,
       tool,
+      operation,
       status: 'running',
       stale: false,
       startedAt: existing ? existing.startedAt : now,
@@ -551,6 +799,7 @@ export function reduceRenders(state, event) {
     const historyId = existing ? existing.historyId : nextHistoryId
     const historyKey = `${key}@${historyId}`
     const details = inspectResult(payload.result)
+    const tool = unwrapOperationName(rawTool, payloadArgs, existing?.operation, details.result?.operation)
     const status = classifyComplete(payload, details)
     const failed = status === 'failed'
     const durationMs =
@@ -583,7 +832,9 @@ export function reduceRenders(state, event) {
       durationMs,
       sizeBytes: failed || status === 'unknown' ? null : outputSize(details.result),
       jobId: artifacts.jobId,
+      projectDir: artifacts.projectDir,
       outputPath: failed ? null : artifacts.outputPath,
+      mediaLine: failed ? null : artifacts.mediaLine,
       reviewCardPath: failed ? null : artifacts.reviewCardPath,
       previewDirective: failed ? null : artifacts.previewDirective,
       playsInline: failed ? null : artifacts.playsInline,
@@ -635,18 +886,53 @@ const KINOCUT_MARK = 'data:image/png;base64,' + [
 ].join('')
 
 function formatOutputSize(bytes) {
-  if (bytes === null) return ''
+  if (bytes === null || bytes === undefined) return ''
   if (bytes < 1024) return `${Math.round(bytes)} B`
   if (bytes < 1024 ** 2) return `${(bytes / 1024).toFixed(1)} KiB`
   return `${(bytes / 1024 ** 2).toFixed(1)} MiB`
 }
 
+function formatMediaSeconds(seconds) {
+  if (typeof seconds !== 'number' || !Number.isFinite(seconds) || seconds < 0) return ''
+  const mins = Math.floor(seconds / 60)
+  const secs = seconds - mins * 60
+  return mins > 0 ? `${mins}:${secs.toFixed(1).padStart(4, '0')}` : `${secs.toFixed(1)} s`
+}
+
+function finalExportPath(inputPath) {
+  if (typeof inputPath !== 'string' || !inputPath) return 'output-final.mp4'
+  const dot = inputPath.lastIndexOf('.')
+  const slash = Math.max(inputPath.lastIndexOf('/'), inputPath.lastIndexOf('\\'))
+  if (dot > slash) return `${inputPath.slice(0, dot)}-final.mp4`
+  return `${inputPath}-final.mp4`
+}
+
 function createStore(ctx) {
-  let state = { renders: initialRenders(), flash: null }
+  const storage =
+    ctx.storage && typeof ctx.storage.get === 'function' && typeof ctx.storage.set === 'function'
+      ? ctx.storage
+      : null
+  let initial = initialRenders()
+  if (storage) {
+    try {
+      initial = hydrateRenders(storage.get(STORAGE_KEY, null))
+    } catch {
+      initial = initialRenders()
+    }
+  }
+  let state = { renders: initial, flash: null }
   let cancelFlash = null
   let cancelTick = null
   const listeners = new Set()
   const emit = () => listeners.forEach(fn => fn())
+  const persist = nextRenders => {
+    if (!storage) return
+    try {
+      storage.set(STORAGE_KEY, serializeRenders(nextRenders))
+    } catch {
+      // Ignore storage quota or serialization errors.
+    }
+  }
   const clearFlash = () => {
     if (cancelFlash) cancelFlash()
     cancelFlash = null
@@ -685,17 +971,35 @@ function createStore(ctx) {
     dispatch(type, payload, scope) {
       const renders = reduceRenders(state.renders, { type, payload, scope, now: Date.now() })
       if (renders === state.renders) return
+      if (renders.recent !== state.renders.recent) persist(renders)
       let flash = state.flash
       if (type === 'complete') {
         const latest = renders.recent[0]
         if (latest) {
           flash = { tool: latest.tool, status: latest.status, failed: latest.status === 'failed' }
           clearFlash()
-          cancelFlash = ctx.setTimeout(() => {
-            cancelFlash = null
-            state = { ...state, flash: null }
-            emit()
-          }, FLASH_MS)
+          if (typeof ctx.setTimeout === 'function') {
+            cancelFlash = ctx.setTimeout(() => {
+              cancelFlash = null
+              state = { ...state, flash: null }
+              emit()
+            }, FLASH_MS)
+          }
+          if (latest.kind === 'render' && ctx.pet && typeof ctx.pet.say === 'function') {
+            const petLine =
+              latest.status === 'done'
+                ? `Finished ${latest.tool}`
+                : latest.status === 'failed'
+                  ? `Failed ${latest.tool}`
+                  : null
+            if (petLine) {
+              try {
+                ctx.pet.say(petLine, { id: 'kinocut-render', ttlMs: 5000 })
+              } catch {
+                // Ignore pet surface errors.
+              }
+            }
+          }
         }
       }
       state = { renders, flash }
@@ -714,7 +1018,8 @@ function useStore(store) {
 }
 
 const PANE_STYLE = `
-.kinocut-pane .kinocut-result {
+.kinocut-pane .kinocut-result,
+.kinocut-media-card {
   border: 1px solid var(--ui-stroke-secondary);
   border-radius: 8px;
   background: var(--ui-bg-card);
@@ -727,14 +1032,22 @@ const PANE_STYLE = `
 .kinocut-pane .kinocut-failed {
   color: color-mix(in srgb, var(--ui-red, var(--ui-text-primary)) 82%, var(--ui-text-primary));
 }
-.kinocut-pane .kinocut-action {
+.kinocut-action {
   font-size: 0.75rem;
-  padding: 2px 6px;
+  padding: 2px 8px;
   border-radius: 4px;
   border: 1px solid var(--ui-stroke-secondary);
   background: transparent;
   color: var(--ui-text-secondary);
   cursor: pointer;
+}
+.kinocut-action[data-active='true'] {
+  border-color: var(--ui-accent-secondary, Highlight);
+  color: var(--ui-text-primary);
+}
+.kinocut-action:disabled {
+  opacity: 0.55;
+  cursor: default;
 }
 .kinocut-pane .kinocut-progress {
   --kinocut-progress-track: color-mix(in srgb, var(--ui-accent-secondary, Highlight) 18%, transparent);
@@ -805,9 +1118,13 @@ function pathBasename(p) {
   return parts[parts.length - 1] || p
 }
 
-function copyText(text) {
-  if (typeof navigator !== 'undefined' && navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
-    navigator.clipboard.writeText(text).catch(() => {})
+function copyText(ctx, text) {
+  if (writeClipboardText) {
+    Promise.resolve(writeClipboardText(text)).catch(() => {})
+    return
+  }
+  if (ctx?.os && typeof ctx.os.writeClipboard === 'function') {
+    Promise.resolve(ctx.os.writeClipboard(text)).catch(() => {})
     return
   }
   if (typeof host.notify === 'function') {
@@ -815,40 +1132,317 @@ function copyText(text) {
   }
 }
 
-function RecentList({ items, row }) {
+function buildFileButtons({ ctx, saveFile, path, keyPrefix, showCopy = true }) {
+  if (!path) return []
+  const buttons = []
+  if (showCopy) {
+    buttons.push(
+      jsx('button', {
+        type: 'button',
+        className: 'kinocut-action',
+        onClick: () => copyText(ctx, path),
+        children: 'Copy path'
+      }, `${keyPrefix}-copy`)
+    )
+  }
+  if (ctx?.os && typeof ctx.os.revealPath === 'function') {
+    buttons.push(
+      jsx('button', {
+        type: 'button',
+        className: 'kinocut-action',
+        onClick: () => Promise.resolve(ctx.os.revealPath(path)).catch(() => {}),
+        children: 'Reveal'
+      }, `${keyPrefix}-reveal`)
+    )
+  }
+  if (typeof saveFile === 'function') {
+    buttons.push(
+      jsx('button', {
+        type: 'button',
+        className: 'kinocut-action',
+        onClick: () => Promise.resolve(saveFile(path, pathBasename(path))).catch(() => {}),
+        children: 'Save copy'
+      }, `${keyPrefix}-save`)
+    )
+  }
+  return buttons
+}
+
+function submitComposerPrompt(prompt, { sessionId = null, insertOnly = false, ctx = null } = {}) {
+  const composer = host.composer
+  if (insertOnly && composer && typeof composer.insertText === 'function') {
+    const res = composer.insertText(sessionId ?? null, prompt, { mode: 'block' })
+    if (typeof composer.focus === 'function') composer.focus(sessionId ?? null)
+    return Promise.resolve(res).then(ok => Boolean(ok))
+  }
+  if (!insertOnly && composer && typeof composer.submit === 'function') {
+    try {
+      const ok = Boolean(composer.submit(sessionId ?? null, prompt))
+      return Promise.resolve(ok)
+    } catch {
+      return Promise.resolve(false)
+    }
+  }
+  copyText(ctx, prompt)
+  return Promise.resolve(false)
+}
+
+const SAFE_ZONE_RECTS = {
+  '9:16': [
+    { x: 8, y: 12, width: 84, height: 66, stroke: 'rgba(255,255,255,0.85)', label: '9:16 safe' },
+    { x: 10, y: 66, width: 80, height: 12, stroke: 'rgba(250,204,21,0.9)', label: 'caption band' }
+  ],
+  '16:9': [
+    { x: 5, y: 5, width: 90, height: 90, stroke: 'rgba(255,255,255,0.7)', label: 'action safe' },
+    { x: 10, y: 10, width: 80, height: 80, stroke: 'rgba(56,189,248,0.85)', label: 'title safe' }
+  ],
+  '1:1': [
+    { x: 8, y: 8, width: 84, height: 84, stroke: 'rgba(255,255,255,0.8)', label: '1:1 safe' },
+    { x: 10, y: 74, width: 80, height: 14, stroke: 'rgba(250,204,21,0.9)', label: 'caption band' }
+  ]
+}
+
+function SafeZoneOverlay({ ratio }) {
+  const guides = SAFE_ZONE_RECTS[ratio]
+  if (!guides) return null
+  return jsx('svg', {
+    viewBox: '0 0 100 100',
+    preserveAspectRatio: 'none',
+    'aria-hidden': 'true',
+    style: {
+      position: 'absolute',
+      inset: 0,
+      width: '100%',
+      height: '100%',
+      pointerEvents: 'none'
+    },
+    children: guides.map((g, idx) =>
+      jsx('rect', {
+        x: g.x,
+        y: g.y,
+        width: g.width,
+        height: g.height,
+        fill: 'none',
+        stroke: g.stroke,
+        strokeWidth: 0.75,
+        strokeDasharray: '2.5 1.5'
+      }, `g-${idx}`)
+    )
+  })
+}
+
+function KinocutToolMediaCard({ file, toolName, result, sessionId, fallback, ctx, captureDownload, onOpenStudio }) {
+  const [url, setUrl] = useState(null)
+  const [failed, setFailed] = useState(false)
+  const [safeZone, setSafeZone] = useState('off')
+  const [actionAck, setActionAck] = useState(null)
+  const [submitting, setSubmitting] = useState(false)
+
+  useEffect(() => {
+    if (!file || file.kind !== 'video' || typeof file.resolveUrl !== 'function') return
+    let alive = true
+    setUrl(null)
+    setFailed(false)
+    Promise.resolve(file.resolveUrl())
+      .then(resolved => {
+        if (!alive) return
+        if (typeof resolved === 'string' && resolved) setUrl(resolved)
+        else setFailed(true)
+      })
+      .catch(() => {
+        if (alive) setFailed(true)
+      })
+    return () => {
+      alive = false
+    }
+  }, [file])
+
+  if (!file || file.kind !== 'video' || typeof file.resolveUrl !== 'function' || failed) {
+    return fallback ?? null
+  }
+
+  const meta = extractQcMeta(result)
+  const tool = shortToolName(toolName)
+  const facts = [
+    formatMediaSeconds(meta.duration),
+    meta.resolution,
+    meta.fps ? `${Number(meta.fps.toFixed(2))} fps` : '',
+    meta.codec,
+    formatOutputSize(meta.sizeBytes),
+    meta.audioLufs !== null ? `${meta.audioLufs.toFixed(1)} LUFS` : '',
+    meta.captionQa ? `captions: ${meta.captionQa}` : '',
+    meta.qcVerdict ? `QC: ${meta.qcVerdict}` : ''
+  ].filter(Boolean)
+
+  const handleComposerAction = (kind, prompt, insertOnly = false) => {
+    if (submitting) return
+    setSubmitting(true)
+    setActionAck(`${kind}…`)
+    submitComposerPrompt(prompt, { sessionId, insertOnly, ctx }).then(ok => {
+      setSubmitting(false)
+      setActionAck(ok ? (insertOnly ? 'Inserted into composer' : 'Sent ✓') : 'Composer unavailable; copied')
+    })
+  }
+
+  const shaShort = meta.sha256 ? meta.sha256.replace(/^sha256:/, '').slice(0, 12) : ''
+  const approvePrompt =
+    `Approve cut ${file.path}${meta.sha256 ? ` (sha256:${meta.sha256})` : ''}. ` +
+    `Run video_ai_ops (operation="video_release_checkpoint") on it; ` +
+    `if it passes, run video_edit_ops (operation="video_export") to ${finalExportPath(file.path)}.`
+  const qcPrompt = `Run video_ai_ops (operation="video_quality_check") on ${file.path} and report the verdict.`
+  const recutPrompt = `Re-cut ${file.path}: `
+
+  const fileActions = buildFileButtons({ ctx, saveFile: captureDownload, path: file.path, keyPrefix: 'media' })
+
+  return jsxs('div', {
+    className: 'kinocut-media-card my-2 flex flex-col gap-2 text-sm',
+    'data-kinocut-tool': tool,
+    children: [
+      jsx('style', { children: PANE_STYLE }),
+      jsxs('div', {
+        className: 'flex flex-wrap items-center justify-between gap-2',
+        children: [
+          jsxs('div', {
+            className: 'flex items-center gap-2 min-w-0',
+            children: [
+              jsx('img', { src: KINOCUT_MARK, alt: '', width: 16, height: 16 }),
+              jsx('span', { className: 'truncate font-medium', title: file.path, children: file.name || pathBasename(file.path) }),
+              jsx('span', { className: 'font-mono text-xs text-(--ui-text-secondary)', children: tool })
+            ]
+          }),
+          shaShort
+            ? jsx('span', {
+                className: 'font-mono text-xs text-(--ui-text-secondary)',
+                title: meta.sha256,
+                children: `sha256:${shaShort}`
+              })
+            : null
+        ]
+      }),
+      jsxs('div', {
+        className: 'kinocut-media-stage relative overflow-hidden rounded-md bg-black',
+        style: { position: 'relative' },
+        children: [
+          url
+            ? jsx('video', {
+                controls: true,
+                playsInline: true,
+                preload: 'metadata',
+                src: url,
+                style: { display: 'block', width: '100%', maxHeight: '420px' }
+              })
+            : jsx('div', {
+                className: 'flex h-40 items-center justify-center text-xs text-(--ui-text-secondary)',
+                children: 'Loading video stream…'
+              }),
+          jsx(SafeZoneOverlay, { ratio: safeZone })
+        ]
+      }),
+      facts.length > 0
+        ? jsx('div', {
+            className: 'flex flex-wrap gap-x-3 gap-y-1 font-mono text-xs text-(--ui-text-secondary)',
+            children: facts.map((item, idx) => jsx('span', { children: item }, `fact-${idx}`))
+          })
+        : null,
+      jsxs('div', {
+        className: 'flex flex-wrap items-center gap-1',
+        children: [
+          jsx('span', { className: 'mr-1 text-xs text-(--ui-text-secondary)', children: 'Safe zone:' }),
+          ...['off', '9:16', '16:9', '1:1'].map(ratio =>
+            jsx('button', {
+              type: 'button',
+              className: 'kinocut-action',
+              'data-active': safeZone === ratio ? 'true' : 'false',
+              onClick: () => setSafeZone(ratio),
+              children: ratio === 'off' ? 'Off' : ratio
+            }, `sz-${ratio}`)
+          )
+        ]
+      }),
+      jsxs('div', {
+        className: 'flex flex-wrap items-center gap-1.5 pt-0.5',
+        children: [
+          jsx('button', {
+            type: 'button',
+            className: 'kinocut-action',
+            disabled: submitting,
+            onClick: () => handleComposerAction('Approve & export', approvePrompt, false),
+            children: 'Approve & export'
+          }, 'approve'),
+          jsx('button', {
+            type: 'button',
+            className: 'kinocut-action',
+            disabled: submitting,
+            onClick: () => handleComposerAction('Run QC', qcPrompt, false),
+            children: 'Run QC'
+          }, 'qc'),
+          jsx('button', {
+            type: 'button',
+            className: 'kinocut-action',
+            disabled: submitting,
+            onClick: () => handleComposerAction('Re-cut', recutPrompt, true),
+            children: 'Re-cut'
+          }, 'recut'),
+          ...fileActions,
+          onOpenStudio
+            ? jsx('button', {
+                type: 'button',
+                className: 'kinocut-action',
+                onClick: onOpenStudio,
+                children: 'Studio'
+              }, 'studio')
+            : null,
+          actionAck
+            ? jsx('span', {
+                role: 'status',
+                className: 'ml-1 text-xs text-(--ui-text-secondary)',
+                children: actionAck
+              }, 'ack')
+            : null
+        ]
+      })
+    ]
+  })
+}
+
+function RecentList({ items, row, ctx, saveFile }) {
   return items.map(r => {
     const statusLabel = STATUS_LABELS[r.status] || 'Ended (result unavailable)'
-    const actionButtons = []
-    if (r.outputPath) {
+    const actionButtons = [
+      ...buildFileButtons({ ctx, saveFile, path: r.outputPath, keyPrefix: 'out' }),
+      ...buildFileButtons({ ctx, saveFile: null, path: r.reviewCardPath, keyPrefix: 'card', showCopy: false }).map(btn =>
+        jsx('button', {
+          ...btn.props,
+          children: 'Reveal card'
+        }, btn.key)
+      )
+    ]
+    if (r.reviewCardPath) {
       actionButtons.push(
         jsx('button', {
           type: 'button',
           className: 'kinocut-action',
-          onClick: () => copyText(r.outputPath),
-          children: 'Copy path'
-        }, 'copy')
+          onClick: () => copyText(ctx, r.reviewCardPath),
+          children: 'Copy card path'
+        }, 'copy-card')
       )
-      if (typeof host.revealPath === 'function') {
-        actionButtons.push(
-          jsx('button', {
-            type: 'button',
-            className: 'kinocut-action',
-            onClick: () => host.revealPath(r.outputPath),
-            children: 'Reveal'
-          }, 'reveal')
-        )
-      }
-      if (typeof host.openPath === 'function') {
-        actionButtons.push(
-          jsx('button', {
-            type: 'button',
-            className: 'kinocut-action',
-            onClick: () => host.openPath(r.outputPath),
-            children: 'Open'
-          }, 'open')
-        )
-      }
     }
+    if ((r.status === 'queued' || r.status === 'submitted' || r.status === 'running') && r.jobId && r.projectDir) {
+      actionButtons.push(
+        jsx('button', {
+          type: 'button',
+          className: 'kinocut-action',
+          onClick: () =>
+            submitComposerPrompt(
+              `Check status of Kinocut job ${r.jobId} in ${r.projectDir} using video_job_status.`,
+              { sessionId: null, ctx }
+            ),
+          children: 'Check status'
+        }, 'job-status')
+      )
+    }
+    const shaShort = r.artifactSha256 ? r.artifactSha256.replace(/^sha256:/, '').slice(0, 12) : ''
+
     return row(
       r.key || r.tool_id,
       [
@@ -869,11 +1463,13 @@ function RecentList({ items, row }) {
         jsxs(
           'div',
           {
-            className: r.status === 'failed' ? 'kinocut-failed flex items-center gap-2 text-xs' : 'flex items-center gap-2 text-xs text-(--ui-text-secondary)',
+            className: r.status === 'failed' ? 'kinocut-failed flex flex-wrap items-center gap-2 text-xs' : 'flex flex-wrap items-center gap-2 text-xs text-(--ui-text-secondary)',
             children: [
               jsx('span', { children: statusLabel }, 'lbl'),
               r.jobId ? jsx('span', { className: 'font-mono', children: r.jobId }, 'job') : null,
-              r.outputPath ? jsx('span', { className: 'truncate font-mono', children: pathBasename(r.outputPath) }, 'out') : null
+              r.outputPath ? jsx('span', { className: 'truncate font-mono', children: pathBasename(r.outputPath) }, 'out') : null,
+              shaShort ? jsx('span', { className: 'font-mono', title: r.artifactSha256, children: `sha256:${shaShort}` }, 'sha') : null,
+              r.reviewCardPath ? jsx('span', { className: 'truncate font-mono', children: pathBasename(r.reviewCardPath) }, 'card') : null
             ]
           },
           's'
@@ -884,6 +1480,27 @@ function RecentList({ items, row }) {
               children: r.status === 'failed' ? renderFailureCause(r.message) : r.message
             }, 'm')
           : null,
+        Array.isArray(r.clips) && r.clips.length > 0
+          ? jsx('div', {
+              className: 'flex flex-col gap-1 pt-1 text-xs',
+              children: r.clips.map((clip, idx) => {
+                const cpath = clip.outputPath || clip.output || ''
+                const cButtons = clip.outputPath
+                  ? buildFileButtons({ ctx, saveFile, path: clip.outputPath, keyPrefix: `c-${idx}` })
+                  : []
+                return jsxs('div', {
+                  className: 'flex flex-wrap items-center justify-between gap-1 text-(--ui-text-secondary)',
+                  children: [
+                    jsx('span', {
+                      className: 'font-mono truncate',
+                      children: [clip.platform, pathBasename(cpath)].filter(Boolean).join(': ')
+                    }),
+                    cButtons.length > 0 ? jsx('div', { className: 'flex flex-wrap gap-1', children: cButtons }) : null
+                  ]
+                }, `clip-${idx}`)
+              })
+            }, 'clips')
+          : null,
         actionButtons.length > 0
           ? jsx('div', { className: 'flex flex-wrap gap-1 pt-1', children: actionButtons }, 'act')
           : null
@@ -893,7 +1510,7 @@ function RecentList({ items, row }) {
   })
 }
 
-function RendersPane({ store }) {
+function RendersPane({ store, ctx, saveFile }) {
   const { renders } = useStore(store)
   const active = Object.values(renders.active)
   const now = Date.now()
@@ -919,7 +1536,7 @@ function RendersPane({ store }) {
         className: 'flex items-center gap-2',
         children: [
           jsx('img', { src: KINOCUT_MARK, alt: '', width: 24, height: 24 }),
-          jsx('h2', { className: 'text-base font-semibold', children: 'Kinocut renders' })
+          jsx('h2', { className: 'text-base font-semibold', children: 'Kinocut Studio' })
         ]
       }),
       active.length === 0 && done.length === 0 && lookups.length === 0 &&
@@ -960,9 +1577,9 @@ function RendersPane({ store }) {
         ], 0)
       }),
       done.length > 0 && heading('Renders'),
-      ...RecentList({ items: done, row }),
+      ...RecentList({ items: done, row, ctx, saveFile }),
       lookups.length > 0 && heading('Activity'),
-      ...RecentList({ items: lookups, row })
+      ...RecentList({ items: lookups, row, ctx, saveFile })
     ]
   })
 }
@@ -970,8 +1587,8 @@ function RendersPane({ store }) {
 function StatusItem({ store, onOpen }) {
   const { renders, flash } = useStore(store)
   const active = Object.values(renders.active)
-  let label = null
-  let title = 'Kinocut renders'
+  let label = 'Kinocut'
+  let title = 'Open Kinocut Studio'
   if (active.length > 0) {
     const a = active[active.length - 1]
     label = a.stale
@@ -981,8 +1598,10 @@ function StatusItem({ store, onOpen }) {
   } else if (flash) {
     const symbol = flash.failed ? '✗' : flash.status === 'done' ? '✓' : '•'
     label = `Kinocut ${symbol} ${flash.tool}`
+  } else {
+    const renderCount = renders.recent.filter(r => r.kind === 'render').length
+    if (renderCount > 0) label = `Kinocut (${renderCount})`
   }
-  if (label === null) return null
   return jsx('button', {
     type: 'button',
     className: 'px-1.5 text-[0.6875rem] text-(--ui-text-secondary)',
@@ -998,13 +1617,19 @@ export default {
   defaultEnabled: false,
   register(ctx) {
     const store = createStore(ctx)
-    const renderPane = () => jsx(RendersPane, { store })
+    const saveFile = captureGatewayFileDownload ? captureGatewayFileDownload() : null
+    const renderPane = () => jsx(RendersPane, { store, ctx, saveFile })
 
     const openPane = () => {
       if (typeof host.openWorkspace === 'function') {
-        host.openWorkspace(PANE_ID, { title: 'Kinocut renders', render: renderPane })
-      } else {
-        host.notify({ kind: 'info', message: 'Open the "Kinocut renders" pane from the layout.' })
+        host.openWorkspace(PANE_ID, {
+          title: 'Kinocut Studio',
+          surface: 'tool-panel',
+          minWidth: '22rem',
+          render: renderPane
+        })
+      } else if (typeof host.notify === 'function') {
+        host.notify({ kind: 'info', message: 'Open the "Kinocut Studio" pane from the layout.' })
       }
     }
 
@@ -1016,14 +1641,24 @@ export default {
       ctx.onEvent(type, frame => store.dispatch(kind, frame && frame.payload, eventScope(frame)))
     }
 
-    ctx.registerMany([
-      {
-        id: 'pane',
-        area: 'panes',
-        title: 'Kinocut renders',
-        data: { placement: 'right', width: '300px' },
-        render: renderPane
-      },
+    const gatewayAtom = host.state && host.state.gateway
+    if (gatewayAtom && (typeof gatewayAtom.listen === 'function' || typeof gatewayAtom.subscribe === 'function')) {
+      let prevGw = typeof gatewayAtom.get === 'function' ? gatewayAtom.get() : null
+      const onGw = nextGw => {
+        if (nextGw === prevGw) return
+        const wasOpen = prevGw === 'open' || prevGw === 'connected'
+        prevGw = nextGw
+        if (nextGw && nextGw !== 'open' && nextGw !== 'connecting' && (wasOpen || nextGw === 'closed' || nextGw === 'disconnected' || nextGw === 'error')) {
+          store.dispatch('disconnect', {}, '')
+        }
+      }
+      const unsubGw = typeof gatewayAtom.listen === 'function'
+        ? gatewayAtom.listen(onGw)
+        : gatewayAtom.subscribe(onGw)
+      if (typeof unsubGw === 'function') ctx.onDispose(unsubGw)
+    }
+
+    const contributions = [
       {
         id: 'status',
         area: STATUSBAR_AREAS.right,
@@ -1035,11 +1670,42 @@ export default {
         area: PALETTE_AREA,
         data: {
           id: 'kinocut.show-renders',
-          label: 'Kinocut: Show renders',
-          keywords: ['kinocut', 'render', 'video', 'progress'],
+          label: 'Kinocut: Show Kinocut Studio',
+          keywords: ['kinocut', 'studio', 'render', 'video', 'progress', 'review'],
           run: openPane
         }
       }
-    ])
+    ]
+
+    if (TOOL_MEDIA_RENDERER_AREA) {
+      contributions.push({
+        id: 'tool-media',
+        area: TOOL_MEDIA_RENDERER_AREA,
+        data: {
+          tools: ['mcp__kinocut__*'],
+          render: props =>
+            jsx(KinocutToolMediaCard, {
+              ...props,
+              ctx,
+              captureDownload: captureGatewayFileDownload ? captureGatewayFileDownload() : saveFile,
+              onOpenStudio: openPane
+            })
+        }
+      })
+    }
+
+    // Only register the legacy right pane on older desktops without `host.openWorkspace`,
+    // avoiding Portal's right-panel Close-button collision (`!isTool`).
+    if (typeof host.openWorkspace !== 'function') {
+      contributions.push({
+        id: 'pane',
+        area: 'panes',
+        title: 'Kinocut Studio',
+        data: { placement: 'right', width: '300px' },
+        render: renderPane
+      })
+    }
+
+    ctx.registerMany(contributions)
   }
 }
