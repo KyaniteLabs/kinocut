@@ -207,8 +207,8 @@ benchmark is 64 synthetic clips, not a full episode and not human listening appr
 | | Version | Surface |
 | --- | --- | --- |
 | **Published** on PyPI, npm and the MCP Registry | **2.2.2** (2026-12-10) | 208 MCP tools with `KINOCUT_TOOLS=all`, 18 by default, 178 CLI commands, plus Chrome Companion extension and T3 Code plugin |
-| **Development** (no further release candidate yet) | **2.2.2** | 208 MCP tools with `KINOCUT_TOOLS=all`, 18 by default, 178 CLI commands, plus Chrome Companion extension and T3 Code plugin |
-| **Compatibility package** | `mcp-video==1.6.25` | Installs `kinocut==2.2.2` for anyone still on the old name |
+| **Development** (release candidate; not published) | **2.3.0** | 208 MCP tools with `KINOCUT_TOOLS=all`, 18 by default, 178 CLI commands, plus Chrome Companion extension and T3 Code plugin |
+| **Compatibility package** | `mcp-video==1.6.25` | Published compatibility release installs `kinocut==2.2.2` for anyone still on the old name; the prepared `mcp-video==1.6.26` installs `kinocut==2.3.0` |
 
 Install from PyPI: the published 2.2.2 package includes the optional object-matte extra
 (`kinocut[object-matte]==2.2.2`), which adds no new MCP tool.

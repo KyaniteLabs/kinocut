@@ -75,7 +75,11 @@ def test_pyproject_security_pillow_floor_is_consistent_across_extras() -> None:
 
 def test_release_phase_cutover_complete_passes_and_catches_regressions(tmp_path: Path) -> None:
     drift = _load_drift()
-    assert drift.check_release_phase(ROOT, "cutover-complete") == []
+    claims = json.loads((ROOT / "docs" / "public_claims.json").read_text(encoding="utf-8"))
+    active_phase = (
+        "cutover-complete" if claims.get("published_version") == claims.get("release_candidate_version") else "prepared"
+    )
+    assert drift.check_release_phase(ROOT, active_phase) == []
 
     # Simulated unpublished heading in CHANGELOG.md must fail cutover-complete
     bad_changelog = tmp_path / "CHANGELOG.md"
