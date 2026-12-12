@@ -190,6 +190,10 @@ default 18 tools. Editor-profile operations such as `video_repurpose_plan` and
 
 For other hosts, use their tool-filtering controls if available.
 
+## Want it set up for you?
+
+KyaniteLabs installs and configures Hermes Agent setups for a fixed price: <https://kyanitelabs.tech/hermes-setup>
+
 ## Links
 
 - Website: https://kinocut.dev/
