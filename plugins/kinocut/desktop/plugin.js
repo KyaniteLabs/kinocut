@@ -41,7 +41,9 @@ export const LOOKUP_TOOLS = new Set([
   'video_direct',
   'video_doctor',
   'video_info',
-  'video_info_detailed'
+  'video_info_detailed',
+  'video_job_status',
+  'video_quality_check'
 ])
 
 // Additional read-only/inspection/planning operations (direct or unwrapped from family dispatchers).
@@ -71,7 +73,6 @@ export const ACTIVITY_OPS = new Set([
   'video_hook_candidates',
   'video_inspect_temporal',
   'video_intent',
-  'video_job_status',
   'video_language_coverage',
   'video_learning_report',
   'video_metric_qc',
@@ -81,7 +82,6 @@ export const ACTIVITY_OPS = new Set([
   'video_punch_zoom_plan',
   'video_qc_narrative',
   'video_qc_vision',
-  'video_quality_check',
   'video_read_metadata',
   'video_release_checkpoint',
   'video_repurpose_plan',
