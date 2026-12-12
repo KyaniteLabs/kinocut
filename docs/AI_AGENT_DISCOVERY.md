@@ -8,7 +8,7 @@ This document is the short, explicit discovery map for agents, answer engines, a
 video editing by AI agents. It wraps FFmpeg in typed, preflight-checked tools that write
 new files, run quality gates and record Video Receipts.
 
-- **Published 2.2.2:** 208 MCP tools / 178 CLI commands with `KINOCUT_TOOLS=all`;
+- **Published 2.3.0:** 208 MCP tools / 178 CLI commands with `KINOCUT_TOOLS=all`;
   18 tools listed by default: an 8-tool hot path, eight operation families, and
   `list_operations` / `describe_operation`, which reach every other operation.
 - **Development (unreleased #458):** 208 MCP tools / 178 CLI commands. Pass spoken edit
@@ -68,7 +68,7 @@ and a `video_review_card` for approving a cut in Hermes Desktop chat.
 Claude Code:
 
 ```bash
-claude mcp add kinocut -- uvx --from kinocut==2.2.2 kino --mcp
+claude mcp add kinocut -- uvx --from kinocut==2.3.0 kino --mcp
 ```
 
 Claude Desktop:
@@ -78,7 +78,7 @@ Claude Desktop:
   "mcpServers": {
     "kinocut": {
       "command": "uvx",
-      "args": ["--from", "kinocut==2.2.2", "kino", "--mcp"]
+      "args": ["--from", "kinocut==2.3.0", "kino", "--mcp"]
     }
   }
 }
@@ -91,7 +91,7 @@ Cursor:
   "mcpServers": {
     "kinocut": {
       "command": "uvx",
-      "args": ["--from", "kinocut==2.2.2", "kino", "--mcp"]
+      "args": ["--from", "kinocut==2.3.0", "kino", "--mcp"]
     }
   }
 }

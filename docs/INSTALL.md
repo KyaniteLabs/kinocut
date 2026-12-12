@@ -15,11 +15,11 @@
 
 | Goal | Command |
 | --- | --- |
-| Stable publish | `pip install kinocut==2.2.2` |
-| Upgrade | `pip install -U kinocut==2.2.2` |
-| From former name | `pip install -U "mcp-video==1.6.25"` (shim → current Kinocut) |
+| Stable publish | `pip install kinocut==2.3.0` |
+| Upgrade | `pip install -U kinocut==2.3.0` |
+| From former name | `pip install -U "mcp-video==1.6.26"` (shim → current Kinocut) |
 | Editable clone | `pip install -e .` from repo root |
-| No global install | `uvx --from kinocut==2.2.2 kino doctor` |
+| No global install | `uvx --from kinocut==2.3.0 kino doctor` |
 
 ## Verify (doctor-first)
 
@@ -43,7 +43,7 @@ python scripts/golden_path.py   # from a clone
 ### Claude Code
 
 ```bash
-claude mcp add kinocut -- uvx --from kinocut==2.2.2 kino --mcp
+claude mcp add kinocut -- uvx --from kinocut==2.3.0 kino --mcp
 ```
 
 ### Cursor / generic stdio JSON
@@ -53,7 +53,7 @@ claude mcp add kinocut -- uvx --from kinocut==2.2.2 kino --mcp
   "mcpServers": {
     "kinocut": {
       "command": "uvx",
-      "args": ["--from", "kinocut==2.2.2", "kino", "--mcp"]
+      "args": ["--from", "kinocut==2.3.0", "kino", "--mcp"]
     }
   }
 }
@@ -70,19 +70,19 @@ Native self-contained bundles are **not** published yet. See [MCPB.md](MCPB.md).
 
 | You want | Install | Notes |
 | --- | --- | --- |
-| Whisper transcription | `pip install "kinocut[transcribe]==2.2.2"` | openai-whisper + torch; large |
-| Stem separation | `pip install "kinocut[stems]==2.2.2"` | demucs + torch; large |
-| AI upscale | `pip install "kinocut[upscale]==2.2.2"` | OpenCV DNN super-resolution (FSRCNN) |
-| Product/object cutouts | `pip install "kinocut[object-matte]==2.2.2"` | ONNX Runtime; downloads ~1 GB of pinned weights on first use |
-| Scene and duplicate detection | `pip install "kinocut[ai-scene]==2.2.2"` | imagehash + Pillow |
-| Image analysis | `pip install "kinocut[image]==2.2.2"` | Pillow, numpy, scikit-learn |
-| Image analysis with Claude descriptions | `pip install "kinocut[image-ai]==2.2.2"` | adds the Anthropic SDK; needs explicit configuration |
-| Python client image helpers | `pip install "kinocut[client]==2.2.2"` | Pillow |
-| Procedural audio | `pip install "kinocut[audio]==2.2.2"` | numpy (`audio-ai` and `audio-midi` are aliases) |
-| Audio effects | `pip install "kinocut[audio-enhanced]==2.2.2"` | scipy + soundfile |
-| Beat and tempo analysis | `pip install "kinocut[audio-analysis]==2.2.2"` | librosa |
-| All audio | `pip install "kinocut[audio-all]==2.2.2"` | `audio-enhanced` + `audio-analysis` |
-| Everything AI | `pip install "kinocut[ai]==2.2.2"` | several GB; `all-ai` adds the `audio-all` set |
+| Whisper transcription | `pip install "kinocut[transcribe]==2.3.0"` | openai-whisper + torch; large |
+| Stem separation | `pip install "kinocut[stems]==2.3.0"` | demucs + torch; large |
+| AI upscale | `pip install "kinocut[upscale]==2.3.0"` | OpenCV DNN super-resolution (FSRCNN) |
+| Product/object cutouts | `pip install "kinocut[object-matte]==2.3.0"` | ONNX Runtime; downloads ~1 GB of pinned weights on first use |
+| Scene and duplicate detection | `pip install "kinocut[ai-scene]==2.3.0"` | imagehash + Pillow |
+| Image analysis | `pip install "kinocut[image]==2.3.0"` | Pillow, numpy, scikit-learn |
+| Image analysis with Claude descriptions | `pip install "kinocut[image-ai]==2.3.0"` | adds the Anthropic SDK; needs explicit configuration |
+| Python client image helpers | `pip install "kinocut[client]==2.3.0"` | Pillow |
+| Procedural audio | `pip install "kinocut[audio]==2.3.0"` | numpy (`audio-ai` and `audio-midi` are aliases) |
+| Audio effects | `pip install "kinocut[audio-enhanced]==2.3.0"` | scipy + soundfile |
+| Beat and tempo analysis | `pip install "kinocut[audio-analysis]==2.3.0"` | librosa |
+| All audio | `pip install "kinocut[audio-all]==2.3.0"` | `audio-enhanced` + `audio-analysis` |
+| Everything AI | `pip install "kinocut[ai]==2.3.0"` | several GB; `all-ai` adds the `audio-all` set |
 
 `hyperframes` is an empty marker extra: Hyperframes itself is a separate Node.js CLI
 (see below).
@@ -117,7 +117,7 @@ Client().info("clip.mp4")
 | Symptom | Fix |
 | --- | --- |
 | `ffmpeg: command not found` | Install FFmpeg; restart shell |
-| `kino: command not found` | `pip install kinocut==2.2.2` or use `python -m kinocut` |
+| `kino: command not found` | `pip install kinocut==2.3.0` or use `python -m kinocut` |
 | Import errors / old Python | Use Python 3.11+ |
 | Doctor missing optional AI | Expected unless you installed extras |
 | Hyperframes hang/init | See Hyperframes doctor; skip for core path |

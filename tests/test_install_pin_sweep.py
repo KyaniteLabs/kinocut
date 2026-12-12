@@ -44,7 +44,7 @@ SCANNED_SUFFIXES = (".md", ".txt", ".py", ".json", ".yaml", ".yml", ".toml")
 ROOT_MANIFESTS = ("server.json", "smithery.yaml", "gemini-extension.json", "mcpb/manifest.json", "package.json")
 
 # The release every current surface must name.
-EXPECTED_PINS = {"kinocut": "2.2.2", "mcp-video": "1.6.25"}
+EXPECTED_PINS = {"kinocut": "2.3.0", "mcp-video": "1.6.26"}
 
 # README-PYPI.md is the long description baked into the package it ships in, so it
 # names that package's own version, not the previous release. Otherwise the 2.0.0
@@ -420,20 +420,20 @@ def test_a_wrong_or_missing_release_is_an_offender(tmp_path, line):
 @pytest.mark.parametrize(
     "line",
     [
-        "pip install kinocut==2.2.2",
-        'pip install "kinocut[image]==2.2.2"',
-        "uvx kinocut==2.2.2",
-        "uvx --from kinocut==2.2.2 kino",
-        '"args": ["--from", "kinocut==2.2.2", "kino"]',
-        "npm install kinocut@2.2.2",
-        "pip install -U mcp-video==1.6.25",
+        "pip install kinocut==2.3.0",
+        'pip install "kinocut[image]==2.3.0"',
+        "uvx kinocut==2.3.0",
+        "uvx --from kinocut==2.3.0 kino",
+        '"args": ["--from", "kinocut==2.3.0", "kino"]',
+        "npm install kinocut@2.3.0",
+        "pip install -U mcp-video==1.6.26",
         # The shim's launch forms, pinned to the release it ships.
-        "pipx run mcp-video==1.6.25",
-        "uvx mcp-video==1.6.25",
-        "uvx --from mcp-video==1.6.25 mcp-video doctor --json",
-        "uv run --no-project --with mcp-video==1.6.25 python workflow.py",
-        '"args": ["--from", "mcp-video==1.6.25", "mcp-video"]',
-        '"args": ["--with", "mcp-video==1.6.25"]',
+        "pipx run mcp-video==1.6.26",
+        "uvx mcp-video==1.6.26",
+        "uvx --from mcp-video==1.6.26 mcp-video doctor --json",
+        "uv run --no-project --with mcp-video==1.6.26 python workflow.py",
+        '"args": ["--from", "mcp-video==1.6.26", "mcp-video"]',
+        '"args": ["--with", "mcp-video==1.6.26"]',
     ],
 )
 def test_the_current_release_is_not_an_offender(tmp_path, line):

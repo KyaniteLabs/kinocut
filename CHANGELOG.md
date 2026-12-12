@@ -11,7 +11,7 @@ This project follows a simple release-note style:
 
 ## Unreleased
 
-## 2.3.0 - 2026-12-11 (release candidate; not published)
+## 2.3.0 - 2026-12-11
 
 Kinocut now verifies burned captions from rendered pixel ink across 9:16, 1:1, 16:9, `kino subtitles`,
 and `video_shorts` (with opt-in `--caption-profile` and a `--legacy-captions` escape hatch for
