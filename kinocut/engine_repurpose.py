@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import contextlib
 import importlib.util
-import inspect
 import json
 import logging
 import os
@@ -14,10 +13,7 @@ from typing import Any
 
 from ._install_hints import pip_install_hint
 from .defaults import DEFAULT_QUALITY_GATE_SCORE
-from .engine_audio_normalize import normalize_audio
-from .engine_export import export_video
 from .engine_probe import probe
-from .engine_resize import VALID_FIT_MODES, resize
 from .engine_storyboard import storyboard
 from .engine_subtitles import burn_subtitles
 from .engine_thumbnail import thumbnail
@@ -28,8 +24,18 @@ from .limits import MAX_CLI_JSON_ARTIFACT_BYTES
 from .output_ledger import owns as owns_output
 from .paths import _auto_output_dir
 from .quality_guardrails import assert_quality
+from .repurpose_compiled import (
+    ClipMode,
+    SourceAnalysis,
+    analyze_source,
+    compile_variant,
+    populate_variant_metadata,
+    render_variant,
+)
+from .repurpose_compiled_render import run_repurpose_variants, source_info_view, validate_repurpose_modes
 from .repurpose_policy import repurpose_release_policy
 from .repurpose_captions import (
+    WORD_ALIGNMENT_MODES,
     _CAPTION_LAYOUTS,
     _CAPTION_QA_FINDINGS,
     _CAPTION_QA_STATUSES,
@@ -339,6 +345,14 @@ def _refused_variant(variant: dict[str, Any], failed_gates: list[dict[str, Any]]
             sanitized_captions["layout"] = next(
                 (word for word in _CAPTION_LAYOUTS if word == captions.get("layout")), ""
             )
+        if captions.get("style_requested") in _CAPTION_BLOCKS:
+            sanitized_captions["style_requested"] = captions["style_requested"]
+        if captions.get("style_applied") in _CAPTION_BLOCKS:
+            sanitized_captions["style_applied"] = captions["style_applied"]
+        if captions.get("word_alignment") in WORD_ALIGNMENT_MODES:
+            sanitized_captions["word_alignment"] = captions["word_alignment"]
+        if captions.get("degraded_from") in _CAPTION_BLOCKS:
+            sanitized_captions["degraded_from"] = captions["degraded_from"]
         if "qa" in captions:
             raw_qa = captions.get("qa")
             sanitized_captions["qa"] = None if raw_qa is None else _sanitize_caption_qa(raw_qa)
@@ -415,8 +429,10 @@ def _build_manifest(
     *,
     render: bool,
     captions_srt: str | None = None,
+    info: Any = None,
 ) -> dict[str, Any]:
-    info = probe(input_path)
+    if info is None:
+        info = probe(input_path)
     has_audio = getattr(info, "audio_codec", None) is not None
     captions_ok = _captions_ready(captions_srt)
     variants: list[dict[str, Any]] = []
@@ -602,12 +618,15 @@ def _release_checkpoint(
 
 
 def _render_variant(
-    input_path: str,
+    analysis: SourceAnalysis,
     platform_dir: str,
     variant: dict[str, Any],
     *,
     fit_mode: str,
+    clip_mode: ClipMode,
+    target_duration: float | None,
     captions_srt: str | None,
+    captions_enabled: bool,
     include_release_checkpoint: bool,
     min_score: float,
     profile: str | None,
@@ -615,47 +634,53 @@ def _render_variant(
     produced: list[str],
     legacy_captions: bool = False,
 ) -> None:
-    resize_kwargs: dict[str, Any] = {
-        "aspect_ratio": variant["aspect_ratio"],
-        "output_path": os.path.join(platform_dir, "01_resized.mp4"),
-    }
-    resize_params = inspect.signature(resize).parameters
-    if "fit_mode" in resize_params or any(p.kind == inspect.Parameter.VAR_KEYWORD for p in resize_params.values()):
-        resize_kwargs["fit_mode"] = fit_mode
-    _expect(produced, resize_kwargs["output_path"])
-    resized = resize(input_path, **resize_kwargs)
-    _expect(produced, resized.output_path)
-    normalized_path = os.path.join(platform_dir, "02_normalized.mp4")
-    _expect(produced, normalized_path)
-    normalized = normalize_audio(resized.output_path, target_lufs=variant["target_lufs"], output_path=normalized_path)
-    _expect(produced, normalized.output_path)
-    staged_video = _apply_variant_blocks(
-        normalized.output_path,
-        platform_dir,
-        variant,
+    platform = str(variant["platform"])
+    caption_srt_dest = captions_srt or os.path.join(platform_dir, "captions.srt")
+    compiled = compile_variant(
+        analysis,
+        platform=platform,
+        preset=PLATFORM_PRESETS[platform],
+        output_path=variant["output_path"],
+        fit_mode=fit_mode,
+        clip_mode=clip_mode,
+        target_duration=target_duration,
         captions_srt=captions_srt,
-        produced=produced,
         legacy_captions=legacy_captions,
+        captions_enabled=captions_enabled,
+        caption_srt_output=caption_srt_dest,
     )
-    _assert_caption_qa(variant)  # before export: a caption track without a passing verdict is never packaged
+    populate_variant_metadata(variant, compiled, clip_mode=clip_mode)
+    _assert_caption_qa(variant)  # before encoding: a failing caption track is never rendered or packaged
     _expect(produced, variant["output_path"])
-    exported = export_video(staged_video, output_path=variant["output_path"], quality="high", format="mp4")
+    if compiled.caption_ass_content is not None and captions_srt is None and compiled.caption_srt_path:
+        _expect(produced, compiled.caption_srt_path)
+
+    exported = render_variant(compiled, analysis=analysis)
     variant["output_path"] = exported.output_path
-    variant_thumb = os.path.join(platform_dir, "thumbnail.jpg")
-    variant_board = os.path.join(platform_dir, "storyboard")
-    _expect(produced, variant_thumb, variant_board)
-    variant["thumbnail"] = thumbnail(exported.output_path, output_path=variant_thumb).output_path
-    variant["storyboard"] = storyboard(exported.output_path, output_dir=variant_board, frame_count=4).model_dump()
+    rendered_blocks = [
+        b for b in compiled.blocks if b not in _CAPTION_BLOCKS or compiled.caption_ass_content is not None
+    ]
+    variant["rendered_blocks"] = rendered_blocks
+    if exported.encoder_metadata is not None:
+        variant["encoder_metadata"] = exported.encoder_metadata
+
     if include_release_checkpoint:
+        ckpt_dir = os.path.join(platform_dir, "checkpoint")
+        _expect(produced, ckpt_dir)
         ckpt_kwargs: dict[str, Any] = {"min_score": min_score, "produced": produced}
         if profile is not None or profile_reason is not None:
             ckpt_kwargs["profile"] = profile
             ckpt_kwargs["profile_reason"] = profile_reason
-        variant["release_checkpoint"] = _release_checkpoint(
-            exported.output_path,
-            os.path.join(platform_dir, "checkpoint"),
-            **ckpt_kwargs,
-        )
+        ckpt = _release_checkpoint(exported.output_path, ckpt_dir, **ckpt_kwargs)
+        variant["release_checkpoint"] = ckpt
+        variant["thumbnail"] = ckpt.get("thumbnail")
+        variant["storyboard"] = ckpt.get("storyboard")
+    else:
+        variant_thumb = os.path.join(platform_dir, "thumbnail.jpg")
+        variant_board = os.path.join(platform_dir, "storyboard")
+        _expect(produced, variant_thumb, variant_board)
+        variant["thumbnail"] = thumbnail(exported.output_path, output_path=variant_thumb).output_path
+        variant["storyboard"] = storyboard(exported.output_path, output_dir=variant_board, frame_count=4).model_dump()
 
 
 def repurpose(
@@ -670,26 +695,17 @@ def repurpose(
     fit_mode: str = "crop",
     captions_srt: str | None = None,
     legacy_captions: bool = False,
+    clip_mode: ClipMode = "auto",
+    target_duration: float | None = None,
 ) -> dict[str, Any]:
-    """Render a local content repurposing package and manifest.
+    """Render a local content repurposing package and manifest in a single pass per variant.
 
     The package is all-or-nothing: a failed run removes every media file it
     rendered, so no variant is left behind without a manifest and a retry starts
     clean. A failed gate is recorded: the manifest stays as a failure record that
     names the failed gates, and the next run replaces it.
-
-    Captions on every variant are laid out for that platform's safe area and the
-    caption gate is read from the ink libass drew. ``legacy_captions`` asks for
-    the old style and placement on the 16:9 and 1:1 variants instead; their
-    verdict then reports the captions as outside the safe area, and the package
-    is not refused for that alone.
     """
-    if fit_mode not in VALID_FIT_MODES:
-        raise MCPVideoError(
-            "fit_mode must be crop, blur, reframe, or pad",
-            error_type="validation_error",
-            code="invalid_parameter",
-        )
+    validate_repurpose_modes(fit_mode, clip_mode)
     policy = repurpose_release_policy(include_release_checkpoint, min_score)
     input_path = _validate_input_path(input_path)
     selected = _select_platforms(platforms)
@@ -699,37 +715,34 @@ def repurpose(
     package_dir = _prepare_output_dir(
         input_path, package_dir, RENDER_MANIFEST, allow_replace_owned=True, created=created_dirs
     )
-    manifest = _build_manifest(input_path, package_dir, selected, render=True, captions_srt=captions_srt)
-    produced: list[str] = []
-    platform: str | None = None
 
-    try:
-        for variant in manifest["variants"]:
-            platform = str(variant["platform"])
-            platform_dir = os.path.join(package_dir, variant["platform"])
-            if not os.path.isdir(platform_dir):
-                created_dirs.append(platform_dir)
-            os.makedirs(platform_dir, exist_ok=True)
-            _render_variant(
-                input_path,
-                platform_dir,
-                variant,
-                fit_mode=fit_mode,
-                captions_srt=captions_srt,
-                include_release_checkpoint=policy.include_release_checkpoint,
-                min_score=policy.min_score,
-                profile=profile,
-                profile_reason=profile_reason,
-                produced=produced,
-                legacy_captions=legacy_captions,
-            )
-        manifest["manifest_path"] = _write_manifest(manifest, package_dir, RENDER_MANIFEST, allow_replace_owned=True)
-    except Exception as exc:
-        removed, kept = _discard_failed_render(produced, created_dirs, package_dir=package_dir)
-        logger.warning("Repurpose failed: removed %d rendered path(s), kept %d", removed, kept)
-        failed_gates = _gate_failures(exc, platform=platform)
-        if failed_gates is not None:
-            _write_failure_record(manifest, package_dir, failed_gates, exc)
-        raise
-
+    captions_ok = _captions_ready(captions_srt)
+    need_cap_blocks = any(b in _CAPTION_BLOCKS for p in selected for b in PLATFORM_PRESETS[p]["hyperframes_blocks"])
+    analysis = analyze_source(
+        input_path,
+        need_transcript=(captions_srt is None and captions_ok and (need_cap_blocks or clip_mode != "full")),
+        need_reframe_focus=(fit_mode == "reframe"),
+        captions_srt=captions_srt,
+        probe_fn=probe,
+    )
+    manifest = _build_manifest(
+        input_path, package_dir, selected, render=True, captions_srt=captions_srt, info=source_info_view(analysis)
+    )
+    run_repurpose_variants(
+        analysis,
+        manifest,
+        package_dir,
+        created_dirs,
+        fit_mode=fit_mode,
+        clip_mode=clip_mode,
+        target_duration=target_duration,
+        captions_srt=captions_srt,
+        captions_enabled=captions_ok,
+        include_release_checkpoint=policy.include_release_checkpoint,
+        min_score=policy.min_score,
+        profile=profile,
+        profile_reason=profile_reason,
+        legacy_captions=legacy_captions,
+        logger=logger,
+    )
     return manifest

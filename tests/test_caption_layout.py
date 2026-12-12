@@ -217,11 +217,15 @@ def test_caption_script_is_one_event_per_cue_in_the_profile_resolution() -> None
     assert events[1].endswith(",,0,0,0,," + EDGE_CUES[1])  # a one-word cue carries no line break
 
 
-def test_caption_script_rejects_an_uncentred_anchor_and_invalid_timing() -> None:
+def test_caption_script_supports_off_center_anchor_and_rejects_invalid_anchor_or_timing() -> None:
     off_center = replace(VERTICAL, subtitle_anchor_x_pct=0.3)
     cues = _cues(["Hi"])
+    off_script = caption_script(cues, plan_caption_track(cues, profile=off_center), profile=off_center)
+    assert "\\pos(324," in off_script
+
+    out_of_bounds = replace(VERTICAL, subtitle_anchor_x_pct=1.2)
     with pytest.raises(MCPVideoError) as refused:
-        caption_script(cues, plan_caption_track(cues, profile=off_center), profile=off_center)
+        caption_script(cues, plan_caption_track(cues, profile=out_of_bounds), profile=out_of_bounds)
     assert refused.value.code == "caption_anchor_unsupported"
     for start, end in ((1.0, 1.0), (2.0, 1.0), (float("nan"), 1.0)):
         bad = (SubtitleCue(index=0, start=start, end=end, text="Hi"),)

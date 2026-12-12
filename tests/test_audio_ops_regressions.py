@@ -11,6 +11,7 @@ from __future__ import annotations
 import shutil
 import subprocess
 import json
+import os
 import sys
 import wave
 
@@ -157,6 +158,14 @@ def test_audio_warning_does_not_echo_diagnostic_in_mcp_or_cli(
     captured = capsys.readouterr()
     for payload, output in ((mcp, mcp_output), (json.loads(captured.out), cli_output)):
         assert payload.pop("output_path") == output
+        if "media_line" in payload:
+            assert payload.pop("media_line") == f"MEDIA:{os.path.abspath(output)}"
+        if isinstance(payload.get("review"), dict):
+            review = dict(payload.pop("review"))
+            assert review.pop("output_path") == os.path.abspath(output)
+            assert review.pop("media_line") == f"MEDIA:{os.path.abspath(output)}"
+            assert PATH_SENTINEL not in json.dumps(review, ensure_ascii=False)
+            assert CAPTION_SENTINEL not in json.dumps(review, ensure_ascii=False)
         assert any("Could not validate audio mix" in warning for warning in payload["warnings"])
         serialized = json.dumps(payload, ensure_ascii=False)
         assert PATH_SENTINEL not in serialized and CAPTION_SENTINEL not in serialized

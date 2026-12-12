@@ -27,6 +27,19 @@ def _add_core_edit_parsers(subparsers: argparse._SubParsersAction) -> None:
     # doctor
     doctor_p = subparsers.add_parser("doctor", help="Diagnose core and optional integration dependencies")
     doctor_p.add_argument("--json", action="store_true", help="Output diagnostics as JSON")
+    doctor_p.add_argument(
+        "--for",
+        dest="for_workload",
+        choices=["repurpose", "subtitles", "offline-transcription", "hardware-export", "plan"],
+        default=None,
+        help="Run a workload-specific preflight check",
+    )
+    doctor_p.add_argument(
+        "--plan",
+        dest="plan_path",
+        default=None,
+        help="Path to a JSON plan when diagnosing with --for plan",
+    )
 
     # info
     info_p = subparsers.add_parser("info", help="Get video metadata")
@@ -45,6 +58,11 @@ def _add_core_edit_parsers(subparsers: argparse._SubParsersAction) -> None:
     )
     eframe_p.add_argument("-o", "--output", help="Output image path")
 
+    _add_clip_edit_parsers(subparsers)
+
+
+def _add_clip_edit_parsers(subparsers: argparse._SubParsersAction) -> None:
+    """Add trim, merge, and timeline edit subcommands."""
     # trim
     trim_p = subparsers.add_parser("trim", help="Trim a video")
     trim_p.add_argument("input", help="Input video file")
@@ -160,6 +178,20 @@ def _add_repurpose_parsers(subparsers: argparse._SubParsersAction) -> None:
         default="crop",
         choices=["crop", "blur", "reframe"],
         help="Fill mode when aspect ratios differ: crop (default), blur, or reframe",
+    )
+    repurpose_p.add_argument(
+        "--clip-mode",
+        dest="clip_mode",
+        default="auto",
+        choices=["auto", "highlight", "full"],
+        help="Clip window selection mode: auto (default), highlight, or full",
+    )
+    repurpose_p.add_argument(
+        "--target-duration",
+        dest="target_duration",
+        type=float,
+        default=None,
+        help="Target maximum duration in seconds when selecting a clip window",
     )
     repurpose_p.add_argument("--skip-release-checkpoint", action="store_true")
     repurpose_p.add_argument(

@@ -717,3 +717,18 @@ def _check_still_plates(find_spec: FindSpecFn, package_version: PackageVersionFn
             "docs": "docs/STILL_PLATES.md",
         },
     }
+
+
+# Re-export workload diagnostics from doctor_workload so existing imports keep working.
+from .doctor_workload import (  # noqa: E402, F401
+    VALID_DOCTOR_WORKLOADS,
+    _CANDIDATE_HARDWARE_ENCODERS,
+    _CANDIDATE_SOFTWARE_ENCODERS,
+    _SAFE_ENCODER_NAME_RE,
+    _WORKLOAD_CAPABILITIES,
+    _probe_workload_encoders,
+    _requirements_from_plan,
+    _smoke_probe_encoder,
+    _validate_requested_encoder_name,
+    run_workload_diagnostics,
+)

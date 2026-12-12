@@ -10,24 +10,21 @@ import hashlib
 import json
 import os
 from pathlib import Path
-from tempfile import TemporaryDirectory
+from types import SimpleNamespace
 from typing import Any
 
-from ..defaults import DEFAULT_AUDIO_NORMALIZE_TRUE_PEAK_DBTP
-from ..errors import MCPVideoError
-from ..engine_audio_normalize import normalize_audio
-from ..engine_edit import trim
-from ..engine_resize import resize
+from ..defaults import DEFAULT_AUDIO_NORMALIZE_BITRATE, DEFAULT_AUDIO_NORMALIZE_TRUE_PEAK_DBTP
+from ..engine_resize import crop_framing_filter, pad_framing_filter
 from ..engine_thumbnail import thumbnail
+from ..errors import MCPVideoError
 from ..ffmpeg_helpers import (
     _atomic_artifact,
-    _build_ffmpeg_cmd,
     _open_staged_writer,
-    _run_ffmpeg,
     _validate_input_path,
     _validate_output_path,
 )
 from ..publication import durable_receipt_ownership
+from ..subtitle_layout import platform_profile_for
 from .captions import CaptionConfig, WordTiming, build_caption_artifact
 from .clip_pipeline import clip_moment
 from .config import normalise_platform
@@ -35,6 +32,8 @@ from .models import CandidateMoment, canonical_dedup_key
 from .shorts_plan import RenderRecord, ShortsPlan, ShortsPlanStatus, load_shorts_plan, save_shorts_plan
 from .shorts_review import resolve_approved_candidate
 from ..validation_errors import rejected_value
+
+build_loudnorm_audio_filter: Any = None
 
 __all__ = ["expected_render_digests", "render_approved_candidate"]
 
@@ -63,7 +62,7 @@ def _render_digest(
     true_peak_dbtp: float,
 ) -> str:
     material = (
-        f"render-v6:{source_sha256}:{candidate_digest}:{platform}:{start}:{end}:"
+        f"render-v7:{source_sha256}:{candidate_digest}:{platform}:{start}:{end}:"
         f"{true_peak_dbtp}:{json.dumps(config, sort_keys=True, separators=(',', ':'), default=str)}"
     )
     return hashlib.sha256(material.encode()).hexdigest()[:16]
@@ -129,8 +128,36 @@ def _words_for(plan: ShortsPlan, candidate: CandidateMoment) -> list[WordTiming]
 
 
 def _clip_bounds(candidate: CandidateMoment, platform: str):
-    internal = normalise_platform(platform)
-    clipped = clip_moment(candidate, platform=internal)
+    if platform in ("youtube-shorts", "instagram-reel"):
+        internal = normalise_platform(platform)
+        clipped = clip_moment(candidate, platform=internal)
+        label = internal
+    else:
+        from ..engine_repurpose import PLATFORM_PRESETS
+
+        preset = PLATFORM_PRESETS[platform]
+        max_dur = preset.get("max_duration")
+        orig_dur = candidate.end - candidate.start
+        if max_dur is not None and orig_dur > float(max_dur):
+            clipped_end = candidate.start + float(max_dur)
+            was_clipped = True
+            warn = (
+                f"moment {candidate.candidate_id!r} duration {orig_dur:.3f}s exceeded "
+                f"{platform} max {float(max_dur):.3f}s; clipped to {float(max_dur):.3f}s"
+            )
+        else:
+            clipped_end = candidate.end
+            was_clipped = False
+            warn = None
+        clipped = SimpleNamespace(
+            start_seconds=candidate.start,
+            end_seconds=clipped_end,
+            original_start_seconds=candidate.start,
+            original_end_seconds=candidate.end,
+            was_clipped=was_clipped,
+            review_warning=warn,
+        )
+        label = platform
     rendered = candidate.model_copy(
         update={
             "start": clipped.start_seconds,
@@ -145,7 +172,7 @@ def _clip_bounds(candidate: CandidateMoment, platform: str):
     )
     warning = None
     if clipped.was_clipped or clipped.review_warning is not None:
-        warning = clipped.review_warning or (f"moment {candidate.candidate_id!r} clipped for {internal}")
+        warning = clipped.review_warning or (f"moment {candidate.candidate_id!r} clipped for {label}")
     return clipped, rendered, warning
 
 
@@ -164,47 +191,130 @@ def _payload_for(record: RenderRecord, clipped, *, cache_hit: bool) -> dict[str,
     return payload
 
 
-def _render_media(
+def _render_single_pass(
     *,
     source_path: str,
-    scratch: str,
     final_path: str,
+    platform: str,
     start: float,
     end: float,
     audio_cfg: dict[str, Any],
     audio_available: bool,
+    caption_cues: list[dict[str, Any]],
+    fit_mode: str = "crop",
 ) -> str:
+    from ..engine_repurpose import PLATFORM_PRESETS, _assert_caption_qa
+    from ..repurpose_compiled import (
+        _prepare_captions_for_variant,
+        build_loudnorm_audio_filter as compiled_build_loudnorm_audio_filter,
+        render_single_pass,
+    )
+
+    loudnorm_fn = build_loudnorm_audio_filter or compiled_build_loudnorm_audio_filter
+    preset = PLATFORM_PRESETS.get(platform, PLATFORM_PRESETS["youtube-shorts"])
+    width = int(preset["width"])
+    height = int(preset["height"])
+    framing = pad_framing_filter(width, height) if fit_mode == "pad" else crop_framing_filter(width, height)
+
     duration = end - start
-    fade = float(audio_cfg.get("fade_seconds", 0.05))
-    trimmed = trim(
+    audio_filter: str | None = None
+    if audio_available:
+        fade = float(audio_cfg.get("fade_seconds", 0.05))
+        target_lufs = float(audio_cfg.get("lufs", preset["target_lufs"]))
+        audio_filter, _warnings = loudnorm_fn(
+            source_path,
+            target_lufs=target_lufs,
+            true_peak_dbtp=DEFAULT_AUDIO_NORMALIZE_TRUE_PEAK_DBTP,
+            fade_seconds=fade,
+            start=start,
+            duration=duration,
+        )
+
+    caption_ass_content: str | None = None
+    caption_force_style: str | None = None
+    if caption_cues:
+        caption_profile = platform_profile_for(width, height)
+        caption_ass_content, caption_force_style, caption_qa = _prepare_captions_for_variant(
+            caption_cues,
+            width=width,
+            height=height,
+            caption_profile=caption_profile,
+            legacy_captions=False,
+            style=None,
+            input_path_for_fallback=source_path,
+        )
+        _assert_caption_qa(
+            {
+                "platform": platform,
+                "captions": {
+                    "rendered": True,
+                    "qa": caption_qa,
+                    "layout": "safe-area" if caption_profile else "legacy",
+                },
+            }
+        )
+
+    return render_single_pass(
         source_path,
+        final_path,
+        video_filter=framing,
+        audio_filter=audio_filter,
+        has_audio=audio_available and audio_filter is not None,
+        audio_codec="aac" if audio_available and audio_filter is not None else None,
+        audio_bitrate=DEFAULT_AUDIO_NORMALIZE_BITRATE if audio_filter else None,
         start=start,
         duration=duration,
-        output_path=os.path.join(scratch, "trimmed.mp4"),
-    )
-    vertical = resize(
-        trimmed.output_path,
-        aspect_ratio="9:16",
-        output_path=os.path.join(scratch, "vertical-raw.mp4") if audio_available else final_path,
-    )
-    if not audio_available:
-        return vertical.output_path
-    faded = os.path.join(scratch, "vertical-faded.mp4")
-    fade_out = max(0.0, duration - fade)
-    _run_ffmpeg(
-        _build_ffmpeg_cmd(
-            vertical.output_path,
-            output_path=faded,
-            video_codec="copy",
-            audio_filter=(f"afade=t=in:st=0:d={fade:.3f},afade=t=out:st={fade_out:.3f}:d={fade:.3f}"),
-        )
-    )
-    return normalize_audio(
-        faded,
-        target_lufs=float(audio_cfg.get("lufs", -14.0)),
-        output_path=final_path,
-        true_peak_dbtp=DEFAULT_AUDIO_NORMALIZE_TRUE_PEAK_DBTP,
+        caption_ass_content=caption_ass_content,
+        caption_force_style=caption_force_style,
     ).output_path
+
+
+def _lookup_cached_render(
+    records: list[RenderRecord],
+    *,
+    candidate_id: str,
+    platform: str,
+    digest: str,
+) -> RenderRecord | None:
+    previous = next(
+        (
+            record
+            for record in records
+            if record.candidate_id == candidate_id
+            and record.platform == platform
+            and record.render_digest == digest
+            and os.path.isfile(record.output_path)
+        ),
+        None,
+    )
+    if previous is not None and previous.output_sha256 is not None:
+        try:
+            if _file_sha256(previous.output_path) != previous.output_sha256:
+                return None
+        except OSError:
+            return None
+    return previous
+
+
+def _write_platform_captions_srt(
+    platform_dir: str,
+    plan: ShortsPlan,
+    rendered: CandidateMoment,
+) -> tuple[str, list[dict[str, Any]]]:
+    caption_artifact = build_caption_artifact(_words_for(plan, rendered), config=CaptionConfig())
+    caption_cues = [
+        {"start": float(cue.start), "end": float(cue.end), "text": cue.text} for cue in caption_artifact.cues
+    ]
+    srt_path = os.path.join(platform_dir, "captions.srt")
+    body = caption_artifact.srt_body
+    srt_payload = (body + ("" if body.endswith("\n") else "\n")).encode("utf-8")
+    with (
+        durable_receipt_ownership(Path(srt_path)),
+        _atomic_artifact(srt_path) as staged_srt,
+        _open_staged_writer(staged_srt) as stream,
+    ):
+        stream.write(srt_payload)
+    return srt_path, caption_cues
 
 
 def _render_one_platform(
@@ -217,6 +327,7 @@ def _render_one_platform(
     cand_digest: str,
     audio_cfg: dict[str, Any],
     records: list[RenderRecord],
+    fit_mode: str = "crop",
 ) -> tuple[dict[str, Any], RenderRecord | None, str | None]:
     platform_dir = os.path.join(base_dir, platform)
     os.makedirs(platform_dir, exist_ok=True)
@@ -231,46 +342,22 @@ def _render_one_platform(
         config=plan.config if isinstance(plan.config, dict) else {},
         true_peak_dbtp=DEFAULT_AUDIO_NORMALIZE_TRUE_PEAK_DBTP,
     )
-    previous = next(
-        (
-            record
-            for record in records
-            if record.candidate_id == candidate.candidate_id
-            and record.platform == platform
-            and record.render_digest == digest
-            and os.path.isfile(record.output_path)
-        ),
-        None,
-    )
+    previous = _lookup_cached_render(records, candidate_id=candidate.candidate_id, platform=platform, digest=digest)
     if previous is not None:
-        if previous.output_sha256 is not None:
-            try:
-                if _file_sha256(previous.output_path) != previous.output_sha256:
-                    previous = None
-            except OSError:
-                previous = None
-        if previous is not None:
-            return _payload_for(previous, clipped, cache_hit=True), None, warning
+        return _payload_for(previous, clipped, cache_hit=True), None, warning
 
-    with TemporaryDirectory(prefix="kinocut-shorts-") as scratch:
-        finished = _render_media(
-            source_path=source_path,
-            scratch=scratch,
-            final_path=final_path,
-            start=clipped.start_seconds,
-            end=clipped.end_seconds,
-            audio_cfg=audio_cfg,
-            audio_available=plan.intake.audio_available,
-        )
-    srt_path = os.path.join(platform_dir, "captions.srt")
-    body = build_caption_artifact(_words_for(plan, rendered), config=CaptionConfig()).srt_body
-    srt_payload = (body + ("" if body.endswith("\n") else "\n")).encode("utf-8")
-    with (
-        durable_receipt_ownership(Path(srt_path)),
-        _atomic_artifact(srt_path) as staged_srt,
-        _open_staged_writer(staged_srt) as stream,
-    ):
-        stream.write(srt_payload)
+    srt_path, caption_cues = _write_platform_captions_srt(platform_dir, plan, rendered)
+    finished = _render_single_pass(
+        source_path=source_path,
+        final_path=final_path,
+        platform=platform,
+        start=clipped.start_seconds,
+        end=clipped.end_seconds,
+        audio_cfg=audio_cfg,
+        audio_available=plan.intake.audio_available,
+        caption_cues=caption_cues,
+        fit_mode=fit_mode,
+    )
     thumb = thumbnail(finished, output_path=os.path.join(platform_dir, "thumbnail.jpg")).output_path
     record = RenderRecord(
         candidate_id=candidate.candidate_id,
@@ -342,6 +429,7 @@ def render_approved_candidate(
     audio_cfg = render_cfg.get("audio", {}) if isinstance(render_cfg, dict) else {}
     if not isinstance(audio_cfg, dict):
         audio_cfg = {}
+    fit_mode = str(render_cfg.get("fit_mode", "crop")) if isinstance(render_cfg, dict) else "crop"
 
     for platform in plan.platforms:
         payload, new_record, warning = _render_one_platform(
@@ -353,6 +441,7 @@ def render_approved_candidate(
             cand_digest=cand_digest,
             audio_cfg=audio_cfg,
             records=records,
+            fit_mode=fit_mode,
         )
         if warning is not None:
             warnings.append(warning)

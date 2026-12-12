@@ -169,8 +169,8 @@ def test_headline_baseline_numbers_are_pinned():
     then grew the totals to 15,540 B, 121,591 B and 83,082 B; tool counts are
     unchanged.
     """
-    assert BASELINE["captured"]["git_commit"] == "aad6721ef5b7e46cebfc9dca8c69d5fec43d953c"
-    for mode, count, total in (("default", 18, 15_540), ("all", 208, 121_591), ("profile:editor", 115, 83_082)):
+    assert BASELINE["captured"]["git_commit"] == "146f62111c24b8aec2feaa7e3529a1fea9c23f9d"
+    for mode, count, total in (("default", 18, 15_915), ("all", 210, 123_307), ("profile:editor", 117, 84_939)):
         assert BASELINE["modes"][mode]["tool_count"] == count, mode
         assert BASELINE["modes"][mode]["total_input_schema_bytes"] == total, mode
 
@@ -238,7 +238,7 @@ def _stdio_surface(mode: str, state: Path) -> tuple[int, int, list[str]]:
     return asyncio.run(capture())
 
 
-@pytest.mark.parametrize("mode,count,total", [("default", 18, 15_540), ("all", 208, 121_591)])
+@pytest.mark.parametrize("mode,count,total", [("default", 18, 15_915), ("all", 210, 123_307)])
 def test_stdio_wire_surface_matches_baseline(mode, count, total, tmp_path):
     wire_count, wire_total, names = _stdio_surface(mode, tmp_path)
     baseline = BASELINE["modes"][mode]
@@ -274,8 +274,8 @@ async def test_stdio_wire_default_surface_is_the_core_diet_plus_family_tools(tmp
 
 def test_registry_inventory_is_complete_and_unambiguous():
     all_names = [name for names in TOOL_NAMES_BY_MODULE.values() for name in names]
-    assert len(TOOL_NAMES_BY_MODULE) == 26
-    assert len(all_names) == 208 == len(set(all_names)), "a tool name must live in exactly one module"
+    assert len(TOOL_NAMES_BY_MODULE) == 27
+    assert len(all_names) == 210 == len(set(all_names)), "a tool name must live in exactly one module"
     assert set(TOOL_MODULE_BY_NAME) == set(all_names) == set(TOOL_REGISTRY)
     assert set(MODULE_PROFILE_TAGS) == set(TOOL_NAMES_BY_MODULE)
 

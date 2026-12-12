@@ -15,15 +15,12 @@ renderer and returns its ink.
 
 from __future__ import annotations
 
-import contextlib
 import math
-import os
 import re
-import tempfile
 import unicodedata
 from collections.abc import Sequence
 from dataclasses import dataclass
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any, Literal
 
 from .defaults import (
     DEFAULT_CAPTION_FONT_NAME,
@@ -35,11 +32,24 @@ from .defaults import (
     DEFAULT_SUBTITLE_QA_LINE_HEIGHT_FACTOR,
 )
 from .errors import MCPVideoError
-from .ffmpeg_helpers import _escape_ffmpeg_filter_path, _run_ffmpeg_bytes
-from .limits import MAX_FFMPEG_PIPE_BYTES
+from .subtitle_ink_probe import (
+    _ink_box as _ink_box,
+    _ink_error as _ink_error,
+    _parse_ass_timestamp as _parse_ass_timestamp,
+    _probe as _probe,
+    _probe_animated as _probe_animated,
+    _probe_script as _probe_script,
+    _sample_offsets_for_event as _sample_offsets_for_event,
+    _split_events as _split_events,
+    _union_boxes as _union_boxes,
+    count_ass_events as count_ass_events,
+    measure_caption_ink as measure_caption_ink,
+    measure_caption_ink_extrema as measure_caption_ink_extrema,
+)
 
 if TYPE_CHECKING:
     from .aivideo.subtitle_qa import SafeAreaProfile, SubtitleCue
+    from .product.captions import WordAlignment
 
 # Arial metrics. The style names Arial; Liberation Sans, the fontconfig substitute on Linux, is
 # metric-compatible. libass, like VSFilter, reads an ASS FontSize as the ascender-to-descender
@@ -75,16 +85,9 @@ _ARIAL_ADVANCE_PER_MILLE: dict[str, int] = {
 #: A CJK, hangul or fullwidth glyph is one em square in the fallback font that draws it.
 _WIDE_GLYPH_EM = 1.0
 
-# Ink-measurement protocol, not tunable defaults. Each burned event gets one frame of a probe
-# clip whose events are re-timed 1/_PROBE_FPS seconds apart on a flat gray field. A pixel is ink
-# when it differs from that field by more than _PROBE_INK_DELTA luma levels, so the black outline
-# and shadow count as ink exactly as they do over a real picture.
-_PROBE_FPS = 10
-_PROBE_FRAME_GAP_SECONDS = 0.02
-_PROBE_BACKGROUND = "0x808080"
-_PROBE_INK_DELTA = 24
+CAPTION_STYLE_BLOCKS = ("captions-bounce", "captions-slam", "captions-karaoke", "captions-minimal")
+_WORD_TIMED_STYLES = frozenset({"captions-bounce", "captions-karaoke"})
 
-_ASS_DIALOGUE = re.compile(r"(?i)^\s*Dialogue\s*:")
 _ASS_STYLE_FORMAT = (
     "Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, "
     "Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, "
@@ -253,13 +256,20 @@ def _layout(
 ) -> CaptionLayout:
     style = caption_style(profile, font_size)
     max_width = profile.display_width - style.margin_l - style.margin_r
+    anchor_x = round(profile.subtitle_anchor_x_pct * profile.display_width)
+    anchor_y = round(profile.subtitle_anchor_y_pct * profile.display_height)
+    if profile.subtitle_anchor_x_pct != 0.5:
+        safe_left, _top, safe_right, _bottom = safe_bounds(profile)
+        pad = style.outline + style.shadow
+        half_left = anchor_x - (safe_left + pad)
+        half_right = (safe_right - pad) - anchor_x
+        if half_left > 0 and half_right > 0:
+            max_width = min(max_width, 2 * min(half_left, half_right))
     lines = wrap_caption(
         text, font_size=font_size, max_width=max_width, char_budget=char_budget, fallback_em=fallback_em
     )
     widest = max(advance_em(line, fallback_em) for line in lines) * font_size / _ARIAL_LINE_EM
     width = math.ceil(widest) + style.outline * 2 + style.shadow
-    anchor_x = round(profile.subtitle_anchor_x_pct * profile.display_width)
-    anchor_y = round(profile.subtitle_anchor_y_pct * profile.display_height)
     x = anchor_x - width // 2
     y = anchor_y - math.ceil(len(lines) * font_size * height_factor)
     # The reported box is the ink a viewer can see, so it never leaves the frame.
@@ -332,20 +342,140 @@ def _ass_text(line: str) -> str:
     return line.replace("{", "\\{").replace("}", "\\}")
 
 
-def caption_script(cues: Sequence[SubtitleCue], layouts: Sequence[CaptionLayout], *, profile: SafeAreaProfile) -> str:
-    """ASS that burns ``cues`` exactly as ``layouts`` planned them.
+@dataclass(frozen=True)
+class CompiledCaptionScript:
+    """Compiled ASS script with explicit style and word-alignment provenance."""
 
-    Every cue carries its own explicit line breaks, one style per font size holds the margins, and
-    the script resolution is the profile's display size, so the burn and the ink probe draw the
-    same pixels. ``WrapStyle: 0`` only re-wraps a line that is wider than its margins.
-    """
-    if profile.subtitle_anchor_x_pct != 0.5:
+    script: str
+    style_requested: str
+    style_applied: str
+    word_alignment: Literal["measured", "interpolated", "unavailable"]
+    degraded_from: str | None = None
+
+
+def _validate_profile_anchors(profile: SafeAreaProfile) -> None:
+    if (
+        not math.isfinite(profile.subtitle_anchor_x_pct)
+        or not math.isfinite(profile.subtitle_anchor_y_pct)
+        or not (0.0 <= profile.subtitle_anchor_x_pct <= 1.0)
+        or not (0.0 <= profile.subtitle_anchor_y_pct <= 1.0)
+    ):
         raise MCPVideoError(
-            "caption layout needs a horizontally centred safe-area anchor",
+            "caption anchor coordinates must lie within [0.0, 1.0]",
             error_type="validation_error",
             code="caption_anchor_unsupported",
         )
-    specs = {layout.font_size: resolve_caption_render_spec(profile, layout.font_size) for layout in layouts}
+
+
+def _format_word_timed_lines(
+    lines: tuple[str, ...],
+    cue_start: float,
+    cue_end: float,
+    words: Sequence[Any],
+    *,
+    style_block: str,
+) -> str:
+    tokens_by_line = [line.split() for line in lines]
+    flat_word_count = sum(len(toks) for toks in tokens_by_line)
+    word_list = list(words)
+    if flat_word_count == 0 or not word_list:
+        return "\\N".join(_ass_text(line) for line in lines)
+
+    word_idx = 0
+    rendered_lines: list[str] = []
+    for line_tokens in tokens_by_line:
+        rendered_tokens: list[str] = []
+        for tok in line_tokens:
+            if word_idx < len(word_list):
+                w = word_list[word_idx]
+                w_start = float(getattr(w, "start", cue_start))
+                w_end = float(getattr(w, "end", cue_end))
+            else:
+                w_start = cue_start
+                w_end = cue_end
+            word_idx += 1
+            escaped = _ass_text(tok)
+            if style_block == "captions-bounce":
+                t0 = max(0, round((w_start - cue_start) * 1000))
+                dur_ms = max(40, round((w_end - w_start) * 1000))
+                t_peak = t0 + max(20, min(80, dur_ms // 3))
+                t_settle = t0 + max(40, min(180, dur_ms))
+                rendered_tokens.append(
+                    f"{{\\fscx100\\fscy100\\t({t0},{t_peak},\\fscx122\\fscy122)"
+                    f"\\t({t_peak},{t_settle},\\fscx100\\fscy100)}}{escaped}"
+                )
+            elif style_block == "captions-karaoke":
+                cs = max(1, round((w_end - w_start) * 100))
+                rendered_tokens.append(f"{{\\kf{cs}}}{escaped}")
+            else:
+                rendered_tokens.append(escaped)
+        rendered_lines.append(" ".join(rendered_tokens))
+    return "\\N".join(rendered_lines)
+
+
+def _resolve_caption_alignment_and_style(
+    cues: Sequence[SubtitleCue],
+    layouts: Sequence[CaptionLayout],
+    *,
+    profile: SafeAreaProfile,
+    style_block: str,
+    word_cues: Sequence[Sequence[Any] | None] | None,
+    word_alignment: Literal["measured", "interpolated", "unavailable"] | None,
+    allow_interpolated_words: bool,
+) -> tuple[tuple[tuple[Any, ...] | None, ...], WordAlignment, str, str | None]:
+    """Validate caption compilation inputs and resolve word alignment and degraded style."""
+    from .product.captions import align_words_to_cues
+
+    _validate_profile_anchors(profile)
+    if style_block not in CAPTION_STYLE_BLOCKS:
+        raise MCPVideoError(
+            f"unsupported caption style block: {style_block}",
+            error_type="validation_error",
+            code="invalid_parameter",
+        )
+    if len(cues) != len(layouts):
+        raise MCPVideoError(
+            "subtitle cues and layouts count mismatch",
+            error_type="validation_error",
+            code="invalid_subtitle_qa_input",
+        )
+
+    aligned_per_cue: tuple[tuple[Any, ...] | None, ...]
+    alignment: WordAlignment
+    if word_cues is not None:
+        if len(word_cues) != len(cues):
+            raise MCPVideoError(
+                "word cues count must match subtitle cues",
+                error_type="validation_error",
+                code="invalid_subtitle_qa_input",
+            )
+        if all(item is not None and len(item) > 0 for item in word_cues):
+            aligned_per_cue = tuple(tuple(item) if item is not None else None for item in word_cues)
+            alignment = word_alignment if word_alignment in {"measured", "interpolated"} else "measured"
+        elif allow_interpolated_words:
+            aligned_per_cue, alignment = align_words_to_cues(cues, allow_interpolated=True)
+        else:
+            aligned_per_cue = tuple(None for _ in cues)
+            alignment = "unavailable"
+    else:
+        aligned_per_cue, alignment = align_words_to_cues(cues, allow_interpolated=allow_interpolated_words)
+
+    degraded_from: str | None = None
+    style_applied = style_block
+    if style_block in _WORD_TIMED_STYLES and alignment == "unavailable":
+        degraded_from = style_block
+        style_applied = "captions-minimal"
+    return aligned_per_cue, alignment, style_applied, degraded_from
+
+
+def _build_ass_script_header(
+    profile: SafeAreaProfile,
+    specs: dict[int, CaptionRenderSpec],
+    style_applied: str,
+) -> list[str]:
+    """Build the ASS ``[Script Info]``, ``[V4+ Styles]``, and ``[Events]`` header lines."""
+    primary_color = "&H0000FFFF" if style_applied == "captions-karaoke" else "&H00FFFFFF"
+    secondary_color = "&H00FFFFFF" if style_applied == "captions-karaoke" else "&H000000FF"
     lines = [
         "[Script Info]",
         "; Kinocut caption layout: one event per cue, wrapped and sized for the platform safe area.",
@@ -361,161 +491,118 @@ def caption_script(cues: Sequence[SubtitleCue], layouts: Sequence[CaptionLayout]
     for font_size, spec in sorted(specs.items(), reverse=True):
         style = spec.style
         lines.append(
-            f"Style: {_style_name(font_size)},{style.font},{font_size},&H00FFFFFF,&H000000FF,&H00000000,&H00000000,"
+            f"Style: {_style_name(font_size)},{style.font},{font_size},{primary_color},{secondary_color},&H00000000,&H00000000,"
             f"0,0,0,0,100,100,0,0,1,{style.outline},{style.shadow},{spec.alignment},{style.margin_l},{style.margin_r},{style.margin_v},1"
         )
     lines += ["", "[Events]", _ASS_EVENT_FORMAT]
-    for cue, layout in zip(cues, layouts, strict=True):
-        if not (math.isfinite(cue.start) and math.isfinite(cue.end)) or cue.end <= cue.start:
-            raise MCPVideoError(
-                "subtitle cue timing is invalid",
-                error_type="validation_error",
-                code="invalid_subtitle_qa_input",
-            )
-        text = "\\N".join(_ass_text(line) for line in layout.lines)
-        lines.append(
-            f"Dialogue: 0,{ass_timestamp(cue.start)},{ass_timestamp(cue.end)},{_style_name(layout.font_size)},,0,0,0,,{text}"
-        )
-    return "\n".join(lines) + "\n"
+    return lines
 
 
-def count_ass_events(script: str) -> int:
-    """Number of Dialogue events in an ASS document."""
-    return sum(1 for line in script.splitlines() if _ASS_DIALOGUE.match(line))
-
-
-def _split_events(script: str) -> tuple[list[str], list[list[str]]]:
-    header: list[str] = []
-    events: list[list[str]] = []
-    for line in script.splitlines():
-        if not _ASS_DIALOGUE.match(line):
-            header.append(line)
-            continue
-        fields = line.split(":", 1)[1].split(",", 9)
-        if len(fields) != 10:
-            raise _ink_error("a caption event is malformed")
-        events.append(fields)
-    if not events:
+def _format_caption_dialogue_line(
+    cue: SubtitleCue,
+    layout: CaptionLayout,
+    cue_words: tuple[Any, ...] | None,
+    *,
+    spec: CaptionRenderSpec,
+    style_applied: str,
+    off_center: bool,
+    anchor_x: int,
+    anchor_y: int,
+) -> str:
+    """Format one ASS ``Dialogue:`` line for a cue and its resolved layout."""
+    if not (math.isfinite(cue.start) and math.isfinite(cue.end)) or cue.end <= cue.start:
         raise MCPVideoError(
-            "subtitle file contains no renderable cues", error_type="validation_error", code="subtitle_no_cues"
+            "subtitle cue timing is invalid",
+            error_type="validation_error",
+            code="invalid_subtitle_qa_input",
         )
-    return header, events
+    pos_prefix = f"{{\\an2\\pos({anchor_x},{anchor_y - spec.style.outline - spec.style.shadow})}}" if off_center else ""
+    if style_applied == "captions-slam":
+        dur_ms = max(40, round((cue.end - cue.start) * 1000))
+        slam_ms = max(40, min(140, dur_ms // 2))
+        body = "\\N".join(_ass_text(line) for line in layout.lines)
+        text = f"{pos_prefix}{{\\fscx130\\fscy130\\t(0,{slam_ms},\\fscx100\\fscy100)}}{body}"
+    elif style_applied in _WORD_TIMED_STYLES and cue_words:
+        body = _format_word_timed_lines(
+            layout.lines,
+            cue.start,
+            cue.end,
+            cue_words,
+            style_block=style_applied,
+        )
+        text = f"{pos_prefix}{body}"
+    else:
+        body = "\\N".join(_ass_text(line) for line in layout.lines)
+        text = f"{pos_prefix}{body}"
+    return f"Dialogue: 0,{ass_timestamp(cue.start)},{ass_timestamp(cue.end)},{_style_name(layout.font_size)},,0,0,0,,{text}"
 
 
-def _probe_script(header: list[str], events: list[list[str]], first: int, count: int) -> str:
-    """Copy of the burned script with events ``first .. first + count`` one frame apart."""
-    lines = list(header)
-    for slot in range(count):
-        fields = events[first + slot]
-        start = ass_timestamp(slot / _PROBE_FPS)
-        end = ass_timestamp((slot + 1) / _PROBE_FPS - _PROBE_FRAME_GAP_SECONDS)
-        lines.append("Dialogue:" + ",".join([fields[0], start, end, *fields[3:]]))
-    return "\n".join(lines) + "\n"
+def compile_caption_script(
+    cues: Sequence[SubtitleCue],
+    layouts: Sequence[CaptionLayout],
+    *,
+    profile: SafeAreaProfile,
+    style_block: str = "captions-minimal",
+    word_cues: Sequence[Sequence[Any] | None] | None = None,
+    word_alignment: Literal["measured", "interpolated", "unavailable"] | None = None,
+    allow_interpolated_words: bool = False,
+) -> CompiledCaptionScript:
+    """Compile ``cues`` + ``layouts`` into static or animated ASS with alignment metadata."""
+    aligned_per_cue, alignment, style_applied, degraded_from = _resolve_caption_alignment_and_style(
+        cues,
+        layouts,
+        profile=profile,
+        style_block=style_block,
+        word_cues=word_cues,
+        word_alignment=word_alignment,
+        allow_interpolated_words=allow_interpolated_words,
+    )
+    specs = {layout.font_size: resolve_caption_render_spec(profile, layout.font_size) for layout in layouts}
+    lines = _build_ass_script_header(profile, specs, style_applied)
+    off_center = profile.subtitle_anchor_x_pct != 0.5
+    anchor_x = round(profile.subtitle_anchor_x_pct * profile.display_width)
+    anchor_y = round(profile.subtitle_anchor_y_pct * profile.display_height)
 
-
-def _ink_error(reason: str) -> MCPVideoError:
-    return MCPVideoError(
-        f"caption ink could not be measured: {reason}",
-        error_type="processing_error",
-        code="caption_ink_unavailable",
+    for cue, layout, cue_words in zip(cues, layouts, aligned_per_cue, strict=True):
+        lines.append(
+            _format_caption_dialogue_line(
+                cue,
+                layout,
+                cue_words,
+                spec=specs[layout.font_size],
+                style_applied=style_applied,
+                off_center=off_center,
+                anchor_x=anchor_x,
+                anchor_y=anchor_y,
+            )
+        )
+    return CompiledCaptionScript(
+        script="\n".join(lines) + "\n",
+        style_requested=style_block,
+        style_applied=style_applied,
+        word_alignment=alignment,
+        degraded_from=degraded_from,
     )
 
 
-def _ink_box(frame: bytes, width: int, height: int) -> tuple[int, int, int, int] | None:
-    """Ink box ``(x, y, w, h)`` of the pixels that differ from the top-left background pixel."""
-    background = frame[0]
-    table = bytes(255 if abs(value - background) > _PROBE_INK_DELTA else 0 for value in range(256))
-    blank = bytes((background,)) * width
-    top = None
-    bottom = left = right = 0
-    for y in range(height):
-        row = frame[y * width : (y + 1) * width]
-        if row == blank:
-            continue
-        marked = row.translate(table).rstrip(b"\x00")
-        if not marked:
-            continue
-        if top is None:
-            top, left = y, width
-        bottom = y + 1
-        left = min(left, len(marked) - len(marked.lstrip(b"\x00")))
-        right = max(right, len(marked))
-    if top is None:
-        return None
-    return left, top, right - left, bottom - top
-
-
-def _probe(
-    script: str, count: int, *, width: int, height: int, workdir: str, options: str = ""
-) -> list[tuple[int, int, int, int] | None]:
-    """Render ``count`` one-frame events and return each frame's ink box.
-
-    ``options`` is appended to the ``subtitles`` filter exactly as a burn appended it (its
-    ``force_style``), so a styled burn is rendered with the style it was burned with.
-    """
-    fd, path = tempfile.mkstemp(suffix=".ass", dir=workdir)
-    try:
-        with os.fdopen(fd, "w", encoding="utf-8") as handle:
-            fd = -1
-            handle.write(script)
-        raw = _run_ffmpeg_bytes(
-            [
-                "-v",
-                "error",
-                "-f",
-                "lavfi",
-                "-i",
-                f"color=c={_PROBE_BACKGROUND}:s={width}x{height}:r={_PROBE_FPS}:d={(count + 1) / _PROBE_FPS:.3f}",
-                "-vf",
-                f"subtitles={_escape_ffmpeg_filter_path(path)}{options}",
-                "-frames:v",
-                str(count),
-                "-f",
-                "rawvideo",
-                "-pix_fmt",
-                "gray",
-                "pipe:1",
-            ]
-        )
-    except OSError as exc:
-        raise _ink_error("the probe frame could not be staged") from exc
-    finally:
-        if fd >= 0:
-            with contextlib.suppress(OSError):
-                os.close(fd)
-        with contextlib.suppress(OSError):
-            os.unlink(path)
-    frame_bytes = width * height
-    if len(raw) != count * frame_bytes:
-        raise _ink_error(f"the probe returned {len(raw) // frame_bytes} of {count} frames")
-    return [_ink_box(raw[index * frame_bytes : (index + 1) * frame_bytes], width, height) for index in range(count)]
-
-
-def measure_caption_ink(
-    script: str, *, width: int, height: int, workdir: str, options: str = ""
-) -> tuple[tuple[int, int, int, int] | None, ...]:
-    """Ink box of every Dialogue event in ``script``, in display pixels.
-
-    The probe re-times the events one frame apart and changes nothing else, so libass draws each
-    cue with the style, the font and the script resolution the burn uses. ``None`` means an event
-    drew nothing measurable. ``options`` repeats the filter options the burn added after the script.
-    """
-    header, events = _split_events(script)
-    per_run = max(1, MAX_FFMPEG_PIPE_BYTES // (width * height))
-    boxes: list[tuple[int, int, int, int] | None] = []
-    for first in range(0, len(events), per_run):
-        count = min(per_run, len(events) - first)
-        boxes.extend(
-            _probe(
-                _probe_script(header, events, first, count),
-                count,
-                width=width,
-                height=height,
-                workdir=workdir,
-                options=options,
-            )
-        )
-    return tuple(boxes)
+def caption_script(
+    cues: Sequence[SubtitleCue],
+    layouts: Sequence[CaptionLayout],
+    *,
+    profile: SafeAreaProfile,
+    style_block: str = "captions-minimal",
+    word_cues: Sequence[Sequence[Any] | None] | None = None,
+    allow_interpolated_words: bool = False,
+) -> str:
+    """ASS that burns ``cues`` as ``layouts`` planned them (static or animated)."""
+    return compile_caption_script(
+        cues,
+        layouts,
+        profile=profile,
+        style_block=style_block,
+        word_cues=word_cues,
+        allow_interpolated_words=allow_interpolated_words,
+    ).script
 
 
 _PLAYRES = re.compile(r"(?mi)^\s*PlayRes([XY])\s*:\s*(\d+)\s*$")

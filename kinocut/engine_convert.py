@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+import math
 import os
 import shutil
 import tempfile
 from collections.abc import Callable
+from typing import Literal
 
 from .defaults import DEFAULT_AUDIO_BITRATE
 from .engine_probe import probe
@@ -30,6 +32,76 @@ from .models import QUALITY_PRESETS, EditResult, ExportFormat, QualityLevel
 from .validation import VALID_FORMATS
 
 
+AudioDisposition = Literal["preserve", "mute", "remove"]
+VALID_AUDIO_DISPOSITIONS: tuple[str, ...] = ("preserve", "mute", "remove")
+MAX_CONVERT_FPS = 240.0
+
+
+def _render_converted_output(
+    input_path: str,
+    staged: str,
+    *,
+    format: ExportFormat,
+    quality: QualityLevel,
+    preset: dict,
+    duration: float,
+    on_progress: Callable[[float], None] | None,
+    two_pass: bool,
+    target_bitrate: int | None,
+    fps: float | None,
+    audio_disposition: AudioDisposition,
+    has_audio: bool,
+) -> None:
+    """Dispatch conversion to the selected format encoder or two-pass pipeline."""
+    if two_pass and target_bitrate is not None:
+        _convert_two_pass(
+            input_path,
+            staged,
+            target_bitrate,
+            preset["preset"],
+            fps=fps,
+            audio_disposition=audio_disposition,
+            has_audio=has_audio,
+            duration=duration,
+        )
+        return
+    if format == "gif":
+        _convert_gif(input_path, staged, quality, duration, on_progress, fps=fps)
+        return
+    if format == "prores":
+        _convert_prores(
+            input_path,
+            staged,
+            preset,
+            duration,
+            on_progress,
+            fps=fps,
+            audio_disposition=audio_disposition,
+            has_audio=has_audio,
+        )
+        return
+    converters = {
+        "mp4": _convert_mp4,
+        "webm": _convert_webm,
+        "mov": _convert_mov,
+        "hevc": _convert_hevc,
+        "av1": _convert_av1,
+    }
+    converter = converters.get(format)
+    if converter is not None:
+        converter(
+            input_path,
+            staged,
+            preset,
+            duration,
+            on_progress,
+            target_bitrate,
+            fps=fps,
+            audio_disposition=audio_disposition,
+            has_audio=has_audio,
+        )
+
+
 def convert(
     input_path: str,
     format: ExportFormat = "mp4",
@@ -38,6 +110,8 @@ def convert(
     on_progress: Callable[[float], None] | None = None,
     two_pass: bool = False,
     target_bitrate: int | None = None,
+    fps: float | None = None,
+    audio_disposition: AudioDisposition = "preserve",
 ) -> EditResult:
     """Convert a video to a different format (e.g. mp4 → webm, mp4 → gif).
 
@@ -45,31 +119,30 @@ def convert(
     delivery with quality tuning, prefer :func:`export_video`.
     """
     input_path = _validate_input_path(input_path)
-    _validate_convert_options(format, quality, two_pass, target_bitrate)
+    _validate_convert_options(format, quality, two_pass, target_bitrate, fps=fps, audio_disposition=audio_disposition)
     preset = QUALITY_PRESETS[quality]
     ext_map = {"hevc": ".mp4", "av1": ".webm", "prores": ".mov"}
     ext = ext_map.get(format, f".{format}") if not format.startswith(".") else format
     output = output_path or _auto_output(input_path, format, ext=ext)
     _validate_output_path(output)
     input_info = probe(input_path)
+    has_audio = bool(input_info.audio_stream_count > 0 or input_info.audio_codec)
 
     def render(staged: str) -> None:
-        if two_pass and target_bitrate is not None:
-            _convert_two_pass(input_path, staged, target_bitrate, preset["preset"])
-        elif format == "mp4":
-            _convert_mp4(input_path, staged, preset, input_info.duration, on_progress, target_bitrate)
-        elif format == "webm":
-            _convert_webm(input_path, staged, preset, input_info.duration, on_progress, target_bitrate)
-        elif format == "mov":
-            _convert_mov(input_path, staged, preset, input_info.duration, on_progress, target_bitrate)
-        elif format == "gif":
-            _convert_gif(input_path, staged, quality, input_info.duration, on_progress)
-        elif format == "hevc":
-            _convert_hevc(input_path, staged, preset, input_info.duration, on_progress, target_bitrate)
-        elif format == "av1":
-            _convert_av1(input_path, staged, preset, input_info.duration, on_progress, target_bitrate)
-        elif format == "prores":
-            _convert_prores(input_path, staged, preset, input_info.duration, on_progress)
+        _render_converted_output(
+            input_path,
+            staged,
+            format=format,
+            quality=quality,
+            preset=preset,
+            duration=input_info.duration,
+            on_progress=on_progress,
+            two_pass=two_pass,
+            target_bitrate=target_bitrate,
+            fps=fps,
+            audio_disposition=audio_disposition,
+            has_audio=has_audio,
+        )
 
     return _transactional_edit(
         output,
@@ -79,7 +152,15 @@ def convert(
     )
 
 
-def _validate_convert_options(format: str, quality: str, two_pass: bool, target_bitrate: int | None) -> None:
+def _validate_convert_options(
+    format: str,
+    quality: str,
+    two_pass: bool,
+    target_bitrate: int | None,
+    *,
+    fps: float | None = None,
+    audio_disposition: str = "preserve",
+) -> None:
     if format not in VALID_FORMATS:
         raise MCPVideoError(
             f"format must be one of {sorted(VALID_FORMATS)}, got {rejected_value(format)}",
@@ -121,6 +202,60 @@ def _validate_convert_options(format: str, quality: str, two_pass: bool, target_
             error_type="validation_error",
             code="two_pass_needs_bitrate",
         )
+    if fps is not None:
+        if isinstance(fps, bool) or not isinstance(fps, (int, float)) or not math.isfinite(float(fps)):
+            raise MCPVideoError(
+                "fps must be a finite positive number",
+                error_type="validation_error",
+                code="invalid_parameter",
+            )
+        _sanitize_ffmpeg_number(fps, "fps")
+        if not 0 < float(fps) <= MAX_CONVERT_FPS:
+            raise MCPVideoError(
+                f"fps must be between 0 (exclusive) and {MAX_CONVERT_FPS}",
+                error_type="validation_error",
+                code="invalid_parameter",
+            )
+    if audio_disposition not in VALID_AUDIO_DISPOSITIONS:
+        raise MCPVideoError(
+            f"audio_disposition must be one of {list(VALID_AUDIO_DISPOSITIONS)}, got {rejected_value(audio_disposition)}",
+            error_type="validation_error",
+            code="invalid_parameter",
+        )
+    if format == "gif" and audio_disposition == "mute":
+        raise MCPVideoError(
+            "GIF format cannot retain a muted audio stream; use audio_disposition='remove' or 'preserve'",
+            error_type="validation_error",
+            code="invalid_parameter",
+        )
+
+
+def _video_fps_args(fps: float | None) -> list[str]:
+    if fps is None:
+        return []
+    return ["-vf", f"fps={float(fps):g}"]
+
+
+def _audio_input_and_args(
+    audio_disposition: str,
+    *,
+    audio_codec: str,
+    bitrate: str | None = None,
+    has_audio: bool = True,
+    duration: float = 1.0,
+) -> tuple[list[str], list[str]]:
+    if audio_disposition == "remove":
+        return [], ["-an"]
+    codec_args = ["-c:a", audio_codec, *(["-b:a", bitrate] if bitrate else [])]
+    if audio_disposition == "mute":
+        if has_audio:
+            return [], ["-af", "volume=0", *codec_args]
+        safe_dur = max(float(duration) if duration and math.isfinite(float(duration)) else 1.0, 0.1)
+        return (
+            ["-f", "lavfi", "-t", f"{safe_dur:.6f}", "-i", "anullsrc=r=44100:cl=stereo"],
+            ["-map", "0:v:0", "-map", "1:a:0", *codec_args, "-shortest"],
+        )
+    return [], codec_args
 
 
 def _rate_control_args(preset: dict, target_bitrate: int | None, *, webm: bool = False) -> list[str]:
@@ -129,14 +264,33 @@ def _rate_control_args(preset: dict, target_bitrate: int | None, *, webm: bool =
     return ["-crf", str(preset["crf"]), *(["-b:v", "0"] if webm else [])]
 
 
-def _convert_two_pass(input_path: str, output: str, target_bitrate: int, preset: str) -> None:
+def _convert_two_pass(
+    input_path: str,
+    output: str,
+    target_bitrate: int,
+    preset: str,
+    *,
+    fps: float | None = None,
+    audio_disposition: str = "preserve",
+    has_audio: bool = True,
+    duration: float = 1.0,
+) -> None:
     passlogdir = tempfile.mkdtemp(prefix="mcp_video_2pass_")
+    fps_args = _video_fps_args(fps)
+    extra_inputs, audio_args = _audio_input_and_args(
+        audio_disposition,
+        audio_codec="aac",
+        bitrate=DEFAULT_AUDIO_BITRATE,
+        has_audio=has_audio,
+        duration=duration,
+    )
     try:
         passlogfile = os.path.join(passlogdir, "pass")
         _run_ffmpeg(
             [
                 "-i",
                 input_path,
+                *fps_args,
                 "-c:v",
                 "libx264",
                 "-b:v",
@@ -155,6 +309,8 @@ def _convert_two_pass(input_path: str, output: str, target_bitrate: int, preset:
             [
                 "-i",
                 input_path,
+                *extra_inputs,
+                *fps_args,
                 "-c:v",
                 "libx264",
                 "-b:v",
@@ -165,10 +321,7 @@ def _convert_two_pass(input_path: str, output: str, target_bitrate: int, preset:
                 passlogfile,
                 "-preset",
                 preset,
-                "-c:a",
-                "aac",
-                "-b:a",
-                DEFAULT_AUDIO_BITRATE,
+                *audio_args,
                 *_movflags_args(output),
                 output,
             ]
@@ -184,11 +337,24 @@ def _convert_mp4(
     duration: float,
     on_progress: Callable[[float], None] | None,
     target_bitrate: int | None = None,
+    *,
+    fps: float | None = None,
+    audio_disposition: str = "preserve",
+    has_audio: bool = True,
 ) -> None:
+    extra_inputs, audio_args = _audio_input_and_args(
+        audio_disposition,
+        audio_codec="aac",
+        bitrate=DEFAULT_AUDIO_BITRATE,
+        has_audio=has_audio,
+        duration=duration,
+    )
     _run_ffmpeg_with_progress(
         [
             "-i",
             input_path,
+            *extra_inputs,
+            *_video_fps_args(fps),
             "-c:v",
             "libx264",
             *_rate_control_args(preset, target_bitrate),
@@ -196,10 +362,7 @@ def _convert_mp4(
             preset["preset"],
             "-pix_fmt",
             "yuv420p",
-            "-c:a",
-            "aac",
-            "-b:a",
-            DEFAULT_AUDIO_BITRATE,
+            *audio_args,
             "-movflags",
             "+faststart",
             output,
@@ -216,16 +379,27 @@ def _convert_webm(
     duration: float,
     on_progress: Callable[[float], None] | None,
     target_bitrate: int | None = None,
+    *,
+    fps: float | None = None,
+    audio_disposition: str = "preserve",
+    has_audio: bool = True,
 ) -> None:
+    extra_inputs, audio_args = _audio_input_and_args(
+        audio_disposition,
+        audio_codec="libopus",
+        has_audio=has_audio,
+        duration=duration,
+    )
     _run_ffmpeg_with_progress(
         [
             "-i",
             input_path,
+            *extra_inputs,
+            *_video_fps_args(fps),
             "-c:v",
             "libvpx-vp9",
             *_rate_control_args(preset, target_bitrate, webm=True),
-            "-c:a",
-            "libopus",
+            *audio_args,
             output,
         ],
         estimated_duration=duration,
@@ -240,18 +414,29 @@ def _convert_mov(
     duration: float,
     on_progress: Callable[[float], None] | None,
     target_bitrate: int | None = None,
+    *,
+    fps: float | None = None,
+    audio_disposition: str = "preserve",
+    has_audio: bool = True,
 ) -> None:
+    extra_inputs, audio_args = _audio_input_and_args(
+        audio_disposition,
+        audio_codec="pcm_s16le",
+        has_audio=has_audio,
+        duration=duration,
+    )
     _run_ffmpeg_with_progress(
         [
             "-i",
             input_path,
+            *extra_inputs,
+            *_video_fps_args(fps),
             "-c:v",
             "libx264",
             *_rate_control_args(preset, target_bitrate),
             "-preset",
             preset["preset"],
-            "-c:a",
-            "pcm_s16le",
+            *audio_args,
             output,
         ],
         estimated_duration=duration,
@@ -260,12 +445,18 @@ def _convert_mov(
 
 
 def _convert_gif(
-    input_path: str, output: str, quality: QualityLevel, duration: float, on_progress: Callable[[float], None] | None
+    input_path: str,
+    output: str,
+    quality: QualityLevel,
+    duration: float,
+    on_progress: Callable[[float], None] | None,
+    *,
+    fps: float | None = None,
 ) -> None:
     gif_scale = {"low": 320, "medium": 480, "high": 640, "ultra": 800}
     gif_fps = {"low": 10, "medium": 12, "high": 15, "ultra": 20}
     width = gif_scale.get(quality, 480)
-    fps = gif_fps.get(quality, 15)
+    target_fps = f"{float(fps):g}" if fps is not None else str(gif_fps.get(quality, 15))
     progress = StagedProgress(on_progress, 1, 3)
     tmpdir = tempfile.mkdtemp(prefix="mcp_video_gif_")
     try:
@@ -275,7 +466,7 @@ def _convert_gif(
                 "-i",
                 input_path,
                 "-vf",
-                f"fps={fps},scale={width}:-1:flags=lanczos,palettegen=max_colors=128",
+                f"fps={target_fps},scale={width}:-1:flags=lanczos,palettegen=max_colors=128",
                 "-y",
                 palette,
             ],
@@ -289,7 +480,7 @@ def _convert_gif(
                 "-i",
                 palette,
                 "-lavfi",
-                f"fps={fps},scale={width}:-1:flags=lanczos [x]; [x][1:v] paletteuse=dither=bayer",
+                f"fps={target_fps},scale={width}:-1:flags=lanczos [x]; [x][1:v] paletteuse=dither=bayer",
                 "-y",
                 output,
             ],
@@ -307,20 +498,30 @@ def _convert_hevc(
     duration: float,
     on_progress: Callable[[float], None] | None,
     target_bitrate: int | None = None,
+    *,
+    fps: float | None = None,
+    audio_disposition: str = "preserve",
+    has_audio: bool = True,
 ) -> None:
+    extra_inputs, audio_args = _audio_input_and_args(
+        audio_disposition,
+        audio_codec="aac",
+        bitrate=DEFAULT_AUDIO_BITRATE,
+        has_audio=has_audio,
+        duration=duration,
+    )
     _run_ffmpeg_with_progress(
         [
             "-i",
             input_path,
+            *extra_inputs,
+            *_video_fps_args(fps),
             "-c:v",
             "libx265",
             *_rate_control_args(preset, target_bitrate),
             "-preset",
             preset["preset"],
-            "-c:a",
-            "aac",
-            "-b:a",
-            DEFAULT_AUDIO_BITRATE,
+            *audio_args,
             "-tag:v",
             "hvc1",
             "-movflags",
@@ -360,18 +561,29 @@ def _convert_av1(
     duration: float,
     on_progress: Callable[[float], None] | None,
     target_bitrate: int | None = None,
+    *,
+    fps: float | None = None,
+    audio_disposition: str = "preserve",
+    has_audio: bool = True,
 ) -> None:
+    extra_inputs, audio_args = _audio_input_and_args(
+        audio_disposition,
+        audio_codec="libopus",
+        has_audio=has_audio,
+        duration=duration,
+    )
     _run_ffmpeg_with_progress(
         [
             "-i",
             input_path,
+            *extra_inputs,
+            *_video_fps_args(fps),
             "-c:v",
             "libsvtav1",
             *_rate_control_args(preset, target_bitrate),
             "-preset",
             _svt_av1_preset(preset["preset"]),
-            "-c:a",
-            "libopus",
+            *audio_args,
             output,
         ],
         estimated_duration=duration,
@@ -380,18 +592,33 @@ def _convert_av1(
 
 
 def _convert_prores(
-    input_path: str, output: str, preset: dict, duration: float, on_progress: Callable[[float], None] | None
+    input_path: str,
+    output: str,
+    preset: dict,
+    duration: float,
+    on_progress: Callable[[float], None] | None,
+    *,
+    fps: float | None = None,
+    audio_disposition: str = "preserve",
+    has_audio: bool = True,
 ) -> None:
+    extra_inputs, audio_args = _audio_input_and_args(
+        audio_disposition,
+        audio_codec="pcm_s16le",
+        has_audio=has_audio,
+        duration=duration,
+    )
     _run_ffmpeg_with_progress(
         [
             "-i",
             input_path,
+            *extra_inputs,
+            *_video_fps_args(fps),
             "-c:v",
             "prores_ks",
             "-profile:v",
             "2",
-            "-c:a",
-            "pcm_s16le",
+            *audio_args,
             output,
         ],
         estimated_duration=duration,

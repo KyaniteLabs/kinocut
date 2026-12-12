@@ -108,16 +108,28 @@ def test_failed_render_removes_unmanifested_outputs_but_keeps_preexisting_files(
         os.makedirs(os.path.dirname(path), exist_ok=True)
         with open(path, "wb") as handle:
             handle.write(b"rendered")
-        return SimpleNamespace(output_path=path)
+        return SimpleNamespace(output_path=path, encoder_metadata=None)
 
-    monkeypatch.setattr(engine, "resize", lambda _source, **kwargs: write_result(kwargs["output_path"]))
-    monkeypatch.setattr(
-        engine,
-        "normalize_audio",
-        lambda _source, *, target_lufs, output_path: write_result(output_path),
-    )
-    monkeypatch.setattr(engine, "_apply_variant_blocks", lambda path, *_args, **_kwargs: path)
-    monkeypatch.setattr(engine, "export_video", lambda _source, **kwargs: write_result(kwargs["output_path"]))
+    from kinocut.repurpose_compiled import AudioNormalizePlan, CompiledVariantPlan, SourceRange, SpatialTransform
+
+    def fake_compile(analysis, *, platform, preset, output_path, **_kwargs):
+        return CompiledVariantPlan(
+            platform=platform,
+            aspect_ratio=preset["aspect_ratio"],
+            source_path=analysis.source_path,
+            output_path=output_path,
+            source_range=SourceRange(0.0, analysis.duration),
+            fps=30.0,
+            sample_rate=48000,
+            has_audio=True,
+            spatial=SpatialTransform("crop", preset["width"], preset["height"], "null"),
+            audio=AudioNormalizePlan(enabled=True, target_lufs=float(preset["target_lufs"])),
+            blocks=tuple(preset["hyperframes_blocks"]),
+            omitted_blocks=(),
+        )
+
+    monkeypatch.setattr(engine, "compile_variant", fake_compile)
+    monkeypatch.setattr(engine, "render_variant", lambda plan, **_kwargs: write_result(plan.output_path))
     monkeypatch.setattr(engine, "thumbnail", lambda _source, *, output_path: write_result(output_path))
     monkeypatch.setattr(engine, "storyboard", lambda *_args, **_kwargs: SimpleNamespace(model_dump=lambda: {}))
     monkeypatch.setattr(

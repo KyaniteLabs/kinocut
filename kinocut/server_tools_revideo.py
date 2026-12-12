@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from typing import Any
 
+from mcp.server.fastmcp import Context
+
 from .defaults import DEFAULT_REVIDEO_INSTALL_TIMEOUT, DEFAULT_REVIDEO_RENDER_TIMEOUT
 from .server_app import _safe_tool, mcp
 
@@ -27,6 +29,7 @@ def revideo_materialize(dest: str, job: dict[str, Any], scene_source: str | None
 def revideo_install(
     project_dir: str,
     timeout: int = DEFAULT_REVIDEO_INSTALL_TIMEOUT,
+    ctx: Context | None = None,
 ) -> dict[str, Any]:
     """Install the exact locked Revideo dependencies for a materialized project."""
     from .revideo_engine import install_deps
@@ -41,6 +44,7 @@ def revideo_render(
     project_dir: str,
     output_path: str,
     timeout: int = DEFAULT_REVIDEO_RENDER_TIMEOUT,
+    ctx: Context | None = None,
 ) -> dict[str, Any]:
     """Render and atomically publish a verified local Revideo artifact."""
     from .revideo_engine import render
@@ -57,6 +61,7 @@ def revideo_render_job(
     scene_source: str | None = None,
     install_timeout: int = DEFAULT_REVIDEO_INSTALL_TIMEOUT,
     render_timeout: int = DEFAULT_REVIDEO_RENDER_TIMEOUT,
+    ctx: Context | None = None,
 ) -> dict[str, Any]:
     """Materialize, install, render, and verify one local Revideo job."""
     from .revideo_engine import render_job

@@ -60,31 +60,15 @@ def _stub(monkeypatch, source: Path) -> None:
         Path(path).write_bytes(data)
         return SimpleNamespace(output_path=path)
 
-    monkeypatch.setattr(
-        "kinocut.product.shorts_render.trim",
-        lambda *a, output_path=None, **k: out(output_path, b"trim"),
-    )
-    monkeypatch.setattr(
-        "kinocut.product.shorts_render.resize",
-        lambda *a, output_path=None, **k: out(output_path, b"resize"),
-    )
-    monkeypatch.setattr(
-        "kinocut.product.shorts_render.normalize_audio",
-        lambda *a, output_path=None, **k: out(output_path, b"norm"),
-    )
+    def fake_single_pass(*, final_path, **_kwargs):
+        Path(final_path).write_bytes(b"single-pass")
+        return final_path
+
+    monkeypatch.setattr("kinocut.product.shorts_render._render_single_pass", fake_single_pass)
     monkeypatch.setattr(
         "kinocut.product.shorts_render.thumbnail",
         lambda *a, output_path=None, **k: out(output_path, b"thumb"),
     )
-
-    def run(cmd, **k):
-        for item in reversed(cmd):
-            if isinstance(item, str) and item.endswith(".mp4"):
-                Path(item).write_bytes(b"ffmpeg")
-                break
-        return SimpleNamespace(returncode=0)
-
-    monkeypatch.setattr("kinocut.product.shorts_render._run_ffmpeg", run)
     monkeypatch.setattr("kinocut.product.shorts_render._validate_input_path", lambda p: str(source))
 
 
@@ -133,19 +117,20 @@ def test_render_v6_rejects_valid_v5_cache_record(tmp_path, monkeypatch):
         thumbnail_path=str(legacy_path.with_suffix(".jpg")),
     )
     save_shorts_plan(plan.model_copy(update={"platforms": (platform,), "renders": (record,)}))
-    normalized = []
+    rendered_calls = []
     _stub(monkeypatch, source)
 
-    def normalize(*_args, output_path=None, **kwargs):
-        normalized.append(kwargs)
-        Path(output_path).write_bytes(b"v6-normalized")
-        return SimpleNamespace(output_path=output_path)
+    def capture_single_pass(**kwargs):
+        rendered_calls.append(kwargs)
+        Path(kwargs["final_path"]).write_bytes(b"v7-single-pass")
+        return kwargs["final_path"]
 
-    monkeypatch.setattr("kinocut.product.shorts_render.normalize_audio", normalize)
+    monkeypatch.setattr("kinocut.product.shorts_render._render_single_pass", capture_single_pass)
     result = render_approved_candidate(plan_path, candidate_id=candidate.candidate_id)
 
     assert result["renders"][0]["cache_hit"] is False
-    assert normalized == [{"target_lufs": -14.0, "true_peak_dbtp": -1.5}]
+    assert len(rendered_calls) == 1
+    assert rendered_calls[0]["audio_cfg"] == {"lufs": -14.0, "fade_seconds": 0.05}
     assert load_shorts_plan(plan_path).renders[0].render_digest != record.render_digest
 
 

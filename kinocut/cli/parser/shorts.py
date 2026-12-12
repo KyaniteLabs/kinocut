@@ -6,6 +6,22 @@ import argparse
 
 
 def add_parsers(subparsers: argparse._SubParsersAction) -> None:
+    create = subparsers.add_parser(
+        "shorts-plan-create",
+        help="Create and save a shorts plan from a source video",
+    )
+    create.add_argument("input", help="Path to source video file")
+    create.add_argument("--output-dir", default=None, help="Directory to write the saved shorts plan")
+    create.add_argument("--project-dir", default=None, help="Root project directory containing output_dir")
+    create.add_argument(
+        "--platforms",
+        nargs="+",
+        default=None,
+        choices=["youtube", "youtube-shorts", "tiktok", "instagram-reel", "instagram-post"],
+        help="Target platforms for the shorts plan",
+    )
+    create.add_argument("--job-id", default=None, help="Optional shorts_<16hex> job id")
+
     show = subparsers.add_parser(
         "shorts-plan-show",
         help="Show proposals from a saved shorts plan (source-free)",

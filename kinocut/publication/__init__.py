@@ -9,6 +9,7 @@ from ._operation import (
     _record_operation_input as record_operation_input,
     _reset_operation_inputs as reset_operation_inputs,
     output_operation as output_operation,
+    preserve_operation_inputs as preserve_operation_inputs,
     read_only as read_only,
     with_output_policy as with_output_policy,
 )
@@ -31,6 +32,7 @@ __all__ = [
     "open_staged_writer",
     "output_operation",
     "owns_operation_output",
+    "preserve_operation_inputs",
     "read_only",
     "record_operation_input",
     "reset_operation_inputs",

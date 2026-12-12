@@ -104,7 +104,7 @@ def review(
         _validate_output_path(output)
     if Path(output).resolve() == Path(input_path).resolve():
         invalid("Direct output must not replace the source.")
-    response = {"success": True}
+    response: dict[str, Any] = {"success": True}
     if (not direction or not direction.strip()) and audio_path:
         from ..ai_engine import ai_transcribe
 
@@ -125,7 +125,22 @@ def review(
         )
     elif Path(output).exists():
         parsed.assumptions.append("The output already exists; applying this plan requires explicit overwrite consent.")
-    plan = plan_direction(parsed, metadata).to_dict()
+    signals: tuple[Any, ...] = ()
+    has_audio = metadata.get(
+        "has_audio", metadata.get("audio_codec") is not None if "audio_codec" in metadata else False
+    )
+    if parsed.editorial_selection and has_audio and Path(input_path).is_file():
+        from ..product.highlight_discovery import extract_audio_energy_signals
+
+        try:
+            signals = extract_audio_energy_signals(input_path)
+        except MCPVideoError as exc:
+            if exc.code in {"process_ownership_unavailable", "process_cleanup_failed"}:
+                raise
+            signals = ()
+        except (OSError, ValueError):
+            signals = ()
+    plan = plan_direction(parsed, metadata, signals=signals).to_dict()
     _check_captions_dependency(plan, update_assumptions=True)
     plan_id = hashlib.sha256(json.dumps(plan, sort_keys=True, allow_nan=False).encode()).hexdigest()
     response.update(plan=plan, assumptions=plan["assumptions"], question=plan["question"], plan_id=plan_id)

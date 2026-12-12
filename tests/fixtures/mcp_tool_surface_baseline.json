@@ -1,12 +1,12 @@
 {
  "captured": {
-  "git_commit": "aad6721ef5b7e46cebfc9dca8c69d5fec43d953c",
+  "git_commit": "146f62111c24b8aec2feaa7e3529a1fea9c23f9d",
   "kind": "repo-modes",
-  "kinocut_metadata_version": "2.2.2",
-  "kinocut_source_version": "2.2.2",
+  "kinocut_metadata_version": "2.3.0",
+  "kinocut_source_version": "2.3.0",
   "mcp_sdk_version": "1.30.0",
   "platform": "Linux-7.0.0-43-generic-x86_64-with-glibc2.39",
-  "python_version": "3.14.10"
+  "python_version": "3.12.13"
  },
  "modes": {
   "all": {
@@ -22,10 +22,10 @@
    "mode": "all",
    "server_info": {
     "name": "kinocut",
-    "version": "2.2.2"
+    "version": "2.3.0"
    },
-   "tool_count": 208,
-   "tool_names_sha256": "a2d01278d8b8745d855b83ab78426a958dd169d87511e2d7b3ef5b0367dce7b3",
+   "tool_count": 210,
+   "tool_names_sha256": "8467d8c432c65fef2b9bdd82916ab63c9bfdf536c89155b9ef66fc1b2a5eb114",
    "tools": [
     {
      "input_schema_bytes": 653,
@@ -1043,6 +1043,28 @@
      ]
     },
     {
+     "input_schema_bytes": 663,
+     "input_schema_sha256": "1f7ecc2ea737e5075502411baa52d66affc6aff416ec0d77440a6553ef8e7f86",
+     "module": "server_tools_shorts",
+     "name": "shorts_plan_create",
+     "profiles": [
+      "editor",
+      "shorts"
+     ],
+     "properties": [
+      "input_path",
+      "job_id",
+      "output_dir",
+      "overwrite",
+      "platforms",
+      "project_dir",
+      "transcript"
+     ],
+     "required_params": [
+      "input_path"
+     ]
+    },
+    {
      "input_schema_bytes": 231,
      "input_schema_sha256": "b975a8b7d4b8482a9cde0b29f745328c108ec850ad633de9bbe4bf56ef8a3cca",
      "module": "server_tools_shorts",
@@ -1996,15 +2018,17 @@
      ]
     },
     {
-     "input_schema_bytes": 916,
-     "input_schema_sha256": "d45856ba30e6dd432b2227136a52be62dfc83b6f22c4b7bf7b52ab0884f4ded5",
+     "input_schema_bytes": 1269,
+     "input_schema_sha256": "7aeb31e8fb66a3eb45327c86523e8ec50d3bf3adc0383cf8f7c76dd2943c10e1",
      "module": "server_tools_basic",
      "name": "video_convert",
      "profiles": [
       "editor"
      ],
      "properties": [
+      "audio_disposition",
       "format",
+      "fps",
       "input_path",
       "output_path",
       "overwrite",
@@ -2128,10 +2152,11 @@
     {
      "input_schema_bytes": 454,
      "input_schema_sha256": "fa5584a80a6bd1f5ecc9270fb17b7ba741a22a8a905fb8693e041c1aaf27c48f",
-     "module": "server_tools_ai",
+     "module": "server_tools_qc",
      "name": "video_design_quality_check",
      "profiles": [
-      "ai"
+      "ai",
+      "inspection"
      ],
      "properties": [
       "auto_fix",
@@ -2198,15 +2223,18 @@
      ]
     },
     {
-     "input_schema_bytes": 62,
-     "input_schema_sha256": "99334726611ccf58a148b0814696bfa6fe08c1b2d027e946beccf5a74331c9aa",
+     "input_schema_bytes": 397,
+     "input_schema_sha256": "e89106805ab8e395c192b07263d44c14fdcdc3b098f68da67c8c80cbd36b99af",
      "module": "server_tools_doctor",
      "name": "video_doctor",
      "profiles": [
       "core",
       "inspection"
      ],
-     "properties": [],
+     "properties": [
+      "plan_path",
+      "workload"
+     ],
      "required_params": []
     },
     {
@@ -2672,6 +2700,25 @@
      ],
      "required_params": [
       "verb"
+     ]
+    },
+    {
+     "input_schema_bytes": 206,
+     "input_schema_sha256": "5fe62f43a4eff12788b96364bae84665b65469def7e8f8c70f8cd1ff9b46b2a7",
+     "module": "server_tools_inspection",
+     "name": "video_job_status",
+     "profiles": [
+      "editor",
+      "inspection"
+     ],
+     "properties": [
+      "include_clips",
+      "job_id",
+      "project_dir"
+     ],
+     "required_params": [
+      "job_id",
+      "project_dir"
      ]
     },
     {
@@ -3206,17 +3253,17 @@
      ]
     },
     {
-     "input_schema_bytes": 608,
-     "input_schema_sha256": "5295d9e99421386e1e0f3c9aa9f0f42cfae248b1b5623521f4d40dd9ed43ee65",
-     "module": "server_tools_ai",
+     "input_schema_bytes": 507,
+     "input_schema_sha256": "281533d083a03476b00bf89b5d8b315b8ffb754099c088389ceccc78f5f6e197",
+     "module": "server_tools_qc",
      "name": "video_quality_check",
      "profiles": [
-      "ai"
+      "ai",
+      "inspection"
      ],
      "properties": [
       "fail_on_warning",
       "input_path",
-      "overwrite",
       "profile"
      ],
      "required_params": [
@@ -3292,10 +3339,11 @@
     {
      "input_schema_bytes": 559,
      "input_schema_sha256": "af2529b7378ce6eaef7abc669035bfac81e301a84458f941f7adacc7389f3a3b",
-     "module": "server_tools_ai",
+     "module": "server_tools_qc",
      "name": "video_release_checkpoint",
      "profiles": [
-      "ai"
+      "ai",
+      "inspection"
      ],
      "properties": [
       "frame_count",
@@ -3328,8 +3376,8 @@
      ]
     },
     {
-     "input_schema_bytes": 635,
-     "input_schema_sha256": "3d115af7d7a29b6c858d369139e87e0a4a4269299dfc5adcd20fc2dfe20a555f",
+     "input_schema_bytes": 895,
+     "input_schema_sha256": "b18a9af12c3ad0487ce317e431566a969d6e9335e7ed70abca9a438cff017f79",
      "module": "server_tools_repurpose",
      "name": "video_repurpose",
      "profiles": [
@@ -3337,14 +3385,18 @@
       "repurpose"
      ],
      "properties": [
+      "clip_mode",
+      "fit_mode",
       "include_release_checkpoint",
       "input_path",
+      "legacy_captions",
       "min_score",
       "moment_selection_record_id",
       "output_dir",
       "overwrite",
       "platforms",
-      "start_job"
+      "start_job",
+      "target_duration"
      ],
      "required_params": [
       "input_path"
@@ -4173,7 +4225,7 @@
      ]
     }
    ],
-   "total_input_schema_bytes": 121591
+   "total_input_schema_bytes": 123307
   },
   "default": {
    "launch": {
@@ -4188,7 +4240,7 @@
    "mode": "default",
    "server_info": {
     "name": "kinocut",
-    "version": "2.2.2"
+    "version": "2.3.0"
    },
    "tool_count": 18,
    "tool_names_sha256": "cc1aa4345b6c2745cf40873d1c21f74f71ef7c7e0b0a77b3d8870b1cc3864b3e",
@@ -4249,8 +4301,8 @@
      "required_params": []
     },
     {
-     "input_schema_bytes": 937,
-     "input_schema_sha256": "6963fc2e6029ae045e8e1f2c72758d90ed7ab4f6714bd6fb7b7367a175f17351",
+     "input_schema_bytes": 958,
+     "input_schema_sha256": "f7fa2aea218f94855c84c089c260fb2cc07b19fc87cda2e216e240eded889064",
      "module": null,
      "name": "platform_ops",
      "profiles": [],
@@ -4319,8 +4371,8 @@
      ]
     },
     {
-     "input_schema_bytes": 701,
-     "input_schema_sha256": "e7eb7c875b49e647fe64a722b187d10157491e80dcfa27ab5782762049c52a56",
+     "input_schema_bytes": 623,
+     "input_schema_sha256": "a3dffa8645f16fbf4ac67bd3173b2907657bdc468859a8f14faf07751d7a556c",
      "module": null,
      "name": "video_ai_ops",
      "profiles": [],
@@ -4334,15 +4386,18 @@
      ]
     },
     {
-     "input_schema_bytes": 62,
-     "input_schema_sha256": "99334726611ccf58a148b0814696bfa6fe08c1b2d027e946beccf5a74331c9aa",
+     "input_schema_bytes": 397,
+     "input_schema_sha256": "e89106805ab8e395c192b07263d44c14fdcdc3b098f68da67c8c80cbd36b99af",
      "module": "server_tools_doctor",
      "name": "video_doctor",
      "profiles": [
       "core",
       "inspection"
      ],
-     "properties": [],
+     "properties": [
+      "plan_path",
+      "workload"
+     ],
      "required_params": []
     },
     {
@@ -4450,8 +4505,8 @@
      ]
     },
     {
-     "input_schema_bytes": 701,
-     "input_schema_sha256": "4bac1e8f21f64994c37d2ac3632c4505f033b79f46f0b9efbcf7ad453f4ac50a",
+     "input_schema_bytes": 798,
+     "input_schema_sha256": "189f64c2b46f6f3cff2662a3f9ed3ac3ce9a2bf9656f9da87e2a0e7c435533bf",
      "module": null,
      "name": "video_qc_ops",
      "profiles": [],
@@ -4511,7 +4566,7 @@
      ]
     }
    ],
-   "total_input_schema_bytes": 15540
+   "total_input_schema_bytes": 15915
   },
   "profile:editor": {
    "launch": {
@@ -4526,10 +4581,10 @@
    "mode": "profile:editor",
    "server_info": {
     "name": "kinocut",
-    "version": "2.2.2"
+    "version": "2.3.0"
    },
-   "tool_count": 115,
-   "tool_names_sha256": "cd57c2dc55336cd23e6170c0e5a61ec9e8504a5140612ff0ee5c6d43c0a861b2",
+   "tool_count": 117,
+   "tool_names_sha256": "abf7f474a6f3ae1516fe676c6c206c9d9401fbc93eb0cb2fccea5d0aa3254f80",
    "tools": [
     {
      "input_schema_bytes": 653,
@@ -5053,8 +5108,8 @@
      "required_params": []
     },
     {
-     "input_schema_bytes": 937,
-     "input_schema_sha256": "6963fc2e6029ae045e8e1f2c72758d90ed7ab4f6714bd6fb7b7367a175f17351",
+     "input_schema_bytes": 958,
+     "input_schema_sha256": "f7fa2aea218f94855c84c089c260fb2cc07b19fc87cda2e216e240eded889064",
      "module": null,
      "name": "platform_ops",
      "profiles": [],
@@ -5100,6 +5155,28 @@
      "required_params": [
       "candidate_id",
       "plan_path_or_dir"
+     ]
+    },
+    {
+     "input_schema_bytes": 663,
+     "input_schema_sha256": "1f7ecc2ea737e5075502411baa52d66affc6aff416ec0d77440a6553ef8e7f86",
+     "module": "server_tools_shorts",
+     "name": "shorts_plan_create",
+     "profiles": [
+      "editor",
+      "shorts"
+     ],
+     "properties": [
+      "input_path",
+      "job_id",
+      "output_dir",
+      "overwrite",
+      "platforms",
+      "project_dir",
+      "transcript"
+     ],
+     "required_params": [
+      "input_path"
      ]
     },
     {
@@ -5381,8 +5458,8 @@
      ]
     },
     {
-     "input_schema_bytes": 701,
-     "input_schema_sha256": "e7eb7c875b49e647fe64a722b187d10157491e80dcfa27ab5782762049c52a56",
+     "input_schema_bytes": 623,
+     "input_schema_sha256": "a3dffa8645f16fbf4ac67bd3173b2907657bdc468859a8f14faf07751d7a556c",
      "module": null,
      "name": "video_ai_ops",
      "profiles": [],
@@ -5607,15 +5684,17 @@
      ]
     },
     {
-     "input_schema_bytes": 916,
-     "input_schema_sha256": "d45856ba30e6dd432b2227136a52be62dfc83b6f22c4b7bf7b52ab0884f4ded5",
+     "input_schema_bytes": 1269,
+     "input_schema_sha256": "7aeb31e8fb66a3eb45327c86523e8ec50d3bf3adc0383cf8f7c76dd2943c10e1",
      "module": "server_tools_basic",
      "name": "video_convert",
      "profiles": [
       "editor"
      ],
      "properties": [
+      "audio_disposition",
       "format",
+      "fps",
       "input_path",
       "output_path",
       "overwrite",
@@ -5688,15 +5767,18 @@
      ]
     },
     {
-     "input_schema_bytes": 62,
-     "input_schema_sha256": "99334726611ccf58a148b0814696bfa6fe08c1b2d027e946beccf5a74331c9aa",
+     "input_schema_bytes": 397,
+     "input_schema_sha256": "e89106805ab8e395c192b07263d44c14fdcdc3b098f68da67c8c80cbd36b99af",
      "module": "server_tools_doctor",
      "name": "video_doctor",
      "profiles": [
       "core",
       "inspection"
      ],
-     "properties": [],
+     "properties": [
+      "plan_path",
+      "workload"
+     ],
      "required_params": []
     },
     {
@@ -6014,6 +6096,25 @@
      ]
     },
     {
+     "input_schema_bytes": 206,
+     "input_schema_sha256": "5fe62f43a4eff12788b96364bae84665b65469def7e8f8c70f8cd1ff9b46b2a7",
+     "module": "server_tools_inspection",
+     "name": "video_job_status",
+     "profiles": [
+      "editor",
+      "inspection"
+     ],
+     "properties": [
+      "include_clips",
+      "job_id",
+      "project_dir"
+     ],
+     "required_params": [
+      "job_id",
+      "project_dir"
+     ]
+    },
+    {
      "input_schema_bytes": 754,
      "input_schema_sha256": "78e288b9d6307730d63e5492a4f4e84a8da67b5a93a66d2f3863992172473379",
      "module": "server_tools_effects",
@@ -6298,8 +6399,8 @@
      ]
     },
     {
-     "input_schema_bytes": 701,
-     "input_schema_sha256": "4bac1e8f21f64994c37d2ac3632c4505f033b79f46f0b9efbcf7ad453f4ac50a",
+     "input_schema_bytes": 798,
+     "input_schema_sha256": "189f64c2b46f6f3cff2662a3f9ed3ac3ce9a2bf9656f9da87e2a0e7c435533bf",
      "module": null,
      "name": "video_qc_ops",
      "profiles": [],
@@ -6361,8 +6462,8 @@
      ]
     },
     {
-     "input_schema_bytes": 635,
-     "input_schema_sha256": "3d115af7d7a29b6c858d369139e87e0a4a4269299dfc5adcd20fc2dfe20a555f",
+     "input_schema_bytes": 895,
+     "input_schema_sha256": "b18a9af12c3ad0487ce317e431566a969d6e9335e7ed70abca9a438cff017f79",
      "module": "server_tools_repurpose",
      "name": "video_repurpose",
      "profiles": [
@@ -6370,14 +6471,18 @@
       "repurpose"
      ],
      "properties": [
+      "clip_mode",
+      "fit_mode",
       "include_release_checkpoint",
       "input_path",
+      "legacy_captions",
       "min_score",
       "moment_selection_record_id",
       "output_dir",
       "overwrite",
       "platforms",
-      "start_job"
+      "start_job",
+      "target_duration"
      ],
      "required_params": [
       "input_path"
@@ -6882,7 +6987,7 @@
      ]
     }
    ],
-   "total_input_schema_bytes": 83082
+   "total_input_schema_bytes": 84939
   }
  },
  "note": "Deterministic baseline of the repository MCP surface. Regenerate after an intentional schema change with: python scripts/mcp_surface_baseline.py --regenerate-baseline — then review the diff; the regression tests fail until the baseline is consciously updated.",

@@ -39,13 +39,32 @@ def _crop_size(source_width: int, source_height: int, target: CropTarget) -> tup
     return 1.0, source_aspect / target_aspect
 
 
-def _bounded_center(desired: float, previous: float | None, size: float, max_step: float) -> float:
+def _bounded_center(
+    desired: float,
+    previous: float | None,
+    size: float,
+    max_step: float,
+    *,
+    damping: float = 1.0,
+    deadzone: float = 0.005,
+) -> float:
     lower = size / 2.0
     upper = 1.0 - size / 2.0
     bounded = min(upper, max(lower, desired))
     if previous is not None:
-        bounded = min(previous + max_step, max(previous - max_step, bounded))
+        delta = bounded - previous
+        if damping < 1.0 and abs(delta) < deadzone:
+            bounded = previous
+        else:
+            eased = previous + damping * delta
+            bounded = min(previous + max_step, max(previous - max_step, eased))
     return min(upper, max(lower, bounded))
+
+
+def _has_shot_cut(prev_ts: float | None, curr_ts: float, shot_cuts: tuple[float, ...]) -> bool:
+    if prev_ts is None or not shot_cuts:
+        return False
+    return any(prev_ts < cut <= curr_ts + 1e-6 for cut in shot_cuts)
 
 
 def _track_samples(
@@ -53,6 +72,10 @@ def _track_samples(
     target: CropTarget,
     max_center_step: float,
     speaker_turns: tuple[SpeakerTurn, ...],
+    *,
+    shot_cuts: tuple[float, ...] = (),
+    max_pan_velocity: float | None = None,
+    damping: float = 1.0,
 ) -> tuple[CropTrackSample, ...]:
     tracks = {item.subject_id: item for item in analysis.subject_tracks}
     track = tracks[analysis.primary_subject_id]
@@ -60,40 +83,44 @@ def _track_samples(
     crop_width, crop_height = _crop_size(analysis.source.width, analysis.source.height, target)
     previous_x: float | None = None
     previous_y: float | None = None
+    prev_ts: float | None = None
+    prev_active_id: str | None = None
     samples = []
     for primary_sample in track.samples:
-        active_id = _active_subject_id(primary_sample.timestamp_seconds, speaker_turns, analysis.primary_subject_id)
-        subject = _nearest_sample(tracks[active_id].samples, primary_sample.timestamp_seconds)
-        center_x = _bounded_center(subject.box.center_x, previous_x, crop_width, max_center_step)
-        center_y = _bounded_center(subject.box.center_y, previous_y, crop_height, max_center_step)
+        ts = primary_sample.timestamp_seconds
+        active_id = _active_subject_id(ts, speaker_turns, analysis.primary_subject_id)
+        subject = _nearest_sample(tracks[active_id].samples, ts)
+        if _has_shot_cut(prev_ts, ts, shot_cuts) or (prev_active_id is not None and active_id != prev_active_id):
+            previous_x = None
+            previous_y = None
+        dt = max(1e-3, ts - prev_ts) if prev_ts is not None else 1.0
+        step_cap = min(max_center_step, max_pan_velocity * dt) if max_pan_velocity is not None else max_center_step
+        center_x = _bounded_center(subject.box.center_x, previous_x, crop_width, step_cap, damping=damping)
+        center_y = _bounded_center(subject.box.center_y, previous_y, crop_height, step_cap, damping=damping)
         crop = NormalizedBox(
             x=center_x - crop_width / 2.0,
             y=center_y - crop_height / 2.0,
             width=crop_width,
             height=crop_height,
         )
-        regions = frame_regions.get(primary_sample.timestamp_seconds)
+        regions = frame_regions.get(ts)
         if regions is None:
             regions = frame_regions.get(subject.timestamp_seconds)
         if regions is None and analysis.safe_regions:
             nearest_region = min(
                 analysis.safe_regions,
                 key=lambda item: (
-                    abs(item.timestamp_seconds - primary_sample.timestamp_seconds),
+                    abs(item.timestamp_seconds - ts),
                     item.timestamp_seconds,
                 ),
             )
-            regions = (
-                nearest_region.regions
-                if abs(nearest_region.timestamp_seconds - primary_sample.timestamp_seconds) <= 1e-6
-                else ()
-            )
+            regions = nearest_region.regions if abs(nearest_region.timestamp_seconds - ts) <= 1e-6 else ()
         elif regions is None:
             regions = ()
         region_coverage = min((_coverage(region.box, crop) for region in regions), default=1.0)
         samples.append(
             CropTrackSample(
-                timestamp_seconds=primary_sample.timestamp_seconds,
+                timestamp_seconds=ts,
                 active_subject_id=active_id,
                 crop_box=crop,
                 subject_coverage=_coverage(subject.box, crop),
@@ -103,6 +130,8 @@ def _track_samples(
             )
         )
         previous_x, previous_y = center_x, center_y
+        prev_ts = ts
+        prev_active_id = active_id
     return tuple(samples)
 
 
@@ -169,10 +198,22 @@ def _variant(
     max_center_step: float,
     preview_count: int,
     speaker_turns: tuple[SpeakerTurn, ...],
+    *,
+    shot_cuts: tuple[float, ...] = (),
+    max_pan_velocity: float | None = None,
+    damping: float = 1.0,
 ) -> CropVariantPlan:
     selected_ids = {turn.subject_id for turn in speaker_turns} or {analysis.primary_subject_id}
     confidence = min(item.confidence for item in analysis.subject_tracks if item.subject_id in selected_ids)
-    samples = _track_samples(analysis, target, max_center_step, speaker_turns)
+    samples = _track_samples(
+        analysis,
+        target,
+        max_center_step,
+        speaker_turns,
+        shot_cuts=shot_cuts,
+        max_pan_velocity=max_pan_velocity,
+        damping=damping,
+    )
     source_crop_fraction = 1.0 - samples[0].crop_box.area
     maximum_subject_loss = max((1.0 - sample.subject_coverage for sample in samples), default=1.0)
     reasons = _abstention_reasons(
@@ -200,6 +241,9 @@ def plan_subject_aware_reframe(
     max_center_step: float = 0.10,
     preview_count: int = 3,
     speaker_turns: Iterable[SpeakerTurn | Mapping[str, Any]] = (),
+    shot_cuts: Iterable[float] = (),
+    max_pan_velocity: float | None = None,
+    damping: float = 1.0,
 ) -> ReframePlan:
     """Plan target-aspect crop tracks without touching media."""
 
@@ -207,6 +251,10 @@ def plan_subject_aware_reframe(
         raise ValidationError("min_tracking_confidence", "must be between 0 and 1")
     if not 0.0 < max_center_step <= 1.0:
         raise ValidationError("max_center_step", "must be greater than 0 and at most 1")
+    if max_pan_velocity is not None and max_pan_velocity <= 0.0:
+        raise ValidationError("max_pan_velocity", "must be greater than 0")
+    if not 0.0 < damping <= 1.0:
+        raise ValidationError("damping", "must be greater than 0 and at most 1")
     if preview_count < 1:
         raise ValidationError("preview_count", "must be at least 1")
     analysis_model = VisualAnalysisPlan.model_validate(analysis)
@@ -224,6 +272,7 @@ def plan_subject_aware_reframe(
             key=lambda item: (item.start_seconds, item.end_seconds, item.subject_id),
         )
     )
+    cut_tuple = tuple(sorted({float(ts) for ts in shot_cuts if float(ts) > 0.0}))
     known_subject_ids = {track.subject_id for track in analysis_model.subject_tracks}
     if any(turn.subject_id not in known_subject_ids for turn in turn_models):
         raise ValidationError("speaker_turns", "every speaker turn must reference a known subject track")
@@ -233,8 +282,11 @@ def plan_subject_aware_reframe(
         "primary_subject_id": analysis_model.primary_subject_id,
         "crop_budget": budget_model,
         "speaker_turns": turn_models,
+        "shot_cuts": cut_tuple,
         "min_tracking_confidence": min_tracking_confidence,
         "max_center_step": max_center_step,
+        "max_pan_velocity": max_pan_velocity,
+        "damping": damping,
         "variants": tuple(
             _variant(
                 analysis_model,
@@ -244,6 +296,9 @@ def plan_subject_aware_reframe(
                 max_center_step,
                 preview_count,
                 turn_models,
+                shot_cuts=cut_tuple,
+                max_pan_velocity=max_pan_velocity,
+                damping=damping,
             )
             for target in target_models
         ),

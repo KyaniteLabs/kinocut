@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import re
+from collections.abc import Sequence
 from enum import StrEnum
 from pathlib import Path
-from typing import Any, Literal
+from typing import Any, Literal, cast
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
@@ -17,6 +19,7 @@ from ..ffmpeg_helpers import (
     _open_staged_writer,
     _validate_artifact_input_path,
     _validate_artifact_path,
+    _validate_input_path,
 )
 from ..publication import durable_receipt_ownership, with_output_policy
 from .highlight_discovery import discover_highlights
@@ -27,20 +30,42 @@ from .models import (
     SourceSignal,
     TranscriptSegment,
     TranscriptWord,
+    canonical_dedup_key,
 )
-from ..validation_errors import exception_kind, likely_cause, own_reason
+from ..validation_errors import exception_kind, likely_cause, own_reason, rejected_value
 
 
 __all__ = [
+    "SHORTS_PLATFORMS",
     "IntakeReport",
     "RenderRecord",
     "ReviewAction",
     "ReviewDecision",
     "ShortsPlan",
     "ShortsPlanStatus",
+    "ShortsPlatform",
+    "create_shorts_plan",
     "load_shorts_plan",
     "propose_shorts_plan",
     "save_shorts_plan",
+    "shorts_plan_payload",
+]
+
+
+SHORTS_PLATFORMS: tuple[str, ...] = (
+    "youtube",
+    "youtube-shorts",
+    "tiktok",
+    "instagram-reel",
+    "instagram-post",
+)
+
+ShortsPlatform = Literal[
+    "youtube",
+    "youtube-shorts",
+    "tiktok",
+    "instagram-reel",
+    "instagram-post",
 ]
 
 
@@ -136,7 +161,7 @@ class RenderRecord(_StrictModel):
     """One platform draft produced by the render stage."""
 
     candidate_id: str = Field(pattern=r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
-    platform: Literal["youtube-shorts", "instagram-reel"]
+    platform: ShortsPlatform
     output_path: str = Field(min_length=1)
     render_digest: str = Field(pattern=r"^[0-9a-f]{16}$")
     output_sha256: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
@@ -154,7 +179,7 @@ class ShortsPlan(_StrictModel):
     project_dir: str = Field(min_length=1)
     output_dir: str = Field(min_length=1)
     intake: IntakeReport
-    platforms: tuple[Literal["youtube-shorts", "instagram-reel"], ...]
+    platforms: tuple[ShortsPlatform, ...]
     config: dict[str, Any]
     transcript: tuple[TranscriptSegment, ...]
     proposals: tuple[CandidateMoment, ...]
@@ -323,7 +348,7 @@ def propose_shorts_plan(
     project_dir: str,
     output_dir: str,
     intake: IntakeReport,
-    platforms: tuple[Literal["youtube-shorts", "instagram-reel"], ...],
+    platforms: Sequence[ShortsPlatform],
     transcript: tuple[TranscriptSegment, ...],
     transcript_words: tuple[TranscriptWord, ...] = (),
     signals: tuple[SourceSignal, ...] = (),
@@ -355,12 +380,221 @@ def propose_shorts_plan(
             project_dir=project_dir,
             output_dir=output_dir,
             intake=intake,
-            platforms=platforms,
+            platforms=tuple(platforms),
             transcript=transcript,
             transcript_words=transcript_words,
             config=selection.config.model_dump(mode="json"),
             proposals=proposals,
         )
+    )
+
+
+def _file_sha256(path: str) -> str:
+    digest = hashlib.sha256()
+    with open(path, "rb") as handle:
+        for chunk in iter(lambda: handle.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def _normalise_plan_platforms(platforms: Sequence[str] | None) -> tuple[ShortsPlatform, ...]:
+    raw = tuple(platforms) if platforms is not None else ("youtube-shorts", "instagram-reel")
+    if not raw:
+        raise _plan_error(
+            "Shorts plan requires at least one platform.",
+            code="invalid_platform",
+            cause=own_reason("an empty platform list was supplied."),
+            recovery=f"Choose one or more platforms from: {', '.join(SHORTS_PLATFORMS)}.",
+        )
+    deduped: list[ShortsPlatform] = []
+    seen: set[str] = set()
+    for item in raw:
+        if item not in SHORTS_PLATFORMS:
+            raise _plan_error(
+                "Unknown shorts platform requested.",
+                code="invalid_platform",
+                cause=own_reason(f"unsupported platform {rejected_value(item)}."),
+                recovery=f"Choose from: {', '.join(SHORTS_PLATFORMS)}.",
+            )
+        if item not in seen:
+            seen.add(item)
+            deduped.append(cast(ShortsPlatform, item))
+    return tuple(deduped)
+
+
+def shorts_plan_payload(plan: ShortsPlan, *, include_plan_path: bool = False) -> dict[str, Any]:
+    """Return canonical public dictionary representation for a ``ShortsPlan``."""
+    payload: dict[str, Any] = {
+        "job_id": plan.job_id,
+        "status": plan.status,
+        "platforms": list(plan.platforms),
+        "proposals": [item.model_dump(mode="json") for item in plan.proposals],
+        "decisions": [item.model_dump(mode="json") for item in plan.decisions],
+        "renders": [item.model_dump(mode="json") for item in plan.renders],
+        "package_manifests": list(plan.package_manifests),
+        "external_posting": False,
+        "source_path": plan.intake.source_path,
+    }
+    if include_plan_path:
+        payload["project_dir"] = plan.project_dir
+        payload["output_dir"] = plan.output_dir
+        payload["plan_path"] = os.path.join(os.path.realpath(os.path.expanduser(plan.output_dir)), _plan_filename(plan))
+    return payload
+
+
+def _resolve_plan_dirs(resolved_input: str, project_dir: str | None, output_dir: str | None) -> tuple[str, str]:
+    if project_dir is None and output_dir is None:
+        resolved_project = os.path.dirname(resolved_input)
+        return resolved_project, os.path.join(resolved_project, "shorts_plans")
+    if project_dir is None:
+        resolved_output = os.path.abspath(os.path.expanduser(str(output_dir)))
+        return resolved_output, resolved_output
+    if output_dir is None:
+        resolved_project = os.path.abspath(os.path.expanduser(project_dir))
+        return resolved_project, os.path.join(resolved_project, "shorts_plans")
+    return (
+        os.path.abspath(os.path.expanduser(project_dir)),
+        os.path.abspath(os.path.expanduser(output_dir)),
+    )
+
+
+def _normalise_shorts_inputs(
+    transcript: Sequence[TranscriptSegment | dict[str, Any]] | None,
+    transcript_words: Sequence[TranscriptWord | dict[str, Any]],
+    signals: Sequence[SourceSignal | dict[str, Any]],
+    examples: Sequence[SelectionExample | dict[str, Any]],
+    fallback_proposals: Sequence[CandidateMoment | dict[str, Any]],
+    config: HighlightDiscoveryConfig | dict[str, Any] | None,
+    duration: float,
+) -> tuple[
+    tuple[TranscriptSegment, ...],
+    tuple[TranscriptWord, ...],
+    tuple[SourceSignal, ...],
+    tuple[SelectionExample, ...],
+    tuple[CandidateMoment, ...],
+    HighlightDiscoveryConfig | None,
+]:
+    seg_models = tuple(
+        item if isinstance(item, TranscriptSegment) else TranscriptSegment.model_validate(item)
+        for item in (transcript or ())
+    )
+    word_models = tuple(
+        item if isinstance(item, TranscriptWord) else TranscriptWord.model_validate(item) for item in transcript_words
+    )
+    signal_models = tuple(
+        item if isinstance(item, SourceSignal) else SourceSignal.model_validate(item) for item in signals
+    )
+    example_models = tuple(
+        item if isinstance(item, SelectionExample) else SelectionExample.model_validate(item) for item in examples
+    )
+    fallback_models = tuple(
+        item if isinstance(item, CandidateMoment) else CandidateMoment.model_validate(item)
+        for item in fallback_proposals
+    )
+    cfg_model: HighlightDiscoveryConfig | None
+    if config is None:
+        if seg_models and duration < 15.0:
+            min_dur = max(0.25, min(2.0, duration * 0.5))
+            cfg_model = HighlightDiscoveryConfig(min_duration=min_dur, max_duration=max(duration, min_dur + 0.1))
+        else:
+            cfg_model = None
+    elif isinstance(config, HighlightDiscoveryConfig):
+        cfg_model = config
+    else:
+        cfg_model = HighlightDiscoveryConfig.model_validate(config)
+    return seg_models, word_models, signal_models, example_models, fallback_models, cfg_model
+
+
+def _default_fallback_and_job_id(
+    source_sha256: str,
+    selected_platforms: tuple[ShortsPlatform, ...],
+    seg_models: tuple[TranscriptSegment, ...],
+    fallback_models: tuple[CandidateMoment, ...],
+    duration: float,
+    job_id: str | None,
+) -> tuple[tuple[CandidateMoment, ...], str]:
+    if not seg_models and not fallback_models:
+        clip_end = min(duration, 30.0)
+        excerpt = "(no transcript provided)"
+        fallback_models = (
+            CandidateMoment(
+                candidate_id="cand_001",
+                start=0.0,
+                end=clip_end,
+                transcript_excerpt=excerpt,
+                suggested_title="Opening clip",
+                suggested_hook="Opening clip",
+                rationale="Source-duration fallback window when no transcript was provided.",
+                confidence=0.5,
+                dedup_key=canonical_dedup_key(start=0.0, end=clip_end, excerpt=excerpt, sensitivity="none"),
+            ),
+        )
+    if job_id is None:
+        seed = json.dumps(
+            {
+                "sha256": source_sha256,
+                "platforms": list(selected_platforms),
+                "segments": [seg.model_dump(mode="json") for seg in seg_models],
+                "fallback": [fb.model_dump(mode="json") for fb in fallback_models],
+            },
+            sort_keys=True,
+            separators=(",", ":"),
+        ).encode("utf-8")
+        job_id = f"shorts_{hashlib.sha256(seed).hexdigest()[:16]}"
+    return fallback_models, job_id
+
+
+def create_shorts_plan(
+    input_path: str,
+    *,
+    output_dir: str | None = None,
+    project_dir: str | None = None,
+    platforms: Sequence[str] | None = None,
+    transcript: Sequence[TranscriptSegment | dict[str, Any]] | None = None,
+    transcript_words: Sequence[TranscriptWord | dict[str, Any]] = (),
+    signals: Sequence[SourceSignal | dict[str, Any]] = (),
+    examples: Sequence[SelectionExample | dict[str, Any]] = (),
+    config: HighlightDiscoveryConfig | dict[str, Any] | None = None,
+    fallback_proposals: Sequence[CandidateMoment | dict[str, Any]] = (),
+    job_id: str | None = None,
+) -> ShortsPlan:
+    """Create and persist a strict ``ShortsPlan`` directly from a source video file."""
+    from ..engine_probe import probe
+
+    resolved_input = os.path.abspath(_validate_input_path(input_path))
+    selected_platforms = _normalise_plan_platforms(platforms)
+    resolved_project, resolved_output = _resolve_plan_dirs(resolved_input, project_dir, output_dir)
+
+    info = probe(resolved_input)
+    source_sha256 = _file_sha256(resolved_input)
+    intake = IntakeReport(
+        source_path=resolved_input,
+        source_sha256=source_sha256,
+        duration=info.duration,
+        width=info.width,
+        height=info.height,
+        audio_available=bool(info.audio_stream_count > 0 or info.audio_codec),
+        format=info.format,
+    )
+    seg_models, word_models, signal_models, example_models, fallback_models, cfg_model = _normalise_shorts_inputs(
+        transcript, transcript_words, signals, examples, fallback_proposals, config, info.duration
+    )
+    fallback_models, resolved_job_id = _default_fallback_and_job_id(
+        source_sha256, selected_platforms, seg_models, fallback_models, info.duration, job_id
+    )
+
+    return propose_shorts_plan(
+        job_id=resolved_job_id,
+        project_dir=resolved_project,
+        output_dir=resolved_output,
+        intake=intake,
+        platforms=selected_platforms,
+        transcript=seg_models,
+        transcript_words=word_models,
+        signals=signal_models,
+        examples=example_models,
+        config=cfg_model,
+        fallback_proposals=fallback_models,
     )
 
 

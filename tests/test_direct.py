@@ -17,7 +17,7 @@ def planned(text, probe=None):
         ("tighten this up and cut the dead air", ["video_ai_remove_silence"]),
         ("um remove the pauses please", ["video_ai_remove_silence"]),
         ("cut silence", ["video_ai_remove_silence"]),
-        ("make it punchier", ["video_speed"]),
+        ("make it punchier", ["video_ai_remove_silence"]),
         ("speed it up a little", ["video_speed"]),
         ("make it faster a lot", ["video_speed"]),
         ("slow it down", ["video_speed"]),
@@ -50,7 +50,10 @@ def planned(text, probe=None):
             ["video_ai_remove_silence", "video_normalize_audio", "video_thumbnail"],
         ),
         ("it's too quiet and the start is boring skip the first 5 seconds", ["video_trim", "video_normalize_audio"]),
-        ("make it punchier speed it up a little give me a thumbnail", ["video_speed", "video_thumbnail"]),
+        (
+            "make it punchier speed it up a little give me a thumbnail",
+            ["video_ai_remove_silence", "video_speed", "video_thumbnail"],
+        ),
         ("square version for Instagram keep the face in frame", ["video_crop", "video_resize"]),
     ],
 )
@@ -413,7 +416,6 @@ def test_unresolved_pacing_multiplier_requires_clarification():
         "make a 30 second clip from the end",
         "make a 30 second clip of the ending",
         "make a 30 second clip of the second half",
-        "make a 30 second clip of the highlights",
         "make a 30 second clip for each speaker",
         "make a 30 second clip of the part where she laughs",
         "make a 30 second clip of the last part",
@@ -659,7 +661,6 @@ def test_unicode_normalization_stays_within_text_cap():
         "make it 30 seconds from 1:00",
         "make a 30 second teaser of the finale",
         "make a 30 second recap",
-        "make a 30 second highlight reel",
         "make a 30 second clip, ending with the logo",
         "make a 30 second clip with captions from the end",
         "make a 30 second clip with captions from the middle",
@@ -669,7 +670,6 @@ def test_unicode_normalization_stays_within_text_cap():
         "make a 30 second clip from the end with captions",
         "make a 30 second clip before the speech",
         "make a 30 second clip of the ending",
-        "make a 30 second clip of the highlights",
     ],
 )
 def test_length_requests_with_unresolved_selection_phrases_require_review(text):
@@ -684,8 +684,59 @@ def test_length_requests_with_unresolved_selection_phrases_require_review(text):
 
 def test_highlight_reel_is_not_misread_as_an_instagram_reel():
     plan = planned("make a 30 second highlight reel", {"duration": 120, "has_audio": True})
-    assert plan["question"]
-    assert plan["steps"] == []
+    assert plan["question"] is None
+    tools = [step["tool"] for step in plan["steps"]]
+    assert "video_resize" not in tools
+    assert tools == ["video_trim", "video_ai_remove_silence"]
+    assert plan["estimate"]["clip_mode"] == "highlight"
+    assert plan["estimate"]["editorial_selection"]["disfluency_cleanup"] is True
+
+
+def test_highlights_phrase_routes_to_editorial_selection():
+    plan = planned("make a 30 second clip of the highlights", {"duration": 120, "has_audio": True})
+    assert plan["question"] is None
+    assert [step["tool"] for step in plan["steps"]] == ["video_trim", "video_ai_remove_silence"]
+    assert plan["estimate"]["clip_mode"] == "highlight"
+
+
+def test_literal_span_and_editorial_selection_trim_before_silence_and_speed():
+    literal_plan = planned(
+        "take the first 20 seconds, remove silence, and speed it up",
+        {"duration": 90, "has_audio": True},
+    )
+    literal_tools = [step["tool"] for step in literal_plan["steps"]]
+    assert literal_tools == ["video_trim", "video_ai_remove_silence", "video_speed"]
+    assert literal_plan["steps"][0]["args"]["start"] == 0.0
+    assert literal_plan["steps"][0]["args"]["duration"] == 20
+
+    editorial_plan = planned(
+        "make a 30 second highlight reel and speed it up",
+        {"duration": 120, "has_audio": True},
+    )
+    editorial_tools = [step["tool"] for step in editorial_plan["steps"]]
+    assert editorial_tools == ["video_trim", "video_ai_remove_silence", "video_speed"]
+
+
+def test_direct_executor_reraises_guardian_errors_during_signal_extraction(tmp_path, monkeypatch):
+    from kinocut.direct import executor as direct_executor
+    from kinocut.errors import MCPVideoError
+    from kinocut.product import highlight_discovery
+
+    src = tmp_path / "clip.mp4"
+    src.write_bytes(b"media")
+    monkeypatch.setattr(
+        direct_executor,
+        "probe",
+        lambda _p: {"duration": 90.0, "width": 1920, "height": 1080, "has_audio": True},
+    )
+
+    def fail_guardian(_path):
+        raise MCPVideoError("guardian lost", error_type="processing_error", code="process_cleanup_failed")
+
+    monkeypatch.setattr(highlight_discovery, "extract_audio_energy_signals", fail_guardian)
+    with pytest.raises(MCPVideoError) as exc:
+        direct_executor.review(str(src), "make a 30 second highlight reel", output_path=str(tmp_path / "out.mp4"))
+    assert exc.value.code == "process_cleanup_failed"
 
 
 @pytest.mark.parametrize(

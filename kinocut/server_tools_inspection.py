@@ -4,6 +4,9 @@ from __future__ import annotations
 
 from typing import Any
 
+from mcp.types import ToolAnnotations
+
+from .output_policy import read_only
 from .server_app import _result, _safe_tool, mcp
 
 
@@ -58,3 +61,90 @@ def video_inspect_temporal(
             declared_regions=declared_regions,
         )
     )
+
+
+@mcp.tool(
+    annotations=ToolAnnotations(readOnlyHint=True, destructiveHint=False, idempotentHint=True, openWorldHint=False)
+)
+@_safe_tool
+@read_only
+def video_job_status(project_dir: str, job_id: str, include_clips: bool = True) -> dict[str, Any]:
+    """Read durable render/repurpose job progress and output clip readiness without modifying state."""
+    import json
+    from pathlib import Path, PurePosixPath
+
+    from .projectstore.render_jobs import (
+        _load_receipt,
+        job_receipt_path,
+        job_spec_path,
+        render_job_status,
+    )
+    from .projectstore.store import open_project, safe_target
+
+    project = open_project(project_dir)
+    status_info = render_job_status(project, job_id)
+    receipt = _load_receipt(project, job_id, strict=True) or {}
+    raw_steps = receipt.get("steps")
+    steps = [s for s in raw_steps if isinstance(s, dict)] if isinstance(raw_steps, list) else []
+    completed_steps = sum(1 for s in steps if s.get("status") == "completed")
+    stage_total = status_info.get("stage_total") or 0
+    total_steps = max(len(steps), int(stage_total))
+    if total_steps > 0:
+        percent = round(min(100.0, (completed_steps / total_steps) * 100.0), 1)
+    elif status_info.get("status") in {"completed", "succeeded", "done"}:
+        percent = 100.0
+    else:
+        percent = 0.0
+
+    spec_file = job_spec_path(project, job_id)
+    receipt_file = job_receipt_path(project, job_id)
+    job_dir = spec_file.parent
+    clips: list[dict[str, Any]] = []
+    if include_clips and spec_file.is_file():
+        spec_data = json.loads(spec_file.read_text(encoding="utf-8"))
+        outputs = spec_data.get("outputs") if isinstance(spec_data, dict) else None
+        if isinstance(outputs, dict):
+            for out_id, out_cfg in outputs.items():
+                if not isinstance(out_cfg, dict) or not isinstance(out_cfg.get("path"), str):
+                    continue
+                rel_out = out_cfg["path"]
+                abs_out = (job_dir / rel_out).resolve()
+                # Ensure path stays inside project root.
+                rel_to_proj = abs_out.relative_to(project.root.resolve())
+                safe_out = safe_target(project, PurePosixPath(rel_to_proj.as_posix()))
+                exists = safe_out.is_file()
+                clip_entry: dict[str, Any] = {
+                    "output_id": out_id,
+                    "platform": Path(rel_out).stem,
+                    "output": rel_to_proj.as_posix(),
+                    "output_path": str(safe_out),
+                    "receipt_path": str(receipt_file.resolve()),
+                    "exists": exists,
+                }
+                if exists:
+                    clip_entry["media_line"] = f"MEDIA:{safe_out}"
+                clips.append(clip_entry)
+
+    payload: dict[str, Any] = {
+        "success": True,
+        "operation": "video_job_status",
+        "project_dir": str(project.root.resolve()),
+        "job_id": status_info["job_id"],
+        "status": status_info["status"],
+        "stage": status_info["stage"],
+        "stage_index": status_info["stage_index"],
+        "stage_total": status_info["stage_total"],
+        "steps": steps,
+        "completed_steps": completed_steps,
+        "total_steps": total_steps,
+        "percent": percent,
+        "completed_artifacts": status_info["completed_artifacts"],
+        "receipt_path": str(receipt_file.resolve()),
+        "clips": clips,
+        "error_code": status_info.get("error_code"),
+        "error_message": status_info.get("error_message"),
+    }
+    if len(clips) == 1 and clips[0].get("exists"):
+        payload["output_path"] = clips[0]["output_path"]
+        payload["media_line"] = clips[0]["media_line"]
+    return _result(payload)

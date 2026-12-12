@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import subprocess
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
+from typing import Any
 
+from .bounded_process import run_bounded
 from .engine_probe import probe
 from .engine_runtime_utils import _build_edit_result, _ffmpeg, _run_video_only, _timed_operation
 from .errors import MCPVideoError
@@ -95,6 +97,15 @@ def blur_framing_filter(width: int, height: int) -> str:
     )
 
 
+def pad_framing_filter(width: int, height: int) -> str:
+    """Fit inside target dimensions with black padding in square-pixel display coordinates."""
+    return (
+        "scale='max(2,trunc(iw*sar/2)*2)':ih,setsar=1,"
+        f"scale={width}:{height}:force_original_aspect_ratio=decrease,"
+        f"pad={width}:{height}:(ow-iw)/2:(oh-ih)/2:black,setsar=1"
+    )
+
+
 def _sample_gray_frames(input_path: str, duration: float) -> list[bytes]:
     """Sample small grayscale frames across the clip for content-aware reframe focus."""
     fps_expr = f"{_REFRAME_MAX_FRAMES / max(duration, 0.5):.4f}" if duration > 0 else "2"
@@ -112,7 +123,7 @@ def _sample_gray_frames(input_path: str, duration: float) -> list[bytes]:
         "rawvideo",
         "pipe:1",
     ]
-    proc = subprocess.run(cmd, stdin=subprocess.DEVNULL, capture_output=True, timeout=15, check=False)  # noqa: S603
+    proc = run_bounded(cmd, timeout=15, text=False)
     if proc.returncode != 0 or not proc.stdout:
         return []
     frame_bytes = _REFRAME_SAMPLE_W * _REFRAME_SAMPLE_H
@@ -155,6 +166,10 @@ def _estimate_reframe_focus(
     default_y = max(0, (src_h - crop_h) // 2) & ~1
     try:
         frames = _sample_gray_frames(input_path, duration)
+    except MCPVideoError as exc:
+        if exc.code in {"process_ownership_unavailable", "process_cleanup_failed"}:
+            raise
+        return default_x, default_y
     except (OSError, subprocess.SubprocessError):
         return default_x, default_y
     if not frames:
@@ -192,6 +207,97 @@ def _estimate_reframe_focus(
     return crop_x, crop_y
 
 
+def _slice_reframe_for_range(
+    plan: Any,
+    variant: Any,
+    source_start: float,
+    source_end: float | None,
+) -> tuple[Any, Any, float]:
+    """Slice and shift a ReframePlan crop track into clip-relative ``[0, dur]`` when trimmed."""
+    if source_start <= 0.0 and source_end is None:
+        return plan, variant, 0.0
+    end_limit = float("inf") if source_end is None else float(source_end)
+    track = variant.crop_track
+    in_range = [s for s in track if source_start - 1e-6 <= s.timestamp_seconds <= end_limit + 1e-6]
+    if not in_range:
+        nearest = min(track, key=lambda s: abs(s.timestamp_seconds - source_start))
+        in_range = [nearest]
+    shifted = []
+    for s in in_range:
+        rel_ts = round(max(0.0, s.timestamp_seconds - source_start), 4)
+        if shifted and rel_ts <= shifted[-1].timestamp_seconds:
+            rel_ts = round(shifted[-1].timestamp_seconds + 1e-3, 4)
+        shifted.append(s.model_copy(update={"timestamp_seconds": rel_ts}))
+    shifted_cuts = tuple(
+        round(cut - source_start, 4) for cut in plan.shot_cuts if source_start < cut <= end_limit + 1e-6
+    )
+    return (
+        plan.model_copy(update={"shot_cuts": shifted_cuts}),
+        variant.model_copy(update={"crop_track": tuple(shifted)}),
+        0.0,
+    )
+
+
+def _subject_reframe_filter(
+    input_path: str,
+    info: Any,
+    width: int,
+    height: int,
+    *,
+    subject_analysis: Any,
+    shot_cuts: Sequence[float],
+    source_start: float,
+    source_end: float | None,
+) -> str | None:
+    """Plan and render subject-aware reframe filter graph, returning ``None`` on abstention."""
+    try:
+        from .visual_intelligence.analysis import analyze_local_subjects
+        from .visual_intelligence.models import CropBudget, CropTarget, VisualAnalysisPlan
+        from .visual_intelligence.reframe import plan_subject_aware_reframe
+        from .visual_intelligence.reframe_render import _build_reframe_filter_graph, _source_start_time
+
+        if subject_analysis is not None:
+            vis_plan = VisualAnalysisPlan.model_validate(subject_analysis)
+            cuts = tuple(shot_cuts)
+        else:
+            vis_plan, tracking = analyze_local_subjects(input_path)
+            cuts = tracking.shot_cuts
+
+        reframe_plan = plan_subject_aware_reframe(
+            analysis=vis_plan,
+            targets=(
+                CropTarget(
+                    target_id="reframe",
+                    aspect_width=width,
+                    aspect_height=height,
+                    output_width=width,
+                    output_height=height,
+                ),
+            ),
+            crop_budget=CropBudget(max_subject_loss=0.35, max_source_crop_fraction=0.85),
+            min_tracking_confidence=0.45,
+            max_center_step=0.25,
+            max_pan_velocity=0.5,
+            damping=0.6,
+            shot_cuts=cuts,
+        )
+        variant = reframe_plan.variants[0]
+        if variant.status == "ready" and variant.crop_track:
+            if source_start > 0.0 or source_end is not None:
+                reframe_plan, variant, start_time = _slice_reframe_for_range(
+                    reframe_plan, variant, source_start, source_end
+                )
+            else:
+                start_time = _source_start_time(input_path)
+            return _build_reframe_filter_graph(reframe_plan, variant, info, start_time)
+    except MCPVideoError as exc:
+        if exc.code in {"process_ownership_unavailable", "process_cleanup_failed"}:
+            raise
+    except (OSError, subprocess.SubprocessError, ValueError):
+        pass
+    return None
+
+
 def reframe_framing_filter(
     input_path: str,
     info,
@@ -200,6 +306,11 @@ def reframe_framing_filter(
     *,
     focus_x: float | None = None,
     focus_y: float | None = None,
+    subject_analysis: Any = None,
+    shot_cuts: Sequence[float] = (),
+    skip_tracking: bool = False,
+    source_start: float = 0.0,
+    source_end: float | None = None,
 ) -> str:
     """Build a subject/activity-focused crop filter filling the target dimensions."""
     src_w = _even_dimension(getattr(info, "display_width", info.width) or info.width)
@@ -219,7 +330,22 @@ def reframe_framing_filter(
         crop_x = min(src_w - crop_w, max(0, round(fx * src_w - crop_w / 2))) & ~1
         crop_y = min(src_h - crop_h, max(0, round(fy * src_h - crop_h / 2))) & ~1
     else:
-        crop_x, crop_y = _estimate_reframe_focus(input_path, info.duration, src_w, src_h, crop_w, crop_h)
+        if not skip_tracking:
+            tracked = _subject_reframe_filter(
+                input_path,
+                info,
+                width,
+                height,
+                subject_analysis=subject_analysis,
+                shot_cuts=shot_cuts,
+                source_start=source_start,
+                source_end=source_end,
+            )
+            if tracked is not None:
+                return tracked
+        # Fall back to static center ONLY on non-guardian tracking abstention or failure.
+        crop_x = max(0, (src_w - crop_w) // 2) & ~1
+        crop_y = max(0, (src_h - crop_h) // 2) & ~1
     return (
         "scale='max(2,trunc(iw*sar/2)*2)':ih,setsar=1,"
         f"crop={crop_w}:{crop_h}:{crop_x}:{crop_y},"
@@ -237,6 +363,7 @@ def render_resize(
 ) -> EditResult:
     """Encode an already assembled framing filter into a validated output path."""
     preset = QUALITY_PRESETS[quality]
+    encoder_out: dict[str, str | None] = {}
     with _timed_operation() as timing, _atomic_output(output) as staged:
         args = _build_ffmpeg_cmd(
             input_path,
@@ -245,6 +372,7 @@ def render_resize(
             audio_codec="copy",
             crf=preset["crf"],
             preset=preset["preset"],
+            encoder_out=encoder_out,
         )
         if on_progress is None:
             _run_video_only(_run_ffmpeg, args)
@@ -253,6 +381,8 @@ def render_resize(
         result = _build_edit_result(staged, "resize", timing)
     result.output_path = output
     result.elapsed_ms = timing["elapsed_ms"]
+    if encoder_out:
+        result.encoder_metadata = encoder_out
     return result
 
 
@@ -307,10 +437,6 @@ def resize(
     elif resolved_fit == "reframe":
         vf = reframe_framing_filter(input_path, info, w, h, focus_x=focus_x, focus_y=focus_y)
     else:
-        vf = (
-            "scale='max(2,trunc(iw*sar/2)*2)':ih,setsar=1,"
-            f"scale={w}:{h}:force_original_aspect_ratio=decrease,"
-            f"pad={w}:{h}:(ow-iw)/2:(oh-ih)/2:black,setsar=1"
-        )
+        vf = pad_framing_filter(w, h)
 
     return render_resize(input_path, output, vf, quality, info.duration, on_progress)

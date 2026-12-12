@@ -64,17 +64,19 @@ SAFE_BOX = [86, 154, 994, 1766]  # the vertical profile's title-safe box, in dis
 
 
 def _stub_render(monkeypatch, *, caption_qa: dict | None) -> list[str]:
-    """Replace every media step with file-writing stubs; only the caption burn reports ``caption_qa``.
+    """Replace compilation and rendering with stubs; only the caption compile reports ``caption_qa``.
 
-    Returns the list of paths handed to the exporter, so a test can prove the
-    package was refused before anything was packaged.
+    Returns the list of paths handed to ``render_variant``, so a test can prove the
+    package was refused before anything was encoded or packaged.
     """
+    from kinocut.repurpose_compiled import AudioNormalizePlan, CompiledVariantPlan, SourceRange, SpatialTransform
+
     exported: list[str] = []
 
     def write(path: str):
         os.makedirs(os.path.dirname(path), exist_ok=True)
         Path(path).write_bytes(b"rendered")
-        return SimpleNamespace(output_path=path)
+        return SimpleNamespace(output_path=path, encoder_metadata=None)
 
     monkeypatch.setattr(engine_repurpose, "_validate_input_path", lambda path: path)
     monkeypatch.setattr(
@@ -84,23 +86,37 @@ def _stub_render(monkeypatch, *, caption_qa: dict | None) -> list[str]:
             duration=2.0, display_resolution="640x360", aspect_ratio="16:9", audio_codec="aac"
         ),
     )
-    monkeypatch.setattr(engine_repurpose, "resize", lambda _source, **kwargs: write(kwargs["output_path"]))
-    monkeypatch.setattr(
-        engine_repurpose, "normalize_audio", lambda _source, *, target_lufs, output_path: write(output_path)
-    )
 
-    def burn(_source, subtitle_path, *, output_path, **_kwargs):
-        if subtitle_path.endswith(".ass"):  # the end-card overlay carries no caption QA
-            return write(output_path), None
-        return write(output_path), caption_qa
+    def compile_stub(analysis, *, platform, preset, output_path, captions_srt=None, **_kwargs):
+        cap_block = next((b for b in preset["hyperframes_blocks"] if b in engine_repurpose._CAPTION_BLOCKS), None)
+        return CompiledVariantPlan(
+            platform=platform,
+            aspect_ratio=preset["aspect_ratio"],
+            source_path=analysis.source_path,
+            output_path=output_path,
+            source_range=SourceRange(0.0, analysis.duration),
+            fps=30.0,
+            sample_rate=48000,
+            has_audio=True,
+            spatial=SpatialTransform("crop", preset["width"], preset["height"], "null"),
+            audio=AudioNormalizePlan(enabled=True, target_lufs=float(preset["target_lufs"])),
+            blocks=tuple(preset["hyperframes_blocks"]),
+            omitted_blocks=(),
+            caption_block=cap_block if captions_srt else None,
+            caption_layout_name="safe-area" if (cap_block and captions_srt) else None,
+            caption_profile="vertical" if (cap_block and captions_srt) else None,
+            caption_ass_content="[Events]\n" if (cap_block and captions_srt) else None,
+            caption_qa=caption_qa if (cap_block and captions_srt) else None,
+            caption_srt_path=captions_srt,
+        )
 
-    monkeypatch.setattr(engine_repurpose, "burn_subtitles", burn)
+    monkeypatch.setattr(engine_repurpose, "compile_variant", compile_stub)
 
-    def export(_source, *, output_path, **_kwargs):
-        exported.append(output_path)
-        return write(output_path)
+    def render_stub(plan, **_kwargs):
+        exported.append(plan.output_path)
+        return write(plan.output_path)
 
-    monkeypatch.setattr(engine_repurpose, "export_video", export)
+    monkeypatch.setattr(engine_repurpose, "render_variant", render_stub)
     monkeypatch.setattr(engine_repurpose, "thumbnail", lambda _source, *, output_path: write(output_path))
     monkeypatch.setattr(
         engine_repurpose, "storyboard", lambda *_args, **_kwargs: SimpleNamespace(model_dump=lambda: {"frames": []})
@@ -130,14 +146,13 @@ def test_failed_caption_qa_refuses_every_captioned_variant_and_names_the_gate(tm
     package, sentinel, captions = _package(tmp_path)
     exported = _stub_render(monkeypatch, caption_qa=FAILED_QA)
     requested: list[dict] = []
-    burn = engine_repurpose.burn_subtitles
+    compile_fn = engine_repurpose.compile_variant
 
     def spy(*args, **kwargs):
-        if not args[1].endswith(".ass"):
-            requested.append(kwargs)
-        return burn(*args, **kwargs)
+        requested.append(kwargs)
+        return compile_fn(*args, **kwargs)
 
-    monkeypatch.setattr(engine_repurpose, "burn_subtitles", spy)
+    monkeypatch.setattr(engine_repurpose, "compile_variant", spy)
 
     with pytest.raises(MCPVideoError) as refusal:
         repurpose(
@@ -148,7 +163,7 @@ def test_failed_caption_qa_refuses_every_captioned_variant_and_names_the_gate(tm
     assert refusal.value.error_type == "quality_error"
     assert f"caption_qa ({platform})" in str(refusal.value)
     assert "safe_area=6" in str(refusal.value)
-    assert requested and requested[0]["check_captions"] is True  # the gate asks for a verdict on every variant
+    assert requested and requested[0]["captions_enabled"] is True  # the gate asks for a verdict on every variant
     assert exported == []  # refused before export: a failed caption track is never packaged
     assert sentinel.read_text(encoding="utf-8") == "caller-owned"
     assert sorted(path.name for path in package.iterdir()) == ["keep.txt", "repurpose_manifest.json"]
@@ -537,7 +552,10 @@ def test_rendered_captions_outside_the_safe_area_refuse_the_package(tmp_path, mo
 
     assert refusal.value.code == "caption_qa_failed"
     assert "safe_area" in str(refusal.value)
-    assert any(path.endswith("03_captioned.mp4") for path in discarded)  # captions were burned, then removed
+    assert not any(
+        path.endswith(("01_resized.mp4", "02_normalized.mp4", "03_captioned.mp4", "04_overlaid.mp4"))
+        for path in discarded
+    )  # single-pass: no intermediate 01-04 video files, refused before encoding
     assert OVERFLOW_CAPTIONS.is_file()  # the caller's caption file is an input, never cleaned up
     assert [path.name for path in package.iterdir()] == ["repurpose_manifest.json"]
     record = _record(package)

@@ -41,8 +41,10 @@ dd{margin:0}
 video{display:block;width:100%;height:auto;background:#000;border-radius:6px;margin:0 0 8px}
 img{display:block;width:100%;height:auto;border:1px solid var(--border,#ddd);border-radius:6px;margin:0 0 8px}
 .actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:6px}
+.send-status{font-size:12px;color:var(--muted-foreground,#666);margin-top:6px;min-height:1em}
 button{font:inherit;font-size:13px;padding:6px 12px;border-radius:6px;cursor:pointer;
 color:var(--accent,#2563eb);background:transparent;border:1px solid var(--accent,#2563eb)}
+button:disabled{opacity:.6;cursor:default}
 dd,h1{overflow-wrap:anywhere}
 @media (max-width:480px){
 body{padding:8px}
@@ -59,6 +61,21 @@ def _esc(value: object) -> str:
     return html.escape(str(value), quote=True)
 
 
+_INTENT_ACK_SCRIPT = (
+    "<script>(function(){var h=window.hermes;if(!h||typeof h.send!=='function')return;"
+    "var st=document.querySelector('.send-status');var btns=document.querySelectorAll('[data-hermes-send]');"
+    "btns.forEach(function(b){var p=b.getAttribute('data-hermes-send')||'';"
+    "b.setAttribute('data-kinocut-send',p);b.removeAttribute('data-hermes-send');"
+    "b.addEventListener('click',function(){if(b.disabled)return;b.disabled=true;"
+    "if(st)st.textContent='Sending\u2026';"
+    "Promise.resolve(h.send(p)).then(function(ack){"
+    "if(ack&&ack.ok){if(st)st.textContent='Sent \u2713';return;}"
+    "b.disabled=false;var err=(ack&&ack.error)||'undelivered';"
+    "if(st)st.textContent=err==='too_long'?'Prompt too long':err==='throttled'?'Wait a moment\u2026':'Send failed: '+err;"
+    "}).catch(function(){b.disabled=false;if(st)st.textContent='Send failed';});});});})();</script>"
+)
+
+
 def render_review_card(
     *,
     title: str,
@@ -69,7 +86,7 @@ def render_review_card(
     poster: bytes | None = None,
     input_sha256: str | None = None,
 ) -> str:
-    """Return one self-contained HTML document: no scripts, no external URLs.
+    """Return one self-contained HTML document with no external URLs.
 
     Visible text names the file by ``title`` only. The full path rides in the
     hidden ``data-hermes-send`` text, so a screenshot of the card shows no
@@ -118,6 +135,8 @@ def render_review_card(
                 f'<button type="button" data-hermes-send="{_esc(send[:MAX_SEND_TEXT])}">{_esc(label)}</button>'
             )
         parts.append("</div>")
+        parts.append('<div class="send-status" role="status" aria-live="polite"></div>')
+        parts.append(_INTENT_ACK_SCRIPT)
     parts.append("</div></body></html>")
     return "\n".join(parts) + "\n"
 
@@ -427,15 +446,41 @@ def _build_review_card_payload(
         "SHA-256": input_sha256[:16],
     }
     final_path = final_export_path(input_path)
-    actions = [
+    final_name = os.path.basename(final_path)
+    approve_candidates = (
         (
-            "Approve & export",
             f"Approve this cut: {input_path} (sha256:{input_sha256}). "
-            f"Run video_release_checkpoint on it; "
-            f"if it passes, video_export it to {final_path}.",
+            f"Run video_release_checkpoint (via video_qc_ops) on it; "
+            f"if it passes, video_export it to {final_path} (via video_edit_ops)."
         ),
-        ("Dig in", f"Show me more detail on {input_path}"),
-        ("Try another range", f"Try a different range of {input_path}"),
+        (
+            f"Approve this cut: {input_path} (sha256:{input_sha256[:16]}). "
+            f"Run video_qc_ops video_release_checkpoint; "
+            f"if it passes, video_edit_ops video_export to {final_name}."
+        ),
+        (
+            f"Approve {input_path} (sha256:{input_sha256[:12]}): "
+            f"video_qc_ops video_release_checkpoint + video_edit_ops video_export {final_name}"
+        ),
+        (
+            f"Approve {name} (sha256:{input_sha256[:12]}): "
+            f"video_qc_ops video_release_checkpoint + video_edit_ops video_export {final_name}"
+        ),
+    )
+    approve_prompt = next(
+        (candidate for candidate in approve_candidates if len(candidate) <= MAX_SEND_TEXT),
+        approve_candidates[-1][:MAX_SEND_TEXT],
+    )
+    dig_full = f"Show me more detail on {input_path}"
+    dig_prompt = dig_full if len(dig_full) <= MAX_SEND_TEXT else f"Show me more detail on {name}"[:MAX_SEND_TEXT]
+    retry_full = f"Try a different range of {input_path}"
+    retry_prompt = (
+        retry_full if len(retry_full) <= MAX_SEND_TEXT else f"Try a different range of {name}"[:MAX_SEND_TEXT]
+    )
+    actions = [
+        ("Approve & export", approve_prompt),
+        ("Dig in", dig_prompt),
+        ("Try another range", retry_prompt),
     ]
     return {
         "title": name,
@@ -466,7 +511,7 @@ def write_review_card(
         )
     if output_path is None:
         output_path = _fresh_card_path(input_path)
-    elif any(ch in output_path for ch in ('"', "}", "\r", "\n")):
+    if any(ch in output_path for ch in ('"', "}", "\r", "\n")):
         raise MCPVideoError(
             "Review card output_path cannot contain directive-breaking characters",
             error_type="validation_error",
@@ -564,4 +609,113 @@ def attach_review_card(result: dict[str, Any], review: bool) -> dict[str, Any]:
         "input_sha256": card["input_sha256"],
     }
     result["preview_directive"] = card["preview_directive"]
+    return result
+
+
+_AV_MEDIA_EXTS = frozenset(
+    {
+        ".mp4",
+        ".mov",
+        ".webm",
+        ".mkv",
+        ".avi",
+        ".m4v",
+        ".ts",
+        ".gif",
+        ".mp3",
+        ".wav",
+        ".aac",
+        ".m4a",
+        ".ogg",
+        ".flac",
+        ".opus",
+    }
+)
+_IMAGE_MEDIA_EXTS = frozenset({".jpg", ".jpeg", ".png", ".webp", ".bmp"})
+_MEDIA_EXTS = _AV_MEDIA_EXTS | _IMAGE_MEDIA_EXTS
+
+
+def _probe_output_metadata(abs_path: str) -> Any:
+    import contextlib
+
+    from .engine_probe import probe
+    from .publication import preserve_operation_inputs
+
+    with preserve_operation_inputs(), contextlib.suppress(Exception):
+        return probe(abs_path)
+    return None
+
+
+def attach_review_metadata(result: dict[str, Any]) -> dict[str, Any]:
+    """Attach lightweight probe/sha256 ``review`` + ``media_line`` metadata without proxy encoding."""
+    import contextlib
+
+    if not isinstance(result, dict) or result.get("success") is not True:
+        return result
+
+    clips = result.get("clips")
+    if isinstance(clips, list):
+        for clip in clips:
+            if isinstance(clip, dict):
+                cpath = clip.get("output_path")
+                if isinstance(cpath, str) and cpath and os.path.isfile(cpath):
+                    ext = os.path.splitext(cpath)[1].lower()
+                    if ext in _MEDIA_EXTS:
+                        clip.setdefault("media_line", f"MEDIA:{os.path.abspath(cpath)}")
+
+    output_path = result.get("output_path")
+    if not isinstance(output_path, str) or not output_path or not os.path.isfile(output_path):
+        return result
+    ext = os.path.splitext(output_path)[1].lower()
+    if ext not in _MEDIA_EXTS:
+        return result
+
+    abs_path = os.path.abspath(output_path)
+    media_line = f"MEDIA:{abs_path}"
+    result.setdefault("media_line", media_line)
+
+    raw_card = result.get("review_card")
+    existing_card = raw_card if isinstance(raw_card, dict) else {}
+    sha256 = result.get("artifact_sha256") or result.get("sha256") or existing_card.get("input_sha256")
+    if not isinstance(sha256, str) or not sha256:
+        with contextlib.suppress(OSError):
+            sha256 = _sha256_file(abs_path)
+    if isinstance(sha256, str) and sha256:
+        result.setdefault("artifact_sha256", sha256)
+
+    if "review" in result and isinstance(result["review"], dict):
+        result["review"].setdefault("media_line", media_line)
+        if isinstance(sha256, str) and sha256:
+            result["review"].setdefault("sha256", sha256)
+        return result
+
+    info = _coerce_probe_info(abs_path, result)
+    if info is None and ext in _AV_MEDIA_EXTS:
+        info = _probe_output_metadata(abs_path)
+
+    review_meta: dict[str, Any] = {
+        "output_path": abs_path,
+        "media_line": media_line,
+    }
+    if isinstance(sha256, str) and sha256:
+        review_meta["sha256"] = sha256
+    if info is not None:
+        review_meta.update(
+            {
+                "duration": info.duration,
+                "resolution": info.resolution,
+                "width": info.width,
+                "height": info.height,
+                "fps": info.fps,
+                "codec": info.codec,
+                "size_bytes": info.size_bytes,
+            }
+        )
+    else:
+        with contextlib.suppress(OSError):
+            review_meta["size_bytes"] = os.path.getsize(abs_path)
+    for key in ("audio_lufs", "lufs", "caption_qa", "qc_verdict", "verdict", "passed"):
+        if key in result and result[key] is not None:
+            review_meta[key] = result[key]
+    result["review"] = review_meta
     return result

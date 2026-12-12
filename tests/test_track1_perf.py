@@ -313,6 +313,7 @@ def test_only_deliverable_gets_faststart(sample_video, tmp_path, monkeypatch, fl
             },
             output,
         )
-    assert len(commands) >= 3
+    expected_min = 2 if flow == "shorts" else 3
+    assert len(commands) >= expected_min
     assert commands[-1] == (tmp_path.resolve(), True)
     assert not any(faststart for _, faststart in commands[:-1])

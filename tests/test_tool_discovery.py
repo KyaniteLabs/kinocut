@@ -66,13 +66,13 @@ def test_phrase_aliases_use_boundaries_and_only_existing_tools():
 @pytest.mark.parametrize(
     ("query", "expected"),
     [
-        ("remove filler words", "video_timeline_edit_plan"),
+        ("remove filler words", "video_direct"),
         ("find pauses", "video_audio_waveform"),
         ("foreground segmentation", "hyperframes_remove_background"),
         ("resume render", "video_workflow_render"),
         ("safe to publish", "video_publish_gate"),
         ("change volume", "audio_effects"),
-        ("keep face in frame", "video_visual_transform_plan"),
+        ("keep face in frame", "video_repurpose"),
         ("captions", "video_subtitles"),
         ("portrait", "video_resize"),
     ],

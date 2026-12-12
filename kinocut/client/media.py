@@ -696,6 +696,11 @@ class ClientMediaMixin(ClientMasksMixin):
         platforms: list[str] | None = None,
         include_release_checkpoint: bool = True,
         min_score: float = DEFAULT_QUALITY_GATE_SCORE,
+        *,
+        fit_mode: str = "crop",
+        clip_mode: str = "auto",
+        target_duration: float | None = None,
+        legacy_captions: bool = False,
     ) -> dict[str, Any]:
         """Render a local repurposing package."""
         from ..engine_repurpose import repurpose
@@ -706,6 +711,10 @@ class ClientMediaMixin(ClientMasksMixin):
             platforms=platforms,
             include_release_checkpoint=include_release_checkpoint,
             min_score=min_score,
+            fit_mode=fit_mode,
+            clip_mode=clip_mode,  # type: ignore[arg-type]
+            target_duration=target_duration,
+            legacy_captions=legacy_captions,
         )
 
     def read_metadata(

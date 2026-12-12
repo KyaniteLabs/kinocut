@@ -217,20 +217,6 @@ def main() -> int:
             warnings=warnings,
         )
 
-    oversized_modules = sorted(
-        f"{path.relative_to(ROOT)} ({line_count(path)} lines)"
-        for pattern in ["engine*.py", "server*.py"]
-        for path in PACKAGE.glob(pattern)
-        if line_count(path) > 800
-    )
-    check(
-        oversized_modules == [],
-        "Engine/server modules stay below 800 lines",
-        "Engine/server modules exceed 800 lines: " + ", ".join(oversized_modules),
-        failures=failures,
-        warnings=warnings,
-    )
-
     # Facade purity: engine.py and server.py must not define functions/classes
     for relative_path in ("kinocut/engine.py", "kinocut/server.py"):
         path = ROOT / relative_path

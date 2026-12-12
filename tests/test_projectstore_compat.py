@@ -233,6 +233,11 @@ if "-version" in a:
     sys.exit(0)
 if "-filters" in a:
     sys.exit(0)
+if "-encoders" in a:
+    sys.stdout.write(" V..... libx264              libx264 H.264 / AVC / MPEG-4 AVC / MPEG-4 part 10\\n")
+    sys.exit(0)
+if "-f" in a and "null" in a:
+    sys.exit(0)
 ctr = os.environ.get("KINOCUT_TEST_FFMPEG_COUNTER", "")
 tok = os.environ.get("KINOCUT_TEST_FFMPEG_BLOCK_TOKEN", "")
 if ctr:

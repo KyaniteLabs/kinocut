@@ -124,6 +124,7 @@ OPERATION_ALIASES: dict[str, str] = {
     "video_propose_broll": "Suggest b-roll to cover parts of a video.",
     "video_punch_zoom_plan": "Plan punch-in zooms on the cut points.",
     # --- analysis, review and improvement ------------------------------------
+    "video_job_status": "Check progress, completed steps, and clips of a durable job.",
     "video_analyze": ("Critically analyze a video and report what to improve across its content, pacing and quality."),
     "video_quality_check": "Check a video for quality problems.",
     "video_design_quality_check": "Check a video for design and visual-quality problems.",

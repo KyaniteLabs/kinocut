@@ -17,7 +17,11 @@ const {
   eventScope,
   isFailedComplete,
   formatDuration,
-  effectiveRemainingMs
+  effectiveRemainingMs,
+  unwrapOperationName,
+  extractQcMeta,
+  serializeRenders,
+  hydrateRenders
 } = await import(
   'data:text/javascript;base64,' + Buffer.from(block).toString('base64')
 )
@@ -159,7 +163,7 @@ test('a burst of lookups never pushes renders out of recent', () => {
   }
   assert.equal(s.recent.filter(r => r.kind === 'activity').length, 10)
   assert.deepEqual(s.recent.filter(r => r.kind === 'render').map(r => r.tool_id), ['r'])
-  assert.equal(LOOKUP_TOOLS.size, 7)
+  assert.equal(LOOKUP_TOOLS.size, 9)
   assert.equal(runKind('video_direct'), 'activity', 'a plan writes no media')
 })
 
@@ -436,3 +440,493 @@ test('formatDuration never renders 1 m 60 s or 60.0 s at rollover boundaries (D7
   assert.equal(formatDuration(null), '')
   assert.equal(formatDuration(-5), '')
 })
+
+test('family dispatchers unwrap args.operation so read-only lookups go to Activity', () => {
+  let s = initialRenders()
+  s = reduceRenders(
+    s,
+    ev('start', {
+      tool_id: 'qc1',
+      name: 'mcp__kinocut__video_qc_ops',
+      args: { operation: 'video_job_status', params: { project_dir: '/p', job_id: 'job:1' } }
+    }, 100)
+  )
+  assert.equal(s.active.qc1.tool, 'video_job_status')
+  s = reduceRenders(s, ev('complete', { tool_id: 'qc1', name: 'mcp__kinocut__video_qc_ops', ...OK }, 200))
+  assert.equal(s.recent[0].tool, 'video_job_status')
+  assert.equal(s.recent[0].kind, 'activity')
+
+  s = reduceRenders(
+    s,
+    ev('start', {
+      tool_id: 'pl1',
+      name: 'mcp__kinocut__video_plan_ops',
+      args: { operation: 'video_direct', params: { input_path: '/a.mp4' } }
+    }, 300)
+  )
+  s = reduceRenders(s, ev('complete', { tool_id: 'pl1', name: 'mcp__kinocut__video_plan_ops', ...OK }, 400))
+  assert.equal(s.recent[0].tool, 'video_direct')
+  assert.equal(s.recent[0].kind, 'activity')
+
+  s = reduceRenders(
+    s,
+    ev('start', {
+      tool_id: 'ed1',
+      name: 'mcp__kinocut__video_edit_ops',
+      args: { operation: 'video_trim', params: { input_path: '/a.mp4' } }
+    }, 500)
+  )
+  s = reduceRenders(s, ev('complete', { tool_id: 'ed1', name: 'mcp__kinocut__video_edit_ops', ...OK }, 600))
+  assert.equal(s.recent[0].tool, 'video_trim')
+  assert.equal(s.recent[0].kind, 'render')
+})
+
+test('extractQcMeta and clips normalization retain probe, QC, and absolute paths', () => {
+  const payload = {
+    success: true,
+    project_dir: '/proj/repurpose',
+    output_path: '/proj/repurpose/tiktok.mp4',
+    media_line: 'MEDIA:/proj/repurpose/tiktok.mp4',
+    artifact_sha256: 'b'.repeat(64),
+    audio_lufs: -14.2,
+    caption_qa: { passed: true },
+    qc_verdict: 'pass',
+    review: {
+      duration: 62.5,
+      resolution: '1080x1920',
+      fps: 30,
+      codec: 'h264',
+      size_bytes: 4_200_000,
+      sha256: 'b'.repeat(64)
+    },
+    clips: [
+      { platform: 'tiktok', output: '.kinocut/repurpose/tiktok.mp4', receipt_ref: '.kinocut/jobs/1/receipt.json' }
+    ]
+  }
+  const meta = extractQcMeta(JSON.stringify(payload))
+  assert.equal(meta.duration, 62.5)
+  assert.equal(meta.resolution, '1080x1920')
+  assert.equal(meta.fps, 30)
+  assert.equal(meta.codec, 'h264')
+  assert.equal(meta.sizeBytes, 4_200_000)
+  assert.equal(meta.audioLufs, -14.2)
+  assert.equal(meta.captionQa, 'pass')
+  assert.equal(meta.qcVerdict, 'pass')
+  assert.equal(meta.sha256, 'b'.repeat(64))
+
+  let s = reduceRenders(initialRenders(), ev('start', { tool_id: 'c1', name: 'mcp__kinocut__video_repurpose' }, 10))
+  s = reduceRenders(s, ev('complete', { tool_id: 'c1', name: 'mcp__kinocut__video_repurpose', result: payload }, 20))
+  assert.equal(s.recent[0].projectDir, '/proj/repurpose')
+  assert.equal(s.recent[0].clips[0].outputPath, '/proj/repurpose/.kinocut/repurpose/tiktok.mp4')
+  assert.equal(s.recent[0].clips[0].receiptPath, '/proj/repurpose/.kinocut/jobs/1/receipt.json')
+})
+
+test('serializeRenders and hydrateRenders persist bounded recent history cleanly', () => {
+  let s = initialRenders()
+  s = reduceRenders(s, ev('start', { tool_id: 'p1', name: T }, 100))
+  s = reduceRenders(s, ev('complete', { tool_id: 'p1', name: T, result: { success: true, output_path: '/out/p1.mp4' } }, 200))
+  const saved = serializeRenders(s)
+  const restored = hydrateRenders(saved)
+  assert.deepEqual(restored.active, {})
+  assert.equal(restored.recent.length, 1)
+  assert.equal(restored.recent[0].outputPath, '/out/p1.mp4')
+  assert.ok(restored.nextHistoryId > 1)
+})
+
+// --- Full plugin.js + fake Hermes SDK contract tests -----------------------
+import { register as registerModuleLoader } from 'node:module'
+
+const FAKE_SDK_SPEC = 'data:text/javascript;base64,' + Buffer.from(`
+  export const TOOL_MEDIA_RENDERER_AREA = 'transcript.toolMedia';
+  export const STATUSBAR_AREAS = { left: 'statusBar.left', right: 'statusBar.right' };
+  export const PALETTE_AREA = 'commandPalette';
+  export const host = globalThis.__FAKE_HERMES_HOST__;
+  export function captureGatewayFileDownload() {
+    return (path, name) => globalThis.__FAKE_HERMES_CALLS__.downloads.push({ path, name });
+  }
+  export function writeClipboardText(text) {
+    globalThis.__FAKE_HERMES_CALLS__.clipboard.push(text);
+    return Promise.resolve(true);
+  }
+`).toString('base64')
+
+const FAKE_REACT_SPEC = 'data:text/javascript;base64,' + Buffer.from(`
+  export function useState(init) {
+    const rt = globalThis.__FAKE_REACT_RT__;
+    return rt.useState(init);
+  }
+  export function useEffect(fn, deps) {
+    const rt = globalThis.__FAKE_REACT_RT__;
+    return rt.useEffect(fn, deps);
+  }
+`).toString('base64')
+
+const FAKE_JSX_SPEC = 'data:text/javascript;base64,' + Buffer.from(`
+  export function jsx(type, props, key) {
+    return { $$typeof: 'fake-el', type, props: props || {}, key: key ?? null };
+  }
+  export const jsxs = jsx;
+`).toString('base64')
+
+const LOADER_HOOK = 'data:text/javascript;base64,' + Buffer.from(`
+  const MAP = {
+    '@hermes/plugin-sdk': ${JSON.stringify(FAKE_SDK_SPEC)},
+    'react': ${JSON.stringify(FAKE_REACT_SPEC)},
+    'react/jsx-runtime': ${JSON.stringify(FAKE_JSX_SPEC)}
+  };
+  export async function resolve(specifier, context, nextResolve) {
+    if (Object.hasOwn(MAP, specifier)) {
+      return { shortCircuit: true, url: MAP[specifier] };
+    }
+    return nextResolve(specifier, context);
+  }
+`).toString('base64')
+
+registerModuleLoader(LOADER_HOOK, import.meta.url)
+
+function createReactRuntime() {
+  let states = []
+  let idx = 0
+  let prevEffects = []
+  let pendingEffects = []
+  let cleanups = []
+  return {
+    useState(init) {
+      const i = idx++
+      if (!(i in states)) states[i] = typeof init === 'function' ? init() : init
+      const setState = next => {
+        states[i] = typeof next === 'function' ? next(states[i]) : next
+      }
+      return [states[i], setState]
+    },
+    useEffect(fn, deps) {
+      const effIdx = pendingEffects.length
+      pendingEffects.push({ idx: effIdx, fn, deps })
+    },
+    render(elFn) {
+      globalThis.__FAKE_REACT_RT__ = this
+      idx = 0
+      pendingEffects = []
+      const tree = elFn()
+      const effects = pendingEffects
+      pendingEffects = []
+      for (const eff of effects) {
+        const prev = prevEffects[eff.idx]
+        const changed =
+          !prev ||
+          !eff.deps ||
+          !prev.deps ||
+          eff.deps.length !== prev.deps.length ||
+          eff.deps.some((d, j) => !Object.is(d, prev.deps[j]))
+        if (changed) {
+          if (typeof prev?.cleanup === 'function') prev.cleanup()
+          const cleanup = eff.fn()
+          if (typeof cleanup === 'function') cleanups.push(cleanup)
+          prevEffects[eff.idx] = { deps: eff.deps, cleanup }
+        }
+      }
+      return tree
+    },
+    cleanup() {
+      for (const fn of cleanups) fn()
+      cleanups = []
+    }
+  }
+}
+
+function collectElements(node, out = []) {
+  if (!node || typeof node !== 'object') return out
+  if (Array.isArray(node)) {
+    for (const child of node) collectElements(child, out)
+    return out
+  }
+  if (node.$$typeof === 'fake-el') {
+    if (typeof node.type === 'function') {
+      collectElements(node.type(node.props), out)
+    } else {
+      out.push(node)
+      collectElements(node.props?.children, out)
+    }
+  }
+  return out
+}
+
+function textOf(node) {
+  if (typeof node === 'string' || typeof node === 'number') return String(node)
+  if (!node || typeof node !== 'object') return ''
+  if (Array.isArray(node)) return node.map(textOf).join('')
+  if (typeof node.type === 'function') return textOf(node.type(node.props))
+  return textOf(node.props?.children)
+}
+
+test('plugin.js full SDK integration: TOOL_MEDIA_RENDERER_AREA, tool-panel drawer, persistence, disconnect, actions', async () => {
+  const calls = {
+    openWorkspace: [],
+    composerSubmit: [],
+    composerInsert: [],
+    composerFocus: [],
+    revealPath: [],
+    downloads: [],
+    clipboard: [],
+    petSay: [],
+    notify: []
+  }
+  globalThis.__FAKE_HERMES_CALLS__ = calls
+
+  let gwListeners = new Set()
+  let gwState = 'open'
+  globalThis.__FAKE_HERMES_HOST__ = {
+    state: {
+      gateway: {
+        get: () => gwState,
+        listen: fn => {
+          gwListeners.add(fn)
+          return () => gwListeners.delete(fn)
+        }
+      }
+    },
+    openWorkspace: (id, opts) => {
+      calls.openWorkspace.push({ id, opts })
+      return () => {}
+    },
+    notify: msg => calls.notify.push(msg),
+    composer: {
+      submit: (sid, text) => {
+        calls.composerSubmit.push({ sid, text })
+        return true
+      },
+      insertText: (sid, text, opts) => {
+        calls.composerInsert.push({ sid, text, opts })
+        return Promise.resolve(true)
+      },
+      focus: sid => calls.composerFocus.push(sid)
+    }
+  }
+
+  const pluginMod = await import('./plugin.js')
+  const plugin = pluginMod.default
+  assert.equal(plugin.id, 'kinocut')
+  assert.equal(plugin.defaultEnabled, false)
+
+  const backingStorage = new Map()
+  const makeCtx = () => {
+    const events = new Map()
+    const contribs = []
+    const disposers = []
+    return {
+      events,
+      contribs,
+      disposers,
+      ctx: {
+        onEvent: (type, fn) => {
+          if (!events.has(type)) events.set(type, [])
+          events.get(type).push(fn)
+          return () => {}
+        },
+        onDispose: fn => disposers.push(fn),
+        setTimeout: () => () => {},
+        setInterval: () => () => {},
+        registerMany: list => {
+          contribs.push(...list)
+          return () => {}
+        },
+        os: {
+          revealPath: p => {
+            calls.revealPath.push(p)
+            return Promise.resolve(true)
+          }
+        },
+        pet: {
+          say: (text, opts) => {
+            calls.petSay.push({ text, opts })
+            return () => {}
+          }
+        },
+        storage: {
+          get: (k, fb) => (backingStorage.has(k) ? backingStorage.get(k) : fb),
+          set: (k, v) => backingStorage.set(k, v)
+        }
+      }
+    }
+  }
+
+  const host1 = makeCtx()
+  plugin.register(host1.ctx)
+
+  // No raw right-pane contribution when host.openWorkspace exists (avoids Portal close-button collision).
+  assert.equal(host1.contribs.some(c => c.area === 'panes'), false)
+  const statusContrib = host1.contribs.find(c => c.area === 'statusBar.right')
+  const paletteContrib = host1.contribs.find(c => c.area === 'commandPalette')
+  const mediaContrib = host1.contribs.find(c => c.area === 'transcript.toolMedia')
+  assert.ok(statusContrib && paletteContrib && mediaContrib)
+  assert.deepEqual(mediaContrib.data.tools, ['mcp__kinocut__*'])
+
+  // Palette opens Studio via surface: 'tool-panel'.
+  paletteContrib.data.run()
+  assert.equal(calls.openWorkspace.length, 1)
+  assert.equal(calls.openWorkspace[0].id, 'kinocut-renders')
+  assert.equal(calls.openWorkspace[0].opts.surface, 'tool-panel')
+
+  // Statusbar chip stays quietly visible even when idle.
+  const rtStatus = createReactRuntime()
+  const statusEl = statusContrib.render()
+  const statusTree = rtStatus.render(() => statusEl.type(statusEl.props))
+  assert.equal(textOf(statusTree), 'Kinocut')
+  rtStatus.cleanup()
+
+  // TOOL_MEDIA_RENDERER_AREA returns fallback for non-video.
+  const fallbackSentinel = { $$typeof: 'fake-el', type: 'div', props: { children: 'fallback' } }
+  const rtAudio = createReactRuntime()
+  const nonVideoEl = mediaContrib.data.render({
+    file: { kind: 'audio', path: '/a.mp3', name: 'a.mp3', mime: 'audio/mp3', resolveUrl: async () => 'u' },
+    toolName: 'mcp__kinocut__video_extract_audio',
+    fallback: fallbackSentinel
+  })
+  const nonVideoRendered = rtAudio.render(() => nonVideoEl.type(nonVideoEl.props))
+  assert.equal(nonVideoRendered, fallbackSentinel)
+  rtAudio.cleanup()
+
+  // TOOL_MEDIA_RENDERER_AREA renders streamed <video controls playsInline>, QC strip, safe-zone toggle, and composer actions.
+  const longPath = '/renders/' + 'very_long_segment_'.repeat(15) + 'cut_final_take.mp4'
+  assert.ok(longPath.length > 260)
+  const rtMedia = createReactRuntime()
+  const mediaProps = {
+    file: {
+      kind: 'video',
+      path: longPath,
+      name: 'cut_final_take.mp4',
+      mime: 'video/mp4',
+      resolveUrl: async () => 'https://gateway.local/api/media/stream?id=1'
+    },
+    toolName: 'mcp__kinocut__video_trim',
+    toolCallId: 'tc_1',
+    args: {},
+    result: JSON.stringify({
+      success: true,
+      output_path: longPath,
+      audio_lufs: -14.2,
+      caption_qa: { passed: true },
+      qc_verdict: 'pass',
+      review: {
+        duration: 185.0,
+        resolution: '1080x1920',
+        fps: 30,
+        codec: 'h264',
+        size_bytes: 5_242_880,
+        sha256: 'c'.repeat(64)
+      }
+    }),
+    sessionId: 'sess_42',
+    fallback: fallbackSentinel
+  }
+  const renderMedia = () => {
+    const el = mediaContrib.data.render(mediaProps)
+    return el.type(el.props)
+  }
+  rtMedia.render(renderMedia)
+  await new Promise(r => setTimeout(r, 0))
+  let mediaTree = rtMedia.render(renderMedia)
+  let els = collectElements(mediaTree)
+  const videoEl = els.find(e => e.type === 'video')
+  assert.ok(videoEl, 'video element rendered')
+  assert.equal(videoEl.props.controls, true)
+  assert.equal(videoEl.props.playsInline, true)
+  assert.equal(videoEl.props.src, 'https://gateway.local/api/media/stream?id=1')
+  const cardText = textOf(mediaTree)
+  assert.ok(cardText.includes('1080x1920'))
+  assert.ok(cardText.includes('30 fps'))
+  assert.ok(cardText.includes('h264'))
+  assert.ok(cardText.includes('-14.2 LUFS'))
+  assert.ok(cardText.includes('captions: pass'))
+  assert.ok(cardText.includes('QC: pass'))
+  assert.ok(cardText.includes('sha256:cccccccccccc'))
+
+  // Safe-zone toggle adds CSS SVG overlay.
+  assert.equal(els.some(e => e.type === 'svg'), false)
+  const btn916 = els.find(e => e.type === 'button' && textOf(e) === '9:16')
+  btn916.props.onClick()
+  mediaTree = rtMedia.render(renderMedia)
+  els = collectElements(mediaTree)
+  assert.ok(els.some(e => e.type === 'svg'), '9:16 safe-zone SVG rendered')
+
+  // Approve & export submits full untruncated path (>260 chars) + explicit family verbs via host.composer.submit.
+  const approveBtn = els.find(e => e.type === 'button' && textOf(e) === 'Approve & export')
+  approveBtn.props.onClick()
+  await new Promise(r => setTimeout(r, 0))
+  assert.equal(calls.composerSubmit.length, 1)
+  assert.equal(calls.composerSubmit[0].sid, 'sess_42')
+  assert.ok(calls.composerSubmit[0].text.includes(longPath))
+  assert.ok(calls.composerSubmit[0].text.includes('video_qc_ops'))
+  assert.ok(calls.composerSubmit[0].text.includes('video_edit_ops'))
+  assert.ok(calls.composerSubmit[0].text.length > 500, 'no 500-char cliff on host.composer.submit')
+
+  // Re-cut inserts into composer and focuses session.
+  els.find(e => e.type === 'button' && textOf(e) === 'Re-cut').props.onClick()
+  await new Promise(r => setTimeout(r, 0))
+  assert.equal(calls.composerInsert.length, 1)
+  assert.equal(calls.composerInsert[0].sid, 'sess_42')
+  assert.deepEqual(calls.composerFocus, ['sess_42'])
+  rtMedia.cleanup()
+
+  // Emit tool events and check Drawer actions, dead-field rendering, pet.say, disconnect, and storage hydration.
+  const emit = (type, payload) => {
+    for (const fn of host1.ctx.events?.get?.(type) || host1.events.get(type) || []) {
+      fn({ type, payload })
+    }
+  }
+  emit('tool.start', { tool_id: 'r1', name: 'mcp__kinocut__video_trim' })
+  // Gateway disconnect marks active run stale.
+  gwState = 'closed'
+  for (const fn of gwListeners) fn('closed')
+  gwState = 'open'
+
+  emit('tool.start', { tool_id: 'r2', name: 'mcp__kinocut__video_repurpose' })
+  emit('tool.complete', {
+    tool_id: 'r2',
+    name: 'mcp__kinocut__video_repurpose',
+    result: {
+      success: true,
+      project_dir: '/proj/r',
+      output_path: '/proj/r/final.mp4',
+      artifact_sha256: 'd'.repeat(64),
+      review_card: { created: true, output_path: '/proj/r/card.html', input_sha256: 'd'.repeat(64) },
+      clips: [{ platform: 'tiktok', output: 'tiktok.mp4', output_path: '/proj/r/tiktok.mp4' }]
+    }
+  })
+  assert.ok(calls.petSay.some(p => p.text.includes('Finished video_repurpose')))
+
+  const rtPane = createReactRuntime()
+  const paneEl = calls.openWorkspace[0].opts.render()
+  const paneTree = rtPane.render(() => paneEl.type(paneEl.props))
+  const paneEls = collectElements(paneTree)
+  const paneText = textOf(paneTree)
+  assert.ok(paneText.includes('card.html'), 'reviewCardPath rendered')
+  assert.ok(paneText.includes('sha256:dddddddddddd'), 'artifactSha256 rendered')
+  assert.ok(paneText.includes('tiktok: tiktok.mp4'), 'clips[] rendered')
+  assert.ok(paneText.includes('has no recent updates'), 'disconnected run marked stale')
+
+  for (const b of paneEls.filter(e => e.type === 'button' && textOf(e) === 'Copy path')) b.props.onClick()
+  for (const b of paneEls.filter(e => e.type === 'button' && textOf(e) === 'Reveal')) b.props.onClick()
+  for (const b of paneEls.filter(e => e.type === 'button' && textOf(e) === 'Save copy')) b.props.onClick()
+  assert.ok(calls.clipboard.includes('/proj/r/final.mp4'))
+  assert.ok(calls.clipboard.includes('/proj/r/tiktok.mp4'))
+  assert.ok(calls.revealPath.includes('/proj/r/final.mp4'))
+  assert.ok(calls.downloads.some(d => d.path === '/proj/r/final.mp4' && d.name === 'final.mp4'))
+  rtPane.cleanup()
+
+  // Storage hydration: registering a second instance restores recent renders.
+  const host2 = makeCtx()
+  plugin.register(host2.ctx)
+  const rtStatus2 = createReactRuntime()
+  const status2El = host2.contribs.find(c => c.area === 'statusBar.right').render()
+  const status2 = rtStatus2.render(() => status2El.type(status2El.props))
+  assert.equal(textOf(status2), 'Kinocut (1)')
+  rtStatus2.cleanup()
+
+  // Legacy fallback: without host.openWorkspace, pane registers in 'panes'.
+  delete globalThis.__FAKE_HERMES_HOST__.openWorkspace
+  const hostLegacy = makeCtx()
+  plugin.register(hostLegacy.ctx)
+  assert.ok(hostLegacy.contribs.some(c => c.area === 'panes'))
+})
+

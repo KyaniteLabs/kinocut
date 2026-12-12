@@ -2,9 +2,24 @@
 
 from __future__ import annotations
 
-from typing import Any
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
+from typing import TYPE_CHECKING, Any
 
-from .subtitle_layout import platform_profile_for
+from .product.captions import WordAlignment, align_words_to_cues, word_timings_from_transcript_segments
+from .subtitle_layout import (
+    CAPTION_STYLE_BLOCKS,
+    CaptionLayout,
+    compile_caption_script,
+    plan_caption_track,
+    platform_profile_for,
+)
+
+if TYPE_CHECKING:
+    from .aivideo.subtitle_qa import SafeAreaProfile, SubtitleCue
+
+WORD_ALIGNMENT_MODES: tuple[str, ...] = ("measured", "interpolated", "unavailable")
+_CAPTION_BLOCKS_SET = frozenset(CAPTION_STYLE_BLOCKS)
 
 # The words the caption gate may publish: verdicts and finding kinds. Everything
 # else it reports is a count, so no value read out of a caller-built variant can
@@ -108,3 +123,72 @@ def caption_layout(variant: dict[str, Any], *, legacy_captions: bool) -> tuple[s
     if legacy_captions and variant["aspect_ratio"] != "9:16":
         profile = None
     return profile, "safe-area" if profile else "legacy"
+
+
+@dataclass(frozen=True)
+class StyledCaptionCompilation:
+    """Result of compiling a caption block into static or animated ASS with provenance."""
+
+    script: str
+    layouts: tuple[CaptionLayout, ...]
+    style_requested: str
+    style_applied: str
+    word_alignment: WordAlignment
+    degraded_from: str | None = None
+
+    def metadata(self) -> dict[str, Any]:
+        payload: dict[str, Any] = {
+            "style_requested": self.style_requested,
+            "style_applied": self.style_applied,
+            "word_alignment": self.word_alignment,
+        }
+        if self.degraded_from is not None:
+            payload["degraded_from"] = self.degraded_from
+        return payload
+
+
+def compile_styled_captions(
+    cues: Sequence[SubtitleCue],
+    *,
+    profile: SafeAreaProfile,
+    style_block: str = "captions-minimal",
+    words: Sequence[Any] | None = None,
+    transcript_segments: Sequence[Mapping[str, Any]] | None = None,
+    allow_interpolated_words: bool = False,
+) -> StyledCaptionCompilation:
+    """Compile cues under a platform safe-area profile and named caption style block.
+
+    Word-timed styles (``captions-bounce``, ``captions-karaoke``) never silently fake
+    word motion: without measured word timings and with ``allow_interpolated_words=False``,
+    they explicitly degrade to ``captions-minimal`` and record ``degraded_from``.
+    """
+    if style_block not in _CAPTION_BLOCKS_SET:
+        raise ValueError(f"unknown caption style block: {style_block!r}")
+    resolved_words = (
+        tuple(words)
+        if words is not None
+        else (word_timings_from_transcript_segments(transcript_segments) if transcript_segments else ())
+    )
+    word_cues, alignment = align_words_to_cues(
+        cues,
+        words=resolved_words or None,
+        allow_interpolated=allow_interpolated_words,
+    )
+    layouts = plan_caption_track(cues, profile=profile)
+    compiled = compile_caption_script(
+        cues,
+        layouts,
+        profile=profile,
+        style_block=style_block,
+        word_cues=word_cues,
+        word_alignment=alignment,
+        allow_interpolated_words=allow_interpolated_words,
+    )
+    return StyledCaptionCompilation(
+        script=compiled.script,
+        layouts=layouts,
+        style_requested=compiled.style_requested,
+        style_applied=compiled.style_applied,
+        word_alignment=compiled.word_alignment,
+        degraded_from=compiled.degraded_from,
+    )

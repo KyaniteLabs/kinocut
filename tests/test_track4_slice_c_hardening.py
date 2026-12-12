@@ -289,20 +289,28 @@ def test_shorts_render_discards_private_intermediates(tmp_path, monkeypatch, ove
     )
     review_shorts_plan(plan_path, candidate_id="candidate_01", decision="approve")
     _stub(monkeypatch, source)
-    scratch_dirs = []
-    trim = shorts_render.trim
+    render_calls = []
+    single_pass = shorts_render._render_single_pass
 
-    def capture_trim(*args, output_path, **kwargs):
-        scratch_dirs.append(Path(output_path).parent)
-        return trim(*args, output_path=output_path, **kwargs)
+    def capture_single_pass(**kwargs):
+        render_calls.append(kwargs)
+        return single_pass(**kwargs)
 
-    monkeypatch.setattr(shorts_render, "trim", capture_trim)
+    monkeypatch.setattr(shorts_render, "_render_single_pass", capture_single_pass)
     if not audio_available:
-        monkeypatch.setattr(shorts_render, "normalize_audio", lambda *a, **k: pytest.fail("normalized absent audio"))
-        monkeypatch.setattr(shorts_render, "_run_ffmpeg", lambda *a, **k: pytest.fail("faded absent audio"))
+        monkeypatch.setattr(
+            shorts_render,
+            "build_loudnorm_audio_filter",
+            lambda *a, **k: pytest.fail("normalized absent audio"),
+        )
     result = shorts_render.render_approved_candidate(plan_path, candidate_id="candidate_01")
-    assert result["status"] == "rendered" and scratch_dirs
-    assert all(not path.exists() for path in scratch_dirs)
+    assert result["status"] == "rendered" and len(render_calls) == 2
+    assert all(call["audio_available"] is audio_available for call in render_calls)
+    for item in result["renders"]:
+        platform_dir = Path(item["output_path"]).parent
+        assert not (platform_dir / "trimmed.mp4").exists()
+        assert not (platform_dir / "vertical-raw.mp4").exists()
+        assert not (platform_dir / "vertical-faded.mp4").exists()
     assert all(Path(item["output_path"]).is_file() for item in result["renders"])
 
 

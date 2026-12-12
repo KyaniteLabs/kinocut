@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import Annotated, Any
 
+from mcp.server.fastmcp import Context
 from mcp.types import ToolAnnotations
 from pydantic import Field
 
@@ -32,7 +33,11 @@ def video_direct(
 
 @mcp.tool()
 @_safe_tool
-def video_direct_apply(plan: dict, confirm: Annotated[bool, Field(strict=True)] = False) -> dict[str, Any]:
+def video_direct_apply(
+    plan: dict,
+    confirm: Annotated[bool, Field(strict=True)] = False,
+    ctx: Context | None = None,
+) -> dict[str, Any]:
     """Validate a reviewed direct plan; render only with explicit confirm=true.
 
     Hand-edited tools, paths and arguments are checked before any execution.

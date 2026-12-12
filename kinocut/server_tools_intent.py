@@ -5,6 +5,8 @@ from __future__ import annotations
 import logging
 from typing import Any
 
+from mcp.server.fastmcp import Context
+
 from kinocut.projectstore import find_moments, open_project, persist_moment_selection, persist_semantic_index
 from kinocut.semantic.index import SemanticIndex, build_semantic_index
 from kinocut.semantic.models import SemanticTimeline
@@ -399,6 +401,7 @@ def video_cutfile_render(
     output_path: str | None = None,
     save_receipt: str | None = None,
     keep_intermediates: bool = False,
+    ctx: Context | None = None,
 ) -> dict[str, Any]:
     """Render a schema-valid Cutfile via the workflow engine (Track E)."""
 

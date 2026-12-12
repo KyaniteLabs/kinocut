@@ -156,15 +156,37 @@ def _run_command(
     return result
 
 
+def _ambient_input_duration(args: list[str]) -> float | None:
+    """Best-effort cached duration lookup for ambient MCP progress reporting."""
+    from .engine_probe import probe
+
+    for idx, arg in enumerate(args[:-1]):
+        if arg == "-i":
+            candidate = args[idx + 1]
+            if isinstance(candidate, str) and os.path.isfile(candidate):
+                with contextlib.suppress(Exception):
+                    dur = probe(candidate).duration
+                    if dur and dur > 0:
+                        return float(dur)
+    return None
+
+
 def _run_ffmpeg(
     args: list[str], *, pass_fds: tuple[int, ...] = (), timeout: float | None = None
 ) -> subprocess.CompletedProcess[str]:
     """Run FFmpeg with raw args (resolved binary and ``-y`` are prepended)."""
     from .engine_runtime_utils import _ffmpeg
     from .limits import resolve_ffmpeg_timeout
+    from .server_app import _PROGRESS_REPORTER
 
     if args and args[0] in {"ffmpeg", "ffprobe"}:
         raise ValueError("_run_ffmpeg takes raw FFmpeg arguments; use _run_command for full command lists")
+    if not pass_fds and timeout is None:
+        progress_cb = _PROGRESS_REPORTER.get()
+        if progress_cb is not None:
+            duration = _ambient_input_duration(args)
+            if duration is not None:
+                return _run_ffmpeg_with_progress(args, duration, progress_cb)
     effective_timeout = resolve_ffmpeg_timeout(timeout, default=DEFAULT_FFMPEG_TIMEOUT)
     cmd = _offline_media_command([_ffmpeg(), "-y", *args])
 
@@ -261,10 +283,79 @@ def _run_ffmpeg_with_progress(
     return result
 
 
+def _video_codec_args(
+    video_codec: str | None,
+    *,
+    crf: int | None,
+    preset: str | None,
+    allow_encoder_fallback: bool | None,
+    fallback_encoder: str | None,
+    encoder_out: dict[str, str | None] | None,
+) -> list[str]:
+    """Resolve video encoder contract (with fallback when available) and return FFmpeg flags."""
+    if video_codec is None:
+        return []
+    from .encoder_contract import default_fallback_for_encoder, resolve_encoder_with_fallback
+    from .engine_runtime_utils import _ffmpeg, _quality_args
+    from .errors import FFmpegNotFoundError
+
+    resolved_codec: str | None = video_codec
+    if video_codec != "copy":
+        try:
+            _ffmpeg()
+        except FFmpegNotFoundError:
+            if encoder_out is not None:
+                encoder_out.update(
+                    {"requested_encoder": video_codec, "actual_encoder": video_codec, "fallback_reason": None}
+                )
+        else:
+            default_fb, default_allow = default_fallback_for_encoder(video_codec)
+            fb = fallback_encoder if fallback_encoder is not None else default_fb
+            allow = allow_encoder_fallback if allow_encoder_fallback is not None else default_allow
+            selection = resolve_encoder_with_fallback(video_codec, fallback_encoder=fb, allow_fallback=allow)
+            resolved_codec = selection.actual_encoder
+            if encoder_out is not None:
+                encoder_out.update(selection.to_metadata())
+    elif encoder_out is not None:
+        encoder_out.update({"requested_encoder": "copy", "actual_encoder": "copy", "fallback_reason": None})
+
+    if resolved_codec is None:
+        return []
+    args = ["-c:v", resolved_codec]
+    if resolved_codec != "copy":
+        args.extend(_quality_args(crf=crf, preset=preset))
+    return args
+
+
+def _append_audio_and_output_args(
+    cmd: list[str],
+    *,
+    output_path: str,
+    audio_codec: str | None,
+    audio_bitrate: str | None,
+    extra: list[str] | None,
+    movflags: bool,
+) -> list[str]:
+    """Append audio codec, extra flags, container movflags, and output path."""
+    from .defaults import DEFAULT_AUDIO_BITRATE
+    from .engine_runtime_utils import _movflags_args
+
+    if audio_codec is not None:
+        cmd.extend(["-c:a", audio_codec])
+        if audio_codec == "aac":
+            cmd.extend(["-b:a", audio_bitrate or DEFAULT_AUDIO_BITRATE])
+    if extra:
+        cmd.extend(extra)
+    if movflags:
+        cmd.extend(_movflags_args(output_path))
+    cmd.append(output_path)
+    return cmd
+
+
 def _build_ffmpeg_cmd(
     *inputs: str,
     output_path: str,
-    video_codec: str = "libx264",
+    video_codec: str | None = "libx264",
     video_filter: str | None = None,
     audio_codec: str | None = "aac",
     audio_filter: str | None = None,
@@ -273,6 +364,9 @@ def _build_ffmpeg_cmd(
     preset: str | None = None,
     extra: list[str] | None = None,
     movflags: bool = True,
+    allow_encoder_fallback: bool | None = None,
+    fallback_encoder: str | None = None,
+    encoder_out: dict[str, str | None] | None = None,
 ) -> list[str]:
     """Build a standard FFmpeg argument list for video encoding.
 
@@ -299,37 +393,32 @@ def _build_ffmpeg_cmd(
         preset: Encoding preset. Passed to ``_quality_args()``.
         extra: Extra arguments inserted before movflags/output.
         movflags: Whether to append ``-movflags +faststart`` for mp4/mov.
+        allow_encoder_fallback: Optional override for encoder fallback policy.
+        fallback_encoder: Optional fallback video encoder override.
+        encoder_out: Optional dict updated with resolved encoder contract metadata.
     """
-    from .defaults import DEFAULT_AUDIO_BITRATE
-    from .engine_runtime_utils import _movflags_args, _quality_args
-
-    cmd: list[str] = []
-    for inp in inputs:
-        cmd.extend(["-i", inp])
-
+    cmd: list[str] = [arg for inp in inputs for arg in ("-i", inp)]
     if video_filter is not None:
         cmd.extend(["-vf", video_filter])
     if audio_filter is not None:
         cmd.extend(["-af", audio_filter])
-
-    if video_codec is not None:
-        cmd.extend(["-c:v", video_codec])
-        if video_codec != "copy":
-            cmd.extend(_quality_args(crf=crf, preset=preset))
-
-    if audio_codec is not None:
-        cmd.extend(["-c:a", audio_codec])
-        if audio_codec == "aac":
-            cmd.extend(["-b:a", audio_bitrate or DEFAULT_AUDIO_BITRATE])
-
-    if extra:
-        cmd.extend(extra)
-
-    if movflags:
-        cmd.extend(_movflags_args(output_path))
-
-    cmd.append(output_path)
-    return cmd
+    codec_args = _video_codec_args(
+        video_codec,
+        crf=crf,
+        preset=preset,
+        allow_encoder_fallback=allow_encoder_fallback,
+        fallback_encoder=fallback_encoder,
+        encoder_out=encoder_out,
+    )
+    cmd.extend(codec_args)
+    return _append_audio_and_output_args(
+        cmd,
+        output_path=output_path,
+        audio_codec=audio_codec,
+        audio_bitrate=audio_bitrate,
+        extra=extra,
+        movflags=movflags,
+    )
 
 
 def _sanitize_ffmpeg_number(value: Any, name: str) -> float:

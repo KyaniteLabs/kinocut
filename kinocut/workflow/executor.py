@@ -12,7 +12,6 @@ from __future__ import annotations
 import contextlib
 import hashlib
 import os
-from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -30,25 +29,24 @@ from ._errors import (
     UNSAFE_WORKFLOW_SOURCE,
     workflow_error,
 )
+from ._step_helpers import (
+    _execute_or_reuse_step,
+    _make_persist_fn,
+)
 from ._versions import versions
 from .composite import render_composite_step
 from .inspector import read_receipt
-from .ops import OP_ADAPTERS, BurnInOpAdapter, CompositeOpAdapter, OpAdapter
+from .ops import BurnInOpAdapter, CompositeOpAdapter, InternalRepurposeOpAdapter, OpAdapter
 from .paths import (
-    hash_inputs,
     make_run_dir,
     resolve_confined_input,
     resolve_engine_input,
-    resolve_output,
 )
-from .planner import _confine_artifact_path, _hash_if_exists
+from .planner import _confine_artifact_path
 from .receipt import (
     _build_receipt,
     _build_sources,
-    _sanitize_error,
     _step_entry,
-    _utcnow,
-    _wrap_engine_exception,
     _write_receipt,
 )
 from .spec import WorkflowSpec, WorkflowStep, load_spec_bytes, parse_spec, validate_spec_path
@@ -66,6 +64,8 @@ def render_workflow(
     variant: str | None = None,
     all_variants: bool = False,
     save_receipt_dir: str | None = None,
+    *,
+    allow_internal_ops: bool = False,
 ) -> dict[str, Any]:
     """Execute a workflow job-spec (optionally a variant, or every variant).
 
@@ -106,8 +106,12 @@ def render_workflow(
                 "all_variants cannot be combined with resume; resume a single variant's receipt",
                 INVALID_WORKFLOW_SPEC,
             )
-        return _render_all_variants(spec_path, save_receipt_dir, keep_intermediates)
-    return _render_one(spec_path, resume_receipt, save_receipt, variant, keep_intermediates)
+        return _render_all_variants(
+            spec_path, save_receipt_dir, keep_intermediates, allow_internal_ops=allow_internal_ops
+        )
+    return _render_one(
+        spec_path, resume_receipt, save_receipt, variant, keep_intermediates, allow_internal_ops=allow_internal_ops
+    )
 
 
 def _render_one(
@@ -118,9 +122,12 @@ def _render_one(
     keep_intermediates: bool,
     *,
     _preloaded: tuple[Path, dict[str, Any], str] | None = None,
+    allow_internal_ops: bool = False,
 ) -> dict[str, Any]:
     """Render exactly one spec (base or a single variant) and return its receipt."""
-    verdict, spec, workspace_root, spec_hash = _load_render_spec(spec_path, variant, _preloaded=_preloaded)
+    verdict, spec, workspace_root, spec_hash = _load_render_spec(
+        spec_path, variant, _preloaded=_preloaded, allow_internal_ops=allow_internal_ops
+    )
     source_paths: dict[str, str] = verdict["source_paths"]
     output_paths: dict[str, str] = verdict["output_paths"]
     resuming, prior_by_id, run_dir_rel, run_dir_abs = _resolve_run_dir(
@@ -159,6 +166,7 @@ def _render_one(
             spec_hash,
             sources,
             keep_intermediates,
+            allow_internal_ops=allow_internal_ops,
         )
         return _finalize_render(
             spec.steps,
@@ -189,6 +197,7 @@ def _load_render_spec(
     variant: str | None,
     *,
     _preloaded: tuple[Path, dict[str, Any], str] | None = None,
+    allow_internal_ops: bool = False,
 ) -> tuple[dict[str, Any], WorkflowSpec, Path, str]:
     """Read once, hash, validate and parse the spec (eliminating read-between-validate TOCTOU)."""
     if _preloaded is not None:
@@ -197,7 +206,9 @@ def _load_render_spec(
         resolved = validate_spec_path(spec_path)
         raw, data = load_spec_bytes(resolved)
         spec_hash = "sha256:" + hashlib.sha256(raw).hexdigest()
-    verdict = validate_workflow_spec(spec_path, variant=variant, _preloaded=(resolved, data))
+    verdict = validate_workflow_spec(
+        spec_path, variant=variant, _preloaded=(resolved, data), allow_internal_ops=allow_internal_ops
+    )
     effective = apply_variant_overrides(data, variant) if variant is not None else data
     spec = parse_spec(effective)  # real param/input VALUES (verdict carries only names)
     workspace_root = Path(os.path.realpath(resolved.parent))
@@ -281,6 +292,7 @@ def _execute_steps(
     spec_hash: str,
     sources: list[dict[str, Any]],
     keep_intermediates: bool,
+    allow_internal_ops: bool = False,
 ) -> tuple[list[dict[str, Any]], list[str], MCPVideoError | None, int, str | None]:
     """Run each spec step sequentially; return (receipts, intermediates, failure, idx, resumed_from)."""
     steps_receipt: list[dict[str, Any]] = []
@@ -304,151 +316,28 @@ def _execute_steps(
         resuming,
     )
     for index, step in enumerate(spec.steps):
-        adapter = OP_ADAPTERS[step.op]
-        output_rel, output_abs = resolve_output(
-            step.output, workspace_root, run_dir_rel, run_dir_abs, output_paths, work_paths
+        resumed_from, failure = _execute_or_reuse_step(
+            step,
+            workspace_root=workspace_root,
+            run_dir_rel=run_dir_rel,
+            run_dir_abs=run_dir_abs,
+            output_paths=output_paths,
+            source_paths=source_paths,
+            work_paths=work_paths,
+            hash_cache=hash_cache,
+            prior_by_id=prior_by_id,
+            resuming=resuming,
+            resumed_from=resumed_from,
+            steps_receipt=steps_receipt,
+            intermediates=intermediates,
+            allow_internal_ops=allow_internal_ops,
+            run_and_verify_fn=_run_and_verify_step,
         )
-        input_hashes = hash_inputs(step.inputs, workspace_root, source_paths, work_paths, hash_cache, adapter)
-        still_reusing = resuming and resumed_from is None
-        if still_reusing and _step_reusable(prior_by_id.get(step.id), adapter, input_hashes, output_abs, hash_cache):
-            _record_reused_step(
-                steps_receipt,
-                intermediates,
-                step,
-                prior_by_id[step.id],
-                input_hashes,
-                output_rel,
-                output_abs,
-                run_dir_rel,
-                hash_cache,
-            )
-            _persist(status=RunStatus.IN_PROGRESS, resumed_from=resumed_from)
-            continue
-        if still_reusing:  # first step that could not be reused = the resume point
-            resumed_from = step.id
-        started_at = _utcnow()
-        try:
-            _run_and_verify_step(adapter, step, workspace_root, source_paths, work_paths, output_abs, run_dir_abs)
-        except Exception as exc:  # fail closed on ANY engine fault, not only MCPVideoError
-            failure = _record_failed_step(
-                steps_receipt, step, exc, input_hashes, output_rel, started_at, workspace_root
-            )
+        if failure is not None:
             failed_index = index
             break
-        output_hash = _hash_if_exists(output_abs, hash_cache) if output_abs is not None else None
-        if output_rel is not None and output_rel.startswith(run_dir_rel + "/"):
-            intermediates.append(output_rel)
-        steps_receipt.append(
-            _step_entry(step, StepStatus.COMPLETED, input_hashes, output_rel, output_hash, started_at, _utcnow())
-        )
         _persist(status=RunStatus.IN_PROGRESS, resumed_from=resumed_from)
     return steps_receipt, intermediates, failure, failed_index, resumed_from
-
-
-def _make_persist_fn(
-    save_receipt: str | None,
-    steps_receipt: list[dict[str, Any]],
-    intermediates: list[str],
-    spec_steps: list[WorkflowStep],
-    verdict: dict[str, Any],
-    variant: str | None,
-    spec_hash: str,
-    sources: list[dict[str, Any]],
-    workspace_root: Path,
-    hash_cache: dict[str, str | None],
-    run_dir_rel: str,
-    keep_intermediates: bool,
-    resuming: bool,
-) -> Callable[..., None]:
-    """Build the progressive-receipt writer (no-op when ``save_receipt`` is None)."""
-
-    def _persist(*, status: RunStatus, resumed_from: str | None) -> None:
-        """Atomically persist a progressive receipt (no-op when save_receipt is None)."""
-        if save_receipt is None:
-            return
-        snapshot = list(steps_receipt) + [
-            _step_entry(step, StepStatus.PENDING, {}, step.output, None, None, None)
-            for step in spec_steps[len(steps_receipt) :]
-        ]
-        _write_receipt(
-            _build_receipt(
-                verdict=verdict,
-                variant=variant,
-                spec_hash=spec_hash,
-                spec_steps=spec_steps,
-                sources=sources,
-                steps_receipt=snapshot,
-                workspace_root=workspace_root,
-                hash_cache=hash_cache,
-                run_dir_rel=run_dir_rel,
-                intermediates=intermediates,
-                cleaned=False,
-                keep_intermediates=keep_intermediates,
-                resuming=resuming,
-                resumed_from=resumed_from,
-                status=status,
-            ),
-            save_receipt,
-            workspace_root,
-            overwrite=True,
-        )
-
-    return _persist
-
-
-def _record_reused_step(
-    steps_receipt: list[dict[str, Any]],
-    intermediates: list[str],
-    step: WorkflowStep,
-    prior: dict[str, Any],
-    input_hashes: dict[str, str | None],
-    output_rel: str | None,
-    output_abs: Path | None,
-    run_dir_rel: str,
-    hash_cache: dict[str, str | None],
-) -> None:
-    """Record a reused (skipped) step and track any intermediate output."""
-    output_hash = _hash_if_exists(output_abs, hash_cache) if output_abs is not None else None
-    if output_rel is not None and output_rel.startswith(run_dir_rel + "/"):
-        intermediates.append(output_rel)
-    steps_receipt.append(
-        _step_entry(
-            step,
-            StepStatus.COMPLETED,
-            input_hashes,
-            output_rel,
-            output_hash,
-            prior.get("started_at"),
-            prior.get("ended_at"),
-            skipped=True,
-        )
-    )
-
-
-def _record_failed_step(
-    steps_receipt: list[dict[str, Any]],
-    step: WorkflowStep,
-    exc: Exception,
-    input_hashes: dict[str, str | None],
-    output_rel: str | None,
-    started_at: str,
-    workspace_root: Path,
-) -> MCPVideoError:
-    """Wrap an engine exception, record the failed step, and return the error."""
-    err = exc if isinstance(exc, MCPVideoError) else _wrap_engine_exception(exc, step, workspace_root)
-    steps_receipt.append(
-        _step_entry(
-            step,
-            StepStatus.FAILED,
-            input_hashes,
-            output_rel,
-            None,
-            started_at,
-            _utcnow(),
-            error=_sanitize_error(err, workspace_root),
-        )
-    )
-    return err
 
 
 def _finalize_render(
@@ -508,7 +397,13 @@ def _finalize_render(
 # --- Batch variants ----------------------------------------------------------
 
 
-def _render_all_variants(spec_path: str, save_receipt_dir: str | None, keep_intermediates: bool) -> dict[str, Any]:
+def _render_all_variants(
+    spec_path: str,
+    save_receipt_dir: str | None,
+    keep_intermediates: bool,
+    *,
+    allow_internal_ops: bool = False,
+) -> dict[str, Any]:
     """Render EVERY declared variant in turn; return a ``workflow_batch`` summary.
 
     Each variant renders into its OWN unique ``@work`` run dir (no cross-variant
@@ -526,14 +421,26 @@ def _render_all_variants(spec_path: str, save_receipt_dir: str | None, keep_inte
     spec_hash = "sha256:" + hashlib.sha256(raw).hexdigest()
     workspace_root = Path(os.path.realpath(resolved.parent))
     snapshot = (resolved, data, spec_hash)
-    _reject_variant_output_collisions(spec_path, ids, _preloaded=(resolved, data))
+    _reject_variant_output_collisions(
+        spec_path, ids, _preloaded=(resolved, data), allow_internal_ops=allow_internal_ops
+    )
     if save_receipt_dir is not None:
         _ensure_receipt_dir(save_receipt_dir, workspace_root)
 
     receipts: list[dict[str, Any]] = []
     for variant_id in ids:
         save_path = _variant_receipt_path(save_receipt_dir, variant_id)
-        receipts.append(_render_one(spec_path, None, save_path, variant_id, keep_intermediates, _preloaded=snapshot))
+        receipts.append(
+            _render_one(
+                spec_path,
+                None,
+                save_path,
+                variant_id,
+                keep_intermediates,
+                _preloaded=snapshot,
+                allow_internal_ops=allow_internal_ops,
+            )
+        )
 
     return {
         "schema_version": 1,
@@ -553,6 +460,7 @@ def _reject_variant_output_collisions(
     ids: list[str],
     *,
     _preloaded: tuple[Path, dict[str, Any]] | None = None,
+    allow_internal_ops: bool = False,
 ) -> None:
     """Fail closed when two variants resolve an output to the SAME path.
 
@@ -563,7 +471,9 @@ def _reject_variant_output_collisions(
     """
     seen: dict[str, str] = {}  # resolved output path -> owning variant id
     for variant_id in ids:
-        verdict = validate_workflow_spec(spec_path, variant=variant_id, _preloaded=_preloaded)
+        verdict = validate_workflow_spec(
+            spec_path, variant=variant_id, _preloaded=_preloaded, allow_internal_ops=allow_internal_ops
+        )
         for output_path in verdict["output_paths"].values():
             prior = seen.get(output_path)
             if prior is not None:
@@ -632,26 +542,6 @@ def _load_resume(
     return prior_by_id, work_dir_rel, run_dir_abs
 
 
-def _step_reusable(
-    prior: dict[str, Any] | None,
-    adapter: OpAdapter,
-    current_input_hashes: dict[str, str | None],
-    output_abs: Path | None,
-    hash_cache: dict[str, str | None],
-) -> bool:
-    """Skip-iff gate (§5a.2): reuse a step only when its product is still valid."""
-    if prior is None or prior.get("status") != StepStatus.COMPLETED:
-        return False
-    if prior.get("input_hashes") != current_input_hashes:
-        return False
-    if not adapter.has_output:
-        return True
-    if output_abs is None or not output_abs.is_file():
-        return False
-    current = _hash_if_exists(output_abs, hash_cache)
-    return current is not None and current == prior.get("output_hash")
-
-
 # --- Step execution ----------------------------------------------------------
 
 
@@ -708,6 +598,8 @@ def _run_step(
     kwargs[adapter.engine_input_param] = resolved_input
     if adapter.has_output:
         kwargs["output_path"] = str(output_abs)
+    if isinstance(adapter, InternalRepurposeOpAdapter):
+        kwargs["analysis_cache_dir"] = str(run_dir_abs / "analysis_cache")
     adapter.engine_fn(**kwargs)
 
 

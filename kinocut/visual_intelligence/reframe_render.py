@@ -40,14 +40,24 @@ def _even_ceil(value: int) -> int:
     return max(2, value + (value % 2))
 
 
-def _balanced_piecewise(boundaries: list[float], values: list[int], time_expr: str = "t") -> str:
+def _balanced_piecewise(boundaries: list[float], values: list[str], time_expr: str = "t") -> str:
     """Build a balanced binary decision tree so FFmpeg eval depth stays O(log N)."""
     if len(values) == 1:
-        return str(values[0])
+        return values[0]
     mid = len(values) // 2
     left = _balanced_piecewise(boundaries[: mid - 1], values[:mid], time_expr)
     right = _balanced_piecewise(boundaries[mid:], values[mid:], time_expr)
     return f"if(lt({time_expr},{boundaries[mid - 1]:.6f}),{left},{right})"
+
+
+def _is_cut_transition(
+    prev_sample: CropTrackSample,
+    curr_sample: CropTrackSample,
+    shot_cuts: tuple[float, ...],
+) -> bool:
+    if curr_sample.active_subject_id != prev_sample.active_subject_id:
+        return True
+    return any(prev_sample.timestamp_seconds < cut <= curr_sample.timestamp_seconds + 1e-6 for cut in shot_cuts)
 
 
 def _axis_expression(
@@ -56,26 +66,56 @@ def _axis_expression(
     source_size: int,
     max_origin: int | None = None,
     time_offset: float = 0.0,
+    shot_cuts: tuple[float, ...] = (),
 ) -> str:
     raw_values = [round((sample.crop_box.x if axis == "x" else sample.crop_box.y) * source_size) for sample in samples]
     if max_origin is not None:
         raw_values = [max(0, min(max_origin, val)) for val in raw_values]
-    # Collapse consecutive identical coordinate values to shrink expression size.
-    seg_values: list[int] = [raw_values[0]]
+    if len(samples) == 1:
+        return str(raw_values[0])
+
+    seg_exprs: list[str] = []
     seg_boundaries: list[float] = []
-    for index in range(1, len(samples)):
-        val = raw_values[index]
-        if val != seg_values[-1]:
-            boundary = (samples[index - 1].timestamp_seconds + samples[index].timestamp_seconds) / 2.0 + time_offset
-            seg_boundaries.append(boundary)
-            seg_values.append(val)
+    use_smooth_ramps = any(
+        samples[i].timestamp_seconds - samples[i - 1].timestamp_seconds > 0.15 for i in range(1, len(samples))
+    )
+
+    if use_smooth_ramps:
+        for index in range(1, len(samples)):
+            prev_val = raw_values[index - 1]
+            curr_val = raw_values[index]
+            t0 = samples[index - 1].timestamp_seconds + time_offset
+            t1 = samples[index].timestamp_seconds + time_offset
+            dt = t1 - t0
+            is_cut = _is_cut_transition(samples[index - 1], samples[index], shot_cuts)
+            if prev_val == curr_val or is_cut or dt <= 1e-6:
+                expr = str(prev_val)
+                boundary = (t0 + t1) / 2.0 if is_cut else t1
+            else:
+                expr = f"({prev_val}+({curr_val - prev_val})*(t-{t0:.6f})/{dt:.6f})"
+                boundary = t1
+            if seg_exprs and seg_exprs[-1] == expr and not is_cut:
+                seg_boundaries[-1] = boundary
+            else:
+                seg_exprs.append(expr)
+                seg_boundaries.append(boundary)
+        seg_exprs.append(str(raw_values[-1]))
+    else:
+        seg_exprs = [str(raw_values[0])]
+        for index in range(1, len(samples)):
+            val = str(raw_values[index])
+            if val != seg_exprs[-1]:
+                boundary = (samples[index - 1].timestamp_seconds + samples[index].timestamp_seconds) / 2.0 + time_offset
+                seg_boundaries.append(boundary)
+                seg_exprs.append(val)
+
     # Downsample uniformly if still very large so CLI arg & eval depth remain bounded.
-    if len(seg_values) > _MAX_EXPRESSION_SEGMENTS:
-        step = (len(seg_values) - 1) / (_MAX_EXPRESSION_SEGMENTS - 1)
+    if len(seg_exprs) > _MAX_EXPRESSION_SEGMENTS:
+        step = (len(seg_exprs) - 1) / (_MAX_EXPRESSION_SEGMENTS - 1)
         picked = [round(i * step) for i in range(_MAX_EXPRESSION_SEGMENTS)]
-        seg_values = [seg_values[i] for i in picked]
+        seg_exprs = [seg_exprs[i] for i in picked]
         seg_boundaries = [seg_boundaries[picked[i + 1] - 1] for i in range(len(picked) - 1)]
-    return _balanced_piecewise(seg_boundaries, seg_values)
+    return _balanced_piecewise(seg_boundaries, seg_exprs)
 
 
 def _source_start_time(source: str) -> float:
@@ -116,8 +156,22 @@ def _build_reframe_filter_graph(
     height = _even_floor(round(first.crop_box.height * eff_h), eff_h)
     max_x = max(0, eff_w - width)
     max_y = max(0, eff_h - height)
-    x_expression = _axis_expression(variant.crop_track, "x", eff_w, max_origin=max_x, time_offset=start_time)
-    y_expression = _axis_expression(variant.crop_track, "y", eff_h, max_origin=max_y, time_offset=start_time)
+    x_expression = _axis_expression(
+        variant.crop_track,
+        "x",
+        eff_w,
+        max_origin=max_x,
+        time_offset=start_time,
+        shot_cuts=plan.shot_cuts,
+    )
+    y_expression = _axis_expression(
+        variant.crop_track,
+        "y",
+        eff_h,
+        max_origin=max_y,
+        time_offset=start_time,
+        shot_cuts=plan.shot_cuts,
+    )
     out_w = _even_ceil(variant.output_width)
     out_h = _even_ceil(variant.output_height)
     return (

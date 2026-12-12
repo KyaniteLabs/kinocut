@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import functools
 import inspect
 import json
@@ -229,7 +230,13 @@ def _offload_sync_tool(fn: Callable[..., Any]) -> Callable[..., Any]:
 
     @functools.wraps(fn, assigned=(*functools.WRAPPER_ASSIGNMENTS, "__annotations__"))
     async def _async_offload(*args: Any, **kwargs: Any) -> Any:
-        return await anyio.to_thread.run_sync(functools.partial(fn, *args, **kwargs))
+        from .server_app import _MCP_LOOP
+
+        token = _MCP_LOOP.set(asyncio.get_running_loop())
+        try:
+            return await anyio.to_thread.run_sync(functools.partial(fn, *args, **kwargs))
+        finally:
+            _MCP_LOOP.reset(token)
 
     return _async_offload
 

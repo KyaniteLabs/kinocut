@@ -55,10 +55,12 @@ TOOL_NAMES_BY_MODULE: Mapping[str, tuple[str, ...]] = {
         "video_ai_stem_separation",
         "video_ai_upscale",
         "video_ai_color_grade",
+        "video_fix_design_issues",
+    ),
+    "server_tools_qc": (
         "video_quality_check",
         "video_release_checkpoint",
         "video_design_quality_check",
-        "video_fix_design_issues",
     ),
     "server_tools_aivideo": (
         "video_verdict",
@@ -170,6 +172,7 @@ TOOL_NAMES_BY_MODULE: Mapping[str, tuple[str, ...]] = {
         "video_ingest",
         "video_preflight",
         "video_inspect_temporal",
+        "video_job_status",
     ),
     "server_tools_intent": (
         "video_find_moments",
@@ -242,7 +245,14 @@ TOOL_NAMES_BY_MODULE: Mapping[str, tuple[str, ...]] = {
     "server_tools_repurpose": ("video_repurpose_plan", "video_repurpose"),
     "server_tools_rescue": ("video_rescue_plan", "video_rescue_render", "video_rescue_inspect"),
     "server_tools_revideo": ("revideo_materialize", "revideo_install", "revideo_render", "revideo_render_job"),
-    "server_tools_shorts": ("video_shorts", "shorts_plan_show", "shorts_review", "shorts_render", "shorts_package"),
+    "server_tools_shorts": (
+        "video_shorts",
+        "shorts_plan_create",
+        "shorts_plan_show",
+        "shorts_review",
+        "shorts_render",
+        "shorts_package",
+    ),
     "server_tools_sound": (
         "sound_capabilities",
         "sound_plan_validate",
@@ -263,6 +273,7 @@ TOOL_NAMES_BY_MODULE: Mapping[str, tuple[str, ...]] = {
 MODULE_PROFILE_TAGS: Mapping[str, tuple[str, ...]] = {
     "server_tools_advanced": ("editor", "advanced"),
     "server_tools_ai": ("ai",),
+    "server_tools_qc": ("inspection", "ai"),
     "server_tools_aivideo": ("ai",),
     "server_tools_audio": ("editor", "audio"),
     "server_tools_basic": ("editor",),
