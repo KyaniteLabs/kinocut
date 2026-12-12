@@ -233,7 +233,7 @@ class ClientHyperframesMixin:
 
         Default model is people (``u2net_human_seg``). Products and other
         objects use ``model="birefnet-general"`` and
-        ``pip install "kinocut[object-matte]==2.3.0"``. ``info=True`` lists models
+        ``pip install "kinocut[object-matte]==2.4.0"``. ``info=True`` lists models
         without downloading. See docs/PRODUCT_MATTE.md.
         """
         from ..hyperframes_engine import remove_background
