@@ -742,9 +742,27 @@ _CANDIDATE_HARDWARE_ENCODERS: tuple[str, ...] = (
 )
 
 
+_SAFE_ENCODER_NAME_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,63}")
+
+
+def _validate_requested_encoder_name(encoder: Any) -> str:
+    from .errors import MCPVideoError
+
+    if not isinstance(encoder, str) or not _SAFE_ENCODER_NAME_RE.fullmatch(encoder):
+        raise MCPVideoError(
+            "Requested encoder name is invalid",
+            error_type="validation_error",
+            code="invalid_parameter",
+        )
+    return encoder
+
+
 def _smoke_probe_encoder(ffmpeg_path: str, encoder: str) -> bool:
     """Verify *encoder* initializes cleanly on a tiny synthetic frame without network."""
     from .bounded_process import run_bounded
+
+    if not isinstance(encoder, str) or not _SAFE_ENCODER_NAME_RE.fullmatch(encoder):
+        return False
 
     try:
         proc = run_bounded(
@@ -835,10 +853,13 @@ def _requirements_from_plan(plan_path: str) -> tuple[tuple[str, ...], tuple[str,
     else:
         optional.append("openai-whisper")
     requested_encoder = payload.get("encoder") or payload.get("video_codec")
+    validated_encoder: str | None = None
+    if requested_encoder is not None and requested_encoder != "":
+        validated_encoder = _validate_requested_encoder_name(requested_encoder)
     return (
         tuple(dict.fromkeys(required)),
         tuple(dict.fromkeys(optional)),
-        (str(requested_encoder) if isinstance(requested_encoder, str) and requested_encoder else None),
+        validated_encoder,
     )
 
 

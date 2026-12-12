@@ -13,8 +13,10 @@ import hashlib
 import json
 import os
 import re
+import shutil
 import sys
 import tempfile
+import urllib.error
 import urllib.parse
 import urllib.request
 from pathlib import Path
@@ -23,6 +25,7 @@ from typing import Any
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
+from kinocut.bounded_process import run_bounded  # noqa: E402
 from kinocut.offline import is_loopback_url, is_offline_mode  # noqa: E402
 
 DEFAULT_MANIFEST = ROOT / "benchmarks" / "zero_shoot_manifest.json"
@@ -128,13 +131,34 @@ def _sha256_file(path: Path) -> str:
     return digest.hexdigest()
 
 
+class _SafeRedirectHandler(urllib.request.HTTPRedirectHandler):
+    """Reject HTTP redirects to non-HTTPS / non-loopback destinations."""
+
+    def redirect_request(self, req: urllib.request.Request, fp, code: int, msg: str, headers, newurl: str):
+        resolved = urllib.parse.urljoin(req.full_url, newurl)
+        parsed = urllib.parse.urlsplit(resolved)
+        if parsed.scheme != "https" and not is_loopback_url(resolved):
+            raise urllib.error.HTTPError(
+                resolved,
+                code,
+                f"Blocked unsafe redirect target (must be https or loopback http): {resolved!r}",
+                headers,
+                fp,
+            )
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
 def _download_verified(url: str, dest: Path, expected_sha256: str) -> str:
+    parsed = urllib.parse.urlsplit(url)
+    if parsed.scheme != "https" and not is_loopback_url(url):
+        raise ValueError(f"Unsafe benchmark URL (must be https or loopback http): {url!r}")
     dest.parent.mkdir(parents=True, exist_ok=True)
     fd, tmp_name = tempfile.mkstemp(dir=str(dest.parent), prefix=f".{dest.name}.", suffix=".part")
     tmp_path = Path(tmp_name)
     digest = hashlib.sha256()
+    opener = urllib.request.build_opener(_SafeRedirectHandler())
     try:
-        with os.fdopen(fd, "wb") as out, urllib.request.urlopen(url, timeout=60) as resp:
+        with os.fdopen(fd, "wb") as out, opener.open(url, timeout=60) as resp:
             while True:
                 chunk = resp.read(1024 * 1024)
                 if not chunk:
@@ -151,6 +175,84 @@ def _download_verified(url: str, dest: Path, expected_sha256: str) -> str:
         raise
 
 
+def _generate_tier2_asset(asset: dict[str, Any], dest: Path, *, duration_override: float | None = None) -> str:
+    """Deterministically materialize a Tier-2 synthetic benchmark clip locally via FFmpeg lavfi."""
+    ffmpeg = shutil.which("ffmpeg")
+    if not ffmpeg:
+        raise RuntimeError("ffmpeg is required for --generate-tier2")
+    recipe = asset.get("generation_recipe") or {}
+    seed = int(recipe.get("seed") or 0)
+    resolution = str(recipe.get("resolution") or "1920x1080")
+    if not re.fullmatch(r"\d{2,4}x\d{2,4}", resolution):
+        raise ValueError(f"Invalid Tier-2 resolution: {resolution!r}")
+    fps = int(recipe.get("fps") or 30)
+    if fps <= 0 or fps > 120:
+        raise ValueError(f"Invalid Tier-2 fps: {fps!r}")
+    source_range = asset.get("source_range") or [0.0, 5.0]
+    duration = (
+        float(duration_override)
+        if duration_override is not None
+        else max(1.0, float(source_range[1]) - float(source_range[0]))
+    )
+    freq = 220 + (seed % 440)
+    kind = str(recipe.get("kind") or "lavfi")
+    vf = (
+        "drawbox=x='(iw-180)/2':y='ih*0.2':w=180:h=260:color=white@0.85:t=fill"
+        if kind == "tts_and_lavfi_composite"
+        else "drawbox=x=40:y='ih*0.75':w='iw-80':h=120:color=yellow@0.6:t=fill"
+    )
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp_name = tempfile.mkstemp(dir=str(dest.parent), prefix=f".{dest.name}.", suffix=".mp4")
+    os.close(fd)
+    tmp_path = Path(tmp_name)
+    try:
+        proc = run_bounded(
+            [
+                ffmpeg,
+                "-y",
+                "-hide_banner",
+                "-loglevel",
+                "error",
+                "-fflags",
+                "+bitexact",
+                "-f",
+                "lavfi",
+                "-i",
+                f"testsrc2=size={resolution}:rate={fps}:duration={duration:.3f}",
+                "-f",
+                "lavfi",
+                "-i",
+                f"sine=frequency={freq}:sample_rate=48000:duration={duration:.3f}",
+                "-vf",
+                vf,
+                "-c:v",
+                "libx264",
+                "-preset",
+                "ultrafast",
+                "-pix_fmt",
+                "yuv420p",
+                "-c:a",
+                "aac",
+                "-flags:v",
+                "+bitexact",
+                "-flags:a",
+                "+bitexact",
+                "-movflags",
+                "+faststart",
+                "-shortest",
+                str(tmp_path),
+            ],
+            timeout=120,
+        )
+        if proc.returncode != 0:
+            raise RuntimeError(f"FFmpeg Tier-2 generation failed: {proc.stderr or proc.stdout}")
+        os.replace(tmp_path, dest)
+        return _sha256_file(dest)
+    except Exception:
+        tmp_path.unlink(missing_ok=True)
+        raise
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--manifest", type=Path, default=DEFAULT_MANIFEST, help="Path to zero_shoot_manifest.json")
@@ -160,6 +262,17 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--split", choices=["dev", "heldout"], default=None, help="Filter by split")
     parser.add_argument("--asset-id", default=None, help="Fetch only a single asset_id")
     parser.add_argument("--validate-only", action="store_true", help="Validate manifest schema only without network")
+    parser.add_argument(
+        "--generate-tier2",
+        action="store_true",
+        help="Deterministically generate Tier-2 synthetic lavfi assets locally without network access",
+    )
+    parser.add_argument(
+        "--tier2-duration",
+        type=float,
+        default=None,
+        help="Optional duration override in seconds for --generate-tier2",
+    )
     args = parser.parse_args(argv)
 
     manifest_data = json.loads(args.manifest.read_text(encoding="utf-8"))
@@ -168,7 +281,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f"Manifest valid: {len(assets)} assets (corpus_version={manifest_data['corpus_version']})")
         return 0
 
-    if is_offline_mode():
+    if not args.generate_tier2 and is_offline_mode():
         print(
             "ERROR: KINOCUT_OFFLINE is enabled; refusing network benchmark corpus fetch.",
             file=sys.stderr,
@@ -181,6 +294,7 @@ def main(argv: list[str] | None = None) -> int:
         if (args.tier is None or asset["tier"] == args.tier)
         and (args.split is None or asset["split"] == args.split)
         and (args.asset_id is None or asset["asset_id"] == args.asset_id)
+        and (not args.generate_tier2 or asset["tier"] == 2)
     ]
     if not selected:
         print("ERROR: No matching assets found in manifest.", file=sys.stderr)
@@ -190,6 +304,26 @@ def main(argv: list[str] | None = None) -> int:
     cache_dir.mkdir(parents=True, exist_ok=True)
     receipts: list[dict[str, Any]] = []
     for asset in selected:
+        if args.generate_tier2:
+            dest = cache_dir / f"{asset['asset_id']}.mp4"
+            try:
+                actual_sha = _generate_tier2_asset(asset, dest, duration_override=args.tier2_duration)
+            except Exception as exc:
+                print(f"ERROR: Failed generating Tier-2 {asset['asset_id']}: {exc}", file=sys.stderr)
+                return 1
+            receipts.append(
+                {
+                    "asset_id": asset["asset_id"],
+                    "tier": asset["tier"],
+                    "split": asset["split"],
+                    "license_id": asset["license_id"],
+                    "sha256": actual_sha,
+                    "path": str(dest),
+                    "status": "generated_local",
+                }
+            )
+            continue
+
         dest = cache_dir / asset["asset_id"]
         expected = asset["sha256"]
         if dest.is_file():

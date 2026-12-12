@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "corpus_version": "2026.12.1",
-  "notes": "Opt-in zero-shoot Tier 1 (CC-BY/PD) and Tier 2 (adversarial TTS/AI-gen) benchmark manifest. Never auto-fetched in pytest or when KINOCUT_OFFLINE=1.",
+  "notes": "Opt-in zero-shoot Tier 1 (CC-BY/PD) and Tier 2 (adversarial TTS/AI-gen) benchmark manifest. Never auto-fetched in pytest or when KINOCUT_OFFLINE=1. Remote Tier-1/2 archive SHA-256 hashes must be verified and pinned cleanly against upstream archives on first online fetch; Tier-2 synthetic recipes can also be materialized locally offline via scripts/fetch_benchmark_corpus.py --generate-tier2.",
   "assets": [
     {
       "corpus_version": "2026.12.1",

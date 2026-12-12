@@ -73,28 +73,6 @@ def _plan_timing(
                 args["duration"] = duration
             add("video_trim", "Skip the requested opening and ending seconds.", **args)
             assumptions.append("Trims use seconds from the original clip and frame-accurate seeking.")
-    if (d.remove_silence or d.disfluency_cleanup) and has_audio:
-        why = (
-            "Remove dead air and disfluency pauses to tighten pacing."
-            if d.disfluency_cleanup and not d.remove_silence
-            else "Cut dead air while keeping a small margin around sound."
-        )
-        add(
-            "video_ai_remove_silence",
-            why,
-            silence_threshold=-50.0,
-            min_silence_duration=0.5,
-            keep_margin=0.1,
-        )
-        assumptions.append(
-            "Silence means below -50 dB for at least 0.5 seconds, with 0.1 seconds of margin; remaining duration is an upper bound."
-        )
-    if d.speed:
-        add("video_speed", "Adjust the pace before creating synchronized captions.", factor=d.speed)
-        assumptions.append(f"Requested pacing uses {d.speed:g}x playback speed.")
-        if duration is not None:
-            duration /= d.speed
-
     if d.literal_span and d.target_length:
         if duration is None or duration > d.target_length:
             add(
@@ -170,7 +148,30 @@ def _plan_timing(
                 suggested_title=selection.candidate.suggested_title,
                 rationale=selection.candidate.rationale,
             )
-    elif d.target_length:
+
+    if (d.remove_silence or d.disfluency_cleanup) and has_audio:
+        why = (
+            "Remove dead air and disfluency pauses to tighten pacing."
+            if d.disfluency_cleanup and not d.remove_silence
+            else "Cut dead air while keeping a small margin around sound."
+        )
+        add(
+            "video_ai_remove_silence",
+            why,
+            silence_threshold=-50.0,
+            min_silence_duration=0.5,
+            keep_margin=0.1,
+        )
+        assumptions.append(
+            "Silence means below -50 dB for at least 0.5 seconds, with 0.1 seconds of margin; remaining duration is an upper bound."
+        )
+    if d.speed:
+        add("video_speed", "Adjust the pace before creating synchronized captions.", factor=d.speed)
+        assumptions.append(f"Requested pacing uses {d.speed:g}x playback speed.")
+        if duration is not None:
+            duration /= d.speed
+
+    if not (d.literal_span and d.target_length) and not d.editorial_selection and d.target_length:
         if (transcript or signals) and duration is not None and duration > d.target_length:
             selection = select_clip_window(
                 duration,

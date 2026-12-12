@@ -5,7 +5,8 @@ from __future__ import annotations
 from typing import Any
 
 from .defaults import DEFAULT_QUALITY_GATE_SCORE
-from .server_app import _result, _safe_tool, _validation_error, mcp
+from .errors import MCPVideoError
+from .server_app import _error_result, _result, _safe_tool, _validation_error, mcp
 from .ffmpeg_helpers import _validate_input_path
 from .validation import (
     VALID_COLOR_GRADE_STYLES,
@@ -233,7 +234,10 @@ def _delegate_qc(fn_name: str, input_path: str, **kwargs: Any) -> dict[str, Any]
 
     target = getattr(server_tools_qc, fn_name)
     if _validate_input_path is not _DEFAULT_VALIDATE_INPUT_PATH:
-        validated = _validate_input_path(input_path)
+        try:
+            validated = _validate_input_path(input_path)
+        except MCPVideoError as exc:
+            return _error_result(exc)
         orig = server_tools_qc._validate_input_path
         server_tools_qc._validate_input_path = lambda p: p
         try:

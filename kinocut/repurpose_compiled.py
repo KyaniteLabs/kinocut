@@ -12,6 +12,7 @@ import inspect
 import json
 import math
 import os
+import subprocess
 import tempfile
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextvars import ContextVar
@@ -34,7 +35,6 @@ from .engine_audio_validation import _run_audio_ffmpeg
 from .engine_probe import probe
 from .engine_resize import (
     VALID_FIT_MODES,
-    _even_dimension,
     blur_framing_filter,
     crop_framing_filter,
     pad_framing_filter,
@@ -63,12 +63,7 @@ from .ffmpeg_helpers import (
 )
 from .models import QUALITY_PRESETS, EditResult, QualityLevel
 from .repurpose_end_card import measure_end_card_layout, schedule_overlay_blocks
-from .subtitle_layout import (
-    CaptionLayout,
-    caption_script,
-    plan_caption_track,
-    platform_profile_for,
-)
+from .subtitle_layout import platform_profile_for
 from .subtitles_common import (
     _convert_to_dimensioned_ass,
     _record_burn_style,
@@ -181,6 +176,10 @@ class SourceAnalysis:
     transcript_attempted: bool = False
     loudnorm_measurements: dict[str, dict[str, Any]] = field(default_factory=dict)
     reframe_focus: tuple[float, float] | None = None
+    reframe_analysis: dict[str, Any] | None = None
+    reframe_shot_cuts: list[float] = field(default_factory=list)
+    reframe_attempted: bool = False
+    audio_signals: list[dict[str, Any]] = field(default_factory=list)
     cache_dir: str | None = None
 
     def to_cache_dict(self) -> dict[str, Any]:
@@ -203,6 +202,10 @@ class SourceAnalysis:
             "transcript_attempted": self.transcript_attempted,
             "loudnorm_measurements": self.loudnorm_measurements,
             "reframe_focus": list(self.reframe_focus) if self.reframe_focus is not None else None,
+            "reframe_analysis": self.reframe_analysis,
+            "reframe_shot_cuts": self.reframe_shot_cuts,
+            "reframe_attempted": self.reframe_attempted,
+            "audio_signals": self.audio_signals,
         }
 
     @classmethod
@@ -211,6 +214,7 @@ class SourceAnalysis:
         focus_pair = (
             (float(focus[0]), float(focus[1])) if isinstance(focus, (list, tuple)) and len(focus) == 2 else None
         )
+        raw_reframe = data.get("reframe_analysis")
         return cls(
             source_path=source_path,
             source_digest=str(data["source_digest"]),
@@ -231,6 +235,10 @@ class SourceAnalysis:
             transcript_attempted=bool(data.get("transcript_attempted", False)),
             loudnorm_measurements=dict(data.get("loudnorm_measurements") or {}),
             reframe_focus=focus_pair,
+            reframe_analysis=dict(raw_reframe) if isinstance(raw_reframe, Mapping) else None,
+            reframe_shot_cuts=[float(c) for c in (data.get("reframe_shot_cuts") or [])],
+            reframe_attempted=bool(data.get("reframe_attempted", False)),
+            audio_signals=[dict(s) for s in (data.get("audio_signals") or []) if isinstance(s, Mapping)],
             cache_dir=cache_dir,
         )
 
@@ -259,6 +267,10 @@ class CompiledVariantPlan:
     caption_force_style: str | None = None
     caption_qa: dict[str, Any] | None = None
     caption_reason: str | None = None
+    caption_style_requested: str | None = None
+    caption_style_applied: str | None = None
+    caption_word_alignment: str | None = None
+    caption_degraded_from: str | None = None
     caption_srt_path: str | None = None
     write_caption_srt: bool = False
     overlay_intervals: tuple[OverlayInterval, ...] = ()
@@ -345,11 +357,12 @@ def _extract_transcript_words(tx: Mapping[str, Any]) -> list[dict[str, Any]]:
         for item in tx["words"]:
             if isinstance(item, Mapping) and "start" in item and "end" in item:
                 words.append(dict(item))
-    for seg in tx.get("segments") or ():
-        if isinstance(seg, Mapping) and isinstance(seg.get("words"), list):
-            for item in seg["words"]:
-                if isinstance(item, Mapping) and "start" in item and "end" in item:
-                    words.append(dict(item))
+    if not words:
+        for seg in tx.get("segments") or ():
+            if isinstance(seg, Mapping) and isinstance(seg.get("words"), list):
+                for item in seg["words"]:
+                    if isinstance(item, Mapping) and "start" in item and "end" in item:
+                        words.append(dict(item))
     return words
 
 
@@ -443,23 +456,24 @@ def analyze_source(
 
     if (
         need_reframe_focus
+        and not analysis.reframe_attempted
+        and analysis.reframe_analysis is None
         and analysis.reframe_focus is None
         and analysis.display_width > 0
         and analysis.display_height > 0
     ):
-        from .engine_resize import _estimate_reframe_focus
+        try:
+            from .visual_intelligence.analysis import analyze_local_subjects
 
-        src_w = _even_dimension(analysis.display_width)
-        src_h = _even_dimension(analysis.display_height)
-        crop_w = min(src_w, _even_dimension(src_h * 9 / 16))
-        crop_h = src_h
-        if crop_w < src_w:
-            cx, cy = _estimate_reframe_focus(input_path, analysis.duration, src_w, src_h, crop_w, crop_h)
-            fx = min(1.0, max(0.0, (cx + crop_w / 2.0) / src_w))
-            fy = min(1.0, max(0.0, (cy + crop_h / 2.0) / src_h))
-            analysis.reframe_focus = (round(fx, 4), round(fy, 4))
-        else:
-            analysis.reframe_focus = (0.5, 0.5)
+            vis_plan, tracking = analyze_local_subjects(input_path)
+            analysis.reframe_analysis = vis_plan.model_dump(mode="json")
+            analysis.reframe_shot_cuts = list(tracking.shot_cuts)
+        except MCPVideoError as exc:
+            if exc.code in {"process_ownership_unavailable", "process_cleanup_failed"}:
+                raise
+        except (OSError, subprocess.SubprocessError, ValueError):
+            pass
+        analysis.reframe_attempted = True
         dirty = True
 
     if dirty:
@@ -475,6 +489,9 @@ def resolve_clip_window(
     max_duration: float | None = None,
     selection_spans: Sequence[Sequence[float]] | None = None,
     transcript_segments: Sequence[Mapping[str, Any]] = (),
+    source_path: str | None = None,
+    has_audio: bool = True,
+    signals: Sequence[Any] = (),
 ) -> SourceRange:
     """Resolve the source ``[start, end]`` range respecting literal spans, ``clip_mode``, and ``max_duration``."""
     if clip_mode not in VALID_CLIP_MODES:
@@ -503,56 +520,59 @@ def resolve_clip_window(
             raw_end = raw_start + float(max_duration)
         return SourceRange(start=raw_start, end=raw_end)
 
-    ceiling: float | None = None
-    if clip_mode == "full":
-        ceiling = float(max_duration) if max_duration is not None else None
-    elif clip_mode == "highlight":
-        ceiling = float(target_duration or max_duration or 45.0)
-        if max_duration is not None:
-            ceiling = min(ceiling, float(max_duration))
-    else:  # "auto"
-        if target_duration is not None:
-            ceiling = float(target_duration)
-        elif max_duration is not None:
-            ceiling = min(float(max_duration), 60.0)
-        else:
-            ceiling = 60.0
-        if max_duration is not None:
-            ceiling = min(ceiling, float(max_duration))
+    if total <= 0.0:
+        return SourceRange(start=0.0, end=0.0)
 
-    if ceiling is None or total <= ceiling + 1e-6:
-        end = min(total, float(max_duration)) if max_duration is not None else total
-        return SourceRange(start=0.0, end=end)
+    from .product.highlight_discovery import (
+        extract_audio_energy_signals,
+        resolve_effective_ceiling,
+        select_clip_window,
+    )
+    from .product.models import SourceSignal, TranscriptSegment
 
-    # Longer clips under "auto" / "highlight" attempt highlight discovery over cached transcript segments.
-    if transcript_segments:
-        from .product.highlight_discovery import discover_highlights
-        from .product.models import HighlightDiscoveryConfig, TranscriptSegment
+    parsed_segments: list[TranscriptSegment] = []
+    last_start = 0.0
+    for idx, raw_seg in enumerate(transcript_segments):
+        text = str(raw_seg.get("text") or "").strip()
+        s_val = float(raw_seg.get("start") or 0.0)
+        e_val = float(raw_seg.get("end") or 0.0)
+        if e_val <= s_val or s_val < last_start or not text:
+            continue
+        last_start = s_val
+        parsed_segments.append(TranscriptSegment(segment_id=f"seg_{idx}", start=s_val, end=e_val, text=text))
 
-        parsed_segments: list[TranscriptSegment] = []
-        last_start = 0.0
-        for idx, raw_seg in enumerate(transcript_segments):
-            text = str(raw_seg.get("text") or "").strip()
-            s_val = float(raw_seg.get("start") or 0.0)
-            e_val = float(raw_seg.get("end") or 0.0)
-            if e_val <= s_val or s_val < last_start or not text:
-                continue
-            last_start = s_val
-            parsed_segments.append(TranscriptSegment(segment_id=f"seg_{idx}", start=s_val, end=e_val, text=text))
-        if parsed_segments:
-            min_dur = min(15.0, max(0.5, ceiling * 0.25))
-            cfg = HighlightDiscoveryConfig(min_duration=min_dur, max_duration=ceiling, max_clips=1)
-            discovered = discover_highlights(parsed_segments, config=cfg)
-            if discovered.candidates:
-                best = discovered.candidates[0]
-                start_s = max(0.0, float(best.start))
-                end_s = min(total, float(best.end))
-                if max_duration is not None and end_s - start_s > float(max_duration):
-                    end_s = start_s + float(max_duration)
-                if end_s > start_s:
-                    return SourceRange(start=start_s, end=end_s)
+    resolved_signals: tuple[SourceSignal, ...] = tuple(
+        s if isinstance(s, SourceSignal) else SourceSignal.model_validate(s) for s in signals
+    )
+    if not parsed_segments and not resolved_signals and source_path and has_audio and os.path.isfile(source_path):
+        ceiling = resolve_effective_ceiling(
+            clip_mode,
+            target_duration=target_duration,
+            preset_max_duration=max_duration,
+        )
+        if clip_mode == "highlight" or (ceiling is not None and total > ceiling):
+            try:
+                resolved_signals = extract_audio_energy_signals(source_path)
+            except MCPVideoError as exc:
+                if exc.code in {"process_ownership_unavailable", "process_cleanup_failed"}:
+                    raise
+                resolved_signals = ()
+            except (OSError, ValueError):
+                resolved_signals = ()
 
-    return SourceRange(start=0.0, end=min(total, ceiling))
+    selection = select_clip_window(
+        total,
+        tuple(parsed_segments),
+        clip_mode=clip_mode,
+        target_duration=target_duration,
+        preset_max_duration=max_duration,
+        signals=resolved_signals,
+    )
+    start_s = max(0.0, min(total, float(selection.start)))
+    end_s = max(start_s, min(total, float(selection.end)))
+    if max_duration is not None and end_s - start_s > float(max_duration):
+        end_s = start_s + float(max_duration)
+    return SourceRange(start=start_s, end=end_s)
 
 
 def _build_spatial_transform(
@@ -561,6 +581,7 @@ def _build_spatial_transform(
     fit_mode: str,
     width: int,
     height: int,
+    source_range: SourceRange | None = None,
 ) -> SpatialTransform:
     if fit_mode not in VALID_FIT_MODES:
         raise MCPVideoError(
@@ -587,9 +608,22 @@ def _build_spatial_transform(
                 "display_width": analysis.display_width or width,
                 "display_height": analysis.display_height or height,
                 "duration": analysis.duration,
+                "fps": analysis.fps,
             },
         )()
-        vf = reframe_framing_filter(analysis.source_path, info_stub, width, height, focus_x=focus_x, focus_y=focus_y)
+        vf = reframe_framing_filter(
+            analysis.source_path,
+            info_stub,
+            width,
+            height,
+            focus_x=focus_x,
+            focus_y=focus_y,
+            subject_analysis=analysis.reframe_analysis,
+            shot_cuts=analysis.reframe_shot_cuts,
+            skip_tracking=bool(analysis.reframe_attempted and analysis.reframe_analysis is None),
+            source_start=source_range.start if source_range is not None else 0.0,
+            source_end=source_range.end if source_range is not None else None,
+        )
     return SpatialTransform(
         fit_mode=fit_mode,
         target_width=width,
@@ -620,6 +654,42 @@ def _shift_cues_to_range(cues: Sequence[Mapping[str, Any]], source_range: Source
     return shifted
 
 
+def _shift_words_to_range(
+    words: Sequence[Mapping[str, Any]],
+    source_range: SourceRange,
+) -> list[Any]:
+    from .product.captions import WordTiming
+
+    shifted: list[WordTiming] = []
+    span_start = source_range.start
+    span_end = source_range.end
+    prev_end = 0.0
+    for item in words:
+        token = str(item.get("word") or item.get("text") or "").strip()
+        if not token or "start" not in item or "end" not in item:
+            continue
+        w_start = float(item["start"])
+        w_end = float(item["end"])
+        if w_end <= span_start or w_start >= span_end:
+            continue
+        rel_start = max(prev_end, max(0.0, w_start - span_start))
+        rel_end = min(source_range.duration, w_end - span_start)
+        if rel_end <= rel_start:
+            continue
+        prob = item.get("probability")
+        if prob is not None:
+            prob = max(0.0, min(1.0, float(prob)))
+        wt = WordTiming(
+            word=token,
+            start=round(rel_start, 4),
+            end=round(max(rel_start + 0.001, rel_end), 4),
+            probability=prob,
+        )
+        shifted.append(wt)
+        prev_end = wt.end
+    return shifted
+
+
 def _prepare_captions_for_variant(
     cues: Sequence[Mapping[str, Any]],
     *,
@@ -629,10 +699,14 @@ def _prepare_captions_for_variant(
     legacy_captions: bool,
     style: str | None,
     input_path_for_fallback: str,
+    caption_block: str | None = None,
+    word_timings: Sequence[Any] | None = None,
+    style_metadata: dict[str, Any] | None = None,
 ) -> tuple[str, str | None, dict[str, Any]]:
     """Build ASS script and run ink-measured caption QA without rendering a video file."""
     from .aivideo.subtitle_advisory import subtitle_advisory
     from .aivideo.subtitle_qa import PLATFORM_PROFILES, SubtitleCue
+    from .repurpose_captions import compile_styled_captions
 
     srt_text = format_srt_cues(cues)
     workdir = filter_safe_ass_workdir(os.path.dirname(os.path.abspath(input_path_for_fallback)))
@@ -646,15 +720,22 @@ def _prepare_captions_for_variant(
                 SubtitleCue(index=i, start=float(c["start"]), end=float(c["end"]), text=str(c["text"]))
                 for i, c in enumerate(cues)
             ]
-            layouts: tuple[CaptionLayout, ...] = plan_caption_track(parsed_cues, profile=profile)
-            ass_content = caption_script(parsed_cues, layouts, profile=profile)
+            styled = compile_styled_captions(
+                parsed_cues,
+                profile=profile,
+                style_block=caption_block or "captions-minimal",
+                words=word_timings,
+            )
+            ass_content = styled.script
+            if style_metadata is not None:
+                style_metadata.update(styled.metadata())
             Path(ass_file).write_text(ass_content, encoding="utf-8")
             qa = subtitle_advisory(
                 input_path_for_fallback,
                 srt_file,
                 profile=caption_profile,
                 burn_ass=ass_file,
-                layouts=layouts,
+                layouts=styled.layouts,
             )
             return ass_content, None, qa
 
@@ -710,6 +791,32 @@ def compile_variant(
             if str(s.get("text") or "").strip()
         ]
 
+    if (
+        not raw_cues
+        and not analysis.audio_signals
+        and has_audio
+        and clip_mode != "full"
+        and selection_spans is None
+        and os.path.isfile(analysis.source_path)
+    ):
+        from .product.highlight_discovery import extract_audio_energy_signals, resolve_effective_ceiling
+
+        ceiling = resolve_effective_ceiling(
+            clip_mode,
+            target_duration=target_duration,
+            preset_max_duration=preset.get("max_duration"),
+        )
+        if clip_mode == "highlight" or (ceiling is not None and analysis.duration > ceiling):
+            try:
+                extracted = extract_audio_energy_signals(analysis.source_path)
+                analysis.audio_signals = [s.model_dump(mode="json") for s in extracted]
+                _save_analysis_cache(analysis)
+            except MCPVideoError as exc:
+                if exc.code in {"process_ownership_unavailable", "process_cleanup_failed"}:
+                    raise
+            except (OSError, ValueError):
+                pass
+
     source_range = resolve_clip_window(
         analysis.duration,
         clip_mode=clip_mode,
@@ -717,8 +824,13 @@ def compile_variant(
         max_duration=preset.get("max_duration"),
         selection_spans=selection_spans,
         transcript_segments=raw_cues,
+        source_path=analysis.source_path,
+        has_audio=has_audio,
+        signals=analysis.audio_signals,
     )
-    spatial = _build_spatial_transform(analysis, fit_mode=fit_mode, width=width, height=height)
+    spatial = _build_spatial_transform(
+        analysis, fit_mode=fit_mode, width=width, height=height, source_range=source_range
+    )
     audio = AudioNormalizePlan(
         enabled=has_audio,
         target_lufs=float(preset["target_lufs"]),
@@ -733,6 +845,7 @@ def compile_variant(
     caption_layout_name: str | None = None
     caption_profile: str | None = None
     caption_reason: str | None = None
+    style_meta: dict[str, Any] = {}
 
     if cap_block is not None:
         shifted_cues = _shift_cues_to_range(raw_cues, source_range)
@@ -742,6 +855,10 @@ def compile_variant(
                 {"width": width, "height": height, "aspect_ratio": aspect_ratio},
                 legacy_captions=legacy_captions,
             )
+            raw_words: Sequence[Mapping[str, Any]] = analysis.transcript_words
+            if not raw_words and analysis.transcript_segments and captions_srt is None:
+                raw_words = _extract_transcript_words({"segments": analysis.transcript_segments})
+            shifted_words = _shift_words_to_range(raw_words, source_range) if raw_words else []
             caption_ass, caption_force_style, caption_qa = _prepare_captions_for_variant(
                 shifted_cues,
                 width=width,
@@ -750,6 +867,9 @@ def compile_variant(
                 legacy_captions=legacy_captions,
                 style=None,
                 input_path_for_fallback=analysis.source_path,
+                caption_block=cap_block,
+                word_timings=shifted_words or None,
+                style_metadata=style_meta,
             )
         else:
             caption_reason = "no_speech"
@@ -815,6 +935,10 @@ def compile_variant(
         caption_force_style=caption_force_style,
         caption_qa=caption_qa,
         caption_reason=caption_reason,
+        caption_style_requested=style_meta.get("style_requested"),
+        caption_style_applied=style_meta.get("style_applied"),
+        caption_word_alignment=style_meta.get("word_alignment"),
+        caption_degraded_from=style_meta.get("degraded_from"),
         caption_srt_path=(captions_srt or caption_srt_output) if caption_ass is not None else None,
         write_caption_srt=(caption_ass is not None and captions_srt is None and caption_srt_output is not None),
         overlay_intervals=overlay_intervals,
@@ -1091,6 +1215,14 @@ def populate_variant_metadata(
                 "qa": compiled.caption_qa,
                 "layout": compiled.caption_layout_name,
             }
+            if compiled.caption_style_requested is not None:
+                captions_meta["style_requested"] = compiled.caption_style_requested
+            if compiled.caption_style_applied is not None:
+                captions_meta["style_applied"] = compiled.caption_style_applied
+            if compiled.caption_word_alignment is not None:
+                captions_meta["word_alignment"] = compiled.caption_word_alignment
+            if compiled.caption_degraded_from is not None:
+                captions_meta["degraded_from"] = compiled.caption_degraded_from
             if compiled.caption_srt_path:
                 captions_meta["srt_path"] = compiled.caption_srt_path
             variant["captions"] = captions_meta

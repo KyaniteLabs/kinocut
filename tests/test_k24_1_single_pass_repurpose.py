@@ -587,3 +587,344 @@ def test_end_card_temporal_filtering_and_youtube_non_stacking():
         caption_times=[(8.0, 9.5)],
     )
     assert margin_overlap > 1080 * 0.14  # lifted above bottom_box in 1920-tall frame
+
+
+@needs_ffmpeg
+def test_repurpose_compiled_variants_emit_distinct_animated_ass_and_word_alignment(tmp_path, monkeypatch):
+    from kinocut.repurpose_compiled import analyze_source, compile_variant
+
+    source = Path(_make_lavfi_clip(tmp_path / "talk.mp4", duration=3.0))
+
+    def fake_transcribe(_video, *, output_srt, model, **_kwargs):
+        Path(output_srt).write_text("1\n00:00:00,200 --> 00:00:02,200\nHello world\n", encoding="utf-8")
+        return {
+            "transcript": "Hello world",
+            "segments": [
+                {
+                    "start": 0.2,
+                    "end": 2.2,
+                    "text": "Hello world",
+                    "words": [
+                        {"word": "Hello", "start": 0.2, "end": 1.1, "probability": 0.99},
+                        {"word": "world", "start": 1.1, "end": 2.2, "probability": 0.98},
+                    ],
+                }
+            ],
+        }
+
+    monkeypatch.setattr(ai_engine, "ai_transcribe", fake_transcribe)
+    monkeypatch.setattr(engine_repurpose, "_captions_ready", lambda captions_srt=None: True)
+
+    manifest = engine_repurpose.repurpose(
+        str(source),
+        output_dir=str(tmp_path / "pkg_words"),
+        platforms=["tiktok", "instagram-reel"],
+        include_release_checkpoint=False,
+    )
+    assert manifest["success"] is True
+    by_plat = {v["platform"]: v for v in manifest["variants"]}
+    assert by_plat["tiktok"]["captions"]["style_requested"] == "captions-bounce"
+    assert by_plat["tiktok"]["captions"]["style_applied"] == "captions-bounce"
+    assert by_plat["tiktok"]["captions"]["word_alignment"] == "measured"
+    assert "degraded_from" not in by_plat["tiktok"]["captions"]
+
+    assert by_plat["instagram-reel"]["captions"]["style_requested"] == "captions-karaoke"
+    assert by_plat["instagram-reel"]["captions"]["style_applied"] == "captions-karaoke"
+    assert by_plat["instagram-reel"]["captions"]["word_alignment"] == "measured"
+
+    analysis = analyze_source(str(source), need_transcript=True, probe_fn=engine_repurpose.probe)
+    bounce_plan = compile_variant(
+        analysis,
+        platform="tiktok",
+        preset=engine_repurpose.PLATFORM_PRESETS["tiktok"],
+        output_path=str(tmp_path / "b.mp4"),
+        captions_enabled=True,
+    )
+    karaoke_plan = compile_variant(
+        analysis,
+        platform="instagram-reel",
+        preset=engine_repurpose.PLATFORM_PRESETS["instagram-reel"],
+        output_path=str(tmp_path / "k.mp4"),
+        captions_enabled=True,
+    )
+    assert bounce_plan.caption_ass_content is not None and "\\fscx122\\fscy122" in bounce_plan.caption_ass_content
+    assert karaoke_plan.caption_ass_content is not None and "\\kf" in karaoke_plan.caption_ass_content
+    assert bounce_plan.caption_ass_content != karaoke_plan.caption_ass_content
+
+    # Without word timings, word-timed styles degrade cleanly and _refused_variant preserves closed-vocab metadata.
+    srt = tmp_path / "no_words.srt"
+    srt.write_text("1\n00:00:00,200 --> 00:00:02,000\nHello world\n", encoding="utf-8")
+    no_words_analysis = analyze_source(str(source), need_transcript=False, probe_fn=engine_repurpose.probe)
+    degraded_plan = compile_variant(
+        no_words_analysis,
+        platform="tiktok",
+        preset=engine_repurpose.PLATFORM_PRESETS["tiktok"],
+        output_path=str(tmp_path / "d.mp4"),
+        captions_srt=str(srt),
+        captions_enabled=True,
+    )
+    assert degraded_plan.caption_style_requested == "captions-bounce"
+    assert degraded_plan.caption_style_applied == "captions-minimal"
+    assert degraded_plan.caption_word_alignment == "unavailable"
+    assert degraded_plan.caption_degraded_from == "captions-bounce"
+
+    refused_entry = engine_repurpose._refused_variant(
+        {
+            "platform": "tiktok",
+            "captions": {
+                "block": "captions-bounce",
+                "rendered": True,
+                "layout": "safe-area",
+                "style_requested": "captions-bounce",
+                "style_applied": "captions-minimal",
+                "word_alignment": "unavailable",
+                "degraded_from": "captions-bounce",
+                "srt_path": "/secret/path/captions.srt",
+            },
+        },
+        [],
+    )
+    assert refused_entry["captions"]["style_requested"] == "captions-bounce"
+    assert refused_entry["captions"]["style_applied"] == "captions-minimal"
+    assert refused_entry["captions"]["word_alignment"] == "unavailable"
+    assert refused_entry["captions"]["degraded_from"] == "captions-bounce"
+    assert "srt_path" not in refused_entry["captions"]
+
+
+@needs_ffmpeg
+def test_repurpose_fit_mode_reframe_tracks_moving_subject_and_reraises_guardian(tmp_path, monkeypatch):
+    from kinocut.repurpose_compiled import analyze_source, compile_variant
+
+    src = tmp_path / "moving_subject.mp4"
+    subprocess.run(
+        [
+            "ffmpeg",
+            "-y",
+            "-hide_banner",
+            "-loglevel",
+            "error",
+            "-f",
+            "lavfi",
+            "-i",
+            "color=c=black:s=640x360:r=10:d=3",
+            "-f",
+            "lavfi",
+            "-i",
+            "color=c=white:s=80x220:r=10:d=3",
+            "-f",
+            "lavfi",
+            "-i",
+            "sine=frequency=440:sample_rate=48000:duration=3",
+            "-filter_complex",
+            "[0:v][1:v]overlay=x='40+460*(t/3)':y=70:shortest=1[v]",
+            "-map",
+            "[v]",
+            "-map",
+            "2:a",
+            "-af",
+            "volume=-14dB",
+            "-c:v",
+            "libx264",
+            "-preset",
+            "ultrafast",
+            "-pix_fmt",
+            "yuv420p",
+            "-c:a",
+            "aac",
+            "-shortest",
+            str(src),
+        ],
+        check=True,
+        capture_output=True,
+        timeout=60,
+    )
+
+    analysis = analyze_source(str(src), need_reframe_focus=True, probe_fn=engine_repurpose.probe)
+    assert analysis.reframe_analysis is not None
+    compiled = compile_variant(
+        analysis,
+        platform="tiktok",
+        preset=engine_repurpose.PLATFORM_PRESETS["tiktok"],
+        output_path=str(tmp_path / "reframed.mp4"),
+        fit_mode="reframe",
+        captions_enabled=False,
+    )
+    assert "if(lt(t," in compiled.spatial.video_filter
+
+    pkg = engine_repurpose.repurpose(
+        str(src),
+        output_dir=str(tmp_path / "pkg_reframe"),
+        platforms=["tiktok"],
+        fit_mode="reframe",
+        include_release_checkpoint=False,
+    )
+    out_video = pkg["variants"][0]["output_path"]
+    assert Path(out_video).is_file()
+
+    def _mean_bright_x(ts: float) -> float:
+        raw = subprocess.check_output(
+            [
+                "ffmpeg",
+                "-v",
+                "error",
+                "-ss",
+                f"{ts:.2f}",
+                "-i",
+                out_video,
+                "-frames:v",
+                "1",
+                "-vf",
+                "scale=180:320",
+                "-f",
+                "rawvideo",
+                "-pix_fmt",
+                "gray",
+                "pipe:1",
+            ],
+            timeout=30,
+        )
+        xs = [x for y in range(320) for x in range(180) if raw[y * 180 + x] > 180]
+        assert len(xs) > 50, f"expected moving subject inside reframed crop at t={ts}"
+        return sum(xs) / len(xs)
+
+    assert 10 <= _mean_bright_x(0.4) <= 170
+    assert 10 <= _mean_bright_x(2.5) <= 170
+
+    # Non-guardian tracking failure falls back cleanly to static center; guardian errors re-raise.
+    from kinocut.visual_intelligence import analysis as vi_analysis
+
+    def fail_non_guardian(*_args, **_kwargs):
+        raise MCPVideoError("no frames", error_type="processing_error", code="no_video_frames")
+
+    monkeypatch.setattr(vi_analysis, "analyze_local_subjects", fail_non_guardian)
+    fallback_vf = engine_resize.reframe_framing_filter(
+        str(src),
+        engine_repurpose.probe(str(src)),
+        1080,
+        1920,
+    )
+    assert "crop=" in fallback_vf and "if(lt(t," not in fallback_vf
+
+    def fail_guardian(*_args, **_kwargs):
+        raise MCPVideoError("guardian lost", error_type="processing_error", code="process_ownership_unavailable")
+
+    monkeypatch.setattr(vi_analysis, "analyze_local_subjects", fail_guardian)
+    with pytest.raises(MCPVideoError) as exc:
+        engine_resize.reframe_framing_filter(str(src), engine_repurpose.probe(str(src)), 1080, 1920)
+    assert exc.value.code == "process_ownership_unavailable"
+
+
+@needs_ffmpeg
+def test_resolve_clip_window_delegates_to_select_clip_window_with_audio_signals(tmp_path):
+    from kinocut.repurpose_compiled import resolve_clip_window
+
+    clip = tmp_path / "peak_audio.mp4"
+    subprocess.run(
+        [
+            "ffmpeg",
+            "-y",
+            "-hide_banner",
+            "-loglevel",
+            "error",
+            "-f",
+            "lavfi",
+            "-i",
+            "color=c=black:s=320x180:r=10:d=8",
+            "-f",
+            "lavfi",
+            "-i",
+            "sine=frequency=440:sample_rate=48000:duration=8",
+            "-af",
+            "volume='if(lt(t,4.5),0.01,0.7)':eval=frame",
+            "-c:v",
+            "libx264",
+            "-preset",
+            "ultrafast",
+            "-pix_fmt",
+            "yuv420p",
+            "-c:a",
+            "aac",
+            str(clip),
+        ],
+        check=True,
+        capture_output=True,
+        timeout=60,
+    )
+    sr = resolve_clip_window(
+        8.0,
+        clip_mode="highlight",
+        target_duration=2.5,
+        transcript_segments=(),
+        source_path=str(clip),
+        has_audio=True,
+    )
+    assert sr.start > 2.0
+    assert sr.duration <= 2.5 + 1e-6
+
+
+def test_repurpose_forwards_clip_mode_target_duration_fit_mode_and_legacy_captions(tmp_path, monkeypatch):
+    from kinocut.cli.parser import build_parser
+    from kinocut.client import Client
+    from kinocut.server_tools_repurpose import video_repurpose
+
+    src = tmp_path / "in.mp4"
+    src.write_bytes(b"media")
+
+    # 1. MCP video_repurpose -> durable_repurpose
+    res = video_repurpose(
+        str(src),
+        output_dir=str(tmp_path / "proj"),
+        platforms=["tiktok"],
+        start_job=False,
+        fit_mode="reframe",
+        clip_mode="highlight",
+        target_duration=22.5,
+        legacy_captions=True,
+    )
+    assert res["success"] is True
+    spec = json.loads((tmp_path / "proj" / "repurpose_spec.json").read_text(encoding="utf-8"))
+    step_params = spec["steps"][0]["params"]
+    assert step_params["fit_mode"] == "reframe"
+    assert step_params["clip_mode"] == "highlight"
+    assert step_params["target_duration"] == 22.5
+    assert step_params["legacy_captions"] is True
+
+    # 2. Client.repurpose -> engine_repurpose.repurpose
+    captured: dict = {}
+
+    def fake_repurpose(*args, **kwargs):
+        captured.update(kwargs)
+        return {"success": True}
+
+    monkeypatch.setattr(engine_repurpose, "repurpose", fake_repurpose)
+    Client().repurpose(
+        str(src),
+        platforms=["tiktok"],
+        fit_mode="reframe",
+        clip_mode="highlight",
+        target_duration=18.0,
+        legacy_captions=True,
+    )
+    assert captured["fit_mode"] == "reframe"
+    assert captured["clip_mode"] == "highlight"
+    assert captured["target_duration"] == 18.0
+    assert captured["legacy_captions"] is True
+
+    # 3. CLI parser accepts --clip-mode and --target-duration
+    ns = build_parser().parse_args(
+        [
+            "repurpose",
+            str(src),
+            "--fit-mode",
+            "reframe",
+            "--clip-mode",
+            "highlight",
+            "--target-duration",
+            "15",
+            "--legacy-captions",
+        ]
+    )
+    assert ns.fit_mode == "reframe"
+    assert ns.clip_mode == "highlight"
+    assert ns.target_duration == 15.0
+    assert ns.legacy_captions is True

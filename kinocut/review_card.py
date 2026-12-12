@@ -447,30 +447,40 @@ def _build_review_card_payload(
     }
     final_path = final_export_path(input_path)
     final_name = os.path.basename(final_path)
-    approve_full = (
-        f"Approve this cut: {input_path} (sha256:{input_sha256}). "
-        f"Run video_release_checkpoint (via video_ai_ops) on it; "
-        f"if it passes, video_export it to {final_path} (via video_edit_ops)."
-    )
-    if len(approve_full) <= MAX_SEND_TEXT:
-        approve_prompt = approve_full
-    else:
-        approve_compact = (
+    approve_candidates = (
+        (
+            f"Approve this cut: {input_path} (sha256:{input_sha256}). "
+            f"Run video_release_checkpoint (via video_qc_ops) on it; "
+            f"if it passes, video_export it to {final_path} (via video_edit_ops)."
+        ),
+        (
             f"Approve this cut: {input_path} (sha256:{input_sha256[:16]}). "
-            f"Run video_ai_ops video_release_checkpoint; "
+            f"Run video_qc_ops video_release_checkpoint; "
             f"if it passes, video_edit_ops video_export to {final_name}."
-        )
-        if len(approve_compact) <= MAX_SEND_TEXT:
-            approve_prompt = approve_compact
-        else:
-            approve_prompt = (
-                f"Approve {input_path} (sha256:{input_sha256[:12]}): "
-                f"video_release_checkpoint + video_export {final_name}"
-            )
+        ),
+        (
+            f"Approve {input_path} (sha256:{input_sha256[:12]}): "
+            f"video_qc_ops video_release_checkpoint + video_edit_ops video_export {final_name}"
+        ),
+        (
+            f"Approve {name} (sha256:{input_sha256[:12]}): "
+            f"video_qc_ops video_release_checkpoint + video_edit_ops video_export {final_name}"
+        ),
+    )
+    approve_prompt = next(
+        (candidate for candidate in approve_candidates if len(candidate) <= MAX_SEND_TEXT),
+        approve_candidates[-1][:MAX_SEND_TEXT],
+    )
+    dig_full = f"Show me more detail on {input_path}"
+    dig_prompt = dig_full if len(dig_full) <= MAX_SEND_TEXT else f"Show me more detail on {name}"[:MAX_SEND_TEXT]
+    retry_full = f"Try a different range of {input_path}"
+    retry_prompt = (
+        retry_full if len(retry_full) <= MAX_SEND_TEXT else f"Try a different range of {name}"[:MAX_SEND_TEXT]
+    )
     actions = [
         ("Approve & export", approve_prompt),
-        ("Dig in", f"Show me more detail on {input_path}"),
-        ("Try another range", f"Try a different range of {input_path}"),
+        ("Dig in", dig_prompt),
+        ("Try another range", retry_prompt),
     ]
     return {
         "title": name,

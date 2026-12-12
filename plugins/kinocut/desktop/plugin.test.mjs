@@ -856,7 +856,7 @@ test('plugin.js full SDK integration: TOOL_MEDIA_RENDERER_AREA, tool-panel drawe
   assert.equal(calls.composerSubmit.length, 1)
   assert.equal(calls.composerSubmit[0].sid, 'sess_42')
   assert.ok(calls.composerSubmit[0].text.includes(longPath))
-  assert.ok(calls.composerSubmit[0].text.includes('video_ai_ops'))
+  assert.ok(calls.composerSubmit[0].text.includes('video_qc_ops'))
   assert.ok(calls.composerSubmit[0].text.includes('video_edit_ops'))
   assert.ok(calls.composerSubmit[0].text.length > 500, 'no 500-char cliff on host.composer.submit')
 

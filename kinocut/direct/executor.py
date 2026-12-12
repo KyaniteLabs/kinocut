@@ -134,7 +134,11 @@ def review(
 
         try:
             signals = extract_audio_energy_signals(input_path)
-        except (MCPVideoError, OSError, ValueError):
+        except MCPVideoError as exc:
+            if exc.code in {"process_ownership_unavailable", "process_cleanup_failed"}:
+                raise
+            signals = ()
+        except (OSError, ValueError):
             signals = ()
     plan = plan_direction(parsed, metadata, signals=signals).to_dict()
     _check_captions_dependency(plan, update_assumptions=True)

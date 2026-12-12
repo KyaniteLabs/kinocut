@@ -168,18 +168,27 @@ _HTML = """<!doctype html>
     const out = document.getElementById('out');
     const player = document.getElementById('player');
     if (mediaUrl) player.src = mediaUrl;
+    let pollTimer = null;
+    let abActive = false;
     async function load() {
+      if (abActive) return;
       try {
         const res = await fetch(timelineUrl + '?t=' + Date.now(), {cache:'no-store'});
+        if (abActive) return;
         const data = await res.json();
+        if (abActive) return;
         out.textContent = JSON.stringify(data, null, 2);
         status.textContent = 'Loaded ' + timelineUrl + ' @ ' + new Date().toISOString();
       } catch (e) {
+        if (abActive) return;
         status.textContent = 'Failed to load timeline: ' + e;
       }
     }
-    load();
-    setInterval(load, 2000); // hot-reload poll
+    function startSingleTimeline() {
+      if (abActive) return;
+      load();
+      pollTimer = setInterval(load, 2000); // hot-reload poll
+    }
 
     if (typeof window !== 'undefined' && typeof document.addEventListener === 'function' && sessionUrl) {
       (async function initBlindedAB() {
@@ -192,17 +201,32 @@ _HTML = """<!doctype html>
         const timeLabel = document.getElementById('timeLabel');
         const commitmentBadge = document.getElementById('commitmentBadge');
         const abVotesOut = document.getElementById('abVotesOut');
-        if (!abSection || !playerA || !playerB) return;
+        if (!abSection || !playerA || !playerB) {
+          startSingleTimeline();
+          return;
+        }
 
         let session = null;
         try {
           const res = await fetch(sessionUrl + '?t=' + Date.now(), {cache:'no-store'});
           session = await res.json();
         } catch (_) {
+          startSingleTimeline();
           return;
         }
-        if (!session || !Array.isArray(session.pairs) || session.pairs.length === 0) return;
+        if (!session || !Array.isArray(session.pairs) || session.pairs.length === 0) {
+          startSingleTimeline();
+          return;
+        }
 
+        abActive = true;
+        if (pollTimer !== null && typeof clearInterval === 'function') {
+          clearInterval(pollTimer);
+          pollTimer = null;
+        }
+        if (status) {
+          status.textContent = 'Blinded A/B review (' + session.pairs.length + ' pair' + (session.pairs.length === 1 ? '' : 's') + ')';
+        }
         if (singleSection && singleSection.classList) singleSection.classList.add('hidden');
         if (abSection.classList) abSection.classList.remove('hidden');
 
@@ -333,7 +357,11 @@ _HTML = """<!doctype html>
           link.click();
         });
         selectPair(0);
-      })();
+      })().catch(() => {
+        startSingleTimeline();
+      });
+    } else {
+      startSingleTimeline();
     }
   </script>
 </body>

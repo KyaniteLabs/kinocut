@@ -208,3 +208,21 @@ def test_card_stacks_for_phone_width():
     assert ".actions{flex-direction:column}" in phone
     assert "min-height:44px" in phone
     assert "overflow-wrap:anywhere" in html, "long file names wrap instead of widening the card"
+
+
+def test_review_card_compact_basename_fallback_under_max_send_text(tmp_path):
+    from types import SimpleNamespace
+
+    from kinocut.review_card import _build_review_card_payload
+
+    very_long_dir = tmp_path / ("longdir_" * 60)
+    long_path = str(very_long_dir / "my_final_clip.mp4")
+    assert len(long_path) > MAX_SEND_TEXT
+    info = SimpleNamespace(duration=12.0, resolution="1080x1920", fps=30.0, codec="h264", size_bytes=1024)
+    payload = _build_review_card_payload(long_path, info, "a" * 64, b"\x89PNG\r\n\x1a\n", "image/png")
+    actions = dict(payload["actions"])
+    for label in ("Approve & export", "Dig in", "Try another range"):
+        assert len(actions[label]) <= MAX_SEND_TEXT, (label, len(actions[label]))
+        assert "my_final_clip.mp4" in actions[label]
+    assert "video_qc_ops" in actions["Approve & export"]
+    assert "video_release_checkpoint" in actions["Approve & export"]

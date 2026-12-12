@@ -169,8 +169,8 @@ def test_headline_baseline_numbers_are_pinned():
     then grew the totals to 15,540 B, 121,591 B and 83,082 B; tool counts are
     unchanged.
     """
-    assert BASELINE["captured"]["git_commit"] == "b5e4b901e248a2bc2f172dbdc37b14ff128c9c62"
-    for mode, count, total in (("default", 18, 15_915), ("all", 210, 123_047), ("profile:editor", 117, 84_679)):
+    assert BASELINE["captured"]["git_commit"] == "146f62111c24b8aec2feaa7e3529a1fea9c23f9d"
+    for mode, count, total in (("default", 18, 15_915), ("all", 210, 123_307), ("profile:editor", 117, 84_939)):
         assert BASELINE["modes"][mode]["tool_count"] == count, mode
         assert BASELINE["modes"][mode]["total_input_schema_bytes"] == total, mode
 
@@ -238,7 +238,7 @@ def _stdio_surface(mode: str, state: Path) -> tuple[int, int, list[str]]:
     return asyncio.run(capture())
 
 
-@pytest.mark.parametrize("mode,count,total", [("default", 18, 15_915), ("all", 210, 123_047)])
+@pytest.mark.parametrize("mode,count,total", [("default", 18, 15_915), ("all", 210, 123_307)])
 def test_stdio_wire_surface_matches_baseline(mode, count, total, tmp_path):
     wire_count, wire_total, names = _stdio_surface(mode, tmp_path)
     baseline = BASELINE["modes"][mode]

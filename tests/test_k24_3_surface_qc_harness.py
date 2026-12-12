@@ -663,3 +663,197 @@ def test_blinded_review_ui_js_executes_sync_frame_step_audio_toggle_and_commit(t
     assert out["mutedAfterKey2"] == [True, False]
     assert out["timesAfterStep"] == [0.04, 0.04]
     assert len(out["votes"]) == 1 and out["votes"][0]["choice"] == "A"
+
+
+def test_review_card_and_plugin_prompts_name_video_qc_ops(tmp_path):
+    from types import SimpleNamespace
+
+    from kinocut.review_card import _build_review_card_payload
+    from kinocut.tool_families import FAMILY_OF_OPERATION
+
+    qc_family = FAMILY_OF_OPERATION["video_release_checkpoint"]
+    assert qc_family == FAMILY_OF_OPERATION["video_quality_check"] == "video_qc_ops"
+
+    info = SimpleNamespace(duration=10.0, resolution="1080x1920", fps=30.0, codec="h264", size_bytes=1024)
+    payload = _build_review_card_payload(str(tmp_path / "cut.mp4"), info, "b" * 64, b"\x89PNG\r\n\x1a\n", "image/png")
+    approve_prompt = dict(payload["actions"])["Approve & export"]
+    assert qc_family in approve_prompt
+    assert "video_ai_ops" not in approve_prompt
+
+    plugin_js = (ROOT / "plugins" / "kinocut" / "desktop" / "plugin.js").read_text(encoding="utf-8")
+    assert f'Run {qc_family} (operation="video_release_checkpoint")' in plugin_js
+    assert f'Run {qc_family} (operation="video_quality_check")' in plugin_js
+    assert 'video_ai_ops (operation="video_release_checkpoint")' not in plugin_js
+    assert 'video_ai_ops (operation="video_quality_check")' not in plugin_js
+
+
+def test_fetch_benchmark_corpus_blocks_unsafe_redirects_and_generates_tier2_offline(tmp_path):
+    import importlib.util
+    import urllib.error
+
+    spec = importlib.util.spec_from_file_location(
+        "fetch_benchmark_corpus", ROOT / "scripts" / "fetch_benchmark_corpus.py"
+    )
+    assert spec is not None and spec.loader is not None
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+
+    class RedirectHandler(http.server.BaseHTTPRequestHandler):
+        target_location = "http://169.254.169.254/latest/meta-data"
+
+        def do_GET(self):
+            self.send_response(302)
+            self.send_header("Location", self.target_location)
+            self.end_headers()
+
+        def log_message(self, format, *args):
+            return
+
+    with socketserver.TCPServer(("127.0.0.1", 0), RedirectHandler) as httpd:
+        port = httpd.server_address[1]
+        thread = threading.Thread(target=httpd.serve_forever, daemon=True)
+        thread.start()
+        try:
+            for target in (
+                "http://169.254.169.254/latest/meta-data",
+                "http://example.com/payload.bin",
+                "file:///etc/passwd",
+            ):
+                RedirectHandler.target_location = target
+                with pytest.raises(urllib.error.HTTPError) as exc:
+                    mod._download_verified(f"http://127.0.0.1:{port}/asset", tmp_path / "out.bin", "0" * 64)
+                assert "Blocked unsafe redirect" in str(exc.value) or "not allowed" in str(exc.value)
+        finally:
+            httpd.shutdown()
+
+    if shutil.which("ffmpeg"):
+        tier2_dir = tmp_path / "tier2_cache"
+        proc = subprocess.run(
+            [
+                sys.executable,
+                "scripts/fetch_benchmark_corpus.py",
+                "--generate-tier2",
+                "--tier2-duration",
+                "1.2",
+                "--asset-id",
+                "librispeech_prosody_talk_dev",
+                "--cache-dir",
+                str(tier2_dir),
+            ],
+            cwd=ROOT,
+            env={**os.environ, "KINOCUT_OFFLINE": "1"},
+            capture_output=True,
+            text=True,
+            timeout=60,
+        )
+        assert proc.returncode == 0, proc.stdout + proc.stderr
+        assert (tier2_dir / "librispeech_prosody_talk_dev.mp4").is_file()
+        receipt = json.loads((tier2_dir / "corpus_receipt.json").read_text(encoding="utf-8"))
+        assert receipt["assets"][0]["status"] == "generated_local"
+
+
+def test_blinded_review_ui_skips_timeline_poll_when_ab_session_active(tmp_path):
+    from kinocut.multipliers.review_ui import ABPair, write_blinded_review_surface
+
+    node = shutil.which("node")
+    if not node:
+        pytest.skip("Node is required to exercise generated blinded review-page JavaScript")
+
+    res = write_blinded_review_surface(
+        str(tmp_path / "ui_poll"),
+        pairs=[ABPair(pair_id="p1", baseline_path="a.mp4", candidate_path="b.mp4", fps=25.0)],
+    )
+    script = Path(res["html_path"]).read_text(encoding="utf-8").split("<script>")[1].split("</script>")[0]
+    session_json = Path(res["session_path"]).read_text(encoding="utf-8")
+
+    harness = f"""
+    const sessionPayload = {session_json};
+    const elements = new Map();
+    function makeEl(id) {{
+      return {{
+        id,
+        listeners: {{}},
+        children: [],
+        dataset: {{}},
+        style: {{}},
+        classList: {{ items: new Set(), add(c) {{ this.items.add(c); }}, remove(c) {{ this.items.delete(c); }}, toggle() {{}} }},
+        textContent: '',
+        innerHTML: '',
+        appendChild() {{}},
+        addEventListener(ev, fn) {{ (this.listeners[ev] = this.listeners[ev] || []).push(fn); }},
+        querySelectorAll() {{ return []; }},
+      }};
+    }}
+    const document = {{
+      getElementById(id) {{ if (!elements.has(id)) elements.set(id, makeEl(id)); return elements.get(id); }},
+      createElement(tag) {{ return makeEl(tag); }},
+      createTextNode(t) {{ return {{ text: t }}; }},
+      addEventListener() {{}},
+    }};
+    const window = {{}};
+    const location = {{ search: '' }};
+    let intervalCalls = 0;
+    const setInterval = () => {{ intervalCalls += 1; return 1; }};
+    const fetched = [];
+    const fetch = async (url) => {{
+      fetched.push(url.split('?')[0]);
+      if (url.startsWith('blinded_session.json')) return {{ json: async () => sessionPayload }};
+      throw new Error('timeline missing');
+    }};
+    """
+    driver = """
+    ;(async () => {
+      await new Promise(r => setTimeout(r, 30));
+      console.log(JSON.stringify({
+        intervalCalls,
+        fetched,
+        status: document.getElementById('status').textContent,
+      }));
+    })();
+    """
+    proc = subprocess.run([node, "-e", harness + script + driver], capture_output=True, text=True, check=True)
+    out = json.loads(proc.stdout)
+    assert out["intervalCalls"] == 0
+    assert out["fetched"] == ["blinded_session.json"]
+    assert "Failed to load timeline" not in out["status"]
+
+
+def test_doctor_plan_rejects_flag_like_requested_encoder(tmp_path):
+    from kinocut.doctor import run_workload_diagnostics
+    from kinocut.host_probes import HostProbes
+
+    plan_file = tmp_path / "bad_plan.json"
+    plan_file.write_text(json.dumps({"encoder": "-loglevel"}), encoding="utf-8")
+    probed: list[str] = []
+    probes = HostProbes(
+        which=lambda name: f"/usr/bin/{name}" if name in {"ffmpeg", "ffprobe"} else None,
+        version_runner=lambda cmd: f"{cmd[0]} version 7.1.1",
+        find_spec=lambda _name: None,
+        package_version=lambda _name: None,
+        environ={"KINOCUT_OFFLINE": "1"},
+        home=lambda: tmp_path,
+        cwd=lambda: tmp_path,
+    )
+    with pytest.raises(MCPVideoError) as exc:
+        run_workload_diagnostics(
+            "plan",
+            plan_path=str(plan_file),
+            probes=probes,
+            encoder_probe_fn=lambda enc: probed.append(enc) or True,
+            advertised_encoders={"libx264"},
+            filter_probe_fn=lambda: {"loudnorm", "subtitles"},
+        )
+    assert exc.value.code == "invalid_parameter"
+    assert probed == []
+
+
+def test_server_tools_ai_delegate_qc_catches_monkeypatched_validation_error(monkeypatch):
+    from kinocut import server_tools_ai
+
+    def bad_validate(_path: str) -> str:
+        raise MCPVideoError("bad path", error_type="validation_error", code="invalid_path")
+
+    monkeypatch.setattr(server_tools_ai, "_validate_input_path", bad_validate)
+    res = server_tools_ai.video_quality_check("/nonexistent/bad.mp4")
+    assert res["success"] is False
+    assert res["error"]["code"] == "invalid_path"

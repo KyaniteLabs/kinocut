@@ -1287,9 +1287,9 @@ function KinocutToolMediaCard({ file, toolName, result, sessionId, fallback, ctx
   const shaShort = meta.sha256 ? meta.sha256.replace(/^sha256:/, '').slice(0, 12) : ''
   const approvePrompt =
     `Approve cut ${file.path}${meta.sha256 ? ` (sha256:${meta.sha256})` : ''}. ` +
-    `Run video_ai_ops (operation="video_release_checkpoint") on it; ` +
+    `Run video_qc_ops (operation="video_release_checkpoint") on it; ` +
     `if it passes, run video_edit_ops (operation="video_export") to ${finalExportPath(file.path)}.`
-  const qcPrompt = `Run video_ai_ops (operation="video_quality_check") on ${file.path} and report the verdict.`
+  const qcPrompt = `Run video_qc_ops (operation="video_quality_check") on ${file.path} and report the verdict.`
   const recutPrompt = `Re-cut ${file.path}: `
 
   const fileActions = buildFileButtons({ ctx, saveFile: captureDownload, path: file.path, keyPrefix: 'media' })

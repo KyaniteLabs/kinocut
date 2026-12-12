@@ -36,6 +36,7 @@ from .repurpose_compiled import (
 )
 from .repurpose_policy import repurpose_release_policy
 from .repurpose_captions import (
+    WORD_ALIGNMENT_MODES,
     _CAPTION_LAYOUTS,
     _CAPTION_QA_FINDINGS,
     _CAPTION_QA_STATUSES,
@@ -345,6 +346,14 @@ def _refused_variant(variant: dict[str, Any], failed_gates: list[dict[str, Any]]
             sanitized_captions["layout"] = next(
                 (word for word in _CAPTION_LAYOUTS if word == captions.get("layout")), ""
             )
+        if captions.get("style_requested") in _CAPTION_BLOCKS:
+            sanitized_captions["style_requested"] = captions["style_requested"]
+        if captions.get("style_applied") in _CAPTION_BLOCKS:
+            sanitized_captions["style_applied"] = captions["style_applied"]
+        if captions.get("word_alignment") in WORD_ALIGNMENT_MODES:
+            sanitized_captions["word_alignment"] = captions["word_alignment"]
+        if captions.get("degraded_from") in _CAPTION_BLOCKS:
+            sanitized_captions["degraded_from"] = captions["degraded_from"]
         if "qa" in captions:
             raw_qa = captions.get("qa")
             sanitized_captions["qa"] = None if raw_qa is None else _sanitize_caption_qa(raw_qa)

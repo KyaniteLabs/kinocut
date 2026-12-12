@@ -1,6 +1,6 @@
 {
  "captured": {
-  "git_commit": "b5e4b901e248a2bc2f172dbdc37b14ff128c9c62",
+  "git_commit": "146f62111c24b8aec2feaa7e3529a1fea9c23f9d",
   "kind": "repo-modes",
   "kinocut_metadata_version": "2.3.0",
   "kinocut_source_version": "2.3.0",
@@ -3376,8 +3376,8 @@
      ]
     },
     {
-     "input_schema_bytes": 635,
-     "input_schema_sha256": "3d115af7d7a29b6c858d369139e87e0a4a4269299dfc5adcd20fc2dfe20a555f",
+     "input_schema_bytes": 895,
+     "input_schema_sha256": "b18a9af12c3ad0487ce317e431566a969d6e9335e7ed70abca9a438cff017f79",
      "module": "server_tools_repurpose",
      "name": "video_repurpose",
      "profiles": [
@@ -3385,14 +3385,18 @@
       "repurpose"
      ],
      "properties": [
+      "clip_mode",
+      "fit_mode",
       "include_release_checkpoint",
       "input_path",
+      "legacy_captions",
       "min_score",
       "moment_selection_record_id",
       "output_dir",
       "overwrite",
       "platforms",
-      "start_job"
+      "start_job",
+      "target_duration"
      ],
      "required_params": [
       "input_path"
@@ -4221,7 +4225,7 @@
      ]
     }
    ],
-   "total_input_schema_bytes": 123047
+   "total_input_schema_bytes": 123307
   },
   "default": {
    "launch": {
@@ -6458,8 +6462,8 @@
      ]
     },
     {
-     "input_schema_bytes": 635,
-     "input_schema_sha256": "3d115af7d7a29b6c858d369139e87e0a4a4269299dfc5adcd20fc2dfe20a555f",
+     "input_schema_bytes": 895,
+     "input_schema_sha256": "b18a9af12c3ad0487ce317e431566a969d6e9335e7ed70abca9a438cff017f79",
      "module": "server_tools_repurpose",
      "name": "video_repurpose",
      "profiles": [
@@ -6467,14 +6471,18 @@
       "repurpose"
      ],
      "properties": [
+      "clip_mode",
+      "fit_mode",
       "include_release_checkpoint",
       "input_path",
+      "legacy_captions",
       "min_score",
       "moment_selection_record_id",
       "output_dir",
       "overwrite",
       "platforms",
-      "start_job"
+      "start_job",
+      "target_duration"
      ],
      "required_params": [
       "input_path"
@@ -6979,7 +6987,7 @@
      ]
     }
    ],
-   "total_input_schema_bytes": 84679
+   "total_input_schema_bytes": 84939
   }
  },
  "note": "Deterministic baseline of the repository MCP surface. Regenerate after an intentional schema change with: python scripts/mcp_surface_baseline.py --regenerate-baseline — then review the diff; the regression tests fail until the baseline is consciously updated.",

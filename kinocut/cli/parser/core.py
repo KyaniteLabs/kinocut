@@ -174,6 +174,20 @@ def _add_repurpose_parsers(subparsers: argparse._SubParsersAction) -> None:
         choices=["crop", "blur", "reframe"],
         help="Fill mode when aspect ratios differ: crop (default), blur, or reframe",
     )
+    repurpose_p.add_argument(
+        "--clip-mode",
+        dest="clip_mode",
+        default="auto",
+        choices=["auto", "highlight", "full"],
+        help="Clip window selection mode: auto (default), highlight, or full",
+    )
+    repurpose_p.add_argument(
+        "--target-duration",
+        dest="target_duration",
+        type=float,
+        default=None,
+        help="Target maximum duration in seconds when selecting a clip window",
+    )
     repurpose_p.add_argument("--skip-release-checkpoint", action="store_true")
     repurpose_p.add_argument(
         "--legacy-captions",
