@@ -14,7 +14,7 @@ from pathlib import Path
 import yaml
 
 ROOT = Path(__file__).resolve().parents[1]
-PINNED_RUNTIME = "2.2.2"
+PINNED_RUNTIME = "2.3.0"
 
 
 def test_opencode_plugin_config_and_helper() -> None:
