@@ -126,6 +126,16 @@ def output_operation(overwrite: bool = DEFAULT_OVERWRITE):
         _OVERWRITE.reset(consent)
 
 
+@contextlib.contextmanager
+def preserve_operation_inputs():
+    """Run post-render inspection without recording outputs into _OPERATION_INPUTS."""
+    token = _OPERATION_INPUTS.set(_OPERATION_INPUTS.get())
+    try:
+        yield
+    finally:
+        _OPERATION_INPUTS.reset(token)
+
+
 def read_only(fn: Any) -> Any:
     """Mark a handler that never writes media, so it gets no ``overwrite`` parameter."""
     fn._kinocut_read_only = True

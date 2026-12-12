@@ -635,6 +635,17 @@ _IMAGE_MEDIA_EXTS = frozenset({".jpg", ".jpeg", ".png", ".webp", ".bmp"})
 _MEDIA_EXTS = _AV_MEDIA_EXTS | _IMAGE_MEDIA_EXTS
 
 
+def _probe_output_metadata(abs_path: str) -> Any:
+    import contextlib
+
+    from .engine_probe import probe
+    from .publication import preserve_operation_inputs
+
+    with preserve_operation_inputs(), contextlib.suppress(Exception):
+        return probe(abs_path)
+    return None
+
+
 def attach_review_metadata(result: dict[str, Any]) -> dict[str, Any]:
     """Attach lightweight probe/sha256 ``review`` + ``media_line`` metadata without proxy encoding."""
     import contextlib
@@ -680,10 +691,7 @@ def attach_review_metadata(result: dict[str, Any]) -> dict[str, Any]:
 
     info = _coerce_probe_info(abs_path, result)
     if info is None and ext in _AV_MEDIA_EXTS:
-        from .engine_probe import probe
-
-        with contextlib.suppress(Exception):
-            info = probe(abs_path)
+        info = _probe_output_metadata(abs_path)
 
     review_meta: dict[str, Any] = {
         "output_path": abs_path,
