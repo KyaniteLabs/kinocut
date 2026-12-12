@@ -26,14 +26,14 @@ from ..ffmpeg_helpers import (
 from ..publication import durable_receipt_ownership
 from ..subtitle_layout import platform_profile_for
 from .captions import CaptionConfig, WordTiming, build_caption_artifact
-
-build_loudnorm_audio_filter: Any = None
 from .clip_pipeline import clip_moment
 from .config import normalise_platform
 from .models import CandidateMoment, canonical_dedup_key
 from .shorts_plan import RenderRecord, ShortsPlan, ShortsPlanStatus, load_shorts_plan, save_shorts_plan
 from .shorts_review import resolve_approved_candidate
 from ..validation_errors import rejected_value
+
+build_loudnorm_audio_filter: Any = None
 
 __all__ = ["expected_render_digests", "render_approved_candidate"]
 
