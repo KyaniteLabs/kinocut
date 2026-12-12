@@ -22,6 +22,14 @@ the history it records is pinned to the version that was true at the time.
 Pinning is not enough on its own: the sweep compares the captured version
 with the release it must name. ``pip install kinocut==1.15.2`` is pinned and
 still wrong.
+
+Statements are read too. An install verb is not the only way a current file
+names the release a reader gets: a document's upgrade title, its "X is
+published" sentence, a post-upgrade version assertion, a registry mention in
+a comment. Each cutover from 2.2.0 to 2.3.0 moved the launch pins beside
+them and left at least one of them on an outgoing release, and the launch
+grammars could not see it. A verification command that asserts an outgoing
+release exits 1 against the version its own document pins.
 """
 
 from __future__ import annotations
@@ -33,14 +41,26 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 DATED_PARTS = ("research", "plans", "archive", "retired", "adr", "release-notes", "proofs")
-DATED_FILES = ("CHANGELOG.md", "public_claims.json", "DIRECTORY_REBRAND_STATUS.md", "VERIFICATION.md")
+DATED_FILES = (
+    "CHANGELOG.md",
+    "public_claims.json",
+    "DIRECTORY_REBRAND_STATUS.md",
+    "VERIFICATION.md",
+    "RELEASE_1.8_CHECKLIST.md",
+)
 #: A ``VERIFICATION.md`` is a dated observation record (the T3 Code plugin's was observed on
 #: 2026-12-02 against the 2.2.0 runtime). Its pins are what was observed, not an instruction, so a
 #: release never rewrites them: measured on the 2.2.2 cutover, where the sweep would have turned
 #: the host's own echo of its launch arguments into a 2.2.2 run that never happened.
+# ``docs/RELEASE_1.8_CHECKLIST.md`` is a completed release's audit record ("all imperative
+# language and pre-release values below are historical"), verification commands included. Its
+# one current line, the published result, is ``test_public_claims``'s to read.
 # The current status file is a current surface, not a dated record.
 CURRENT_FILES = ("docs/status/NOW.md",)
 SCANNED_SUFFIXES = (".md", ".txt", ".py", ".json", ".yaml", ".yml", ".toml")
+#: Where a line that opens with ``#`` is a heading. In a config or source
+#: file it is a comment, and a comment is an instruction line like any other.
+PROSE_SUFFIXES = (".md", ".txt")
 ROOT_MANIFESTS = ("server.json", "smithery.yaml", "gemini-extension.json", "mcpb/manifest.json", "package.json")
 
 # The release every current surface must name.
@@ -114,6 +134,61 @@ INSTALL_GRAMMARS = (
 BARE_EXTRA_GRAMMARS = (("kinocut", _grammar(r"(?<![A-Za-z0-9_.-])kinocut\[[a-z0-9,-]+\]")),)
 
 
+def _statement_grammars(distribution: str) -> tuple[re.Pattern[str], ...]:
+    """Statements that name a release with no install verb in front of it.
+
+    A cutover moves the launch pins beside these and leaves them on the
+    outgoing release, and the launch grammars cannot see them.
+
+    A bare pin in prose is not among them. A current file may record a
+    dated fact (``first shipped as kinocut[object-matte]==1.15.1``), and
+    which release that names is not this rule's business. The one exception
+    is the shim named beside a publication statement (``_PUBLISHED_SHIM``).
+    """
+    name = re.escape(distribution)
+    extras = r"(?:\[[a-z0-9,-]+\])?"
+    # `m.version("kinocut")`, `metadata.version("kinocut")`, `version("kinocut")`.
+    installed = rf"(?:[\w.]+\.)?version\(\s*[\"']{name}[\"']\s*\)"
+    if distribution == "kinocut":
+        installed += rf"|{name}\.__version__"
+    return (
+        # `assert m.version("kinocut") == kinocut.__version__ == "2.2.0"`.
+        re.compile(rf"(?:{installed})(?:\s*==\s*[\w.]+)*\s*==\s*[\"'](?P<version>{VERSION_PATTERN})"),
+        # `# kinocut — guardrailed video editing MCP server (PyPI: kinocut 2.2.0)`.
+        re.compile(rf"PyPI:\s*{name}{extras}\s+(?P<version>{VERSION_PATTERN})"),
+    )
+
+
+#: The release the text itself calls published: `2.2.2 is published`, and
+#: `launch the published **2.2.0** local stdio MCP server`. The emphasised
+#: form only: `the published 2.2.0 wheel` is a fact about that release.
+_PUBLICATION_STATEMENTS = (
+    re.compile(rf"(?<![A-Za-z0-9_.-])(?P<version>{VERSION_PATTERN})\s+is\s+published\b"),
+    re.compile(rf"\bpublished\s+(?:\*\*|`)(?P<version>{VERSION_PATTERN})"),
+)
+
+#: `# Fleet upgrade to Kinocut 2.2.2`: a heading that names the release it
+#: moves a reader to.
+UPGRADE_TARGET = re.compile(
+    rf"\b(?:upgrades?|upgrading)\s+to\s+(?:Kinocut\s+)?(?P<version>{VERSION_PATTERN})", re.IGNORECASE
+)
+
+#: ``2.2.2 is published; the matching published compatibility installer is
+#: mcp-video==1.6.25``: one sentence, two halves. A cutover that moves one
+#: and not the other pairs a release with the previous release's shim.
+_PUBLISHED_SHIM = re.compile(
+    rf"^(?=.*\bis\s+published\b).*?(?<![A-Za-z0-9_.-])mcp-video(?:\[[a-z0-9,-]+\])?==(?P<version>{VERSION_PATTERN})"
+)
+
+STATEMENT_GRAMMARS = (
+    ("kinocut", UPGRADE_TARGET),
+    *(("kinocut", pattern) for pattern in _PUBLICATION_STATEMENTS),
+    *(("kinocut", pattern) for pattern in _statement_grammars("kinocut")),
+    *(("mcp-video", pattern) for pattern in _statement_grammars("mcp-video")),
+    ("mcp-video", _PUBLISHED_SHIM),
+)
+
+
 def _captured_version(token: str) -> str:
     """The version a capture names, with the installer prefix removed."""
     captured = (token or "").strip()
@@ -125,8 +200,8 @@ def _captured_version(token: str) -> str:
 
 def _is_dated(relative: Path) -> bool:
     """Whether a path is a dated record rather than a current surface."""
-    if _DATED_NAME.match(relative.name):
-        # A file named for a day is a record of that day.
+    if any(_DATED_NAME.match(part) for part in relative.parts):
+        # A file or directory named for a day is a record of that day.
         return True
     if relative.name in DATED_FILES:
         return True
@@ -204,13 +279,19 @@ def _offenders(path: Path, relative: Path) -> list[str]:
     if _follows_the_release_being_cut(relative):
         expected["kinocut"] = _package_version()
     section_version: str | None = None
+    prose = relative.suffix in PROSE_SUFFIXES
     for number, line in enumerate(text.splitlines(), 1):
         stripped = line.strip()
-        heading = _RELEASE_HEADING.match(stripped)
-        if stripped.startswith("#") or heading:
+        heading = _RELEASE_HEADING.match(stripped) if prose else None
+        if prose and (stripped.startswith("#") or heading):
             # A heading opens a section. A section that names a release is
-            # about that release, and its commands are that release's.
-            section_version = heading.group(1) if heading else None
+            # about that release, and its commands are that release's —
+            # unless the heading is itself an instruction, an upgrade
+            # target. That one names the release a reader is moved to, so
+            # it is held to the release like any statement, and the lines
+            # under it are instructions too: a stale title shelters nothing.
+            upgrade_target = heading is not None and UPGRADE_TARGET.search(stripped) is not None
+            section_version = heading.group(1) if heading and not upgrade_target else None
         published = bool(_PUBLISHED_LINE.match(stripped))
         for distribution, grammar in INSTALL_GRAMMARS:
             for match in grammar.finditer(line):
@@ -244,6 +325,15 @@ def _offenders(path: Path, relative: Path) -> list[str]:
                 offender = f"{relative}:{number}: {line.strip()}"
                 if offender not in offenders:
                     offenders.append(offender)
+        # A statement is checked on an instruction line only. In a release
+        # section or on a published line it is the record's own.
+        for distribution, grammar in STATEMENT_GRAMMARS:
+            for match in grammar.finditer(line):
+                if _captured_version(match.group(1) or "") == expected[distribution]:
+                    continue
+                offender = f"{relative}:{number}: {line.strip()}"
+                if offender not in offenders:
+                    offenders.append(offender)
     return offenders
 
 
@@ -273,6 +363,134 @@ def test_a_dated_fact_keeps_its_own_old_version_in_a_current_file(tmp_path):
         encoding="utf-8",
     )
     assert not _offenders(path, Path("README.md"))
+
+
+def test_an_installed_version_assertion_names_the_release(tmp_path):
+    # The post-upgrade verification command of docs/FLEET_UPGRADE.md, as it
+    # stood on master after the 2.3.0 cutover: it asserted an outgoing
+    # release, and exit 1 is what a reader got from the version the same
+    # document pins.
+    page = tmp_path / "docs" / "FLEET_UPGRADE.md"
+    page.parent.mkdir(parents=True, exist_ok=True)
+    current = EXPECTED_PINS["kinocut"]
+    stale = (
+        "/path/to/environment/bin/python -c 'import importlib.metadata as m, kinocut, mcp_video; "
+        'assert m.version("kinocut") == kinocut.__version__ == "2.2.0"; '
+        "assert kinocut.Client is mcp_video.Client; print(kinocut.__version__, kinocut.__file__)'\n"
+    )
+    page.write_text(stale, encoding="utf-8")
+    assert _offenders(page, Path("docs/FLEET_UPGRADE.md")) == ["docs/FLEET_UPGRADE.md:1: " + stale.strip()]
+    page.write_text(stale.replace('"2.2.0"', f'"{current}"'), encoding="utf-8")
+    assert not _offenders(page, Path("docs/FLEET_UPGRADE.md"))
+
+
+def test_a_registry_mention_in_a_comment_names_the_release(tmp_path):
+    # smithery.yaml's header comment, as it stood on master after the 2.3.0
+    # cutover: the launch pin under it had moved and the comment had not.
+    manifest = tmp_path / "smithery.yaml"
+    current = EXPECTED_PINS["kinocut"]
+    stale = "# kinocut — guardrailed video editing MCP server (PyPI: kinocut 2.2.0)\n"
+    manifest.write_text(stale, encoding="utf-8")
+    assert _offenders(manifest, Path("smithery.yaml")) == ["smithery.yaml:1: " + stale.strip()]
+    manifest.write_text(stale.replace("kinocut 2.2.0", f"kinocut {current}"), encoding="utf-8")
+    assert not _offenders(manifest, Path("smithery.yaml"))
+    # A link to the project page names no release.
+    manifest.write_text("- PyPI: https://pypi.org/project/kinocut/\n", encoding="utf-8")
+    assert not _offenders(manifest, Path("smithery.yaml"))
+
+
+def test_a_hash_line_is_a_heading_in_prose_and_a_comment_elsewhere(tmp_path):
+    # Read as a heading, a config file's comment that names a release opened
+    # a record of that release, and the launch pin under it was exempt as the
+    # record's own. A `#` line is a heading in prose only.
+    config = tmp_path / "smithery.yaml"
+    config.write_text(
+        "# kinocut — guardrailed video editing MCP server (PyPI: kinocut 1.15.2)\n"
+        '{"command":"uvx","args":["--from","kinocut==1.15.2","kino","--mcp"]}\n',
+        encoding="utf-8",
+    )
+    offenders = _offenders(config, Path("smithery.yaml"))
+    assert [offender.split(":")[1] for offender in offenders] == ["1", "2"]
+    page = tmp_path / "docs" / "PAGE.md"
+    page.parent.mkdir(parents=True, exist_ok=True)
+    page.write_text("## 1.15.2\n\npip install kinocut==1.15.2\n", encoding="utf-8")
+    assert not _offenders(page, Path("docs/PAGE.md"))
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "2.2.2 is published (published 2026-12-10); read the CHANGELOG before restarting a consumer.",
+        "All configurations below launch the published **2.2.0** local stdio MCP server.",
+        "Install from PyPI: the published `2.2.0` package includes the optional object-matte extra.",
+    ],
+)
+def test_a_publication_statement_names_the_release(tmp_path, line):
+    # Each cutover from 2.2.0 on left one of these on an outgoing release:
+    # the 2.2.2 cutover the install page's sentence, the 2.3.0 cutover the
+    # fleet-upgrade document's.
+    page = tmp_path / "docs" / "PAGE.md"
+    page.parent.mkdir(parents=True, exist_ok=True)
+    page.write_text(line + "\n", encoding="utf-8")
+    assert _offenders(page, Path("docs/PAGE.md")) == [f"docs/PAGE.md:1: {line}"]
+
+
+def test_a_fact_about_a_published_release_keeps_its_version(tmp_path):
+    # `In published 2.2.0` and `the published 2.2.0 wheel` say something
+    # about that release. They do not say it is the release a reader gets.
+    page = tmp_path / "README.md"
+    page.write_text(
+        "There is no `video_360_*` tool. In published 2.2.0, `kino intent` also proposes a plan.\n"
+        "The published 2.2.0 wheel is immutable on PyPI; its hints stay until a hotfix.\n",
+        encoding="utf-8",
+    )
+    assert not _offenders(page, Path("README.md"))
+
+
+def test_an_upgrade_title_names_the_release_and_shelters_nothing(tmp_path):
+    # The fleet-upgrade document's title and opening sentence, as they stood
+    # on master after the 2.3.0 cutover: both still named the outgoing
+    # release while every command under them pinned the new one. A title
+    # that names an upgrade target is an instruction. It is held to the
+    # release, and it does not make the lines under it a record of the
+    # release it names.
+    page = tmp_path / "docs" / "FLEET_UPGRADE.md"
+    page.parent.mkdir(parents=True, exist_ok=True)
+    kinocut, shim = EXPECTED_PINS["kinocut"], EXPECTED_PINS["mcp-video"]
+    opening = (
+        f"# Fleet upgrade to Kinocut {kinocut}\n\n"
+        f"{kinocut} is published (published 2026-12-11); the matching published compatibility "
+        f"installer is `mcp-video=={shim}`.\n\n## Inventory and rollout\n"
+    )
+    page.write_text(opening, encoding="utf-8")
+    assert not _offenders(page, Path("docs/FLEET_UPGRADE.md"))
+    page.write_text(opening.replace(kinocut, "2.2.2").replace(shim, "1.6.25"), encoding="utf-8")
+    offenders = _offenders(page, Path("docs/FLEET_UPGRADE.md"))
+    assert [offender.split(":")[1] for offender in offenders] == ["1", "3"]
+
+
+def test_the_shim_named_beside_a_publication_statement_names_its_release(tmp_path):
+    # One sentence, two halves: the release and the installer that matches
+    # it. The 2.3.0 cutover moved neither, so the sentence still paired the
+    # outgoing release with its shim.
+    page = tmp_path / "docs" / "FLEET_UPGRADE.md"
+    page.parent.mkdir(parents=True, exist_ok=True)
+    kinocut, shim = EXPECTED_PINS["kinocut"], EXPECTED_PINS["mcp-video"]
+    half_moved = (
+        f"{kinocut} is published (published 2026-12-11); the matching published compatibility "
+        "installer is `mcp-video==1.6.25`.\n"
+    )
+    page.write_text(half_moved, encoding="utf-8")
+    assert _offenders(page, Path("docs/FLEET_UPGRADE.md")) == ["docs/FLEET_UPGRADE.md:1: " + half_moved.strip()]
+    page.write_text(half_moved.replace("1.6.25", shim), encoding="utf-8")
+    assert not _offenders(page, Path("docs/FLEET_UPGRADE.md"))
+    # Away from that sentence a pinned mention in prose is a dated fact.
+    page.write_text("The legacy installer `mcp-video==1.6.4` first shipped with 1.13.0.\n", encoding="utf-8")
+    assert not _offenders(page, Path("docs/FLEET_UPGRADE.md"))
+
+
+def test_the_sweep_reads_statements_for_both_distributions():
+    assert {distribution for distribution, _grammar in STATEMENT_GRAMMARS} == {"kinocut", "mcp-video"}
 
 
 def test_a_prose_command_without_a_pin_is_an_offender(tmp_path):
@@ -356,6 +574,10 @@ def test_a_dated_record_keeps_its_own_history():
     assert _is_dated(Path("docs/status/OLD.md")) is False
     # A verification record keeps the version it observed.
     assert _is_dated(Path("plugins/kinocut/t3-code/VERIFICATION.md")) is True
+    # A directory named for a day holds that day's records, exactly as a
+    # file named for a day does.
+    assert _is_dated(Path("docs/handoffs/2026-08-07/kinocut-month-stop-session-closeout.md")) is True
+    assert _is_dated(Path("docs/handoffs/RUNBOOK.md")) is False
 
 
 def test_an_obsolete_release_record_keeps_its_own_version(tmp_path):
@@ -407,6 +629,15 @@ def test_a_current_command_under_an_old_heading_is_an_offender(tmp_path):
         "uv run --no-project --with mcp-video python workflow.py",
         '"args": ["--from", "mcp-video==1.6.17", "mcp-video"]',
         '"args": ["--with", "mcp-video==1.6.17"]',
+        # A statement names the release too, with no install verb in front
+        # of it. A cutover left each of these on an outgoing release.
+        '/path/to/environment/bin/python -c \'import importlib.metadata as m, kinocut, mcp_video; assert m.version("kinocut") == kinocut.__version__ == "1.15.2"\'',
+        'import importlib.metadata as m; assert m.version("mcp-video") == "1.6.17"',
+        "(PyPI: kinocut 1.15.2) is the registry entry this page describes.",
+        "2.2.2 is published (published 2026-12-10); read the CHANGELOG before restarting a consumer.",
+        "All configurations below launch the published **2.2.0** local stdio MCP server.",
+        "Install from PyPI: the published `2.2.0` package includes the optional object-matte extra.",
+        "# Fleet upgrade to Kinocut 2.2.2",
     ],
 )
 def test_a_wrong_or_missing_release_is_an_offender(tmp_path, line):
@@ -434,6 +665,14 @@ def test_a_wrong_or_missing_release_is_an_offender(tmp_path, line):
         "uv run --no-project --with mcp-video==1.6.27 python workflow.py",
         '"args": ["--from", "mcp-video==1.6.27", "mcp-video"]',
         '"args": ["--with", "mcp-video==1.6.27"]',
+        # The same statements, naming the release.
+        '/path/to/environment/bin/python -c \'import importlib.metadata as m, kinocut, mcp_video; assert m.version("kinocut") == kinocut.__version__ == "2.4.0"\'',
+        'import importlib.metadata as m; assert m.version("mcp-video") == "1.6.27"',
+        "(PyPI: kinocut 2.4.0) is the registry entry this page describes.",
+        "2.4.0 is published (published 2026-12-12).",
+        "All configurations below launch the published **2.4.0** local stdio MCP server.",
+        "Install from PyPI: the published `2.4.0` package includes the optional object-matte extra.",
+        "# Fleet upgrade to Kinocut 2.4.0",
     ],
 )
 def test_the_current_release_is_not_an_offender(tmp_path, line):
@@ -449,3 +688,7 @@ def test_a_proof_record_is_historical_not_a_current_surface():
     # reviewer found, so the classification is asserted rather than assumed.
     assert _is_dated(Path("docs/proofs/2026-06-03-fresh-install-confidence-baseline.md")) is True
     assert Path("docs/proofs/2026-06-03-fresh-install-confidence-baseline.md") not in _current_files()
+    # A day's handoff records what that day published. Left in the scan, it
+    # reads as a stale publication statement.
+    handoff = Path("docs/handoffs/2026-08-07/kinocut-month-stop-session-closeout.md")
+    assert _is_dated(handoff) is True and handoff not in _current_files()
