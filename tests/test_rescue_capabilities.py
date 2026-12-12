@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import importlib.util
 
+from mcp_video.host_probes import HostProbes
 from mcp_video.rescue.capabilities import snapshot_capabilities
 
 
@@ -34,6 +35,7 @@ def test_snapshot_requires_both_ffmpeg_binaries():
     result = snapshot_capabilities(
         which=lambda name: "/bin/ffmpeg" if name == "ffmpeg" else None,
         find_spec=lambda name: None,
+        probes=HostProbes(version_runner=lambda cmd: "ffmpeg version 7.0" if cmd[0] == "/bin/ffmpeg" else None),
     )
 
     assert result["ffmpeg"]["available"] is False
