@@ -11,6 +11,56 @@ This project follows a simple release-note style:
 
 ## Unreleased
 
+## 2.4.0 - 2026-12-12 (release candidate; not published)
+
+Kinocut compiles `repurpose`, `video_shorts`, and `shorts_render` onto a single-pass editorial rendering
+pipeline with shared source analysis, acoustic/discourse highlight selection, dual-path subject tracking,
+word-timed animated ASS captions with extrema ink QA, closed `video_qc_ops`, workload `doctor --for`,
+and live Hermes Desktop Studio cards. (#923)
+
+### Added
+
+- **Compiled single-pass repurpose & durable parity (`kinocut.repurpose_compiled`).** Unifies CLI
+  `kino repurpose`, Python `Client.repurpose`, MCP `video_repurpose` (via internal `repurpose_variant`
+  execution under `ADR 0008`), `shorts_render`, and padded `video_shorts` onto one shared
+  `analyze_source -> compile_variant -> render_variant` pipeline with single-encode-per-variant execution,
+  shared probe/transcript/loudness analysis caching, single thumbnail/storyboard extraction per variant,
+  and enforced `PLATFORM_PRESETS.max_duration` limits. (#923)
+- **Editorial highlight selection (`clip_mode`) and subject-tracked `9:16` reframe.** Upgrades
+  `highlight_discovery`, `video_direct` planning, and `goal` cutfiles with non-saturating acoustic/prosody/discourse
+  scoring (`clip_mode="auto|highlight|full"`, `target_duration`), plus dual-path local `FrameEvidence` tracking
+  (pure-FFmpeg motion salience baseline and automatic OpenCV upgrade) feeding damped reframing with
+  shot-cut resets. (#923)
+- **Word-timed animated ASS captions & extrema ink QA.** Propagates `word_timestamps=True` through
+  `ai_transcribe`, compiles real animated ASS keyframes for `captions-bounce`, `captions-slam`, and
+  `captions-karaoke` (alongside clean `captions-minimal`, explicit `word_alignment` provenance, and explicit
+  `degraded_from` fallback metadata), and checks rendered caption ink across `t=0`, peak animation scale,
+  and settled timestamps. (#923)
+- **Closed `video_qc_ops`, `video_convert` controls, `shorts_plan_create`, and `doctor --for`.** Moves
+  read-only local quality/release tools (`video_quality_check`, `video_release_checkpoint`,
+  `video_design_quality_check`, `video_job_status`) into closed `video_qc_ops`, adds explicit `fps` and
+  `audio_disposition` (`preserve|mute|remove`) options to `video_convert`, exposes public `shorts_plan_create`
+  across all five platforms (`youtube`, `youtube-shorts`, `tiktok`, `instagram-reel`, `instagram-post`),
+  and adds `kino doctor --for <repurpose|subtitles|offline-transcription|hardware-export|plan>`.
+  Full surface is now `210` MCP tools (`18`-tool default preserved) and `179` CLI commands. (#923)
+- **Zero-shoot benchmark manifest and blinded A/B `review_ui`.** Adds `benchmarks/zero_shoot_manifest.json`
+  plus `scripts/fetch_benchmark_corpus.py --verify-sha256` (fail-closed under `KINOCUT_OFFLINE=1`) and a
+  self-contained side-by-side blinded A/B HTML review comparator outputting `blinded_votes.json`. (#923)
+- **Interactive Hermes Desktop review cards, Studio drawer & `video_job_status`.** Registers inline
+  `TOOL_MEDIA_RENDERER_AREA` cards with native range-streamed video+audio playback, QC badges, and
+  interactive theme-tokenized safe-zone overlays (`9:16`, `16:9`, `1:1`), adds a docked `tool-panel`
+  Studio workspace drawer with persistent `ctx.storage` render history, fixes `Reveal` / `Save copy` /
+  `Copy path` and `500`-char action submission, wires universal MCP progress reporting and post-render
+  `review`/`MEDIA` metadata, and exposes read-only `video_job_status` polling. (#923)
+
+### Changed & Fixed
+
+- Wired `encoder_contract` fallback telemetry directly into `_build_ffmpeg_cmd` and single-pass rendering,
+  routed resize/watching FFmpeg probes through `process_guardian` execution, fixed temporal windowing and
+  stacked YouTube overlays in `repurpose_end_card`, scoped post-render `attach_review_metadata` probing via
+  `preserve_operation_inputs()` to eliminate `_OPERATION_INPUTS` leakage, and sanitized validation error
+  messages with `rejected_value()`. (#923)
+
 ## 2.3.0 - 2026-12-11
 
 Kinocut now verifies burned captions from rendered pixel ink across 9:16, 1:1, 16:9, `kino subtitles`,
