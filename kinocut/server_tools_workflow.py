@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from typing import Any
 
+from mcp.server.fastmcp import Context
+
 from .server_app import _result, _safe_tool, mcp
 from .workflow import inspect_receipt, plan_workflow, render_workflow, validate_workflow_spec
 
@@ -73,6 +75,7 @@ def video_workflow_render(
     variant: str | None = None,
     all_variants: bool = False,
     save_receipt_dir: str | None = None,
+    ctx: Context | None = None,
 ) -> dict[str, Any]:
     """Execute an agent workflow job-spec and return a provenance receipt.
 

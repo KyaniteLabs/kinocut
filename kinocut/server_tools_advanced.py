@@ -9,6 +9,7 @@ import re
 from enum import StrEnum
 from typing import Any
 
+from mcp.server.fastmcp import Context
 from pydantic import StrictFloat, StrictInt, StrictStr
 
 from .engine import (
@@ -100,6 +101,7 @@ def video_filter(
     output_path: str | None = None,
     crf: int | None = None,
     preset: str | None = None,
+    ctx: Context | None = None,
 ) -> dict[str, Any]:
     """Apply a visual filter to a video.
 
@@ -141,6 +143,7 @@ def video_luma_key(
     input_path: str,
     threshold: float = 0.5,
     output_path: str | None = None,
+    ctx: Context | None = None,
 ) -> dict[str, Any]:
     """Mask out dark regions based on luminance (brightness).
 
@@ -161,6 +164,7 @@ def video_shape_mask(
     shape: str = "circle",
     output_path: str | None = None,
     feather: int = 0,
+    ctx: Context | None = None,
 ) -> dict[str, Any]:
     """Apply a geometric shape mask to a video.
 
@@ -182,6 +186,7 @@ def video_hls_segment(
     segment_duration: int = 4,
     playlist_name: str = "playlist.m3u8",
     qualities: list[str] | None = None,
+    ctx: Context | None = None,
 ) -> dict[str, Any]:
     """Segment a video into HLS (HTTP Live Streaming) format.
 
@@ -217,6 +222,7 @@ def video_hls_segment(
 def video_reverse(
     input_path: str,
     output_path: str | None = None,
+    ctx: Context | None = None,
 ) -> dict[str, Any]:
     """Reverse video and audio playback so it plays backwards.
 
@@ -236,6 +242,7 @@ def video_chroma_key(
     similarity: float = 0.01,
     blend: float = 0.0,
     output_path: str | None = None,
+    ctx: Context | None = None,
 ) -> dict[str, Any]:
     """Remove a solid color background (green screen / chroma key).
 
@@ -265,6 +272,7 @@ def video_normalize_audio(
     lra: float = DEFAULT_LRA_TARGET,
     true_peak_dbtp: float | None = None,
     fade_seconds: float | None = None,
+    ctx: Context | None = None,
 ) -> dict[str, Any]:
     """Normalize audio loudness to a target LUFS level.
 
@@ -303,6 +311,7 @@ def video_overlay(
     output_path: str | None = None,
     crf: int | None = None,
     preset: str | None = None,
+    ctx: Context | None = None,
 ) -> dict[str, Any]:
     """Picture-in-picture: overlay a video on top of another.
 
@@ -360,6 +369,7 @@ def video_split_screen(
     right_path: str,
     layout: str = "side-by-side",
     output_path: str | None = None,
+    ctx: Context | None = None,
 ) -> dict[str, Any]:
     """Place two videos side by side or top/bottom.
 
@@ -408,6 +418,7 @@ def video_create_from_images(
     # Strict members keep JSON true/false from being coerced to 1.0/0.0 before validation.
     fps: StrictInt | StrictFloat | StrictStr = 30.0,
     list_file: str | None = None,
+    ctx: Context | None = None,
 ) -> dict[str, Any]:
     """Create a frame-exact video from a sequence of images.
 
@@ -550,6 +561,7 @@ def video_stabilize(
     smoothing: float = 15,
     zooming: float = 0,
     output_path: str | None = None,
+    ctx: Context | None = None,
 ) -> dict[str, Any]:
     """Stabilize a shaky video using motion vector analysis.
 
@@ -574,6 +586,7 @@ def video_apply_mask(
     mask_path: str,
     feather: int = 5,
     output_path: str | None = None,
+    ctx: Context | None = None,
 ) -> dict[str, Any]:
     """Apply an image mask to a video with edge feathering.
 
@@ -615,6 +628,7 @@ def video_batch(
     operation: str,
     params: dict[str, Any] | None = None,
     output_dir: str | None = None,
+    ctx: Context | None = None,
 ) -> dict[str, Any]:
     """Apply the same operation to multiple video files.
 
@@ -711,6 +725,7 @@ def video_composite_layers(
     output_path: str | None = None,
     save_layer_plan: str | None = None,
     dry_run: bool = False,
+    ctx: Context | None = None,
 ) -> dict[str, Any]:
     """Composite ordered image/video layers from a JSON spec.
 

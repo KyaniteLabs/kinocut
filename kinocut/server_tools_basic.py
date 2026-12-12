@@ -264,6 +264,7 @@ def video_add_text(
     output_path: str | None = None,
     crf: int | None = None,
     preset: str | None = None,
+    ctx: Context | None = None,
 ) -> dict[str, Any]:
     """Burn one text element (title, caption, watermark) into a video. Returns JSON {success, output_path}.
 
@@ -316,6 +317,7 @@ def video_add_texts(
     crf: int | None = None,
     preset: str | None = None,
     auto_layout: bool = True,
+    ctx: Context | None = None,
 ) -> dict[str, Any]:
     """Overlay multiple text elements on a video in a single FFmpeg pass.
 
@@ -410,6 +412,7 @@ def video_add_audio(
             "full video/outro), pad_audio, loop_audio, trim_audio, or shortest (may trim the outro)."
         ),
     ] = "keep_video",
+    ctx: Context | None = None,
 ) -> dict[str, Any]:
     """Add, replace, or mix an audio track into a video.
 
@@ -463,6 +466,7 @@ def video_resize(
     aspect_ratio: str | None = None,
     quality: str = "high",
     output_path: str | None = None,
+    ctx: Context | None = None,
 ) -> dict[str, Any]:
     """Resize a video or change its aspect ratio. Returns JSON {success, output_path}. Use to fit a video to target dimensions or a preset ratio. Pass input_path as the source video (e.g. from video_info) and either width/height or aspect_ratio to define the target.
 
@@ -495,6 +499,7 @@ def video_resize(
             aspect_ratio=aspect_ratio,
             quality=quality,
             output_path=output_path,
+            on_progress=_mcp_progress_reporter(ctx),
         )
     )
 
@@ -596,6 +601,7 @@ def video_speed(
         Field(description="Playback speed multiplier. 2.0 is double speed, 0.5 is half speed, and 1.0 is unchanged."),
     ] = 1.0,
     output_path: OptionalOutputVideoPath = None,
+    ctx: Context | None = None,
 ) -> dict[str, Any]:
     """Change video playback speed and render a new output file.
 

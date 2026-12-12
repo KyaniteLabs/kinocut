@@ -44,7 +44,7 @@ Use these shipped surfaces only:
   the variable. If neither `video_plan_ops` nor the named tools are available,
   stop and report that the repurpose tools are unavailable instead of retrying.
   The mapping is explicit:
-  `profile:editor` carries `video_repurpose_plan`, `video_repurpose`;
+  `profile:editor` carries `video_repurpose_plan`, `video_repurpose`, `video_review_card`;
 - CLI: `repurpose-plan`, then `repurpose`.
 - Optional support tools when needed: `info`, `video-ai-transcribe`, `generate-subtitles`,
   `subtitles`, `resize`, `normalize-audio`, `thumbnail`, `storyboard`,
@@ -85,23 +85,24 @@ kino video-quality-check repurpose-out/youtube_shorts.mp4
 ### Rendering over MCP is a submitted job
 
 The CLI `repurpose` renders before it returns. The MCP `video_repurpose` does not:
-it submits one durable render job and returns at once with `job_id`, `status`
-(usually `queued` or `running`) and a `clips` list. A successful call means the job
-was accepted, not that any clip exists yet or passed review.
+it submits one durable render job and returns at once with `project_dir`, `job_id`,
+`status` (usually `queued` or `running`) and a `clips` list (carrying both
+project-relative `output`/`receipt_ref` and absolute `output_path`/`receipt_path`).
+A successful call means the job was accepted, not that any clip exists yet or
+passed review.
 
-- **Paths are project-relative.** Each clip's `output` and `receipt_ref` are relative
-  to the project folder: the `output_dir` you passed, or the auto-created
-  `repurpose-project` folder next to the source when you passed none. Join them to
-  that folder before reading a file.
-- **Progress lives in the receipt.** The worker rewrites `<project>/<receipt_ref>`
-  after each finished stage; each entry in its `steps` list has a `status`. Treat a
-  clip as ready only when its file exists and every step reads `completed`. Do not
-  inspect, quote or hand off a clip path before that.
-- **No status tool to poll.** There is no MCP tool for job status. If a step did not
-  complete, or the receipt is missing or stops changing, say so and report the
-  `job_id`; do not resubmit the job to "retry", which renders a second copy.
-- **Human review still gates handoff.** A finished job is rendered output, not
-  approved output. Steps 5 and 6 apply unchanged.
+- **Poll progress with `video_job_status`.** Call `video_job_status(project_dir, job_id)`
+  (read-only, also reachable via `video_qc_ops` once registered) or inspect
+  `<receipt_path>` to read `steps`, `completed_steps`, `total_steps`, `percent`, and
+  `clips[].exists`. Treat a clip as ready only when `status` is `succeeded`/`completed`
+  (or every step reads `completed`) and its `output_path` file exists on disk. If the job
+  failed or stalled, report the `job_id` and error; do not resubmit the job to "retry",
+  which renders a second copy.
+- **Deliver finished clips for human review.** Never treat a finished job as approved.
+  Emit each ready clip's `MEDIA:<abs_path>` (`clips[].media_line` / `clips[].output_path`)
+  alone on its own line (never rewrite to `~/`) so Hermes Desktop renders the inline QC
+  player and chat channels deliver the video natively; optionally call `video_review_card`
+  (via `video_edit_ops`) for a contact-sheet fallback. Steps 5 and 6 apply unchanged.
 
 ## Guardrails
 

@@ -22,7 +22,7 @@ def _render(send: str = PAYLOAD) -> str:
 
 def test_escapes_user_supplied_text():
     doc = _render()
-    assert "<script" not in doc
+    assert PAYLOAD not in doc
     assert "http://" not in doc and "https://" not in doc
     assert "&lt;script&gt;" in doc
 
@@ -50,7 +50,8 @@ def test_write_review_card_on_sample_video(sample_video, tmp_path):
         doc = fh.read()
     assert "data-hermes-send" in doc
     assert 'src="data:image/' in doc
-    assert "<script" not in doc
+    assert PAYLOAD not in doc
+    assert "window.hermes" in doc
 
 
 def test_visible_text_names_the_file_not_its_directory(sample_video, tmp_path):

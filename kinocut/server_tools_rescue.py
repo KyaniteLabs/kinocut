@@ -5,6 +5,8 @@ from __future__ import annotations
 from collections.abc import Sequence
 from typing import Any
 
+from mcp.server.fastmcp import Context
+
 from .rescue import inspect_rescue, plan_rescue, render_rescue
 from .server_app import _result, _safe_tool, mcp
 
@@ -35,6 +37,7 @@ def video_rescue_render(
     resume_receipt: str | None = None,
     cancel_file: str | None = None,
     keep_intermediates: bool = False,
+    ctx: Context | None = None,
 ) -> dict[str, Any]:
     """Render approved safe repairs from a reviewed rescue plan.
 
