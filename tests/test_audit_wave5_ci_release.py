@@ -31,10 +31,10 @@ def _profile_lines(text: str) -> list[str]:
 
 
 def test_expected_server_tools_exact_match_kinocut_tools_all() -> None:
-    """D8-011: EXPECTED_SERVER_TOOLS locks exact equality with KINOCUT_TOOLS=all (209 tools)."""
+    """D8-011: EXPECTED_SERVER_TOOLS locks exact equality with KINOCUT_TOOLS=all (210 tools)."""
     configure_tool_surface("all")
     live_names = {tool.name for tool in asyncio.run(mcp.list_tools())}
-    assert len(live_names) == 209
+    assert len(live_names) == 210
     assert live_names == EXPECTED_SERVER_TOOLS
 
 

@@ -29,7 +29,7 @@ Use these shipped surfaces only:
   the variable. If neither `video_plan_ops` nor the named tools are available,
   stop and report that the repurpose tools are unavailable instead of retrying.
   The mapping is explicit:
-  `profile:editor` carries `video_repurpose_plan`, `video_repurpose`, `video_review_card`;
+  `profile:editor` carries `video_repurpose_plan`, `video_repurpose`, `video_review_card`, `video_job_status`;
 - CLI: `repurpose-plan`, then `repurpose`.
 - Optional support tools when needed: `info`, `video-ai-transcribe`, `generate-subtitles`,
   `subtitles`, `resize`, `normalize-audio`, `thumbnail`, `storyboard`,

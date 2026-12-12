@@ -321,11 +321,11 @@ def test_default_server_lists_at_most_20_tools_and_all_restores_full_catalog():
             return len((await session.list_tools()).tools)
 
     assert asyncio.run(count(None)) <= 20
-    assert asyncio.run(count("all")) == 209
+    assert asyncio.run(count("all")) == 210
 
 
 def test_stdio_server_all_mode_registers_the_full_catalog():
-    """``KINOCUT_TOOLS=all`` restores the full 209-tool development surface."""
+    """``KINOCUT_TOOLS=all`` restores the full 210-tool development surface."""
 
     async def check_server() -> None:
         params = StdioServerParameters(
@@ -338,7 +338,7 @@ def test_stdio_server_all_mode_registers_the_full_catalog():
             tools_result = await session.list_tools()
 
         tool_names = {tool.name for tool in tools_result.tools}
-        assert len(tool_names) == 209
+        assert len(tool_names) == 210
         assert tool_names >= DEFAULT_SERVER_TOOLS
 
     asyncio.run(check_server())

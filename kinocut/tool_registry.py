@@ -172,6 +172,7 @@ TOOL_NAMES_BY_MODULE: Mapping[str, tuple[str, ...]] = {
         "video_ingest",
         "video_preflight",
         "video_inspect_temporal",
+        "video_job_status",
     ),
     "server_tools_intent": (
         "video_find_moments",

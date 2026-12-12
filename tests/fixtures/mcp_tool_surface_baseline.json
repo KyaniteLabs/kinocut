@@ -1,6 +1,6 @@
 {
  "captured": {
-  "git_commit": "e37c157bd1b61436fa65117e0c720ba0fe8d73cb",
+  "git_commit": "b5e4b901e248a2bc2f172dbdc37b14ff128c9c62",
   "kind": "repo-modes",
   "kinocut_metadata_version": "2.3.0",
   "kinocut_source_version": "2.3.0",
@@ -24,8 +24,8 @@
     "name": "kinocut",
     "version": "2.3.0"
    },
-   "tool_count": 209,
-   "tool_names_sha256": "9a301ba1cf3efb8238ae94187041b58f44ae5f813378b2ffbddba9b3f76234d5",
+   "tool_count": 210,
+   "tool_names_sha256": "8467d8c432c65fef2b9bdd82916ab63c9bfdf536c89155b9ef66fc1b2a5eb114",
    "tools": [
     {
      "input_schema_bytes": 653,
@@ -2703,6 +2703,25 @@
      ]
     },
     {
+     "input_schema_bytes": 206,
+     "input_schema_sha256": "5fe62f43a4eff12788b96364bae84665b65469def7e8f8c70f8cd1ff9b46b2a7",
+     "module": "server_tools_inspection",
+     "name": "video_job_status",
+     "profiles": [
+      "editor",
+      "inspection"
+     ],
+     "properties": [
+      "include_clips",
+      "job_id",
+      "project_dir"
+     ],
+     "required_params": [
+      "job_id",
+      "project_dir"
+     ]
+    },
+    {
      "input_schema_bytes": 162,
      "input_schema_sha256": "40d658a7a3a4ca85f2bed49c0f73d6d7c970616dc59a3ec8b4e2abca36135190",
      "module": "server_tools_intent",
@@ -4202,7 +4221,7 @@
      ]
     }
    ],
-   "total_input_schema_bytes": 122841
+   "total_input_schema_bytes": 123047
   },
   "default": {
    "launch": {
@@ -4482,8 +4501,8 @@
      ]
     },
     {
-     "input_schema_bytes": 779,
-     "input_schema_sha256": "1aef4079788a5677d12aa5b0a3b32a192e6e90fd2a7484af93d8fbadd892bb79",
+     "input_schema_bytes": 798,
+     "input_schema_sha256": "189f64c2b46f6f3cff2662a3f9ed3ac3ce9a2bf9656f9da87e2a0e7c435533bf",
      "module": null,
      "name": "video_qc_ops",
      "profiles": [],
@@ -4543,7 +4562,7 @@
      ]
     }
    ],
-   "total_input_schema_bytes": 15896
+   "total_input_schema_bytes": 15915
   },
   "profile:editor": {
    "launch": {
@@ -4560,8 +4579,8 @@
     "name": "kinocut",
     "version": "2.3.0"
    },
-   "tool_count": 116,
-   "tool_names_sha256": "8b8e12de1f55ca32834d2d432e8644db7c9a004b08a49578aae48db5d9567eea",
+   "tool_count": 117,
+   "tool_names_sha256": "abf7f474a6f3ae1516fe676c6c206c9d9401fbc93eb0cb2fccea5d0aa3254f80",
    "tools": [
     {
      "input_schema_bytes": 653,
@@ -6073,6 +6092,25 @@
      ]
     },
     {
+     "input_schema_bytes": 206,
+     "input_schema_sha256": "5fe62f43a4eff12788b96364bae84665b65469def7e8f8c70f8cd1ff9b46b2a7",
+     "module": "server_tools_inspection",
+     "name": "video_job_status",
+     "profiles": [
+      "editor",
+      "inspection"
+     ],
+     "properties": [
+      "include_clips",
+      "job_id",
+      "project_dir"
+     ],
+     "required_params": [
+      "job_id",
+      "project_dir"
+     ]
+    },
+    {
      "input_schema_bytes": 754,
      "input_schema_sha256": "78e288b9d6307730d63e5492a4f4e84a8da67b5a93a66d2f3863992172473379",
      "module": "server_tools_effects",
@@ -6357,8 +6395,8 @@
      ]
     },
     {
-     "input_schema_bytes": 779,
-     "input_schema_sha256": "1aef4079788a5677d12aa5b0a3b32a192e6e90fd2a7484af93d8fbadd892bb79",
+     "input_schema_bytes": 798,
+     "input_schema_sha256": "189f64c2b46f6f3cff2662a3f9ed3ac3ce9a2bf9656f9da87e2a0e7c435533bf",
      "module": null,
      "name": "video_qc_ops",
      "profiles": [],
@@ -6941,7 +6979,7 @@
      ]
     }
    ],
-   "total_input_schema_bytes": 84454
+   "total_input_schema_bytes": 84679
   }
  },
  "note": "Deterministic baseline of the repository MCP surface. Regenerate after an intentional schema change with: python scripts/mcp_surface_baseline.py --regenerate-baseline — then review the diff; the regression tests fail until the baseline is consciously updated.",

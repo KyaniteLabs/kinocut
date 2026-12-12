@@ -14,7 +14,6 @@ from types import SimpleNamespace
 from typing import Any
 
 from ..defaults import DEFAULT_AUDIO_NORMALIZE_BITRATE, DEFAULT_AUDIO_NORMALIZE_TRUE_PEAK_DBTP
-from ..engine_repurpose import PLATFORM_PRESETS, _assert_caption_qa
 from ..engine_resize import crop_framing_filter, pad_framing_filter
 from ..engine_thumbnail import thumbnail
 from ..errors import MCPVideoError
@@ -25,11 +24,6 @@ from ..ffmpeg_helpers import (
     _validate_output_path,
 )
 from ..publication import durable_receipt_ownership
-from ..repurpose_compiled import (
-    _prepare_captions_for_variant,
-    build_loudnorm_audio_filter,
-    render_single_pass,
-)
 from ..subtitle_layout import platform_profile_for
 from .captions import CaptionConfig, WordTiming, build_caption_artifact
 from .clip_pipeline import clip_moment
@@ -137,6 +131,8 @@ def _clip_bounds(candidate: CandidateMoment, platform: str):
         clipped = clip_moment(candidate, platform=internal)
         label = internal
     else:
+        from ..engine_repurpose import PLATFORM_PRESETS
+
         preset = PLATFORM_PRESETS[platform]
         max_dur = preset.get("max_duration")
         orig_dur = candidate.end - candidate.start
@@ -205,6 +201,13 @@ def _render_single_pass(
     caption_cues: list[dict[str, Any]],
     fit_mode: str = "crop",
 ) -> str:
+    from ..engine_repurpose import PLATFORM_PRESETS, _assert_caption_qa
+    from ..repurpose_compiled import (
+        _prepare_captions_for_variant,
+        build_loudnorm_audio_filter,
+        render_single_pass,
+    )
+
     preset = PLATFORM_PRESETS.get(platform, PLATFORM_PRESETS["youtube-shorts"])
     width = int(preset["width"])
     height = int(preset["height"])

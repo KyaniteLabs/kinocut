@@ -63,16 +63,12 @@ def video_inspect_temporal(
     )
 
 
-# Note for K24-5 integration: register "video_job_status" into
-# kinocut/tool_registry.py (TOOL_NAMES_BY_MODULE["server_tools_inspection"],
-# which places it in closed-world video_qc_ops) and operation_aliases.py,
-# then regenerate the MCP surface baseline.
 @mcp.tool(
     annotations=ToolAnnotations(readOnlyHint=True, destructiveHint=False, idempotentHint=True, openWorldHint=False)
 )
 @_safe_tool
 @read_only
-def video_job_status(project_dir: str, job_id: str) -> dict[str, Any]:
+def video_job_status(project_dir: str, job_id: str, include_clips: bool = True) -> dict[str, Any]:
     """Read durable render/repurpose job progress and output clip readiness without modifying state."""
     import json
     from pathlib import Path, PurePosixPath
@@ -104,7 +100,7 @@ def video_job_status(project_dir: str, job_id: str) -> dict[str, Any]:
     receipt_file = job_receipt_path(project, job_id)
     job_dir = spec_file.parent
     clips: list[dict[str, Any]] = []
-    if spec_file.is_file():
+    if include_clips and spec_file.is_file():
         spec_data = json.loads(spec_file.read_text(encoding="utf-8"))
         outputs = spec_data.get("outputs") if isinstance(spec_data, dict) else None
         if isinstance(outputs, dict):

@@ -781,10 +781,10 @@ def _probe_workload_encoders(
     if not ffmpeg_path:
         return {"usable": [], "hardware_usable": [], "unavailable": list(_CANDIDATE_SOFTWARE_ENCODERS)}
     if advertised_encoders is None:
-        from .encoder_contract import _available_encoders_cached
+        from .encoder_contract import _available_encoders_for_binary
 
         try:
-            advertised = _available_encoders_cached(ffmpeg_path)
+            advertised = _available_encoders_for_binary(ffmpeg_path) or frozenset()
         except Exception:
             advertised = frozenset()
     else:

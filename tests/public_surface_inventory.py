@@ -198,6 +198,7 @@ EXPECTED_SERVER_TOOLS = {
     "video_ingest",
     "video_preflight",
     "video_inspect_temporal",
+    "video_job_status",
     "video_info",
     "video_trim",
     "video_merge",

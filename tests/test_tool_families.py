@@ -841,9 +841,9 @@ def test_list_operations_is_on_demand_and_total():
     result = asyncio.run(_call(DISCOVERY_TOOL_NAME, {}))
     payload = _payload(result)
     assert payload["success"] is True
-    assert payload["count"] == len(TOOL_REGISTRY) - 1 == 208
+    assert payload["count"] == len(TOOL_REGISTRY) - 1 == 209
     assert [family["name"] for family in payload["families"]] == list(FAMILY_MODULES)
-    assert sum(family["operations"] for family in payload["families"]) == 208
+    assert sum(family["operations"] for family in payload["families"]) == 209
     for row in payload["operations"]:
         assert row["verb"] == operation_verb(row["name"])
         assert row["family"] == FAMILY_OF_OPERATION[row["name"]]
@@ -987,7 +987,7 @@ def test_described_schemas_cover_optional_arguments_everywhere(operation):
     payload = _payload(asyncio.run(_call(DESCRIBE_TOOL_NAME, {"operation": operation})))
     assert payload["success"] is True, operation
     schema = payload["inputSchema"]
-    if operation in {"video_info", "video_info_detailed", "video_doctor", "video_direct", "video_quality_check"}:
+    if operation in {"video_info", "video_info_detailed", "video_doctor", "video_direct", "video_quality_check", "video_job_status"}:
         assert "overwrite" not in schema["properties"], operation
         return
     assert schema["properties"]["overwrite"]["type"] == "boolean", operation
@@ -1107,7 +1107,7 @@ def test_cold_server_mode_surfaces_are_exact():
         FAMILY_SURFACE_TOOLS
     )
     assert set(editor["names"]) == expected
-    assert editor["count"] == len(expected) == 116  # 106 direct + 8 families + list_operations + describe_operation
+    assert editor["count"] == len(expected) == 117  # 107 direct + 8 families + list_operations + describe_operation
 
 
 def test_concurrent_servers_in_different_modes_stay_isolated():
