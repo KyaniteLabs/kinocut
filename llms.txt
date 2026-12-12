@@ -15,11 +15,11 @@ The same engine is available as a Python client (`from kinocut import Client`) a
 - **What it is:** MCP server + Python client + CLI for agentic video editing
 - **Publisher:** KyaniteLabs — https://kyanitelabs.tech/
 - **License:** Apache-2.0
-- **Latest published release:** 2.2.2 (2026-12-10)
-- **Published surface (2.2.2):** 208 MCP tools / 178 CLI commands (18 MCP tools listed by default)
+- **Latest published release:** 2.3.0 (2026-12-11)
+- **Published surface (2.3.0):** 208 MCP tools / 178 CLI commands (18 MCP tools listed by default)
 - **Development (unreleased #458):** 208 MCP tools / 178 CLI commands. Spoken direction: pass the user's words verbatim to video_direct; review assumptions and any question, then call video_direct_apply with confirm=true after user approval.
-- **Compatibility package:** 1.6.25 shim → kinocut 2.2.2 (`mcp-video==1.6.25`)
-- **Prepared candidate:** 1.6.26 shim → kinocut 2.3.0 (adds pixel-measured caption parity across 1:1, 16:9, `kino subtitles`, and `video_shorts`, `--caption-profile`, `--legacy-captions`, transactional `repurpose` rollback, encoder contract, and sdist plugin pin checks; not yet published)
+- **Compatibility package:** 1.6.26 shim → kinocut 2.3.0 (`mcp-video==1.6.26`)
+- **Development (master, same as the published release):** 1.6.26 shim → kinocut 2.3.0 (same surface as published 2.3.0; no further release candidate is prepared)
 - **Runtime:** Python 3.11+, FFmpeg and ffprobe on PATH; optional extras for transcription, upscaling, object matte and more
 - **MCP transport:** stdio
 - **MCP Registry id:** `tech.kyanitelabs/kinocut` (the legacy id `io.github.KyaniteLabs/kinocut` is deprecated; do not use it)
@@ -34,9 +34,9 @@ Registry for the live version.
 
 ```bash
 brew install ffmpeg   # or: sudo apt install ffmpeg
-pip install kinocut==2.2.2
+pip install kinocut==2.3.0
 kino doctor
-claude mcp add kinocut -- uvx --from kinocut==2.2.2 kino --mcp
+claude mcp add kinocut -- uvx --from kinocut==2.3.0 kino --mcp
 ```
 
 Core FFmpeg edits process local media. An AI host or an explicitly configured external
@@ -46,7 +46,7 @@ transfer. Optional vision calls are off by default (`KINOCUT_VISION_MODE=off`).
 Coming from mcp-video:
 
 ```bash
-pip install --upgrade 'mcp-video==1.6.25'   # installs kinocut 2.2.2
+pip install --upgrade 'mcp-video==1.6.26'   # installs kinocut 2.3.0
 ```
 
 ## Tool surface

@@ -84,7 +84,8 @@ def test_release_phase_cutover_complete_passes_and_catches_regressions(tmp_path:
     # Simulated unpublished heading in CHANGELOG.md must fail cutover-complete
     bad_changelog = tmp_path / "CHANGELOG.md"
     bad_changelog.write_text(
-        "# Changelog\n\n## 2.2.2 - 2026-12-10 (release candidate; not published)\n", encoding="utf-8"
+        f"# Changelog\n\n## {_published_version()} - 2026-12-11 (release candidate; not published)\n",
+        encoding="utf-8",
     )
     fake_root = tmp_path / "repo"
     fake_root.mkdir()

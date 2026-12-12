@@ -5,7 +5,7 @@
       "type": "stdio",
       "command": "uvx",
       "args": [
-        "kinocut==2.2.2"
+        "kinocut==2.3.0"
       ]
     }
   }

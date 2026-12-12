@@ -48,7 +48,7 @@ Kinocut needs [FFmpeg](https://ffmpeg.org/) on your `PATH` (`brew install ffmpeg
 Add it to Claude Code:
 
 ```bash
-claude mcp add kinocut -- uvx --from kinocut==2.2.2 kino --mcp
+claude mcp add kinocut -- uvx --from kinocut==2.3.0 kino --mcp
 ```
 
 Or to any MCP client that reads a JSON config (Claude Desktop, Cursor, Windsurf, Zed):
@@ -58,7 +58,7 @@ Or to any MCP client that reads a JSON config (Claude Desktop, Cursor, Windsurf,
   "mcpServers": {
     "kinocut": {
       "command": "uvx",
-      "args": ["--from", "kinocut==2.2.2", "kino", "--mcp"]
+      "args": ["--from", "kinocut==2.3.0", "kino", "--mcp"]
     }
   }
 }
@@ -67,14 +67,14 @@ Or to any MCP client that reads a JSON config (Claude Desktop, Cursor, Windsurf,
 Or install the package and check your machine:
 
 ```bash
-pip install kinocut==2.2.2
+pip install kinocut==2.3.0
 kino doctor
 ```
 
 `kino doctor` lists which features are ready and what each missing one needs. Optional
 features install as extras; the [install matrix](docs/INSTALL.md) lists them all.
 
-- **One-click & multi-platform setup:** <a href="vscode:mcp/install?%7B%22name%22%3A%22kinocut%22%2C%22command%22%3A%22uvx%22%2C%22args%22%3A%5B%22--from%22%2C%22kinocut%3D%3D2.2.2%22%2C%22kino%22%2C%22--mcp%22%5D%7D">Install in VS Code</a> · <a href="cursor://anysphere.cursor-deeplink/mcp/install?name=kinocut&config=eyJjb21tYW5kIjoidXZ4IiwiYXJncyI6WyItLWZyb20iLCJraW5vY3V0PT0yLjIuMiIsImtpbm8iLCItLW1jcCJdfQ%3D%3D">Install in Cursor</a> · [All platforms](docs/INSTALL_PLATFORMS.md) (Codex CLI, Windsurf, Zed, Cline/Roo Code, OpenCode, Hermes, Gemini CLI, Chrome Companion).
+- **One-click & multi-platform setup:** <a href="vscode:mcp/install?%7B%22name%22%3A%22kinocut%22%2C%22command%22%3A%22uvx%22%2C%22args%22%3A%5B%22--from%22%2C%22kinocut%3D%3D2.3.0%22%2C%22kino%22%2C%22--mcp%22%5D%7D">Install in VS Code</a> · <a href="cursor://anysphere.cursor-deeplink/mcp/install?name=kinocut&config=eyJjb21tYW5kIjoidXZ4IiwiYXJncyI6WyItLWZyb20iLCJraW5vY3V0PT0yLjMuMCIsImtpbm8iLCItLW1jcCJdfQ%3D%3D">Install in Cursor</a> · [All platforms](docs/INSTALL_PLATFORMS.md) (Codex CLI, Windsurf, Zed, Cline/Roo Code, OpenCode, Hermes, Gemini CLI, Chrome Companion).
 
 For Claude Desktop extension installs, `python3 scripts/build-mcpb.py` builds a local `.mcpb`
 from `mcpb/`. It is unsigned and labeled **user-configured-local-access**: it launches your
@@ -206,14 +206,14 @@ benchmark is 64 synthetic clips, not a full episode and not human listening appr
 
 | | Version | Surface |
 | --- | --- | --- |
-| **Published** on PyPI, npm and the MCP Registry | **2.2.2** (2026-12-10) | 208 MCP tools with `KINOCUT_TOOLS=all`, 18 by default, 178 CLI commands, plus Chrome Companion extension and T3 Code plugin |
-| **Development** (release candidate; not published) | **2.3.0** | 208 MCP tools with `KINOCUT_TOOLS=all`, 18 by default, 178 CLI commands, plus Chrome Companion extension and T3 Code plugin |
-| **Compatibility package** | `mcp-video==1.6.25` | Published compatibility release installs `kinocut==2.2.2` for anyone still on the old name; the prepared `mcp-video==1.6.26` installs `kinocut==2.3.0` |
+| **Published** on PyPI, npm and the MCP Registry | **2.3.0** (2026-12-11) | 208 MCP tools with `KINOCUT_TOOLS=all`, 18 by default, 178 CLI commands, plus Chrome Companion extension and T3 Code plugin |
+| **Development** (no further release candidate yet) | **2.3.0** | 208 MCP tools with `KINOCUT_TOOLS=all`, 18 by default, 178 CLI commands, plus Chrome Companion extension and T3 Code plugin |
+| **Compatibility package** | `mcp-video==1.6.26` | Installs `kinocut==2.3.0` for anyone still on the old name |
 
-Install from PyPI: the published 2.2.2 package includes the optional object-matte extra
-(`kinocut[object-matte]==2.2.2`), which adds no new MCP tool.
+Install from PyPI: the published 2.3.0 package includes the optional object-matte extra
+(`kinocut[object-matte]==2.3.0`), which adds no new MCP tool.
 
-Full notes: [CHANGELOG.md](CHANGELOG.md) · published [2.2.2 on PyPI](https://pypi.org/project/kinocut/2.2.2/)
+Full notes: [CHANGELOG.md](CHANGELOG.md) · published [2.3.0 on PyPI](https://pypi.org/project/kinocut/2.3.0/)
 
 | | |
 | --- | --- |
@@ -235,12 +235,12 @@ setups should use `kinocut`, `from kinocut import Client` and `kino`. See
 Kinocut es un servidor MCP local para que tu agente de IA edite video con barreras de
 seguridad: recorta, une, subtitula, mezcla audio, crea Shorts y revisa la calidad antes de
 entregarte el corte. Nunca sobrescribe tus archivos sin permiso y no sube nada a la nube.
-La versión publicada es **2.2.2**. Necesitas [FFmpeg](https://ffmpeg.org/) en el `PATH`.
+La versión publicada es **2.3.0**. Necesitas [FFmpeg](https://ffmpeg.org/) en el `PATH`.
 
 ```bash
-pip install kinocut==2.2.2
+pip install kinocut==2.3.0
 kino doctor
-claude mcp add kinocut -- uvx --from kinocut==2.2.2 kino --mcp
+claude mcp add kinocut -- uvx --from kinocut==2.3.0 kino --mcp
 ```
 
 `kino doctor` te dice qué funciones están listas y qué falta instalar. La documentación

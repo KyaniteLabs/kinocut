@@ -25,7 +25,7 @@ That produces teal fog on dark plates and breaks reel cohesion.
 ## Install
 
 ```bash
-pip install "kinocut[image]==2.2.2"
+pip install "kinocut[image]==2.3.0"
 kino doctor   # check still_plates capability
 ```
 

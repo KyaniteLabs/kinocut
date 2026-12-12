@@ -21,13 +21,13 @@ mkdir -p .claude/skills && cp -R skills/kinocut-repurpose .claude/skills/kinocut
 Run the pinned Kinocut MCP server when MCP tools are available. Do not edit another host's configuration from this skill:
 
 ```bash
-uvx kinocut==2.2.2
+uvx kinocut==2.3.0
 ```
 
 For CLI-only hosts, install and verify Kinocut:
 
 ```bash
-pip install kinocut==2.2.2
+pip install kinocut==2.3.0
 kino doctor
 ```
 
@@ -75,7 +75,7 @@ kino video-quality-check repurpose-out/youtube_shorts.mp4
    record naming the failed gates. Fix the captions and rerun; `--min-score 0` and
    `--skip-release-checkpoint` do not lift that gate. Captions on every variant are laid out
    for its platform safe area and the safe-area verdict is read from the rendered pixels, so a
-   cue no layout fits is refused as `safe_area`; shorten or re-time it. On 2.3.0+ / master (not published 2.2.2), `--legacy-captions`
+   cue no layout fits is refused as `safe_area`; shorten or re-time it. On `2.3.0+`, `--legacy-captions`
    keeps the old caption style and placement on 16:9 and 1:1 variants: their verdict then
    reports the captions as outside the safe area and the package is not refused for that alone.
    The `youtube` preset carries no caption block, so a YouTube package burns no captions.

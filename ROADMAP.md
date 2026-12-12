@@ -1,8 +1,8 @@
 # Improvement Roadmap
 
-Kinocut 2.2.2 is published with 208 MCP tools (18-tool curated default; `KINOCUT_TOOLS=all`) and 178 CLI commands (`mcp-video` 1.6.25 shim).
+Kinocut 2.3.0 is published with 208 MCP tools (18-tool curated default; `KINOCUT_TOOLS=all`) and 178 CLI commands (`mcp-video` 1.6.26 shim).
 
-**Published product:** Kinocut **2.2.2** (2026-12-10) · **18 default / 208 full MCP / 178 CLI** · living snapshot [`docs/status/NOW.md`](docs/status/NOW.md)
+**Published product:** Kinocut **2.3.0** (2026-12-11) · **18 default / 208 full MCP / 178 CLI** · living snapshot [`docs/status/NOW.md`](docs/status/NOW.md)
 **Canonical claims:** [`docs/public_claims.json`](docs/public_claims.json)  
 **Human-only residuals:** [`docs/HUMAN_GATES.md`](docs/HUMAN_GATES.md)  
 **Residual portfolio (living truth):** [`docs/status/2026-08-12-residual-maturity-matrix.md`](docs/status/2026-08-12-residual-maturity-matrix.md) · [sound residual DAG](docs/status/2026-08-12-sound-residual-stage-dag.md) · [fixture freeze](docs/status/2026-08-12-sound-fixture-freeze.md) · [L1 truth pass](docs/status/2026-08-12-l1-truth-pass.md) · [phase checkpoints](docs/status/PHASE_CHECKPOINTS.md)  

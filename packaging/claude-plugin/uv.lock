@@ -308,7 +308,7 @@ wheels = [
 
 [[package]]
 name = "kinocut"
-version = "2.2.2"
+version = "2.3.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "anyio" },
@@ -322,21 +322,21 @@ dependencies = [
     { name = "rich" },
     { name = "starlette" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/a0/8b/d7d1b704903411cb3d18b0927ebe821254ea99a5bbe7398fb91df0f2acf6/kinocut-2.2.2.tar.gz", hash = "sha256:b8a6a11a0b3a8a77a70e90c964d2b0db88aaaffae78088eb485e806533877d11", size = 5153697, upload-time = "2026-12-11T05:10:14.687Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/57/7f/0cd339a331dc3f5942d675324709d2306e63b57db1d6185d747e993fd4af/kinocut-2.3.0.tar.gz", hash = "sha256:96423117ebde45b588aa74e29c1fc6a0a73290fc9f9b705fbdaff756181da638", size = 5162400, upload-time = "2026-12-12T00:35:34.475Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/9c/1b/0b18fee08d7ce54b7f55bd6fb47a62ee485fb8bf705cec4cd72e47aa293e/kinocut-2.2.2-py3-none-any.whl", hash = "sha256:97bedfcb3a88245e4724d194a7a8f0a8a3399f09e1bbff602609ee7991d24bfd", size = 1624992, upload-time = "2026-12-11T05:10:10.358Z" },
+    { url = "https://files.pythonhosted.org/packages/f5/86/54acf50ad9e816e5634abada188a18ffd5d3041f4fb0b384db9f91e23ca0/kinocut-2.3.0-py3-none-any.whl", hash = "sha256:82f7bebd90dd8282ed9f5694f9cbc0ff9c1f500c9535cd59982a440a0d60b49a", size = 1632736, upload-time = "2026-12-12T00:35:31.052Z" },
 ]
 
 [[package]]
 name = "kinocut-claude-plugin"
-version = "2.2.2"
+version = "2.3.0"
 source = { virtual = "." }
 dependencies = [
     { name = "kinocut" },
 ]
 
 [package.metadata]
-requires-dist = [{ name = "kinocut", specifier = "==2.2.2" }]
+requires-dist = [{ name = "kinocut", specifier = "==2.3.0" }]
 
 [[package]]
 name = "markdown-it-py"
