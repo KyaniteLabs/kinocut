@@ -11,7 +11,7 @@ This project follows a simple release-note style:
 
 ## Unreleased
 
-## 2.4.0 - 2026-12-12 (release candidate; not published)
+## 2.4.0 - 2026-12-12
 
 Kinocut compiles `repurpose`, `video_shorts`, and `shorts_render` onto a single-pass editorial rendering
 pipeline with shared source analysis, acoustic/discourse highlight selection, dual-path subject tracking,
