@@ -1189,16 +1189,16 @@ function submitComposerPrompt(prompt, { sessionId = null, insertOnly = false, ct
 
 const SAFE_ZONE_RECTS = {
   '9:16': [
-    { x: 8, y: 12, width: 84, height: 66, stroke: 'rgba(255,255,255,0.85)', label: '9:16 safe' },
-    { x: 10, y: 66, width: 80, height: 12, stroke: 'rgba(250,204,21,0.9)', label: 'caption band' }
+    { x: 8, y: 12, width: 84, height: 66, stroke: 'var(--ui-text-primary)', opacity: 0.85, label: '9:16 safe' },
+    { x: 10, y: 66, width: 80, height: 12, stroke: 'var(--ui-accent-secondary, currentColor)', opacity: 0.9, label: 'caption band' }
   ],
   '16:9': [
-    { x: 5, y: 5, width: 90, height: 90, stroke: 'rgba(255,255,255,0.7)', label: 'action safe' },
-    { x: 10, y: 10, width: 80, height: 80, stroke: 'rgba(56,189,248,0.85)', label: 'title safe' }
+    { x: 5, y: 5, width: 90, height: 90, stroke: 'var(--ui-text-primary)', opacity: 0.7, label: 'action safe' },
+    { x: 10, y: 10, width: 80, height: 80, stroke: 'var(--ui-accent-secondary, currentColor)', opacity: 0.85, label: 'title safe' }
   ],
   '1:1': [
-    { x: 8, y: 8, width: 84, height: 84, stroke: 'rgba(255,255,255,0.8)', label: '1:1 safe' },
-    { x: 10, y: 74, width: 80, height: 14, stroke: 'rgba(250,204,21,0.9)', label: 'caption band' }
+    { x: 8, y: 8, width: 84, height: 84, stroke: 'var(--ui-text-primary)', opacity: 0.8, label: '1:1 safe' },
+    { x: 10, y: 74, width: 80, height: 14, stroke: 'var(--ui-accent-secondary, currentColor)', opacity: 0.9, label: 'caption band' }
   ]
 }
 
@@ -1224,6 +1224,7 @@ function SafeZoneOverlay({ ratio }) {
         height: g.height,
         fill: 'none',
         stroke: g.stroke,
+        strokeOpacity: g.opacity,
         strokeWidth: 0.75,
         strokeDasharray: '2.5 1.5'
       }, `g-${idx}`)
