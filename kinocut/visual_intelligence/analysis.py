@@ -2,22 +2,36 @@
 
 from __future__ import annotations
 
+import importlib
+import importlib.util
+import math
+import os
 from collections import defaultdict
 from collections.abc import Iterable, Mapping
-from typing import Any
+from typing import Any, Literal
 
-from kinocut.errors import ValidationError
+from kinocut.engine_probe import probe
+from kinocut.errors import MCPVideoError, ValidationError
+from kinocut.ffmpeg_helpers import _run_ffmpeg_bytes, _validate_input_path
+from kinocut.source_identity import stream_source_identity
 
 from .models import (
+    CameraMotion,
     CropLossEstimate,
     FrameEvidence,
     FrameSafeRegions,
+    Landmark,
     LandmarkCapabilities,
+    LandmarkKind,
+    LocalSubjectTrackingResult,
     MultiSubjectAmbiguity,
+    NormalizedBox,
     SourceVideo,
+    SubjectObservation,
     SubjectTrack,
     TimedCameraMotion,
     TrackSample,
+    TrackingBackend,
     TrackingLoss,
     VisualAnalysisPlan,
     canonical_sha256,
@@ -190,3 +204,332 @@ def plan_visual_analysis(
         **payload,
         plan_sha256=canonical_sha256(prototype, exclude={"plan_sha256"}),
     )
+
+
+_SHOT_CUT_MAD_THRESHOLD = 32.0
+_GRID_COLS = 16
+_GRID_ROWS = 9
+
+
+def _frame_border_median(frame: bytes, width: int, height: int) -> int:
+    border: list[int] = []
+    if height > 0 and width > 0:
+        border.extend(frame[:width])
+        border.extend(frame[(height - 1) * width : height * width])
+        for y in range(1, height - 1):
+            border.append(frame[y * width])
+            border.append(frame[y * width + width - 1])
+    if not border:
+        return 0
+    border.sort()
+    return border[len(border) // 2]
+
+
+def _frame_mad_and_shift(prev: bytes, curr: bytes, width: int, height: int) -> tuple[float, float, float]:
+    total = width * height
+    if total <= 0 or len(prev) < total or len(curr) < total:
+        return 0.0, 0.0, 0.0
+    mad_sum = 0
+    left_diff = 0
+    right_diff = 0
+    top_diff = 0
+    bottom_diff = 0
+    half_x = width // 2
+    half_y = height // 2
+    for y in range(height):
+        row_off = y * width
+        for x in range(width):
+            diff = abs(curr[row_off + x] - prev[row_off + x])
+            mad_sum += diff
+            if x < half_x:
+                left_diff += diff
+            else:
+                right_diff += diff
+            if y < half_y:
+                top_diff += diff
+            else:
+                bottom_diff += diff
+    mad = mad_sum / total
+    norm = max(1.0, float(mad_sum))
+    dx = max(-1.0, min(1.0, (right_diff - left_diff) / norm))
+    dy = max(-1.0, min(1.0, (bottom_diff - top_diff) / norm))
+    return mad, dx, dy
+
+
+def _detect_subject_box_ffmpeg(
+    curr: bytes,
+    neighbor: bytes | None,
+    width: int,
+    height: int,
+    *,
+    is_cut: bool,
+) -> tuple[NormalizedBox, float]:
+    """Detect the dominant moving/salient region from downscaled luma frames."""
+    bg_luma = _frame_border_median(curr, width, height)
+    use_motion = neighbor is not None and not is_cut and len(neighbor) == len(curr)
+    cell_scores = [0.0] * (_GRID_COLS * _GRID_ROWS)
+    cell_counts = [0] * (_GRID_COLS * _GRID_ROWS)
+
+    for y in range(height):
+        gy = min(_GRID_ROWS - 1, (y * _GRID_ROWS) // height)
+        row_off = y * width
+        prev_row_off = max(0, y - 1) * width
+        for x in range(width):
+            gx = min(_GRID_COLS - 1, (x * _GRID_COLS) // width)
+            idx = row_off + x
+            val = curr[idx]
+            gx_left = curr[row_off + max(0, x - 1)]
+            gy_up = curr[prev_row_off + x]
+            edge = abs(val - gx_left) + abs(val - gy_up)
+            fg = abs(val - bg_luma)
+            if use_motion and neighbor is not None:
+                motion = abs(val - neighbor[idx])
+                score = 0.55 * motion + 0.30 * edge + 0.15 * fg
+            else:
+                score = 0.60 * edge + 0.40 * fg
+            cell_idx = gy * _GRID_COLS + gx
+            cell_scores[cell_idx] += score
+            cell_counts[cell_idx] += 1
+
+    avg_scores = [
+        cell_scores[i] / cell_counts[i] if cell_counts[i] > 0 else 0.0 for i in range(_GRID_COLS * _GRID_ROWS)
+    ]
+    peak = max(avg_scores, default=0.0)
+    if peak < 3.0:
+        return NormalizedBox(x=0.35, y=0.2, width=0.30, height=0.55), 0.35
+
+    threshold = peak * 0.45
+    active = [(i % _GRID_COLS, i // _GRID_COLS, s) for i, s in enumerate(avg_scores) if s >= threshold]
+    min_gx = min(gx for gx, _, _ in active)
+    max_gx = max(gx for gx, _, _ in active)
+    min_gy = min(gy for _, gy, _ in active)
+    max_gy = max(gy for _, gy, _ in active)
+
+    x0 = max(0.0, min_gx / _GRID_COLS)
+    y0 = max(0.0, min_gy / _GRID_ROWS)
+    x1 = min(1.0, (max_gx + 1) / _GRID_COLS)
+    y1 = min(1.0, (max_gy + 1) / _GRID_ROWS)
+
+    box_w = max(0.14, x1 - x0)
+    box_h = max(0.20, y1 - y0)
+    cx = min(1.0 - box_w / 2.0, max(box_w / 2.0, (x0 + x1) / 2.0))
+    cy = min(1.0 - box_h / 2.0, max(box_h / 2.0, (y0 + y1) / 2.0))
+    confidence = round(min(0.92, max(0.55, 0.50 + peak / 110.0)), 4)
+    return (
+        NormalizedBox(
+            x=round(cx - box_w / 2.0, 6),
+            y=round(cy - box_h / 2.0, 6),
+            width=round(min(1.0, box_w), 6),
+            height=round(min(1.0, box_h), 6),
+        ),
+        confidence,
+    )
+
+
+def _load_opencv_face_detector() -> tuple[Any, Any] | None:
+    """Return ``(cv2_module, cascade_classifier)`` when OpenCV face detection is usable."""
+    try:
+        cv2 = importlib.import_module("cv2")
+    except ImportError:
+        return None
+    cascade_cls = getattr(cv2, "CascadeClassifier", None)
+    data_mod = getattr(cv2, "data", None)
+    if cascade_cls is None:
+        return None
+    cascades_dir = getattr(data_mod, "haarcascades", "") if data_mod is not None else ""
+    cascade_path = os.path.join(cascades_dir, "haarcascade_frontalface_default.xml") if cascades_dir else ""
+    detector = cascade_cls(cascade_path) if cascade_path and os.path.isfile(cascade_path) else cascade_cls()
+    empty_fn = getattr(detector, "empty", None)
+    if callable(empty_fn) and empty_fn():
+        return None
+    return cv2, detector
+
+
+def _detect_faces_opencv(
+    cv2_detector: tuple[Any, Any],
+    frame: bytes,
+    width: int,
+    height: int,
+) -> list[tuple[NormalizedBox, Landmark]]:
+    _cv2, detector = cv2_detector
+    try:
+        import numpy as np  # type: ignore[import-not-found]
+
+        arr: Any = np.frombuffer(frame, dtype=np.uint8).reshape((height, width))
+    except ImportError:
+        arr = [list(frame[y * width : (y + 1) * width]) for y in range(height)]
+    try:
+        rects = detector.detectMultiScale(arr, scaleFactor=1.1, minNeighbors=3, minSize=(16, 16))
+    except TypeError:
+        rects = detector.detectMultiScale(arr)
+    results: list[tuple[NormalizedBox, Landmark]] = []
+    for rect in rects or ():
+        if len(rect) < 4:
+            continue
+        fx, fy, fw, fh = (float(rect[0]), float(rect[1]), float(rect[2]), float(rect[3]))
+        if fw <= 0 or fh <= 0:
+            continue
+        nx = max(0.0, min(1.0 - 1e-4, fx / width))
+        ny = max(0.0, min(1.0 - 1e-4, fy / height))
+        nw = max(1e-4, min(1.0 - nx, fw / width))
+        nh = max(1e-4, min(1.0 - ny, fh / height))
+        box = NormalizedBox(x=round(nx, 6), y=round(ny, 6), width=round(nw, 6), height=round(nh, 6))
+        landmark = Landmark(
+            name="face_center",
+            kind=LandmarkKind.FACE,
+            x=round(box.center_x, 6),
+            y=round(box.center_y, 6),
+            confidence=0.92,
+        )
+        results.append((box, landmark))
+    results.sort(key=lambda item: (-item[0].area, item[0].x))
+    return results
+
+
+def extract_local_frame_evidence(
+    input_path: str,
+    *,
+    sample_fps: float = 2.0,
+    max_frames: int = 120,
+    backend: Literal["auto", "ffmpeg", "opencv"] = "auto",
+) -> LocalSubjectTrackingResult:
+    """Extract local ``FrameEvidence`` and shot cuts via OpenCV (when available) or FFmpeg."""
+    if isinstance(sample_fps, bool) or not math.isfinite(sample_fps) or sample_fps <= 0.0:
+        raise ValidationError("sample_fps", "must be a positive finite number")
+    if isinstance(max_frames, bool) or not isinstance(max_frames, int) or max_frames < 1:
+        raise ValidationError("max_frames", "must be a positive integer")
+    if backend not in {"auto", "ffmpeg", "opencv"}:
+        raise ValidationError("backend", "must be auto, ffmpeg, or opencv")
+
+    source_path = _validate_input_path(input_path)
+    info = probe(source_path)
+    identity = stream_source_identity(source_path)
+    duration = max(0.01, float(info.duration))
+    src_w = int(getattr(info, "display_width", None) or info.width)
+    src_h = int(getattr(info, "display_height", None) or info.height)
+
+    cv2_pair = None if backend == "ffmpeg" else _load_opencv_face_detector()
+    if backend == "opencv" and cv2_pair is None:
+        raise MCPVideoError(
+            "OpenCV face detector is unavailable in this environment",
+            error_type="dependency_error",
+            code="missing_opencv",
+        )
+    chosen_backend: TrackingBackend = "opencv" if cv2_pair is not None else "ffmpeg"
+
+    target_count = max(1, min(max_frames, math.ceil(duration * sample_fps)))
+    effective_fps = min(sample_fps, target_count / duration)
+    aw = 320 if chosen_backend == "opencv" else 160
+    ah = max(2, round(aw * src_h / max(1, src_w)) // 2 * 2)
+
+    raw = _run_ffmpeg_bytes(
+        [
+            "-v",
+            "error",
+            "-i",
+            source_path,
+            "-vf",
+            f"fps={effective_fps:.6f},scale={aw}:{ah}",
+            "-frames:v",
+            str(target_count),
+            "-f",
+            "rawvideo",
+            "-pix_fmt",
+            "gray",
+            "pipe:1",
+        ]
+    )
+    frame_bytes = aw * ah
+    frame_count = len(raw) // frame_bytes
+    if frame_count == 0:
+        raise MCPVideoError(
+            "no video frames could be decoded for subject tracking",
+            error_type="processing_error",
+            code="no_video_frames",
+        )
+
+    frames_raw = [raw[i * frame_bytes : (i + 1) * frame_bytes] for i in range(frame_count)]
+    evidences: list[FrameEvidence] = []
+    shot_cuts: list[float] = []
+
+    for index, frame in enumerate(frames_raw):
+        ts = min(duration, round(index / effective_fps, 4))
+        if index > 0 and evidences and ts <= evidences[-1].timestamp_seconds:
+            ts = min(duration, round(evidences[-1].timestamp_seconds + 1e-3, 4))
+        prev = frames_raw[index - 1] if index > 0 else None
+        neighbor = prev if prev is not None else (frames_raw[1] if frame_count > 1 else None)
+        mad, dx, dy = _frame_mad_and_shift(prev, frame, aw, ah) if prev is not None else (0.0, 0.0, 0.0)
+        is_cut = index > 0 and mad >= _SHOT_CUT_MAD_THRESHOLD
+        if is_cut:
+            shot_cuts.append(ts)
+
+        subjects: list[SubjectObservation] = []
+        if cv2_pair is not None:
+            faces = _detect_faces_opencv(cv2_pair, frame, aw, ah)
+            for face_idx, (box, landmark) in enumerate(faces):
+                subjects.append(
+                    SubjectObservation(
+                        subject_id=f"subject-{face_idx}",
+                        box=box,
+                        confidence=0.92 if face_idx == 0 else max(0.65, 0.90 - 0.06 * face_idx),
+                        face_landmarks=(landmark,),
+                    )
+                )
+        if not subjects:
+            box, conf = _detect_subject_box_ffmpeg(frame, neighbor, aw, ah, is_cut=is_cut)
+            subjects.append(
+                SubjectObservation(
+                    subject_id="subject-0",
+                    box=box,
+                    confidence=round(conf * 0.85, 4) if cv2_pair is not None else conf,
+                )
+            )
+        evidences.append(
+            FrameEvidence(
+                timestamp_seconds=ts,
+                subjects=tuple(subjects),
+                camera_motion=CameraMotion(
+                    dx=round(dx, 5),
+                    dy=round(dy, 5),
+                    rotation_degrees=0.0,
+                    zoom_delta=0.0,
+                    confidence=0.85 if not is_cut else 0.4,
+                ),
+            )
+        )
+
+    source_model = SourceVideo(
+        sha256=identity.asset_id,
+        width=src_w,
+        height=src_h,
+        duration_seconds=max(duration, evidences[-1].timestamp_seconds),
+    )
+    return LocalSubjectTrackingResult(
+        source=source_model,
+        frames=tuple(evidences),
+        primary_subject_id="subject-0",
+        shot_cuts=tuple(shot_cuts),
+        backend_used=chosen_backend,
+    )
+
+
+def analyze_local_subjects(
+    input_path: str,
+    *,
+    sample_fps: float = 2.0,
+    max_frames: int = 120,
+    backend: Literal["auto", "ffmpeg", "opencv"] = "auto",
+) -> tuple[VisualAnalysisPlan, LocalSubjectTrackingResult]:
+    """Run local subject tracking and return a validated ``VisualAnalysisPlan``."""
+    tracking = extract_local_frame_evidence(
+        input_path,
+        sample_fps=sample_fps,
+        max_frames=max_frames,
+        backend=backend,
+    )
+    plan = plan_visual_analysis(
+        source=tracking.source,
+        frames=tracking.frames,
+        primary_subject_id=tracking.primary_subject_id,
+    )
+    return plan, tracking

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from collections.abc import Iterable, Mapping, Sequence
 from itertools import pairwise
 from typing import Any, Literal
@@ -51,6 +52,7 @@ class PhraseCue(ValueObject):
 
 
 LowConfidencePolicy = Literal["omit", "flag"]
+WordAlignment = Literal["measured", "interpolated", "unavailable"]
 
 
 class CaptionConfig(ValueObject):
@@ -172,6 +174,109 @@ def _coerce_word(item: WordTiming | Mapping[str, Any]) -> WordTiming:
 
 def _is_clause_terminal(text: str) -> bool:
     return text.rstrip().rstrip("\"')]").endswith((".", "!", "?"))
+
+
+def interpolate_cue_words(start: float, end: float, text: str) -> tuple[WordTiming, ...]:
+    """Deterministically distribute ``[start, end]`` across tokens by character weight."""
+    tokens = [tok for tok in re.split(r"\s+", text.strip()) if tok]
+    if not tokens or end <= start:
+        return ()
+    total_dur = float(end) - float(start)
+    weights = [max(1, len(tok)) for tok in tokens]
+    weight_sum = sum(weights)
+    cursor = float(start)
+    words: list[WordTiming] = []
+    for idx, (tok, weight) in enumerate(zip(tokens, weights, strict=True)):
+        if idx == len(tokens) - 1:
+            w_end = float(end)
+        else:
+            remaining = len(tokens) - 1 - idx
+            step = total_dur * (weight / weight_sum)
+            w_end = min(float(end) - remaining * 0.001, max(cursor + 0.001, cursor + step))
+        words.append(WordTiming(word=tok, start=round(cursor, 4), end=round(max(cursor + 0.001, w_end), 4)))
+        cursor = words[-1].end
+    return tuple(words)
+
+
+def word_timings_from_transcript_segments(segments: Sequence[Mapping[str, Any]]) -> tuple[WordTiming, ...]:
+    """Extract monotonic, positive-duration ``WordTiming`` records from ASR segments."""
+    extracted: list[WordTiming] = []
+    prev_end = 0.0
+    for seg in segments:
+        raw_words = seg.get("words") or ()
+        if not isinstance(raw_words, Sequence) or isinstance(raw_words, (str, bytes)):
+            continue
+        for item in raw_words:
+            if not isinstance(item, Mapping):
+                continue
+            token = str(item.get("word") or item.get("text") or "").strip()
+            if not token:
+                continue
+            raw_start = item.get("start")
+            raw_end = item.get("end")
+            if raw_start is None or raw_end is None:
+                continue
+            start_f = max(prev_end, float(raw_start))
+            end_f = max(start_f + 0.001, float(raw_end))
+            prob = item.get("probability")
+            if prob is not None:
+                prob = max(0.0, min(1.0, float(prob)))
+            extracted.append(WordTiming(word=token, start=round(start_f, 4), end=round(end_f, 4), probability=prob))
+            prev_end = extracted[-1].end
+    return tuple(extracted)
+
+
+def align_words_to_cues(
+    cues: Sequence[Any],
+    *,
+    words: Sequence[WordTiming | Mapping[str, Any]] | None = None,
+    allow_interpolated: bool = False,
+) -> tuple[tuple[tuple[WordTiming, ...] | None, ...], WordAlignment]:
+    """Bind measured or interpolated ``WordTiming`` tuples to each cue cleanly."""
+    if not cues:
+        return (), "unavailable"
+
+    if all(hasattr(cue, "words") and getattr(cue, "words", None) for cue in cues):
+        return tuple(tuple(cue.words) for cue in cues), "measured"
+
+    normalized = tuple(_coerce_word(item) for item in (words or ()))
+    if normalized:
+        per_cue: list[tuple[WordTiming, ...] | None] = []
+        all_matched = True
+        for cue in cues:
+            c_start = float(cue.start)
+            c_end = float(cue.end)
+            matched: list[WordTiming] = []
+            for word in normalized:
+                mid = (word.start + word.end) * 0.5
+                if c_start - 0.02 <= mid <= c_end + 0.02:
+                    w_start = max(c_start, min(c_end - 0.001, word.start))
+                    w_end = max(w_start + 0.001, min(c_end, word.end))
+                    if matched and w_start < matched[-1].end:
+                        w_start = matched[-1].end
+                        w_end = max(w_start + 0.001, w_end)
+                    if w_start < c_end:
+                        matched.append(
+                            WordTiming(
+                                word=word.word,
+                                start=round(w_start, 4),
+                                end=round(min(c_end, w_end), 4) if w_end <= c_end else round(w_end, 4),
+                                probability=word.probability,
+                            )
+                        )
+            if not matched:
+                all_matched = False
+                per_cue.append(None)
+            else:
+                per_cue.append(tuple(matched))
+        if all_matched:
+            return tuple(per_cue), "measured"
+
+    if allow_interpolated:
+        interpolated = tuple(interpolate_cue_words(float(cue.start), float(cue.end), str(cue.text)) for cue in cues)
+        return interpolated, "interpolated"
+
+    return tuple(None for _ in cues), "unavailable"
 
 
 # ---------------------------------------------------------------------------
@@ -315,8 +420,12 @@ __all__ = [
     "CaptionStatus",
     "LowConfidencePolicy",
     "PhraseCue",
+    "WordAlignment",
     "WordTiming",
+    "align_words_to_cues",
     "build_caption_artifact",
     "build_srt_body",
+    "interpolate_cue_words",
     "plan_caption_placement",
+    "word_timings_from_transcript_segments",
 ]

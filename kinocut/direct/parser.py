@@ -66,6 +66,10 @@ class Direction:
     thumbnail: bool = False
     reframe: bool = False
     mute: bool = False
+    editorial_selection: bool = False
+    disfluency_cleanup: bool = False
+    literal_span: bool = False
+    clip_mode: str | None = None
     assumptions: list[str] = field(default_factory=list)
     unrecognized: list[str] = field(default_factory=list)
     question: str | None = None
@@ -130,8 +134,9 @@ _INTENT_WORDS = {
     "thumbnail": r"thumbnail",
     "reframe": r"reframe|face|crop",
     "mute": r"mute|audio|sound",
-    "pacing": r"speed|faster|punchier|slow",
+    "pacing": r"speed|faster|slow",
     "length": r"skip|cut|lose|remove|drop|trim|seconds?|minutes?",
+    "editorial": r"best|highlight(?:s|\s+reel)?|engaging|strongest|punchier|fillers?|disfluencies",
 }
 
 
@@ -329,7 +334,7 @@ def _parse_pacing(d: Direction, take, consumed: list) -> None:
     pacing = _take_intent(
         d,
         take,
-        rf"\b(?:speed(?: (?:it|this))? up(?: (?:(?:by|to) )?{_NUMBER}x)?(?: a (?:little|lot))?|speed(?: (?:it|this))? {_NUMBER}x|{_NUMBER}x speed|{_NUMBER}x faster|(?:a lot )?(?:punchier|faster)(?: a lot)?|slow(?: it)? down(?: (?:(?:by|to) )?{_NUMBER}x| to half speed)?)\b",
+        rf"\b(?:speed(?: (?:it|this))? up(?: (?:(?:by|to) )?{_NUMBER}x)?(?: a (?:little|lot))?|speed(?: (?:it|this))? {_NUMBER}x|{_NUMBER}x speed|{_NUMBER}x faster|(?:a lot )?faster(?: a lot)?|slow(?: it)? down(?: (?:(?:by|to) )?{_NUMBER}x| to half speed)?)\b",
         "pacing",
     )
     word_pacing = _take_intent(
@@ -504,6 +509,87 @@ def _length_suffix_is_supported(text: str, start: int, consumed: list) -> bool:
     )
 
 
+def _parse_editorial_and_literal(d: Direction, text: str, consumed: list) -> None:
+    """Distinguish explicit literal spans ('first 30s') from editorial highlight/cleanup requests (T2)."""
+    # 1. Explicit literal opening range: "first 30s", "keep the first 30 seconds", "cut to the first 30s".
+    literal_re = re.compile(
+        rf"\b(?:(?P<lead>keep|use|take|just|only|cut to|trim to|give me)\s+(?:the\s+)?)?"
+        rf"first\s+(?P<time>{_TIME})\b"
+    )
+    for match in literal_re.finditer(text):
+        span = slice(match.start(), match.end())
+        if any(consumed[span]):
+            continue
+        before = text[max(0, match.start() - 32) : match.start()]
+        after = text[match.end() : min(len(text), match.end() + 24)]
+        if re.search(r"\b(?:skip|cut|lose|remove|drop|trim|followed\s+by|before|after)\b\s*(?:the\s+)?$", before):
+            continue
+        if re.match(r"^\s*(?:is|are|was|were|seconds?\s+(?:is|are)|shaky|blurry)\b", after):
+            continue
+        consumed[span] = [True] * len(match[0])
+        d.target_length = _bounded(d, _seconds(match.group("time")), "Target length")
+        d.literal_span = True
+        d.clip_mode = "explicit"
+
+    # 2. Editorial highlight length requests: "best 45s", "cut the best 45 seconds",
+    # "make a 30 second highlight reel", "30 second clip of the highlights".
+    editorial_len_patterns = (
+        rf"\b(?:(?:cut|pick|find|grab|extract|pull|give\s+me|make(?:\s+me)?(?:\s+a)?)\s+(?:the\s+)?)?"
+        rf"(?:best|most\s+engaging|strongest|top|key|viral)\s+(?P<time>{_TIME})"
+        rf"(?:\s+(?:of\s+(?:the\s+)?(?:video|clip|talk|interview)|clip|highlight(?:s)?(?:\s+reel)?))?\b",
+        rf"\b(?:(?:make|create|cut|give\s+me)\s+(?:a|me\s+a|the)\s+)?"
+        rf"(?P<time>{_TIME})\s+(?:highlight(?:\s+reel)?s?|clip\s+of\s+the\s+highlights?)\b",
+    )
+    for pattern in editorial_len_patterns:
+        for match in re.finditer(pattern, text):
+            span = slice(match.start(), match.end())
+            if any(consumed[span]):
+                continue
+            if _is_negated(match, text, "editorial"):
+                d.explicit_negation = True
+                d.question = d.question or "Should I apply that change, or keep this part as requested?"
+                consumed[span] = [True] * len(match[0])
+                continue
+            consumed[span] = [True] * len(match[0])
+            d.target_length = _bounded(d, _seconds(match.group("time")), "Target length")
+            d.editorial_selection = True
+            d.disfluency_cleanup = True
+            d.clip_mode = "highlight"
+
+    # 3. Standalone editorial highlight or punchier/disfluency cleanup requests.
+    editorial_cue_re = re.compile(
+        r"\b(?:(?:cut|pick|find|grab|extract|pull|give\s+me|make(?:\s+me)?(?:\s+a)?)\s+(?:the\s+)?)?"
+        r"(?:best\s+part|highlight(?:\s+reel)?s?|most\s+engaging\s+(?:part|moment)|strongest\s+moment)\b"
+        r"|\b(?:a\s+lot\s+)?punchier(?:\s+a\s+lot)?\b"
+    )
+    for match in editorial_cue_re.finditer(text):
+        span = slice(match.start(), match.end())
+        if any(consumed[span]):
+            continue
+        consumed[span] = [True] * len(match[0])
+        if _is_negated(match, text, "editorial"):
+            d.explicit_negation = True
+            d.question = d.question or "Should I apply that change, or keep this part as requested?"
+            continue
+        d.editorial_selection = True
+        d.disfluency_cleanup = True
+        d.clip_mode = d.clip_mode or "highlight"
+
+    disfluency_re = re.compile(
+        r"\b(?:clean\s+up|remove|cut|drop|trim)\s+(?:the\s+)?(?:fillers?|filler\s+words?|disfluencies|ums?(?:\s+and\s+uhs?)?)\b"
+    )
+    for match in disfluency_re.finditer(text):
+        span = slice(match.start(), match.end())
+        if any(consumed[span]):
+            continue
+        consumed[span] = [True] * len(match[0])
+        if _is_negated(match, text, "silence"):
+            d.explicit_negation = True
+            d.question = d.question or "Should I apply that change, or keep this part as requested?"
+            continue
+        d.disfluency_cleanup = True
+
+
 def _parse_lengths(d: Direction, text: str, consumed: list) -> None:
     lengths = []
     for m in re.finditer(rf"\b{_TIME}\b", text):
@@ -597,6 +683,8 @@ def parse_direction(text: str) -> Direction:
         ):
             label = "start" if match["side"] == "first" else "end"
             setattr(d, f"trim_{label}", _bounded(d, _seconds(match["time"]), f"Trim {label}"))
+
+    _parse_editorial_and_literal(d, text, consumed)
 
     # A time next to a boundary word can mean either removing that section or
     # keeping a target-length excerpt. Without an explicit matching trim form,

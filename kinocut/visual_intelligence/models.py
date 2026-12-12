@@ -277,6 +277,19 @@ class CropVariantPlan(StrictModel):
     previews: tuple[CropPreview, ...]
 
 
+TrackingBackend = Literal["ffmpeg", "opencv"]
+
+
+class LocalSubjectTrackingResult(StrictModel):
+    """Normalized FrameEvidence and shot-cut telemetry from local tracking."""
+
+    source: SourceVideo
+    frames: tuple[FrameEvidence, ...]
+    primary_subject_id: str = Field(min_length=1)
+    shot_cuts: tuple[float, ...] = ()
+    backend_used: TrackingBackend
+
+
 class ReframePlan(StrictModel):
     schema_version: Literal[1] = 1
     plan_kind: Literal["subject_aware_reframe"] = "subject_aware_reframe"
@@ -290,8 +303,11 @@ class ReframePlan(StrictModel):
     primary_subject_id: str
     crop_budget: CropBudget
     speaker_turns: tuple[SpeakerTurn, ...] = ()
+    shot_cuts: tuple[float, ...] = ()
     min_tracking_confidence: float = Field(ge=0.0, le=1.0)
     max_center_step: float = Field(gt=0.0, le=1.0)
+    max_pan_velocity: float | None = Field(default=None, gt=0.0)
+    damping: float = Field(default=1.0, gt=0.0, le=1.0)
     variants: tuple[CropVariantPlan, ...]
     plan_sha256: str = Field(pattern=_SHA256_PATTERN)
 
