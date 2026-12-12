@@ -400,15 +400,12 @@ def write_review_surface(output_dir: str, *, timeline_name: str = "timeline.json
     }
 
 
-def write_blinded_review_surface(
-    output_dir: str,
-    *,
+def _validate_blinded_surface_inputs(
     pairs: Sequence[ABPair | dict[str, Any]],
-    session_name: str = "blinded_session.json",
-    key_name: str = "blinded_key.json",
-    timeline_name: str = "timeline.json",
-) -> dict[str, Any]:
-    """Write a zero-network side-by-side blinded A/B review UI and salted commitment key."""
+    session_name: str,
+    key_name: str,
+    timeline_name: str,
+) -> None:
     if not pairs:
         raise MCPVideoError(
             "At least one A/B pair is required", error_type="validation_error", code="invalid_parameter"
@@ -421,12 +418,11 @@ def write_blinded_review_surface(
                 code="invalid_parameter",
             )
 
-    root = Path(output_dir)
-    _validate_artifact_location(str(root), "Review directory")
-    root.mkdir(parents=True, exist_ok=True)
 
-    salt = secrets.token_hex(16)
-    session_id = f"ab_{secrets.token_hex(8)}"
+def _build_blinded_pair_records(
+    pairs: Sequence[ABPair | dict[str, Any]],
+    salt: str,
+) -> tuple[list[dict[str, Any]], dict[str, dict[str, Any]]]:
     public_pairs: list[dict[str, Any]] = []
     assignments: dict[str, dict[str, Any]] = {}
     seen_ids: set[str] = set()
@@ -448,11 +444,9 @@ def write_blinded_review_surface(
         cand_src = _validate_safe_rel_path(pair.candidate_path, field_name="candidate_path")
 
         if secrets.randbelow(2) == 0:
-            slot_a_src, slot_b_src = base_src, cand_src
-            role_a, role_b = "baseline", "candidate"
+            slot_a_src, slot_b_src, role_a, role_b = base_src, cand_src, "baseline", "candidate"
         else:
-            slot_a_src, slot_b_src = cand_src, base_src
-            role_a, role_b = "candidate", "baseline"
+            slot_a_src, slot_b_src, role_a, role_b = cand_src, base_src, "candidate", "baseline"
 
         commitment = _commitment_digest(salt, pair.pair_id, role_a, role_b)
         public_pairs.append(
@@ -473,25 +467,38 @@ def write_blinded_review_surface(
             "candidate_label": pair.candidate_label,
             "commitment_sha256": commitment,
         }
+    return public_pairs, assignments
 
-    session_payload = {
-        "schema_version": 1,
-        "session_id": session_id,
-        "defect_tags": list(DEFECT_TAGS),
-        "pairs": public_pairs,
-    }
-    key_payload = {
-        "schema_version": 1,
-        "session_id": session_id,
-        "salt": salt,
-        "assignments": assignments,
-    }
+
+def write_blinded_review_surface(
+    output_dir: str,
+    *,
+    pairs: Sequence[ABPair | dict[str, Any]],
+    session_name: str = "blinded_session.json",
+    key_name: str = "blinded_key.json",
+    timeline_name: str = "timeline.json",
+) -> dict[str, Any]:
+    """Write a zero-network side-by-side blinded A/B review UI and salted commitment key."""
+    _validate_blinded_surface_inputs(pairs, session_name, key_name, timeline_name)
+    root = Path(output_dir)
+    _validate_artifact_location(str(root), "Review directory")
+    root.mkdir(parents=True, exist_ok=True)
+
+    salt = secrets.token_hex(16)
+    session_id = f"ab_{secrets.token_hex(8)}"
+    public_pairs, assignments = _build_blinded_pair_records(pairs, salt)
 
     session_path = root / session_name
     key_path = root / key_name
     html_path = root / "review.html"
-    _write_json_atomic(session_path, session_payload)
-    _write_json_atomic(key_path, key_payload)
+    _write_json_atomic(
+        session_path,
+        {"schema_version": 1, "session_id": session_id, "defect_tags": list(DEFECT_TAGS), "pairs": public_pairs},
+    )
+    _write_json_atomic(
+        key_path,
+        {"schema_version": 1, "session_id": session_id, "salt": salt, "assignments": assignments},
+    )
 
     html_payload = (
         _HTML.replace("__DEFAULT_TIMELINE__", json.dumps(timeline_name))
@@ -517,24 +524,106 @@ def _load_json_or_obj(source: Any) -> Any:
     return source
 
 
-def score_blinded_votes(
+def _parse_votes_and_key(
     votes_or_path: Sequence[dict[str, Any]] | dict[str, Any] | str | Path,
     key_or_path: dict[str, Any] | str | Path,
-) -> dict[str, Any]:
-    """Verify salted commitments, unblind votes, and compute paired statistics."""
+) -> tuple[list[dict[str, Any]], dict[str, Any]]:
     raw_votes = _load_json_or_obj(votes_or_path)
     vote_list = raw_votes.get("votes", []) if isinstance(raw_votes, dict) else raw_votes
     if not isinstance(vote_list, list):
         raise MCPVideoError(
             "Votes payload must be a list or {votes: [...]}", error_type="validation_error", code="invalid_parameter"
         )
-
     key_data = _load_json_or_obj(key_or_path)
     if not isinstance(key_data, dict) or "salt" not in key_data or "assignments" not in key_data:
         raise MCPVideoError(
             "Invalid blinded_key.json structure", error_type="validation_error", code="invalid_parameter"
         )
+    return vote_list, key_data
 
+
+def _unblind_single_vote(
+    vote: dict[str, Any],
+    assignments: dict[str, dict[str, Any]],
+    salt: str,
+    seen_pairs: set[str],
+    defect_counts: dict[str, dict[str, int]],
+) -> tuple[dict[str, Any], str]:
+    pair_id = vote.get("pair_id")
+    if pair_id not in assignments:
+        raise MCPVideoError(
+            f"Unknown pair_id in vote: {pair_id!r}", error_type="validation_error", code="invalid_parameter"
+        )
+    if pair_id in seen_pairs:
+        raise MCPVideoError(
+            f"Duplicate vote for pair_id {pair_id!r}", error_type="validation_error", code="invalid_parameter"
+        )
+    seen_pairs.add(pair_id)
+
+    meta = assignments[pair_id]
+    expected_commitment = _commitment_digest(salt, pair_id, meta["A"], meta["B"])
+    if vote.get("commitment_sha256") != expected_commitment or meta.get("commitment_sha256") != expected_commitment:
+        raise MCPVideoError(
+            f"Commitment verification failed for pair {pair_id!r}",
+            error_type="validation_error",
+            code="commitment_mismatch",
+        )
+
+    choice = vote.get("choice")
+    if choice not in {"A", "B", "tie"}:
+        raise MCPVideoError(f"Invalid vote choice {choice!r}", error_type="validation_error", code="invalid_parameter")
+
+    winner = "tie" if choice == "tie" else meta[choice]
+    raw_defects = vote.get("defect_tags") or {}
+    mapped_defects: dict[str, list[str]] = {"candidate": [], "baseline": []}
+    for slot in ("A", "B"):
+        role = meta[slot]
+        tags = [str(tag) for tag in (raw_defects.get(slot) or [])]
+        mapped_defects[role] = tags
+        for tag in tags:
+            defect_counts[role][tag] = defect_counts[role].get(tag, 0) + 1
+
+    record = {
+        "pair_id": pair_id,
+        "blinded_choice": choice,
+        "winner": winner,
+        "assignment": {"A": meta["A"], "B": meta["B"]},
+        "commitment_sha256": expected_commitment,
+        "defects": mapped_defects,
+    }
+    return record, winner
+
+
+def _build_vote_summary(
+    n_pairs: int,
+    candidate_wins: int,
+    baseline_wins: int,
+    ties: int,
+    defect_counts: dict[str, dict[str, int]],
+) -> dict[str, Any]:
+    non_tie_pairs = candidate_wins + baseline_wins
+    return {
+        "n_pairs": n_pairs,
+        "candidate_wins": candidate_wins,
+        "baseline_wins": baseline_wins,
+        "ties": ties,
+        "non_tie_pairs": non_tie_pairs,
+        "candidate_win_rate": round(candidate_wins / n_pairs, 6) if n_pairs else 0.0,
+        "candidate_win_rate_ci95": list(_wilson_ci95(candidate_wins, n_pairs)),
+        "non_tie_win_rate": round(candidate_wins / non_tie_pairs, 6) if non_tie_pairs else None,
+        "non_tie_win_rate_ci95": list(_wilson_ci95(candidate_wins, non_tie_pairs)) if non_tie_pairs else None,
+        "net_preference": round((candidate_wins - baseline_wins) / n_pairs, 6) if n_pairs else 0.0,
+        "sign_test_p_value": _exact_sign_test_p(candidate_wins, baseline_wins),
+        "defect_counts": defect_counts,
+    }
+
+
+def score_blinded_votes(
+    votes_or_path: Sequence[dict[str, Any]] | dict[str, Any] | str | Path,
+    key_or_path: dict[str, Any] | str | Path,
+) -> dict[str, Any]:
+    """Verify salted commitments, unblind votes, and compute paired statistics."""
+    vote_list, key_data = _parse_votes_and_key(votes_or_path, key_or_path)
     salt = str(key_data["salt"])
     assignments: dict[str, dict[str, Any]] = key_data["assignments"]
     candidate_wins = 0
@@ -545,81 +634,19 @@ def score_blinded_votes(
     seen_pairs: set[str] = set()
 
     for vote in vote_list:
-        pair_id = vote.get("pair_id")
-        if pair_id not in assignments:
-            raise MCPVideoError(
-                f"Unknown pair_id in vote: {pair_id!r}", error_type="validation_error", code="invalid_parameter"
-            )
-        if pair_id in seen_pairs:
-            raise MCPVideoError(
-                f"Duplicate vote for pair_id {pair_id!r}", error_type="validation_error", code="invalid_parameter"
-            )
-        seen_pairs.add(pair_id)
-
-        meta = assignments[pair_id]
-        expected_commitment = _commitment_digest(salt, pair_id, meta["A"], meta["B"])
-        if vote.get("commitment_sha256") != expected_commitment or meta.get("commitment_sha256") != expected_commitment:
-            raise MCPVideoError(
-                f"Commitment verification failed for pair {pair_id!r}",
-                error_type="validation_error",
-                code="commitment_mismatch",
-            )
-
-        choice = vote.get("choice")
-        if choice not in {"A", "B", "tie"}:
-            raise MCPVideoError(
-                f"Invalid vote choice {choice!r}", error_type="validation_error", code="invalid_parameter"
-            )
-
-        if choice == "tie":
-            winner = "tie"
+        record, winner = _unblind_single_vote(vote, assignments, salt, seen_pairs, defect_counts)
+        unblinded_votes.append(record)
+        if winner == "tie":
             ties += 1
+        elif winner == "candidate":
+            candidate_wins += 1
         else:
-            winner = meta[choice]
-            if winner == "candidate":
-                candidate_wins += 1
-            else:
-                baseline_wins += 1
+            baseline_wins += 1
 
-        raw_defects = vote.get("defect_tags") or {}
-        mapped_defects: dict[str, list[str]] = {"candidate": [], "baseline": []}
-        for slot in ("A", "B"):
-            role = meta[slot]
-            tags = [str(tag) for tag in (raw_defects.get(slot) or [])]
-            mapped_defects[role] = tags
-            for tag in tags:
-                defect_counts[role][tag] = defect_counts[role].get(tag, 0) + 1
-
-        unblinded_votes.append(
-            {
-                "pair_id": pair_id,
-                "blinded_choice": choice,
-                "winner": winner,
-                "assignment": {"A": meta["A"], "B": meta["B"]},
-                "commitment_sha256": expected_commitment,
-                "defects": mapped_defects,
-            }
-        )
-
-    n_pairs = len(unblinded_votes)
-    non_tie_pairs = candidate_wins + baseline_wins
     return {
         "schema_version": 1,
         "session_id": key_data.get("session_id"),
-        "summary": {
-            "n_pairs": n_pairs,
-            "candidate_wins": candidate_wins,
-            "baseline_wins": baseline_wins,
-            "ties": ties,
-            "non_tie_pairs": non_tie_pairs,
-            "candidate_win_rate": round(candidate_wins / n_pairs, 6) if n_pairs else 0.0,
-            "candidate_win_rate_ci95": list(_wilson_ci95(candidate_wins, n_pairs)),
-            "non_tie_win_rate": round(candidate_wins / non_tie_pairs, 6) if non_tie_pairs else None,
-            "non_tie_win_rate_ci95": list(_wilson_ci95(candidate_wins, non_tie_pairs)) if non_tie_pairs else None,
-            "net_preference": round((candidate_wins - baseline_wins) / n_pairs, 6) if n_pairs else 0.0,
-            "sign_test_p_value": _exact_sign_test_p(candidate_wins, baseline_wins),
-            "defect_counts": defect_counts,
-        },
+        "summary": _build_vote_summary(len(unblinded_votes), candidate_wins, baseline_wins, ties, defect_counts),
         "votes": unblinded_votes,
     }
 

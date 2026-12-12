@@ -37,6 +37,71 @@ VALID_AUDIO_DISPOSITIONS: tuple[str, ...] = ("preserve", "mute", "remove")
 MAX_CONVERT_FPS = 240.0
 
 
+def _render_converted_output(
+    input_path: str,
+    staged: str,
+    *,
+    format: ExportFormat,
+    quality: QualityLevel,
+    preset: dict,
+    duration: float,
+    on_progress: Callable[[float], None] | None,
+    two_pass: bool,
+    target_bitrate: int | None,
+    fps: float | None,
+    audio_disposition: AudioDisposition,
+    has_audio: bool,
+) -> None:
+    """Dispatch conversion to the selected format encoder or two-pass pipeline."""
+    if two_pass and target_bitrate is not None:
+        _convert_two_pass(
+            input_path,
+            staged,
+            target_bitrate,
+            preset["preset"],
+            fps=fps,
+            audio_disposition=audio_disposition,
+            has_audio=has_audio,
+            duration=duration,
+        )
+        return
+    if format == "gif":
+        _convert_gif(input_path, staged, quality, duration, on_progress, fps=fps)
+        return
+    if format == "prores":
+        _convert_prores(
+            input_path,
+            staged,
+            preset,
+            duration,
+            on_progress,
+            fps=fps,
+            audio_disposition=audio_disposition,
+            has_audio=has_audio,
+        )
+        return
+    converters = {
+        "mp4": _convert_mp4,
+        "webm": _convert_webm,
+        "mov": _convert_mov,
+        "hevc": _convert_hevc,
+        "av1": _convert_av1,
+    }
+    converter = converters.get(format)
+    if converter is not None:
+        converter(
+            input_path,
+            staged,
+            preset,
+            duration,
+            on_progress,
+            target_bitrate,
+            fps=fps,
+            audio_disposition=audio_disposition,
+            has_audio=has_audio,
+        )
+
+
 def convert(
     input_path: str,
     format: ExportFormat = "mp4",
@@ -64,90 +129,20 @@ def convert(
     has_audio = bool(input_info.audio_stream_count > 0 or input_info.audio_codec)
 
     def render(staged: str) -> None:
-        if two_pass and target_bitrate is not None:
-            _convert_two_pass(
-                input_path,
-                staged,
-                target_bitrate,
-                preset["preset"],
-                fps=fps,
-                audio_disposition=audio_disposition,
-                has_audio=has_audio,
-                duration=input_info.duration,
-            )
-        elif format == "mp4":
-            _convert_mp4(
-                input_path,
-                staged,
-                preset,
-                input_info.duration,
-                on_progress,
-                target_bitrate,
-                fps=fps,
-                audio_disposition=audio_disposition,
-                has_audio=has_audio,
-            )
-        elif format == "webm":
-            _convert_webm(
-                input_path,
-                staged,
-                preset,
-                input_info.duration,
-                on_progress,
-                target_bitrate,
-                fps=fps,
-                audio_disposition=audio_disposition,
-                has_audio=has_audio,
-            )
-        elif format == "mov":
-            _convert_mov(
-                input_path,
-                staged,
-                preset,
-                input_info.duration,
-                on_progress,
-                target_bitrate,
-                fps=fps,
-                audio_disposition=audio_disposition,
-                has_audio=has_audio,
-            )
-        elif format == "gif":
-            _convert_gif(input_path, staged, quality, input_info.duration, on_progress, fps=fps)
-        elif format == "hevc":
-            _convert_hevc(
-                input_path,
-                staged,
-                preset,
-                input_info.duration,
-                on_progress,
-                target_bitrate,
-                fps=fps,
-                audio_disposition=audio_disposition,
-                has_audio=has_audio,
-            )
-        elif format == "av1":
-            _convert_av1(
-                input_path,
-                staged,
-                preset,
-                input_info.duration,
-                on_progress,
-                target_bitrate,
-                fps=fps,
-                audio_disposition=audio_disposition,
-                has_audio=has_audio,
-            )
-        elif format == "prores":
-            _convert_prores(
-                input_path,
-                staged,
-                preset,
-                input_info.duration,
-                on_progress,
-                fps=fps,
-                audio_disposition=audio_disposition,
-                has_audio=has_audio,
-            )
+        _render_converted_output(
+            input_path,
+            staged,
+            format=format,
+            quality=quality,
+            preset=preset,
+            duration=input_info.duration,
+            on_progress=on_progress,
+            two_pass=two_pass,
+            target_bitrate=target_bitrate,
+            fps=fps,
+            audio_disposition=audio_disposition,
+            has_audio=has_audio,
+        )
 
     return _transactional_edit(
         output,

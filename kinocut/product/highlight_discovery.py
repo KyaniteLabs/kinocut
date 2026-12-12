@@ -161,17 +161,13 @@ def discover_highlights(
     )
 
 
-def _candidate_for_anchor(
+def _collect_anchor_window(
     segments: tuple[TranscriptSegment, ...],
     anchor_index: int,
-    signals: tuple[SourceSignal, ...],
-    examples: tuple[SelectionExample, ...],
     config: HighlightDiscoveryConfig,
-) -> CandidateMoment | None:
+) -> tuple[int, str] | None:
     anchor = segments[anchor_index]
     parts: list[str] = []
-    end_index: int | None = None
-
     for index in range(anchor_index, len(segments)):
         segment = segments[index]
         if segment.end - anchor.start > config.max_duration:
@@ -180,40 +176,27 @@ def _candidate_for_anchor(
             continue
         parts.append(segment.text.strip())
         if segment.end - anchor.start >= config.min_duration and _is_complete(segment.text):
-            end_index = index
-            break
+            return index, " ".join(parts)
+    return None
 
-    if end_index is None:
-        return None
-    end_segment = segments[end_index]
-    excerpt = " ".join(parts)
+
+def _score_candidate_window(
+    anchor: TranscriptSegment,
+    end_segment: TranscriptSegment,
+    excerpt: str,
+    speech_duration: float,
+    signals: tuple[SourceSignal, ...],
+    examples: tuple[SelectionExample, ...],
+    config: HighlightDiscoveryConfig,
+) -> tuple[tuple[SourceSignal, ...], float, str, tuple[str, ...]]:
     window_duration = max(0.01, end_segment.end - anchor.start)
-    speech_duration = sum(
-        max(0.0, seg.end - seg.start)
-        for seg in segments[anchor_index : end_index + 1]
-        if not seg.is_silence and seg.text.strip()
-    )
-    sensitivity = "unsafe" if _UNSAFE_RE.search(excerpt) else "none"
-    key = canonical_dedup_key(
-        start=anchor.start,
-        end=end_segment.end,
-        excerpt=excerpt,
-        sensitivity=sensitivity,
-    )
-    title = _excerpt_title(excerpt)
-    hook = _excerpt_hook(excerpt)
     # Window inclusion is inclusive on both ends so signals that land exactly
     # on a window boundary (e.g. a scene change at the closing edit) are
     # preserved as evidence rather than dropped.
     window_signals = tuple(
         sorted(
             (signal for signal in signals if anchor.start <= signal.timestamp <= end_segment.end),
-            key=lambda signal: (
-                signal.timestamp,
-                signal.kind,
-                -signal.score,
-                signal.label or "",
-            ),
+            key=lambda signal: (signal.timestamp, signal.kind, -signal.score, signal.label or ""),
         )
     )
     confidence = _confidence(
@@ -234,13 +217,45 @@ def _candidate_for_anchor(
     if example_matches:
         rationale += " aligned with operator-approved examples"
     rationale += "."
+    example_ids = tuple(example.example_id for _score, example in example_matches)
+    return window_signals, confidence, rationale, example_ids
+
+
+def _candidate_for_anchor(
+    segments: tuple[TranscriptSegment, ...],
+    anchor_index: int,
+    signals: tuple[SourceSignal, ...],
+    examples: tuple[SelectionExample, ...],
+    config: HighlightDiscoveryConfig,
+) -> CandidateMoment | None:
+    collected = _collect_anchor_window(segments, anchor_index, config)
+    if collected is None:
+        return None
+    end_index, excerpt = collected
+    anchor = segments[anchor_index]
+    end_segment = segments[end_index]
+    speech_duration = sum(
+        max(0.0, seg.end - seg.start)
+        for seg in segments[anchor_index : end_index + 1]
+        if not seg.is_silence and seg.text.strip()
+    )
+    sensitivity = "unsafe" if _UNSAFE_RE.search(excerpt) else "none"
+    key = canonical_dedup_key(
+        start=anchor.start,
+        end=end_segment.end,
+        excerpt=excerpt,
+        sensitivity=sensitivity,
+    )
+    window_signals, confidence, rationale, example_ids = _score_candidate_window(
+        anchor, end_segment, excerpt, speech_duration, signals, examples, config
+    )
     return CandidateMoment(
         candidate_id=_candidate_id(anchor.segment_id, key),
         start=anchor.start,
         end=end_segment.end,
         transcript_excerpt=excerpt,
-        suggested_title=title,
-        suggested_hook=hook,
+        suggested_title=_excerpt_title(excerpt),
+        suggested_hook=_excerpt_hook(excerpt),
         rationale=rationale,
         confidence=confidence,
         review_warning=_UNSAFE_WARNING if sensitivity == "unsafe" else None,
@@ -250,7 +265,7 @@ def _candidate_for_anchor(
         sensitivity=sensitivity,
         unsuitable=sensitivity == "unsafe",
         source_signals=window_signals,
-        selection_example_ids=tuple(example.example_id for _score, example in example_matches),
+        selection_example_ids=example_ids,
     )
 
 
@@ -569,6 +584,70 @@ def _signal_fallback_span(
     return round(start, 3), round(start + window, 3), "fallback_signal_peak"
 
 
+def _explicit_clip_selection(
+    duration: float,
+    clip_mode: ClipMode,
+    explicit_start: float | None,
+    explicit_end: float | None,
+    target_duration: float | None,
+    preset_max_duration: float | None,
+) -> ClipWindowSelection:
+    start = max(0.0, min(duration, float(explicit_start or 0.0)))
+    end = duration if explicit_end is None else max(start, min(duration, float(explicit_end)))
+    return ClipWindowSelection(
+        mode_applied="explicit",
+        clip_mode=clip_mode,
+        start=round(start, 3),
+        end=round(end, 3),
+        effective_ceiling=resolve_effective_ceiling(
+            clip_mode, target_duration=target_duration, preset_max_duration=preset_max_duration
+        ),
+        reason="explicit_span",
+    )
+
+
+def _discover_transcript_clip(
+    transcript: Sequence[TranscriptSegment],
+    clip_mode: ClipMode,
+    ceiling: float | None,
+    resolved_min: float,
+    max_dur: float,
+    signals: Sequence[SourceSignal],
+    examples: Sequence[SelectionExample],
+) -> ClipWindowSelection | None:
+    cfg = HighlightDiscoveryConfig(min_duration=resolved_min, max_duration=max_dur, min_clips=1, max_clips=8)
+    discovery = discover_highlights(transcript, signals=signals, examples=examples, config=cfg)
+    safe = [c for c in discovery.candidates if not c.unsuitable]
+    if not safe:
+        return None
+    chosen = safe[0]
+    return ClipWindowSelection(
+        mode_applied="highlight",
+        clip_mode=clip_mode,
+        start=round(chosen.start, 3),
+        end=round(chosen.end, 3),
+        effective_ceiling=ceiling,
+        candidate=chosen,
+        reason="highlight_discovery",
+    )
+
+
+def _full_clip_selection(
+    clip_mode: ClipMode,
+    end: float,
+    ceiling: float | None,
+    reason: str,
+) -> ClipWindowSelection:
+    return ClipWindowSelection(
+        mode_applied="full",
+        clip_mode=clip_mode,
+        start=0.0,
+        end=round(end, 3),
+        effective_ceiling=ceiling,
+        reason=reason,
+    )
+
+
 def select_clip_window(
     source_duration: float,
     transcript: Sequence[TranscriptSegment] = (),
@@ -585,17 +664,8 @@ def select_clip_window(
     """Resolve the source span to cut using explicit overrides or ``clip_mode`` rules."""
     duration = _require_positive_finite(source_duration, "source_duration")
     if explicit_start is not None or explicit_end is not None:
-        start = max(0.0, min(duration, float(explicit_start or 0.0)))
-        end = duration if explicit_end is None else max(start, min(duration, float(explicit_end)))
-        return ClipWindowSelection(
-            mode_applied="explicit",
-            clip_mode=clip_mode,
-            start=round(start, 3),
-            end=round(end, 3),
-            effective_ceiling=resolve_effective_ceiling(
-                clip_mode, target_duration=target_duration, preset_max_duration=preset_max_duration
-            ),
-            reason="explicit_span",
+        return _explicit_clip_selection(
+            duration, clip_mode, explicit_start, explicit_end, target_duration, preset_max_duration
         )
 
     ceiling = resolve_effective_ceiling(
@@ -605,58 +675,21 @@ def select_clip_window(
     )
     if clip_mode == "full":
         end = min(duration, ceiling) if ceiling is not None else duration
-        return ClipWindowSelection(
-            mode_applied="full",
-            clip_mode=clip_mode,
-            start=0.0,
-            end=round(end, 3),
-            effective_ceiling=ceiling,
-            reason="clip_mode_full",
-        )
+        return _full_clip_selection(clip_mode, end, ceiling, "clip_mode_full")
     if clip_mode == "auto" and ceiling is not None and duration <= ceiling:
-        return ClipWindowSelection(
-            mode_applied="full",
-            clip_mode=clip_mode,
-            start=0.0,
-            end=round(duration, 3),
-            effective_ceiling=ceiling,
-            reason="source_within_effective_ceiling",
-        )
+        return _full_clip_selection(clip_mode, duration, ceiling, "source_within_effective_ceiling")
 
     max_dur = min(duration, ceiling if ceiling is not None else _DEFAULT_HIGHLIGHT_TARGET_SECONDS)
     if max_dur <= 0.5:
-        return ClipWindowSelection(
-            mode_applied="full",
-            clip_mode=clip_mode,
-            start=0.0,
-            end=round(duration, 3),
-            effective_ceiling=ceiling,
-            reason="source_too_short_for_highlight",
-        )
+        return _full_clip_selection(clip_mode, duration, ceiling, "source_too_short_for_highlight")
     default_min = min(15.0, max_dur * 0.5)
     resolved_min = min(min_duration if min_duration is not None else default_min, max_dur * 0.85)
     resolved_min = max(0.5, min(resolved_min, max_dur - 0.1))
 
     if transcript:
-        cfg = HighlightDiscoveryConfig(
-            min_duration=resolved_min,
-            max_duration=max_dur,
-            min_clips=1,
-            max_clips=8,
-        )
-        discovery = discover_highlights(transcript, signals=signals, examples=examples, config=cfg)
-        safe = [c for c in discovery.candidates if not c.unsuitable]
-        if safe:
-            chosen = safe[0]
-            return ClipWindowSelection(
-                mode_applied="highlight",
-                clip_mode=clip_mode,
-                start=round(chosen.start, 3),
-                end=round(chosen.end, 3),
-                effective_ceiling=ceiling,
-                candidate=chosen,
-                reason="highlight_discovery",
-            )
+        found = _discover_transcript_clip(transcript, clip_mode, ceiling, resolved_min, max_dur, signals, examples)
+        if found is not None:
+            return found
 
     fb_start, fb_end, fb_reason = _signal_fallback_span(duration, max_dur, signals)
     return ClipWindowSelection(

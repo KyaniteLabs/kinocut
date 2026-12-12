@@ -58,6 +58,11 @@ def _add_core_edit_parsers(subparsers: argparse._SubParsersAction) -> None:
     )
     eframe_p.add_argument("-o", "--output", help="Output image path")
 
+    _add_clip_edit_parsers(subparsers)
+
+
+def _add_clip_edit_parsers(subparsers: argparse._SubParsersAction) -> None:
+    """Add trim, merge, and timeline edit subcommands."""
     # trim
     trim_p = subparsers.add_parser("trim", help="Trim a video")
     trim_p.add_argument("input", help="Input video file")

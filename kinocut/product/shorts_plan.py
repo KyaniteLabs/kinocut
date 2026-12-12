@@ -442,51 +442,38 @@ def shorts_plan_payload(plan: ShortsPlan, *, include_plan_path: bool = False) ->
     return payload
 
 
-def create_shorts_plan(
-    input_path: str,
-    *,
-    output_dir: str | None = None,
-    project_dir: str | None = None,
-    platforms: Sequence[str] | None = None,
-    transcript: Sequence[TranscriptSegment | dict[str, Any]] | None = None,
-    transcript_words: Sequence[TranscriptWord | dict[str, Any]] = (),
-    signals: Sequence[SourceSignal | dict[str, Any]] = (),
-    examples: Sequence[SelectionExample | dict[str, Any]] = (),
-    config: HighlightDiscoveryConfig | dict[str, Any] | None = None,
-    fallback_proposals: Sequence[CandidateMoment | dict[str, Any]] = (),
-    job_id: str | None = None,
-) -> ShortsPlan:
-    """Create and persist a strict ``ShortsPlan`` directly from a source video file."""
-    from ..engine_probe import probe
-
-    resolved_input = os.path.abspath(_validate_input_path(input_path))
-    selected_platforms = _normalise_plan_platforms(platforms)
-
+def _resolve_plan_dirs(resolved_input: str, project_dir: str | None, output_dir: str | None) -> tuple[str, str]:
     if project_dir is None and output_dir is None:
         resolved_project = os.path.dirname(resolved_input)
-        resolved_output = os.path.join(resolved_project, "shorts_plans")
-    elif project_dir is None:
+        return resolved_project, os.path.join(resolved_project, "shorts_plans")
+    if project_dir is None:
         resolved_output = os.path.abspath(os.path.expanduser(str(output_dir)))
-        resolved_project = resolved_output
-    elif output_dir is None:
+        return resolved_output, resolved_output
+    if output_dir is None:
         resolved_project = os.path.abspath(os.path.expanduser(project_dir))
-        resolved_output = os.path.join(resolved_project, "shorts_plans")
-    else:
-        resolved_project = os.path.abspath(os.path.expanduser(project_dir))
-        resolved_output = os.path.abspath(os.path.expanduser(output_dir))
-
-    info = probe(resolved_input)
-    source_sha256 = _file_sha256(resolved_input)
-    intake = IntakeReport(
-        source_path=resolved_input,
-        source_sha256=source_sha256,
-        duration=info.duration,
-        width=info.width,
-        height=info.height,
-        audio_available=bool(info.audio_stream_count > 0 or info.audio_codec),
-        format=info.format,
+        return resolved_project, os.path.join(resolved_project, "shorts_plans")
+    return (
+        os.path.abspath(os.path.expanduser(project_dir)),
+        os.path.abspath(os.path.expanduser(output_dir)),
     )
 
+
+def _normalise_shorts_inputs(
+    transcript: Sequence[TranscriptSegment | dict[str, Any]] | None,
+    transcript_words: Sequence[TranscriptWord | dict[str, Any]],
+    signals: Sequence[SourceSignal | dict[str, Any]],
+    examples: Sequence[SelectionExample | dict[str, Any]],
+    fallback_proposals: Sequence[CandidateMoment | dict[str, Any]],
+    config: HighlightDiscoveryConfig | dict[str, Any] | None,
+    duration: float,
+) -> tuple[
+    tuple[TranscriptSegment, ...],
+    tuple[TranscriptWord, ...],
+    tuple[SourceSignal, ...],
+    tuple[SelectionExample, ...],
+    tuple[CandidateMoment, ...],
+    HighlightDiscoveryConfig | None,
+]:
     seg_models = tuple(
         item if isinstance(item, TranscriptSegment) else TranscriptSegment.model_validate(item)
         for item in (transcript or ())
@@ -506,18 +493,28 @@ def create_shorts_plan(
     )
     cfg_model: HighlightDiscoveryConfig | None
     if config is None:
-        if seg_models and info.duration < 15.0:
-            min_dur = max(0.25, min(2.0, info.duration * 0.5))
-            cfg_model = HighlightDiscoveryConfig(min_duration=min_dur, max_duration=max(info.duration, min_dur + 0.1))
+        if seg_models and duration < 15.0:
+            min_dur = max(0.25, min(2.0, duration * 0.5))
+            cfg_model = HighlightDiscoveryConfig(min_duration=min_dur, max_duration=max(duration, min_dur + 0.1))
         else:
             cfg_model = None
     elif isinstance(config, HighlightDiscoveryConfig):
         cfg_model = config
     else:
         cfg_model = HighlightDiscoveryConfig.model_validate(config)
+    return seg_models, word_models, signal_models, example_models, fallback_models, cfg_model
 
+
+def _default_fallback_and_job_id(
+    source_sha256: str,
+    selected_platforms: tuple[ShortsPlatform, ...],
+    seg_models: tuple[TranscriptSegment, ...],
+    fallback_models: tuple[CandidateMoment, ...],
+    duration: float,
+    job_id: str | None,
+) -> tuple[tuple[CandidateMoment, ...], str]:
     if not seg_models and not fallback_models:
-        clip_end = min(info.duration, 30.0)
+        clip_end = min(duration, 30.0)
         excerpt = "(no transcript provided)"
         fallback_models = (
             CandidateMoment(
@@ -532,7 +529,6 @@ def create_shorts_plan(
                 dedup_key=canonical_dedup_key(start=0.0, end=clip_end, excerpt=excerpt, sensitivity="none"),
             ),
         )
-
     if job_id is None:
         seed = json.dumps(
             {
@@ -545,9 +541,50 @@ def create_shorts_plan(
             separators=(",", ":"),
         ).encode("utf-8")
         job_id = f"shorts_{hashlib.sha256(seed).hexdigest()[:16]}"
+    return fallback_models, job_id
+
+
+def create_shorts_plan(
+    input_path: str,
+    *,
+    output_dir: str | None = None,
+    project_dir: str | None = None,
+    platforms: Sequence[str] | None = None,
+    transcript: Sequence[TranscriptSegment | dict[str, Any]] | None = None,
+    transcript_words: Sequence[TranscriptWord | dict[str, Any]] = (),
+    signals: Sequence[SourceSignal | dict[str, Any]] = (),
+    examples: Sequence[SelectionExample | dict[str, Any]] = (),
+    config: HighlightDiscoveryConfig | dict[str, Any] | None = None,
+    fallback_proposals: Sequence[CandidateMoment | dict[str, Any]] = (),
+    job_id: str | None = None,
+) -> ShortsPlan:
+    """Create and persist a strict ``ShortsPlan`` directly from a source video file."""
+    from ..engine_probe import probe
+
+    resolved_input = os.path.abspath(_validate_input_path(input_path))
+    selected_platforms = _normalise_plan_platforms(platforms)
+    resolved_project, resolved_output = _resolve_plan_dirs(resolved_input, project_dir, output_dir)
+
+    info = probe(resolved_input)
+    source_sha256 = _file_sha256(resolved_input)
+    intake = IntakeReport(
+        source_path=resolved_input,
+        source_sha256=source_sha256,
+        duration=info.duration,
+        width=info.width,
+        height=info.height,
+        audio_available=bool(info.audio_stream_count > 0 or info.audio_codec),
+        format=info.format,
+    )
+    seg_models, word_models, signal_models, example_models, fallback_models, cfg_model = _normalise_shorts_inputs(
+        transcript, transcript_words, signals, examples, fallback_proposals, config, info.duration
+    )
+    fallback_models, resolved_job_id = _default_fallback_and_job_id(
+        source_sha256, selected_platforms, seg_models, fallback_models, info.duration, job_id
+    )
 
     return propose_shorts_plan(
-        job_id=job_id,
+        job_id=resolved_job_id,
         project_dir=resolved_project,
         output_dir=resolved_output,
         intake=intake,

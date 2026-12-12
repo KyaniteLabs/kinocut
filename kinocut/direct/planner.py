@@ -43,6 +43,152 @@ class Plan:
         return asdict(self)
 
 
+def _plan_explicit_trims(d, duration, add, assumptions, question):
+    if not (d.trim_start or d.trim_end):
+        return duration, question
+    if duration is not None and duration - d.trim_start - d.trim_end < 0.01:
+        question = question or "The requested cuts remove the whole clip; how much should I keep?"
+        assumptions.append("The trim was skipped because it would leave no video or less than 0.01 seconds.")
+    elif d.trim_end and duration is None:
+        question = question or "How long is the source clip so I can trim its end?"
+        assumptions.append("End trimming needs source duration; this trim is deferred.")
+    else:
+        args = {"start": d.trim_start, "accurate": True}
+        if duration is not None:
+            duration -= d.trim_start + d.trim_end
+            args["duration"] = duration
+        add("video_trim", "Skip the requested opening and ending seconds.", **args)
+        assumptions.append("Trims use seconds from the original clip and frame-accurate seeking.")
+    return duration, question
+
+
+def _plan_editorial_highlight(
+    d,
+    duration,
+    add,
+    assumptions,
+    *,
+    transcript: Sequence[TranscriptSegment],
+    signals: Sequence[SourceSignal],
+):
+    selection: ClipWindowSelection | None = None
+    should_trim_highlight = (d.target_length is not None and (duration is None or duration > d.target_length)) or (
+        (transcript or signals) and duration is not None and duration > 45.0
+    )
+    if should_trim_highlight:
+        target = d.target_length or 45.0
+        probe_dur = duration if duration is not None else target * 2.0
+        selection = select_clip_window(
+            probe_dur,
+            transcript,
+            clip_mode="highlight",
+            target_duration=target,
+            signals=signals,
+        )
+        clip_dur = round(selection.end - selection.start, 3)
+        add(
+            "video_trim",
+            "Extract the strongest editorial highlight candidate.",
+            start=selection.start,
+            duration=clip_dur,
+            accurate=True,
+        )
+        if selection.candidate is not None:
+            assumptions.append(
+                f"Selected editorial highlight {selection.start:g}s-{selection.end:g}s via highlight_discovery "
+                f"(confidence={selection.candidate.confidence:.2f}): {selection.candidate.rationale}"
+            )
+        elif signals:
+            assumptions.append(
+                f"Selected energetic highlight {selection.start:g}s-{selection.end:g}s via acoustic highlight discovery."
+            )
+        else:
+            assumptions.append(
+                f"Planned editorial highlight window of up to {clip_dur:g}s with disfluency/silence cleanup."
+            )
+        if duration is not None:
+            duration = min(duration, clip_dur)
+    else:
+        assumptions.append(
+            "Editorial cleanup focuses on disfluency/silence tightening without arbitrary beginning cuts."
+        )
+    editorial_selection: dict[str, Any] = {
+        "clip_mode": "highlight",
+        "disfluency_cleanup": bool(d.disfluency_cleanup),
+        "mode_applied": selection.mode_applied if selection is not None else "highlight",
+        "reason": selection.reason if selection is not None else "editorial_cleanup",
+        "start": selection.start if selection is not None else 0.0,
+        "end": selection.end if selection is not None else duration,
+    }
+    if selection is not None and selection.candidate is not None:
+        editorial_selection.update(
+            candidate_id=selection.candidate.candidate_id,
+            confidence=selection.candidate.confidence,
+            suggested_title=selection.candidate.suggested_title,
+            rationale=selection.candidate.rationale,
+        )
+    return duration, editorial_selection
+
+
+def _plan_target_length(
+    d,
+    duration,
+    add,
+    assumptions,
+    *,
+    transcript: Sequence[TranscriptSegment],
+    signals: Sequence[SourceSignal],
+):
+    if (transcript or signals) and duration is not None and duration > d.target_length:
+        selection = select_clip_window(
+            duration,
+            transcript,
+            clip_mode="auto",
+            target_duration=d.target_length,
+            signals=signals,
+        )
+        clip_dur = round(selection.end - selection.start, 3)
+        add(
+            "video_trim",
+            "Select the best matching segment within the target length.",
+            start=selection.start,
+            duration=clip_dur,
+            accurate=True,
+        )
+        assumptions.append(
+            f"Selected editorial segment {selection.start:g}s-{selection.end:g}s under clip_mode='auto'."
+        )
+        duration = min(duration, clip_dur)
+        editorial_selection: dict[str, Any] = {
+            "clip_mode": "auto",
+            "mode_applied": selection.mode_applied,
+            "reason": selection.reason,
+            "start": selection.start,
+            "end": selection.end,
+        }
+        if selection.candidate is not None:
+            editorial_selection["candidate_id"] = selection.candidate.candidate_id
+        return duration, editorial_selection
+    if duration is None or duration > d.target_length:
+        add(
+            "video_trim",
+            "Limit the final cut to the requested length.",
+            start=0.0,
+            duration=d.target_length,
+            accurate=True,
+        )
+        assumptions.append(
+            f"Keep up to {d.target_length:g} seconds from the beginning after cleanup; this does not select the best part. If cleanup leaves less, keep the shorter cut."
+        )
+        if duration is not None:
+            duration = min(duration, d.target_length)
+    else:
+        assumptions.append(
+            "The clip is already shorter than or equal to the target; no padding or extra trim is planned."
+        )
+    return duration, None
+
+
 def _plan_timing(
     d,
     duration,
@@ -59,20 +205,7 @@ def _plan_timing(
     Returns ``(duration, question, editorial_selection)``.
     """
     editorial_selection: dict[str, Any] | None = None
-    if d.trim_start or d.trim_end:
-        if duration is not None and duration - d.trim_start - d.trim_end < 0.01:
-            question = question or "The requested cuts remove the whole clip; how much should I keep?"
-            assumptions.append("The trim was skipped because it would leave no video or less than 0.01 seconds.")
-        elif d.trim_end and duration is None:
-            question = question or "How long is the source clip so I can trim its end?"
-            assumptions.append("End trimming needs source duration; this trim is deferred.")
-        else:
-            args = {"start": d.trim_start, "accurate": True}
-            if duration is not None:
-                duration -= d.trim_start + d.trim_end
-                args["duration"] = duration
-            add("video_trim", "Skip the requested opening and ending seconds.", **args)
-            assumptions.append("Trims use seconds from the original clip and frame-accurate seeking.")
+    duration, question = _plan_explicit_trims(d, duration, add, assumptions, question)
     if d.literal_span and d.target_length:
         if duration is None or duration > d.target_length:
             add(
@@ -92,62 +225,9 @@ def _plan_timing(
                 "The clip is already shorter than or equal to the target; no padding or extra trim is planned."
             )
     elif d.editorial_selection:
-        selection: ClipWindowSelection | None = None
-        should_trim_highlight = (d.target_length is not None and (duration is None or duration > d.target_length)) or (
-            (transcript or signals) and duration is not None and duration > 45.0
+        duration, editorial_selection = _plan_editorial_highlight(
+            d, duration, add, assumptions, transcript=transcript, signals=signals
         )
-        if should_trim_highlight:
-            target = d.target_length or 45.0
-            probe_dur = duration if duration is not None else target * 2.0
-            selection = select_clip_window(
-                probe_dur,
-                transcript,
-                clip_mode="highlight",
-                target_duration=target,
-                signals=signals,
-            )
-            clip_dur = round(selection.end - selection.start, 3)
-            add(
-                "video_trim",
-                "Extract the strongest editorial highlight candidate.",
-                start=selection.start,
-                duration=clip_dur,
-                accurate=True,
-            )
-            if selection.candidate is not None:
-                assumptions.append(
-                    f"Selected editorial highlight {selection.start:g}s-{selection.end:g}s via highlight_discovery "
-                    f"(confidence={selection.candidate.confidence:.2f}): {selection.candidate.rationale}"
-                )
-            elif signals:
-                assumptions.append(
-                    f"Selected energetic highlight {selection.start:g}s-{selection.end:g}s via acoustic highlight discovery."
-                )
-            else:
-                assumptions.append(
-                    f"Planned editorial highlight window of up to {clip_dur:g}s with disfluency/silence cleanup."
-                )
-            if duration is not None:
-                duration = min(duration, clip_dur)
-        else:
-            assumptions.append(
-                "Editorial cleanup focuses on disfluency/silence tightening without arbitrary beginning cuts."
-            )
-        editorial_selection = {
-            "clip_mode": "highlight",
-            "disfluency_cleanup": bool(d.disfluency_cleanup),
-            "mode_applied": selection.mode_applied if selection is not None else "highlight",
-            "reason": selection.reason if selection is not None else "editorial_cleanup",
-            "start": selection.start if selection is not None else 0.0,
-            "end": selection.end if selection is not None else duration,
-        }
-        if selection is not None and selection.candidate is not None:
-            editorial_selection.update(
-                candidate_id=selection.candidate.candidate_id,
-                confidence=selection.candidate.confidence,
-                suggested_title=selection.candidate.suggested_title,
-                rationale=selection.candidate.rationale,
-            )
 
     if (d.remove_silence or d.disfluency_cleanup) and has_audio:
         why = (
@@ -172,52 +252,9 @@ def _plan_timing(
             duration /= d.speed
 
     if not (d.literal_span and d.target_length) and not d.editorial_selection and d.target_length:
-        if (transcript or signals) and duration is not None and duration > d.target_length:
-            selection = select_clip_window(
-                duration,
-                transcript,
-                clip_mode="auto",
-                target_duration=d.target_length,
-                signals=signals,
-            )
-            clip_dur = round(selection.end - selection.start, 3)
-            add(
-                "video_trim",
-                "Select the best matching segment within the target length.",
-                start=selection.start,
-                duration=clip_dur,
-                accurate=True,
-            )
-            assumptions.append(
-                f"Selected editorial segment {selection.start:g}s-{selection.end:g}s under clip_mode='auto'."
-            )
-            duration = min(duration, clip_dur)
-            editorial_selection = {
-                "clip_mode": "auto",
-                "mode_applied": selection.mode_applied,
-                "reason": selection.reason,
-                "start": selection.start,
-                "end": selection.end,
-            }
-            if selection.candidate is not None:
-                editorial_selection["candidate_id"] = selection.candidate.candidate_id
-        elif duration is None or duration > d.target_length:
-            add(
-                "video_trim",
-                "Limit the final cut to the requested length.",
-                start=0.0,
-                duration=d.target_length,
-                accurate=True,
-            )
-            assumptions.append(
-                f"Keep up to {d.target_length:g} seconds from the beginning after cleanup; this does not select the best part. If cleanup leaves less, keep the shorter cut."
-            )
-            if duration is not None:
-                duration = min(duration, d.target_length)
-        else:
-            assumptions.append(
-                "The clip is already shorter than or equal to the target; no padding or extra trim is planned."
-            )
+        duration, editorial_selection = _plan_target_length(
+            d, duration, add, assumptions, transcript=transcript, signals=signals
+        )
     return duration, question, editorial_selection
 
 
@@ -271,37 +308,7 @@ def _bind_paths(d, steps):
     return out, video_indices
 
 
-def plan_direction(
-    direction: Direction,
-    probe: dict | None,
-    *,
-    transcript: Sequence[TranscriptSegment] = (),
-    signals: Sequence[SourceSignal] = (),
-) -> Plan:
-    """Plan in edit order. Duration after silence removal is an upper bound."""
-    d = direction
-    info = probe or {}
-    assumptions = list(d.assumptions)
-    question = d.question
-    steps = []
-    duration = info.get("duration")
-    has_audio = info.get("has_audio", info.get("audio_codec") is not None if "audio_codec" in info else True)
-
-    def add(tool, why, **args):
-        steps.append({"tool": tool, "args": args, "why": why})
-
-    duration, question, editorial_selection = _plan_timing(
-        d,
-        duration,
-        has_audio,
-        add,
-        assumptions,
-        question,
-        transcript=transcript,
-        signals=signals,
-    )
-    if d.platform or d.reframe:
-        _plan_format(d, info, add, assumptions)
+def _plan_audio_and_output_steps(d, has_audio, add, assumptions) -> None:
     if d.loudness and has_audio and not d.mute:
         add("video_normalize_audio", "Bring the sound to a consistent listening level.", target_lufs=-14.0)
         assumptions.append("Normalize sound to -14 LUFS using the existing loudness defaults.")
@@ -331,11 +338,15 @@ def plan_direction(
         add("video_thumbnail", "Take a thumbnail from the final video.", timestamp=0.0)
         assumptions.append("The thumbnail uses the first frame of the final video.")
 
-    out, video_indices = _bind_paths(d, steps)
-    if not steps and not d.explicit_negation:
-        question = question or "What should change: length, captions, sound, or format?"
-    if d.unrecognized:
-        assumptions.append("Unrecognized words are listed for review and do not create edit steps.")
+
+def _build_plan_estimate(
+    d: Direction,
+    probe: dict | None,
+    steps: list[dict],
+    duration: float | None,
+    has_audio: bool,
+    editorial_selection: dict[str, Any] | None,
+) -> dict[str, Any]:
     estimate: dict[str, Any] = {"step_count": len(steps)}
     if d.clip_mode:
         estimate["clip_mode"] = d.clip_mode
@@ -346,6 +357,48 @@ def plan_direction(
             duration_seconds=duration,
             duration_is_upper_bound=bool((d.remove_silence or d.disfluency_cleanup) and has_audio),
         )
+    return estimate
+
+
+def plan_direction(
+    direction: Direction,
+    probe: dict | None,
+    *,
+    transcript: Sequence[TranscriptSegment] = (),
+    signals: Sequence[SourceSignal] = (),
+) -> Plan:
+    """Plan in edit order. Duration after silence removal is an upper bound."""
+    d = direction
+    info = probe or {}
+    assumptions = list(d.assumptions)
+    question = d.question
+    steps: list[dict] = []
+    duration = info.get("duration")
+    has_audio = info.get("has_audio", info.get("audio_codec") is not None if "audio_codec" in info else True)
+
+    def add(tool, why, **args):
+        steps.append({"tool": tool, "args": args, "why": why})
+
+    duration, question, editorial_selection = _plan_timing(
+        d,
+        duration,
+        has_audio,
+        add,
+        assumptions,
+        question,
+        transcript=transcript,
+        signals=signals,
+    )
+    if d.platform or d.reframe:
+        _plan_format(d, info, add, assumptions)
+    _plan_audio_and_output_steps(d, has_audio, add, assumptions)
+
+    out, video_indices = _bind_paths(d, steps)
+    if not steps and not d.explicit_negation:
+        question = question or "What should change: length, captions, sound, or format?"
+    if d.unrecognized:
+        assumptions.append("Unrecognized words are listed for review and do not create edit steps.")
+    estimate = _build_plan_estimate(d, probe, steps, duration, has_audio, editorial_selection)
     return Plan(
         d.input_path,
         str(out) if video_indices else d.input_path,

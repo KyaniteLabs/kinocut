@@ -14,7 +14,6 @@ from typing import Any
 from ._install_hints import pip_install_hint
 from .defaults import DEFAULT_QUALITY_GATE_SCORE
 from .engine_probe import probe
-from .engine_resize import VALID_FIT_MODES
 from .engine_storyboard import storyboard
 from .engine_subtitles import burn_subtitles
 from .engine_thumbnail import thumbnail
@@ -26,7 +25,6 @@ from .output_ledger import owns as owns_output
 from .paths import _auto_output_dir
 from .quality_guardrails import assert_quality
 from .repurpose_compiled import (
-    VALID_CLIP_MODES,
     ClipMode,
     SourceAnalysis,
     analyze_source,
@@ -34,6 +32,7 @@ from .repurpose_compiled import (
     populate_variant_metadata,
     render_variant,
 )
+from .repurpose_compiled_render import run_repurpose_variants, source_info_view, validate_repurpose_modes
 from .repurpose_policy import repurpose_release_policy
 from .repurpose_captions import (
     WORD_ALIGNMENT_MODES,
@@ -706,18 +705,7 @@ def repurpose(
     clean. A failed gate is recorded: the manifest stays as a failure record that
     names the failed gates, and the next run replaces it.
     """
-    if fit_mode not in VALID_FIT_MODES:
-        raise MCPVideoError(
-            "fit_mode must be crop, blur, reframe, or pad",
-            error_type="validation_error",
-            code="invalid_parameter",
-        )
-    if clip_mode not in VALID_CLIP_MODES:
-        raise MCPVideoError(
-            "clip_mode must be auto, highlight, or full",
-            error_type="validation_error",
-            code="invalid_parameter",
-        )
+    validate_repurpose_modes(fit_mode, clip_mode)
     policy = repurpose_release_policy(include_release_checkpoint, min_score)
     input_path = _validate_input_path(input_path)
     selected = _select_platforms(platforms)
@@ -737,52 +725,24 @@ def repurpose(
         captions_srt=captions_srt,
         probe_fn=probe,
     )
-    info_view = type(
-        "_SourceInfo",
-        (),
-        {
-            "duration": analysis.duration,
-            "display_resolution": analysis.display_resolution,
-            "aspect_ratio": analysis.aspect_ratio,
-            "audio_codec": analysis.audio_codec,
-        },
-    )()
     manifest = _build_manifest(
-        input_path, package_dir, selected, render=True, captions_srt=captions_srt, info=info_view
+        input_path, package_dir, selected, render=True, captions_srt=captions_srt, info=source_info_view(analysis)
     )
-    produced: list[str] = []
-    platform: str | None = None
-
-    try:
-        for variant in manifest["variants"]:
-            platform = str(variant["platform"])
-            platform_dir = os.path.join(package_dir, platform)
-            if not os.path.isdir(platform_dir):
-                created_dirs.append(platform_dir)
-            os.makedirs(platform_dir, exist_ok=True)
-            _render_variant(
-                analysis,
-                platform_dir,
-                variant,
-                fit_mode=fit_mode,
-                clip_mode=clip_mode,
-                target_duration=target_duration,
-                captions_srt=captions_srt,
-                captions_enabled=captions_ok,
-                include_release_checkpoint=policy.include_release_checkpoint,
-                min_score=policy.min_score,
-                profile=profile,
-                profile_reason=profile_reason,
-                produced=produced,
-                legacy_captions=legacy_captions,
-            )
-        manifest["manifest_path"] = _write_manifest(manifest, package_dir, RENDER_MANIFEST, allow_replace_owned=True)
-    except Exception as exc:
-        removed, kept = _discard_failed_render(produced, created_dirs, package_dir=package_dir)
-        logger.warning("Repurpose failed: removed %d rendered path(s), kept %d", removed, kept)
-        failed_gates = _gate_failures(exc, platform=platform)
-        if failed_gates is not None:
-            _write_failure_record(manifest, package_dir, failed_gates, exc)
-        raise
-
+    run_repurpose_variants(
+        analysis,
+        manifest,
+        package_dir,
+        created_dirs,
+        fit_mode=fit_mode,
+        clip_mode=clip_mode,
+        target_duration=target_duration,
+        captions_srt=captions_srt,
+        captions_enabled=captions_ok,
+        include_release_checkpoint=policy.include_release_checkpoint,
+        min_score=policy.min_score,
+        profile=profile,
+        profile_reason=profile_reason,
+        legacy_captions=legacy_captions,
+        logger=logger,
+    )
     return manifest

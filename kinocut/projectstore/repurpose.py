@@ -130,23 +130,13 @@ def _repurpose_steps(
     return steps
 
 
-def durable_repurpose(
-    input_path: str,
-    project_dir: str,
+def _validate_durable_repurpose_args(
     *,
-    platforms: list[str] | None = None,
-    start: bool = True,
-    moment_selection_record_id: str | None = None,
-    include_release_checkpoint: bool = True,
-    min_score: float = DEFAULT_QUALITY_GATE_SCORE,
-    fit_mode: str = "crop",
-    clip_mode: ClipMode = "auto",
-    target_duration: float | None = None,
-    legacy_captions: bool = False,
-) -> dict[str, Any]:
-    """Create one revision and async render job for N platform clips."""
-
-    policy = repurpose_release_policy(include_release_checkpoint, min_score)
+    fit_mode: str,
+    clip_mode: ClipMode,
+    target_duration: float | None,
+    legacy_captions: bool,
+) -> None:
     if fit_mode not in VALID_FIT_MODES:
         raise MCPVideoError(
             "fit_mode must be crop, blur, reframe, or pad",
@@ -176,21 +166,57 @@ def durable_repurpose(
             error_type="validation_error",
             code="invalid_parameter",
         )
-    source_path = _validate_input_path(input_path)
-    selected = _select_platforms(platforms)
-    project = store.open_project(project_dir)
-    source = ingest_blob(project, source_path, media_type=_media_type(source_path))
-    edit = create_edit_project(project, created_by="tool:repurpose")
-    operations = _operations(source.digest, selected)
-    revision = compile_repurpose_slice(project, edit.edit_project_id, operations)
-    if revision.record_id is None:
-        raise contract_error("repurpose revision is missing its durable identity", INVALID_RECORD)
-    selection_binding = _bind_selection(project, edit.edit_project_id, revision.record_id, moment_selection_record_id)
+
+
+def _build_repurpose_clips(
+    project: store.Project,
+    selected: list[str],
+    synthesis: Any,
+    job_id: str,
+    revision_id: str,
+) -> list[dict[str, Any]]:
+    clips: list[dict[str, Any]] = []
+    for index, platform in enumerate(selected):
+        rel_output = (
+            (job_spec_path(project, job_id).parent / synthesis.spec["outputs"][f"out{index}"]["path"])
+            .relative_to(project.root)
+            .as_posix()
+        )
+        rel_receipt = f".kinocut/jobs/{job_id.removeprefix('job:')}/receipt.json"
+        clips.append(
+            {
+                "platform": platform,
+                "output": rel_output,
+                "output_path": str((project.root / rel_output).resolve()),
+                "job_id": job_id,
+                "revision_id": revision_id,
+                "receipt_ref": rel_receipt,
+                "receipt_path": str((project.root / rel_receipt).resolve()),
+            }
+        )
+    return clips
+
+
+def _submit_repurpose_job(
+    project: store.Project,
+    *,
+    edit_project_id: str,
+    revision_id: str,
+    operations: list[dict[str, Any]],
+    selected: list[str],
+    fit_mode: str,
+    clip_mode: ClipMode,
+    target_duration: float | None,
+    legacy_captions: bool,
+    moment_selection_record_id: str | None,
+    policy: Any,
+    start: bool,
+) -> tuple[Any, Any, Any]:
     synthesis = synthesize_workflow_spec(
         project,
-        edit.edit_project_id,
+        edit_project_id,
         operations,
-        base_revision_id=revision.record_id,
+        base_revision_id=revision_id,
     )
     synthesis.spec["steps"] = _repurpose_steps(
         selected,
@@ -204,45 +230,75 @@ def durable_repurpose(
     spec_path = _install_spec(project, synthesis.spec, selected)
     job = submit_render_job(
         project,
-        edit_project_id=edit.edit_project_id,
-        revision_id=revision.record_id,
+        edit_project_id=edit_project_id,
+        revision_id=revision_id,
         spec_path=str(spec_path),
         created_by="tool:repurpose",
     )
     materialize_workflow_sources(project, job.job_id, synthesis)
     status = start_render_job(project, job.job_id) if start else job
-    project_root_abs = str(project.root.resolve())
-    clips: list[dict[str, Any]] = []
-    for index, platform in enumerate(selected):
-        rel_output = (
-            (job_spec_path(project, job.job_id).parent / synthesis.spec["outputs"][f"out{index}"]["path"])
-            .relative_to(project.root)
-            .as_posix()
-        )
-        rel_receipt = f".kinocut/jobs/{job.job_id.removeprefix('job:')}/receipt.json"
-        clips.append(
-            {
-                "platform": platform,
-                "output": rel_output,
-                "output_path": str((project.root / rel_output).resolve()),
-                "job_id": job.job_id,
-                "revision_id": revision.record_id,
-                "receipt_ref": rel_receipt,
-                "receipt_path": str((project.root / rel_receipt).resolve()),
-            }
-        )
+    return synthesis, job, status
+
+
+def durable_repurpose(
+    input_path: str,
+    project_dir: str,
+    *,
+    platforms: list[str] | None = None,
+    start: bool = True,
+    moment_selection_record_id: str | None = None,
+    include_release_checkpoint: bool = True,
+    min_score: float = DEFAULT_QUALITY_GATE_SCORE,
+    fit_mode: str = "crop",
+    clip_mode: ClipMode = "auto",
+    target_duration: float | None = None,
+    legacy_captions: bool = False,
+) -> dict[str, Any]:
+    """Create one revision and async render job for N platform clips."""
+
+    policy = repurpose_release_policy(include_release_checkpoint, min_score)
+    _validate_durable_repurpose_args(
+        fit_mode=fit_mode,
+        clip_mode=clip_mode,
+        target_duration=target_duration,
+        legacy_captions=legacy_captions,
+    )
+    source_path = _validate_input_path(input_path)
+    selected = _select_platforms(platforms)
+    project = store.open_project(project_dir)
+    source = ingest_blob(project, source_path, media_type=_media_type(source_path))
+    edit = create_edit_project(project, created_by="tool:repurpose")
+    operations = _operations(source.digest, selected)
+    revision = compile_repurpose_slice(project, edit.edit_project_id, operations)
+    if revision.record_id is None:
+        raise contract_error("repurpose revision is missing its durable identity", INVALID_RECORD)
+    selection_binding = _bind_selection(project, edit.edit_project_id, revision.record_id, moment_selection_record_id)
+    synthesis, job, status = _submit_repurpose_job(
+        project,
+        edit_project_id=edit.edit_project_id,
+        revision_id=revision.record_id,
+        operations=operations,
+        selected=selected,
+        fit_mode=fit_mode,
+        clip_mode=clip_mode,
+        target_duration=target_duration,
+        legacy_captions=legacy_captions,
+        moment_selection_record_id=moment_selection_record_id,
+        policy=policy,
+        start=start,
+    )
     return {
         "success": True,
         "operation": "repurpose",
         "project_id": project.project_id,
-        "project_dir": project_root_abs,
+        "project_dir": str(project.root.resolve()),
         "edit_project_id": edit.edit_project_id,
         "revision_id": revision.record_id,
         "job_id": job.job_id,
         "status": status.status.value,
         "source_digest": source.digest,
         "selection_binding_record_id": selection_binding.record_id if selection_binding is not None else None,
-        "clips": clips,
+        "clips": _build_repurpose_clips(project, selected, synthesis, job.job_id, revision.record_id),
         "release_policy": policy.model_dump(mode="json"),
     }
 

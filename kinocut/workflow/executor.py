@@ -12,7 +12,6 @@ from __future__ import annotations
 import contextlib
 import hashlib
 import os
-from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -28,28 +27,26 @@ from ._errors import (
     RESUME_SPEC_MISMATCH,
     RESUME_VARIANT_MISMATCH,
     UNSAFE_WORKFLOW_SOURCE,
-    UNSUPPORTED_WORKFLOW_OP,
     workflow_error,
+)
+from ._step_helpers import (
+    _execute_or_reuse_step,
+    _make_persist_fn,
 )
 from ._versions import versions
 from .composite import render_composite_step
 from .inspector import read_receipt
-from .ops import BurnInOpAdapter, CompositeOpAdapter, InternalRepurposeOpAdapter, OpAdapter, get_op_adapter
+from .ops import BurnInOpAdapter, CompositeOpAdapter, InternalRepurposeOpAdapter, OpAdapter
 from .paths import (
-    hash_inputs,
     make_run_dir,
     resolve_confined_input,
     resolve_engine_input,
-    resolve_output,
 )
-from .planner import _confine_artifact_path, _hash_if_exists
+from .planner import _confine_artifact_path
 from .receipt import (
     _build_receipt,
     _build_sources,
-    _sanitize_error,
     _step_entry,
-    _utcnow,
-    _wrap_engine_exception,
     _write_receipt,
 )
 from .spec import WorkflowSpec, WorkflowStep, load_spec_bytes, parse_spec, validate_spec_path
@@ -319,156 +316,28 @@ def _execute_steps(
         resuming,
     )
     for index, step in enumerate(spec.steps):
-        adapter = get_op_adapter(step.op, allow_internal_ops=allow_internal_ops)
-        if adapter is None:
-            raise workflow_error(
-                f"step {rejected_value(step.id)!r} uses unsupported workflow op: {rejected_value(step.op)!r}",
-                UNSUPPORTED_WORKFLOW_OP,
-            )
-        output_rel, output_abs = resolve_output(
-            step.output, workspace_root, run_dir_rel, run_dir_abs, output_paths, work_paths
+        resumed_from, failure = _execute_or_reuse_step(
+            step,
+            workspace_root=workspace_root,
+            run_dir_rel=run_dir_rel,
+            run_dir_abs=run_dir_abs,
+            output_paths=output_paths,
+            source_paths=source_paths,
+            work_paths=work_paths,
+            hash_cache=hash_cache,
+            prior_by_id=prior_by_id,
+            resuming=resuming,
+            resumed_from=resumed_from,
+            steps_receipt=steps_receipt,
+            intermediates=intermediates,
+            allow_internal_ops=allow_internal_ops,
+            run_and_verify_fn=_run_and_verify_step,
         )
-        input_hashes = hash_inputs(step.inputs, workspace_root, source_paths, work_paths, hash_cache, adapter)
-        still_reusing = resuming and resumed_from is None
-        if still_reusing and _step_reusable(prior_by_id.get(step.id), adapter, input_hashes, output_abs, hash_cache):
-            _record_reused_step(
-                steps_receipt,
-                intermediates,
-                step,
-                prior_by_id[step.id],
-                input_hashes,
-                output_rel,
-                output_abs,
-                run_dir_rel,
-                hash_cache,
-            )
-            _persist(status=RunStatus.IN_PROGRESS, resumed_from=resumed_from)
-            continue
-        if still_reusing:  # first step that could not be reused = the resume point
-            resumed_from = step.id
-        started_at = _utcnow()
-        try:
-            _run_and_verify_step(adapter, step, workspace_root, source_paths, work_paths, output_abs, run_dir_abs)
-        except Exception as exc:  # fail closed on ANY engine fault, not only MCPVideoError
-            failure = _record_failed_step(
-                steps_receipt, step, exc, input_hashes, output_rel, started_at, workspace_root
-            )
+        if failure is not None:
             failed_index = index
             break
-        output_hash = _hash_if_exists(output_abs, hash_cache) if output_abs is not None else None
-        if output_rel is not None and output_rel.startswith(run_dir_rel + "/"):
-            intermediates.append(output_rel)
-        steps_receipt.append(
-            _step_entry(step, StepStatus.COMPLETED, input_hashes, output_rel, output_hash, started_at, _utcnow())
-        )
         _persist(status=RunStatus.IN_PROGRESS, resumed_from=resumed_from)
     return steps_receipt, intermediates, failure, failed_index, resumed_from
-
-
-def _make_persist_fn(
-    save_receipt: str | None,
-    steps_receipt: list[dict[str, Any]],
-    intermediates: list[str],
-    spec_steps: list[WorkflowStep],
-    verdict: dict[str, Any],
-    variant: str | None,
-    spec_hash: str,
-    sources: list[dict[str, Any]],
-    workspace_root: Path,
-    hash_cache: dict[str, str | None],
-    run_dir_rel: str,
-    keep_intermediates: bool,
-    resuming: bool,
-) -> Callable[..., None]:
-    """Build the progressive-receipt writer (no-op when ``save_receipt`` is None)."""
-
-    def _persist(*, status: RunStatus, resumed_from: str | None) -> None:
-        """Atomically persist a progressive receipt (no-op when save_receipt is None)."""
-        if save_receipt is None:
-            return
-        snapshot = list(steps_receipt) + [
-            _step_entry(step, StepStatus.PENDING, {}, step.output, None, None, None)
-            for step in spec_steps[len(steps_receipt) :]
-        ]
-        _write_receipt(
-            _build_receipt(
-                verdict=verdict,
-                variant=variant,
-                spec_hash=spec_hash,
-                spec_steps=spec_steps,
-                sources=sources,
-                steps_receipt=snapshot,
-                workspace_root=workspace_root,
-                hash_cache=hash_cache,
-                run_dir_rel=run_dir_rel,
-                intermediates=intermediates,
-                cleaned=False,
-                keep_intermediates=keep_intermediates,
-                resuming=resuming,
-                resumed_from=resumed_from,
-                status=status,
-            ),
-            save_receipt,
-            workspace_root,
-            overwrite=True,
-        )
-
-    return _persist
-
-
-def _record_reused_step(
-    steps_receipt: list[dict[str, Any]],
-    intermediates: list[str],
-    step: WorkflowStep,
-    prior: dict[str, Any],
-    input_hashes: dict[str, str | None],
-    output_rel: str | None,
-    output_abs: Path | None,
-    run_dir_rel: str,
-    hash_cache: dict[str, str | None],
-) -> None:
-    """Record a reused (skipped) step and track any intermediate output."""
-    output_hash = _hash_if_exists(output_abs, hash_cache) if output_abs is not None else None
-    if output_rel is not None and output_rel.startswith(run_dir_rel + "/"):
-        intermediates.append(output_rel)
-    steps_receipt.append(
-        _step_entry(
-            step,
-            StepStatus.COMPLETED,
-            input_hashes,
-            output_rel,
-            output_hash,
-            prior.get("started_at"),
-            prior.get("ended_at"),
-            skipped=True,
-        )
-    )
-
-
-def _record_failed_step(
-    steps_receipt: list[dict[str, Any]],
-    step: WorkflowStep,
-    exc: Exception,
-    input_hashes: dict[str, str | None],
-    output_rel: str | None,
-    started_at: str,
-    workspace_root: Path,
-) -> MCPVideoError:
-    """Wrap an engine exception, record the failed step, and return the error."""
-    err = exc if isinstance(exc, MCPVideoError) else _wrap_engine_exception(exc, step, workspace_root)
-    steps_receipt.append(
-        _step_entry(
-            step,
-            StepStatus.FAILED,
-            input_hashes,
-            output_rel,
-            None,
-            started_at,
-            _utcnow(),
-            error=_sanitize_error(err, workspace_root),
-        )
-    )
-    return err
 
 
 def _finalize_render(
@@ -671,26 +540,6 @@ def _load_resume(
         raise workflow_error("resume receipt work_dir escapes the workspace root", UNSAFE_WORKFLOW_SOURCE) from None
     run_dir_abs.mkdir(parents=True, exist_ok=True)  # recreated if the prior dir was deleted (steps then re-run)
     return prior_by_id, work_dir_rel, run_dir_abs
-
-
-def _step_reusable(
-    prior: dict[str, Any] | None,
-    adapter: OpAdapter,
-    current_input_hashes: dict[str, str | None],
-    output_abs: Path | None,
-    hash_cache: dict[str, str | None],
-) -> bool:
-    """Skip-iff gate (§5a.2): reuse a step only when its product is still valid."""
-    if prior is None or prior.get("status") != StepStatus.COMPLETED:
-        return False
-    if prior.get("input_hashes") != current_input_hashes:
-        return False
-    if not adapter.has_output:
-        return True
-    if output_abs is None or not output_abs.is_file():
-        return False
-    current = _hash_if_exists(output_abs, hash_cache)
-    return current is not None and current == prior.get("output_hash")
 
 
 # --- Step execution ----------------------------------------------------------

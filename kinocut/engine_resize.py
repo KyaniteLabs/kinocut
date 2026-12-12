@@ -238,6 +238,66 @@ def _slice_reframe_for_range(
     )
 
 
+def _subject_reframe_filter(
+    input_path: str,
+    info: Any,
+    width: int,
+    height: int,
+    *,
+    subject_analysis: Any,
+    shot_cuts: Sequence[float],
+    source_start: float,
+    source_end: float | None,
+) -> str | None:
+    """Plan and render subject-aware reframe filter graph, returning ``None`` on abstention."""
+    try:
+        from .visual_intelligence.analysis import analyze_local_subjects
+        from .visual_intelligence.models import CropBudget, CropTarget, VisualAnalysisPlan
+        from .visual_intelligence.reframe import plan_subject_aware_reframe
+        from .visual_intelligence.reframe_render import _build_reframe_filter_graph, _source_start_time
+
+        if subject_analysis is not None:
+            vis_plan = VisualAnalysisPlan.model_validate(subject_analysis)
+            cuts = tuple(shot_cuts)
+        else:
+            vis_plan, tracking = analyze_local_subjects(input_path)
+            cuts = tracking.shot_cuts
+
+        reframe_plan = plan_subject_aware_reframe(
+            analysis=vis_plan,
+            targets=(
+                CropTarget(
+                    target_id="reframe",
+                    aspect_width=width,
+                    aspect_height=height,
+                    output_width=width,
+                    output_height=height,
+                ),
+            ),
+            crop_budget=CropBudget(max_subject_loss=0.35, max_source_crop_fraction=0.85),
+            min_tracking_confidence=0.45,
+            max_center_step=0.25,
+            max_pan_velocity=0.5,
+            damping=0.6,
+            shot_cuts=cuts,
+        )
+        variant = reframe_plan.variants[0]
+        if variant.status == "ready" and variant.crop_track:
+            if source_start > 0.0 or source_end is not None:
+                reframe_plan, variant, start_time = _slice_reframe_for_range(
+                    reframe_plan, variant, source_start, source_end
+                )
+            else:
+                start_time = _source_start_time(input_path)
+            return _build_reframe_filter_graph(reframe_plan, variant, info, start_time)
+    except MCPVideoError as exc:
+        if exc.code in {"process_ownership_unavailable", "process_cleanup_failed"}:
+            raise
+    except (OSError, subprocess.SubprocessError, ValueError):
+        pass
+    return None
+
+
 def reframe_framing_filter(
     input_path: str,
     info,
@@ -271,51 +331,18 @@ def reframe_framing_filter(
         crop_y = min(src_h - crop_h, max(0, round(fy * src_h - crop_h / 2))) & ~1
     else:
         if not skip_tracking:
-            try:
-                from .visual_intelligence.analysis import analyze_local_subjects
-                from .visual_intelligence.models import CropBudget, CropTarget, VisualAnalysisPlan
-                from .visual_intelligence.reframe import plan_subject_aware_reframe
-                from .visual_intelligence.reframe_render import _build_reframe_filter_graph, _source_start_time
-
-                if subject_analysis is not None:
-                    vis_plan = VisualAnalysisPlan.model_validate(subject_analysis)
-                    cuts = tuple(shot_cuts)
-                else:
-                    vis_plan, tracking = analyze_local_subjects(input_path)
-                    cuts = tracking.shot_cuts
-
-                reframe_plan = plan_subject_aware_reframe(
-                    analysis=vis_plan,
-                    targets=(
-                        CropTarget(
-                            target_id="reframe",
-                            aspect_width=width,
-                            aspect_height=height,
-                            output_width=width,
-                            output_height=height,
-                        ),
-                    ),
-                    crop_budget=CropBudget(max_subject_loss=0.35, max_source_crop_fraction=0.85),
-                    min_tracking_confidence=0.45,
-                    max_center_step=0.25,
-                    max_pan_velocity=0.5,
-                    damping=0.6,
-                    shot_cuts=cuts,
-                )
-                variant = reframe_plan.variants[0]
-                if variant.status == "ready" and variant.crop_track:
-                    if source_start > 0.0 or source_end is not None:
-                        reframe_plan, variant, start_time = _slice_reframe_for_range(
-                            reframe_plan, variant, source_start, source_end
-                        )
-                    else:
-                        start_time = _source_start_time(input_path)
-                    return _build_reframe_filter_graph(reframe_plan, variant, info, start_time)
-            except MCPVideoError as exc:
-                if exc.code in {"process_ownership_unavailable", "process_cleanup_failed"}:
-                    raise
-            except (OSError, subprocess.SubprocessError, ValueError):
-                pass
+            tracked = _subject_reframe_filter(
+                input_path,
+                info,
+                width,
+                height,
+                subject_analysis=subject_analysis,
+                shot_cuts=shot_cuts,
+                source_start=source_start,
+                source_end=source_end,
+            )
+            if tracked is not None:
+                return tracked
         # Fall back to static center ONLY on non-guardian tracking abstention or failure.
         crop_x = max(0, (src_w - crop_w) // 2) & ~1
         crop_y = max(0, (src_h - crop_h) // 2) & ~1

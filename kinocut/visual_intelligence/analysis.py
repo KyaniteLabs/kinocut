@@ -386,14 +386,7 @@ def _detect_faces_opencv(
     return results
 
 
-def extract_local_frame_evidence(
-    input_path: str,
-    *,
-    sample_fps: float = 2.0,
-    max_frames: int = 120,
-    backend: Literal["auto", "ffmpeg", "opencv"] = "auto",
-) -> LocalSubjectTrackingResult:
-    """Extract local ``FrameEvidence`` and shot cuts via OpenCV (when available) or FFmpeg."""
+def _validate_tracking_params(sample_fps: float, max_frames: int, backend: str) -> None:
     if isinstance(sample_fps, bool) or not math.isfinite(sample_fps) or sample_fps <= 0.0:
         raise ValidationError("sample_fps", "must be a positive finite number")
     if isinstance(max_frames, bool) or not isinstance(max_frames, int) or max_frames < 1:
@@ -401,27 +394,14 @@ def extract_local_frame_evidence(
     if backend not in {"auto", "ffmpeg", "opencv"}:
         raise ValidationError("backend", "must be auto, ffmpeg, or opencv")
 
-    source_path = _validate_input_path(input_path)
-    info = probe(source_path)
-    identity = stream_source_identity(source_path)
-    duration = max(0.01, float(info.duration))
-    src_w = int(getattr(info, "display_width", None) or info.width)
-    src_h = int(getattr(info, "display_height", None) or info.height)
 
-    cv2_pair = None if backend == "ffmpeg" else _load_opencv_face_detector()
-    if backend == "opencv" and cv2_pair is None:
-        raise MCPVideoError(
-            "OpenCV face detector is unavailable in this environment",
-            error_type="dependency_error",
-            code="missing_opencv",
-        )
-    chosen_backend: TrackingBackend = "opencv" if cv2_pair is not None else "ffmpeg"
-
-    target_count = max(1, min(max_frames, math.ceil(duration * sample_fps)))
-    effective_fps = min(sample_fps, target_count / duration)
-    aw = 320 if chosen_backend == "opencv" else 160
-    ah = max(2, round(aw * src_h / max(1, src_w)) // 2 * 2)
-
+def _decode_gray_frames(
+    source_path: str,
+    effective_fps: float,
+    aw: int,
+    ah: int,
+    target_count: int,
+) -> list[bytes]:
     raw = _run_ffmpeg_bytes(
         [
             "-v",
@@ -447,56 +427,101 @@ def extract_local_frame_evidence(
             error_type="processing_error",
             code="no_video_frames",
         )
+    return [raw[i * frame_bytes : (i + 1) * frame_bytes] for i in range(frame_count)]
 
-    frames_raw = [raw[i * frame_bytes : (i + 1) * frame_bytes] for i in range(frame_count)]
+
+def _build_frame_evidence(
+    index: int,
+    frames_raw: list[bytes],
+    aw: int,
+    ah: int,
+    ts: float,
+    cv2_pair: Any,
+) -> tuple[FrameEvidence, bool]:
+    frame = frames_raw[index]
+    prev = frames_raw[index - 1] if index > 0 else None
+    neighbor = prev if prev is not None else (frames_raw[1] if len(frames_raw) > 1 else None)
+    mad, dx, dy = _frame_mad_and_shift(prev, frame, aw, ah) if prev is not None else (0.0, 0.0, 0.0)
+    is_cut = index > 0 and mad >= _SHOT_CUT_MAD_THRESHOLD
+
+    subjects: list[SubjectObservation] = []
+    if cv2_pair is not None:
+        faces = _detect_faces_opencv(cv2_pair, frame, aw, ah)
+        for face_idx, (box, landmark) in enumerate(faces):
+            subjects.append(
+                SubjectObservation(
+                    subject_id=f"subject-{face_idx}",
+                    box=box,
+                    confidence=0.92 if face_idx == 0 else max(0.65, 0.90 - 0.06 * face_idx),
+                    face_landmarks=(landmark,),
+                )
+            )
+    if not subjects:
+        box, conf = _detect_subject_box_ffmpeg(frame, neighbor, aw, ah, is_cut=is_cut)
+        subjects.append(
+            SubjectObservation(
+                subject_id="subject-0",
+                box=box,
+                confidence=round(conf * 0.85, 4) if cv2_pair is not None else conf,
+            )
+        )
+    evidence = FrameEvidence(
+        timestamp_seconds=ts,
+        subjects=tuple(subjects),
+        camera_motion=CameraMotion(
+            dx=round(dx, 5),
+            dy=round(dy, 5),
+            rotation_degrees=0.0,
+            zoom_delta=0.0,
+            confidence=0.85 if not is_cut else 0.4,
+        ),
+    )
+    return evidence, is_cut
+
+
+def extract_local_frame_evidence(
+    input_path: str,
+    *,
+    sample_fps: float = 2.0,
+    max_frames: int = 120,
+    backend: Literal["auto", "ffmpeg", "opencv"] = "auto",
+) -> LocalSubjectTrackingResult:
+    """Extract local ``FrameEvidence`` and shot cuts via OpenCV (when available) or FFmpeg."""
+    _validate_tracking_params(sample_fps, max_frames, backend)
+
+    source_path = _validate_input_path(input_path)
+    info = probe(source_path)
+    identity = stream_source_identity(source_path)
+    duration = max(0.01, float(info.duration))
+    src_w = int(getattr(info, "display_width", None) or info.width)
+    src_h = int(getattr(info, "display_height", None) or info.height)
+
+    cv2_pair = None if backend == "ffmpeg" else _load_opencv_face_detector()
+    if backend == "opencv" and cv2_pair is None:
+        raise MCPVideoError(
+            "OpenCV face detector is unavailable in this environment",
+            error_type="dependency_error",
+            code="missing_opencv",
+        )
+    chosen_backend: TrackingBackend = "opencv" if cv2_pair is not None else "ffmpeg"
+
+    target_count = max(1, min(max_frames, math.ceil(duration * sample_fps)))
+    effective_fps = min(sample_fps, target_count / duration)
+    aw = 320 if chosen_backend == "opencv" else 160
+    ah = max(2, round(aw * src_h / max(1, src_w)) // 2 * 2)
+
+    frames_raw = _decode_gray_frames(source_path, effective_fps, aw, ah, target_count)
     evidences: list[FrameEvidence] = []
     shot_cuts: list[float] = []
 
-    for index, frame in enumerate(frames_raw):
+    for index in range(len(frames_raw)):
         ts = min(duration, round(index / effective_fps, 4))
         if index > 0 and evidences and ts <= evidences[-1].timestamp_seconds:
             ts = min(duration, round(evidences[-1].timestamp_seconds + 1e-3, 4))
-        prev = frames_raw[index - 1] if index > 0 else None
-        neighbor = prev if prev is not None else (frames_raw[1] if frame_count > 1 else None)
-        mad, dx, dy = _frame_mad_and_shift(prev, frame, aw, ah) if prev is not None else (0.0, 0.0, 0.0)
-        is_cut = index > 0 and mad >= _SHOT_CUT_MAD_THRESHOLD
+        evidence, is_cut = _build_frame_evidence(index, frames_raw, aw, ah, ts, cv2_pair)
         if is_cut:
             shot_cuts.append(ts)
-
-        subjects: list[SubjectObservation] = []
-        if cv2_pair is not None:
-            faces = _detect_faces_opencv(cv2_pair, frame, aw, ah)
-            for face_idx, (box, landmark) in enumerate(faces):
-                subjects.append(
-                    SubjectObservation(
-                        subject_id=f"subject-{face_idx}",
-                        box=box,
-                        confidence=0.92 if face_idx == 0 else max(0.65, 0.90 - 0.06 * face_idx),
-                        face_landmarks=(landmark,),
-                    )
-                )
-        if not subjects:
-            box, conf = _detect_subject_box_ffmpeg(frame, neighbor, aw, ah, is_cut=is_cut)
-            subjects.append(
-                SubjectObservation(
-                    subject_id="subject-0",
-                    box=box,
-                    confidence=round(conf * 0.85, 4) if cv2_pair is not None else conf,
-                )
-            )
-        evidences.append(
-            FrameEvidence(
-                timestamp_seconds=ts,
-                subjects=tuple(subjects),
-                camera_motion=CameraMotion(
-                    dx=round(dx, 5),
-                    dy=round(dy, 5),
-                    rotation_degrees=0.0,
-                    zoom_delta=0.0,
-                    confidence=0.85 if not is_cut else 0.4,
-                ),
-            )
-        )
+        evidences.append(evidence)
 
     source_model = SourceVideo(
         sha256=identity.asset_id,

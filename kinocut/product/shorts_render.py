@@ -269,6 +269,54 @@ def _render_single_pass(
     ).output_path
 
 
+def _lookup_cached_render(
+    records: list[RenderRecord],
+    *,
+    candidate_id: str,
+    platform: str,
+    digest: str,
+) -> RenderRecord | None:
+    previous = next(
+        (
+            record
+            for record in records
+            if record.candidate_id == candidate_id
+            and record.platform == platform
+            and record.render_digest == digest
+            and os.path.isfile(record.output_path)
+        ),
+        None,
+    )
+    if previous is not None and previous.output_sha256 is not None:
+        try:
+            if _file_sha256(previous.output_path) != previous.output_sha256:
+                return None
+        except OSError:
+            return None
+    return previous
+
+
+def _write_platform_captions_srt(
+    platform_dir: str,
+    plan: ShortsPlan,
+    rendered: CandidateMoment,
+) -> tuple[str, list[dict[str, Any]]]:
+    caption_artifact = build_caption_artifact(_words_for(plan, rendered), config=CaptionConfig())
+    caption_cues = [
+        {"start": float(cue.start), "end": float(cue.end), "text": cue.text} for cue in caption_artifact.cues
+    ]
+    srt_path = os.path.join(platform_dir, "captions.srt")
+    body = caption_artifact.srt_body
+    srt_payload = (body + ("" if body.endswith("\n") else "\n")).encode("utf-8")
+    with (
+        durable_receipt_ownership(Path(srt_path)),
+        _atomic_artifact(srt_path) as staged_srt,
+        _open_staged_writer(staged_srt) as stream,
+    ):
+        stream.write(srt_payload)
+    return srt_path, caption_cues
+
+
 def _render_one_platform(
     plan: ShortsPlan,
     candidate: CandidateMoment,
@@ -294,41 +342,11 @@ def _render_one_platform(
         config=plan.config if isinstance(plan.config, dict) else {},
         true_peak_dbtp=DEFAULT_AUDIO_NORMALIZE_TRUE_PEAK_DBTP,
     )
-    previous = next(
-        (
-            record
-            for record in records
-            if record.candidate_id == candidate.candidate_id
-            and record.platform == platform
-            and record.render_digest == digest
-            and os.path.isfile(record.output_path)
-        ),
-        None,
-    )
+    previous = _lookup_cached_render(records, candidate_id=candidate.candidate_id, platform=platform, digest=digest)
     if previous is not None:
-        if previous.output_sha256 is not None:
-            try:
-                if _file_sha256(previous.output_path) != previous.output_sha256:
-                    previous = None
-            except OSError:
-                previous = None
-        if previous is not None:
-            return _payload_for(previous, clipped, cache_hit=True), None, warning
+        return _payload_for(previous, clipped, cache_hit=True), None, warning
 
-    caption_artifact = build_caption_artifact(_words_for(plan, rendered), config=CaptionConfig())
-    caption_cues = [
-        {"start": float(cue.start), "end": float(cue.end), "text": cue.text} for cue in caption_artifact.cues
-    ]
-    srt_path = os.path.join(platform_dir, "captions.srt")
-    body = caption_artifact.srt_body
-    srt_payload = (body + ("" if body.endswith("\n") else "\n")).encode("utf-8")
-    with (
-        durable_receipt_ownership(Path(srt_path)),
-        _atomic_artifact(srt_path) as staged_srt,
-        _open_staged_writer(staged_srt) as stream,
-    ):
-        stream.write(srt_payload)
-
+    srt_path, caption_cues = _write_platform_captions_srt(platform_dir, plan, rendered)
     finished = _render_single_pass(
         source_path=source_path,
         final_path=final_path,
