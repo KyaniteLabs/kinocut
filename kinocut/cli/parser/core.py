@@ -27,6 +27,19 @@ def _add_core_edit_parsers(subparsers: argparse._SubParsersAction) -> None:
     # doctor
     doctor_p = subparsers.add_parser("doctor", help="Diagnose core and optional integration dependencies")
     doctor_p.add_argument("--json", action="store_true", help="Output diagnostics as JSON")
+    doctor_p.add_argument(
+        "--for",
+        dest="for_workload",
+        choices=["repurpose", "subtitles", "offline-transcription", "hardware-export", "plan"],
+        default=None,
+        help="Run a workload-specific preflight check",
+    )
+    doctor_p.add_argument(
+        "--plan",
+        dest="plan_path",
+        default=None,
+        help="Path to a JSON plan when diagnosing with --for plan",
+    )
 
     # info
     info_p = subparsers.add_parser("info", help="Get video metadata")

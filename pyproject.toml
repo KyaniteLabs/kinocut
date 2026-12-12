@@ -279,7 +279,12 @@ include = [
     "kinocut/request_log.py",
     "kinocut/postrescue.py",
     "kinocut/server_tools_postrescue.py",
+    "kinocut/server_tools_qc.py",
     "kinocut/server_tools_rescue.py",
+    "kinocut/tool_discovery.py",
+    "kinocut/tool_families.py",
+    "kinocut/tool_registry.py",
+    "kinocut/multipliers/review_ui.py",
     # kinocut_sound contract layer: bounded codecs, limits, errors, validation,
     # timeline/sound-plan models and the public request contracts. The engine
     # modules (mix/public/qa workers) still carry type holes and stay out.

@@ -7,7 +7,7 @@ from typing import Any
 from mcp.types import ToolAnnotations
 
 from .output_policy import read_only
-from .server_app import _result, _safe_tool, mcp
+from .server_app import _result, _safe_tool, _validation_error, mcp
 
 
 @mcp.tool(
@@ -15,11 +15,24 @@ from .server_app import _result, _safe_tool, mcp
 )
 @_safe_tool
 @read_only
-def video_doctor() -> dict[str, Any]:
-    """Return a read-only JSON readiness verdict for the next video job."""
+def video_doctor(
+    workload: str | None = None,
+    plan_path: str | None = None,
+) -> dict[str, Any]:
+    """Return a read-only JSON readiness verdict for the next video job.
 
-    from .doctor import run_diagnostics
+    Args:
+        workload: Optional workload profile: repurpose, subtitles,
+            offline-transcription, hardware-export, or plan.
+        plan_path: Optional path to a saved JSON plan when ``workload='plan'``.
+    """
+    from .doctor import VALID_DOCTOR_WORKLOADS, run_diagnostics, run_workload_diagnostics
 
-    # The report travels to whoever asked for it. A machine's directory
-    # layout is the operator's, not the reader's.
-    return _result(run_diagnostics(include_paths=False))
+    if workload is None and plan_path is None:
+        # The report travels to whoever asked for it. A machine's directory
+        # layout is the operator's, not the reader's.
+        return _result(run_diagnostics(include_paths=False))
+    target_workload = workload or "plan"
+    if target_workload not in VALID_DOCTOR_WORKLOADS:
+        return _validation_error(f"Invalid workload: must be one of {list(VALID_DOCTOR_WORKLOADS)}")
+    return _result(run_workload_diagnostics(target_workload, plan_path=plan_path, include_paths=False))

@@ -1,6 +1,6 @@
 """Typed operation families: the compact MCP dispatch surface.
 
-The registry owns 206 direct tool registrations (``KINOCUT_TOOLS=all``).  This
+The registry owns 209 direct tool registrations (``KINOCUT_TOOLS=all``).  This
 module partitions those operations into a small set of *families* so the
 default and profile surfaces can expose every operation through a handful of
 typed dispatch tools instead of one schema per operation.
@@ -48,6 +48,7 @@ FAMILY_MODULES: Mapping[str, tuple[str, ...]] = {
         "server_tools_doctor",
         "server_tools_guardrails",
         "server_tools_motion_acceptance",
+        "server_tools_qc",
         "server_tools_release",
     ),
     "video_plan_ops": (
@@ -128,7 +129,9 @@ DESCRIBE_TOOL_NAME = "describe_operation"
 # * image_ops (image) — OPEN. image_analyze_product(use_ai=true) calls a
 #   configured Anthropic-compatible vision endpoint over httpx
 #   (image_engine._describe_product_with_vision), a supported configuration.
-# * video_qc_ops — CLOSED. Doctor inspects installed tools offline.
+# * video_qc_ops (inspection, doctor, guardrails, motion_acceptance, qc, release)
+#   — CLOSED. Local FFmpeg/ffprobe quality checks, release checkpoints, and
+#   offline doctor inspection; no network or package-launcher paths.
 # * video_plan_ops (intent, creation, postrescue, repurpose, rescue, workflow)
 #   — OPEN (Security round 2 correction). server_tools_intent.video_qc_vision
 #   → watching.vision_qc.run_vision_qc → vision_provider.assess_keyframes →

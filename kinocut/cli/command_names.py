@@ -110,6 +110,7 @@ COMMAND_NAMES = frozenset(
         "semantic-query",
         "semantic-timeline",
         "shorts-package",
+        "shorts-plan-create",
         "shorts-plan-show",
         "shorts-render",
         "shorts-review",

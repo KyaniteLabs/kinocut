@@ -18,24 +18,22 @@ def _parse_decision(raw: str) -> str | dict[str, Any]:
 def handle_shorts_commands(args: Any, *, use_json: bool) -> bool:
     runner = CommandRunner(args, use_json)
 
-    def _show(a, j):
-        from ..product.shorts_plan import load_shorts_plan
+    def _create(a, j):
+        from ..product.shorts_plan import create_shorts_plan, shorts_plan_payload
 
-        plan = load_shorts_plan(a.plan)
-        _out(
-            {
-                "job_id": plan.job_id,
-                "status": plan.status,
-                "platforms": list(plan.platforms),
-                "proposals": [item.model_dump(mode="json") for item in plan.proposals],
-                "decisions": [item.model_dump(mode="json") for item in plan.decisions],
-                "renders": [item.model_dump(mode="json") for item in plan.renders],
-                "package_manifests": list(plan.package_manifests),
-                "external_posting": False,
-                "source_path": plan.intake.source_path,
-            },
-            j,
+        plan = create_shorts_plan(
+            a.input,
+            output_dir=a.output_dir,
+            project_dir=a.project_dir,
+            platforms=a.platforms,
+            job_id=a.job_id,
         )
+        _out(shorts_plan_payload(plan, include_plan_path=True), j)
+
+    def _show(a, j):
+        from ..product.shorts_plan import load_shorts_plan, shorts_plan_payload
+
+        _out(shorts_plan_payload(load_shorts_plan(a.plan)), j)
 
     def _review(a, j):
         from ..product.shorts_review import review_shorts_plan
@@ -74,6 +72,7 @@ def handle_shorts_commands(args: Any, *, use_json: bool) -> bool:
             j,
         )
 
+    runner.register("shorts-plan-create", _create)
     runner.register("shorts-plan-show", _show)
     runner.register("shorts-review", _review)
     runner.register("shorts-render", _render)
