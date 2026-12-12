@@ -3,13 +3,17 @@
 from __future__ import annotations
 
 import json
+import math
 from pathlib import Path
 from typing import Any
 
 from kinocut.engine_repurpose import PLATFORM_PRESETS, _select_platforms
+from kinocut.engine_resize import VALID_FIT_MODES
+from kinocut.errors import MCPVideoError
 from kinocut.ffmpeg_helpers import _validate_input_path
 from kinocut.publication import validate_artifact_location
 from kinocut.defaults import DEFAULT_QUALITY_GATE_SCORE
+from kinocut.repurpose_compiled import VALID_CLIP_MODES, ClipMode
 from kinocut.repurpose_policy import repurpose_release_policy
 from kinocut.projectstore import store
 from kinocut.projectstore.cas import ingest_blob
@@ -93,6 +97,39 @@ def _bind_selection(
     return selection_binding
 
 
+def _repurpose_steps(
+    platforms: list[str],
+    *,
+    fit_mode: str,
+    clip_mode: ClipMode,
+    target_duration: float | None,
+    legacy_captions: bool,
+    moment_selection_record_id: str | None,
+) -> list[dict[str, Any]]:
+    steps: list[dict[str, Any]] = []
+    for index, platform in enumerate(platforms):
+        params: dict[str, Any] = {
+            "platform": platform,
+            "fit_mode": fit_mode,
+            "clip_mode": clip_mode,
+            "legacy_captions": legacy_captions,
+        }
+        if target_duration is not None:
+            params["target_duration"] = float(target_duration)
+        if moment_selection_record_id is not None:
+            params["moment_selection_record_id"] = moment_selection_record_id
+        steps.append(
+            {
+                "id": f"repurpose_{platform.replace('-', '_')}",
+                "op": "repurpose_variant",
+                "inputs": {"src": "@sources.src0"},
+                "params": params,
+                "output": f"@outputs.out{index}",
+            }
+        )
+    return steps
+
+
 def durable_repurpose(
     input_path: str,
     project_dir: str,
@@ -102,10 +139,43 @@ def durable_repurpose(
     moment_selection_record_id: str | None = None,
     include_release_checkpoint: bool = True,
     min_score: float = DEFAULT_QUALITY_GATE_SCORE,
+    fit_mode: str = "crop",
+    clip_mode: ClipMode = "auto",
+    target_duration: float | None = None,
+    legacy_captions: bool = False,
 ) -> dict[str, Any]:
     """Create one revision and async render job for N platform clips."""
 
     policy = repurpose_release_policy(include_release_checkpoint, min_score)
+    if fit_mode not in VALID_FIT_MODES:
+        raise MCPVideoError(
+            "fit_mode must be crop, blur, reframe, or pad",
+            error_type="validation_error",
+            code="invalid_parameter",
+        )
+    if clip_mode not in VALID_CLIP_MODES:
+        raise MCPVideoError(
+            "clip_mode must be auto, highlight, or full",
+            error_type="validation_error",
+            code="invalid_parameter",
+        )
+    if target_duration is not None and (
+        isinstance(target_duration, bool)
+        or not isinstance(target_duration, (int, float))
+        or not math.isfinite(float(target_duration))
+        or float(target_duration) <= 0
+    ):
+        raise MCPVideoError(
+            "target_duration must be a positive finite number",
+            error_type="validation_error",
+            code="invalid_parameter",
+        )
+    if type(legacy_captions) is not bool:
+        raise MCPVideoError(
+            "legacy_captions must be a boolean",
+            error_type="validation_error",
+            code="invalid_parameter",
+        )
     source_path = _validate_input_path(input_path)
     selected = _select_platforms(platforms)
     project = store.open_project(project_dir)
@@ -122,6 +192,14 @@ def durable_repurpose(
         operations,
         base_revision_id=revision.record_id,
     )
+    synthesis.spec["steps"] = _repurpose_steps(
+        selected,
+        fit_mode=fit_mode,
+        clip_mode=clip_mode,
+        target_duration=target_duration,
+        legacy_captions=legacy_captions,
+        moment_selection_record_id=moment_selection_record_id,
+    )
     synthesis.spec["repurpose_release_policy"] = policy.model_dump(mode="json")
     spec_path = _install_spec(project, synthesis.spec, selected)
     job = submit_render_job(
@@ -133,22 +211,31 @@ def durable_repurpose(
     )
     materialize_workflow_sources(project, job.job_id, synthesis)
     status = start_render_job(project, job.job_id) if start else job
-    clips = [
-        {
-            "platform": platform,
-            "output": (job_spec_path(project, job.job_id).parent / synthesis.spec["outputs"][f"out{index}"]["path"])
+    project_root_abs = str(project.root.resolve())
+    clips: list[dict[str, Any]] = []
+    for index, platform in enumerate(selected):
+        rel_output = (
+            (job_spec_path(project, job.job_id).parent / synthesis.spec["outputs"][f"out{index}"]["path"])
             .relative_to(project.root)
-            .as_posix(),
-            "job_id": job.job_id,
-            "revision_id": revision.record_id,
-            "receipt_ref": f".kinocut/jobs/{job.job_id.removeprefix('job:')}/receipt.json",
-        }
-        for index, platform in enumerate(selected)
-    ]
+            .as_posix()
+        )
+        rel_receipt = f".kinocut/jobs/{job.job_id.removeprefix('job:')}/receipt.json"
+        clips.append(
+            {
+                "platform": platform,
+                "output": rel_output,
+                "output_path": str((project.root / rel_output).resolve()),
+                "job_id": job.job_id,
+                "revision_id": revision.record_id,
+                "receipt_ref": rel_receipt,
+                "receipt_path": str((project.root / rel_receipt).resolve()),
+            }
+        )
     return {
         "success": True,
         "operation": "repurpose",
         "project_id": project.project_id,
+        "project_dir": project_root_abs,
         "edit_project_id": edit.edit_project_id,
         "revision_id": revision.record_id,
         "job_id": job.job_id,

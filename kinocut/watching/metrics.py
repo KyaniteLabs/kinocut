@@ -230,31 +230,35 @@ def _black_coverage_from_frames(frames: Iterable[str]) -> float | None:
 
 
 def _integrated_lufs(path: str) -> float | None:
-    cmd = [
-        "ffmpeg",
-        "-hide_banner",
-        "-i",
-        path,
-        "-vn",
-        "-af",
-        "loudnorm=print_format=json",
-        "-f",
-        "null",
-        "-",
-    ]
+    from ..bounded_process import run_bounded
+    from ..engine_runtime_utils import _ffmpeg
     from ..offline import offline_media_command
 
-    cmd = offline_media_command(cmd)
     try:
-        proc = subprocess.run(  # noqa: S603
-            cmd,
-            stdin=subprocess.DEVNULL,
-            capture_output=True,
-            text=True,
-            timeout=DEFAULT_FFMPEG_TIMEOUT,
-            check=False,
-        )
-    except (OSError, subprocess.TimeoutExpired):
+        ffmpeg_bin = _ffmpeg()
+    except MCPVideoError:
+        return None
+    cmd = offline_media_command(
+        [
+            ffmpeg_bin,
+            "-hide_banner",
+            "-i",
+            path,
+            "-vn",
+            "-af",
+            "loudnorm=print_format=json",
+            "-f",
+            "null",
+            "-",
+        ]
+    )
+    try:
+        proc = run_bounded(cmd, timeout=DEFAULT_FFMPEG_TIMEOUT, discard_stdout=True)
+    except MCPVideoError as exc:
+        if exc.code in {"process_ownership_unavailable", "process_cleanup_failed"}:
+            raise
+        return None
+    except (OSError, subprocess.SubprocessError):
         return None
     if proc.returncode != 0:
         return None

@@ -314,7 +314,9 @@ def submit_render_job(
         if head.head_revision_id is None or revision_id != head.head_revision_id:
             raise contract_error("revision_id must match the current main branch head", INVALID_RECORD)
         spec_abs = _resolve_spec(project, spec_path)
-        verdict = validate_workflow_spec(str(spec_abs))  # fail closed on an unsafe/invalid spec
+        verdict = validate_workflow_spec(
+            str(spec_abs), allow_internal_ops=(created_by == "tool:repurpose")
+        )  # fail closed on an unsafe/invalid spec
         spec_bytes = spec_abs.read_bytes()
         spec_digest = "sha256:" + hashlib.sha256(spec_bytes).hexdigest()
         job_id = "job:" + secrets.token_hex(32)

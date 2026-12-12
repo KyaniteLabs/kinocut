@@ -39,12 +39,17 @@ def test_durable_repurpose_creates_revision_job_and_n_lineage_bound_clips(tmp_pa
     assert {clip["platform"] for clip in result["clips"]} == {"youtube", "youtube-shorts"}
     assert all(clip["job_id"] == result["job_id"] for clip in result["clips"])
     assert all(clip["revision_id"] == result["revision_id"] for clip in result["clips"])
-    assert str(tmp_path) not in json.dumps(result)
+    assert result["project_dir"] == str(project_dir.resolve())
+    for clip in result["clips"]:
+        assert str(tmp_path) not in clip["output"]
+        assert str(tmp_path) not in clip["receipt_ref"]
+        assert clip["output_path"] == str((project_dir / clip["output"]).resolve())
+        assert clip["receipt_path"] == str((project_dir / clip["receipt_ref"]).resolve())
 
     project = open_project(project_dir)
     job = get_render_job(project, result["job_id"])
     spec = json.loads(render_jobs.job_spec_path(project, job.job_id).read_text())
-    assert [step["op"] for step in spec["steps"]] == ["resize", "resize"]
+    assert [step["op"] for step in spec["steps"]] == ["repurpose_variant", "repurpose_variant"]
     assert [spec["outputs"][key]["path"] for key in sorted(spec["outputs"])] == [
         ".kinocut/repurpose/youtube.mp4",
         ".kinocut/repurpose/youtube-shorts.mp4",

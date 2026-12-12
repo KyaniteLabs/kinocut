@@ -14,13 +14,30 @@ def _legacy_margin(height: int) -> int:
     return max(48, round(height * 0.14))
 
 
-def _script(
-    blocks: list[str], labels: Mapping[str, str], *, width: int, height: int, duration: float, margin_v: int
-) -> str:
+def schedule_overlay_blocks(
+    blocks: Sequence[str],
+    labels: Mapping[str, str],
+    *,
+    duration: float,
+) -> list[tuple[str, str, float, float]]:
+    """Assign non-overlapping end-card time windows so multiple overlays never stack."""
+    labeled = [(block, labels[block]) for block in blocks if labels.get(block)]
+    if not labeled:
+        return []
     end = max(0.5, duration)
     span = min(2.5, max(0.5, end * 0.45))
-    start_ts = ass_timestamp(max(0.0, end - span))
-    end_ts = ass_timestamp(end)
+    win_start = max(0.0, end - span)
+    slot = (end - win_start) / len(labeled)
+    return [
+        (block, label, win_start + idx * slot, end if idx == len(labeled) - 1 else win_start + (idx + 1) * slot)
+        for idx, (block, label) in enumerate(labeled)
+    ]
+
+
+def _script(
+    blocks: Sequence[str], labels: Mapping[str, str], *, width: int, height: int, duration: float, margin_v: int
+) -> str:
+    intervals = schedule_overlay_blocks(blocks, labels, duration=duration)
     font_size = max(28, round(min(width, height) * 0.045))
     lines = [
         "[Script Info]",
@@ -40,16 +57,14 @@ def _script(
         "[Events]",
         "Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text",
     ]
-    for block in blocks:
-        label = labels.get(block)
-        if label:
-            lines.append(f"Dialogue: 0,{start_ts},{end_ts},EndCard,,0,0,0,,{label}")
+    for _block, label, start_s, end_s in intervals:
+        lines.append(f"Dialogue: 0,{ass_timestamp(start_s)},{ass_timestamp(end_s)},EndCard,,0,0,0,,{label}")
     return "\n".join(lines) + "\n"
 
 
 def write_overlay_ass(
     ass_path: str,
-    blocks: list[str],
+    blocks: Sequence[str],
     labels: Mapping[str, str],
     *,
     width: int,
@@ -68,45 +83,77 @@ def _overlap(a: Sequence[int], b: Sequence[int]) -> bool:
     return a[0] < b[0] + b[2] and b[0] < a[0] + a[2] and a[1] < b[1] + b[3] and b[1] < a[1] + a[3]
 
 
+def _time_overlap(a: tuple[float, float], b: tuple[float, float]) -> bool:
+    return a[0] < b[1] and b[0] < a[1]
+
+
 def _lift_above(box: Sequence[int], caption_ink: Sequence[Sequence[int]], *, gap: int) -> int:
     tops = [ink[1] for ink in caption_ink if ink[0] < box[0] + box[2] and box[0] < ink[0] + ink[2]]
     return max(0, box[1] + box[3] + gap - min(tops)) if tops else 0
 
 
 def measure_end_card_layout(
-    blocks: list[str],
+    blocks: Sequence[str],
     labels: Mapping[str, str],
     *,
     width: int,
     height: int,
     duration: float,
-    caption_ink: list[list[int]],
+    caption_ink: Sequence[Sequence[int]],
     profile: str | None = None,
+    caption_times: Sequence[tuple[float, float]] | None = None,
 ) -> tuple[int, int]:
     """Return ``(margin_v, covered captions)`` after measuring rendered end-card ink.
 
     ``profile`` names the platform the card is drawn for; its safe top is the highest the card may
     be lifted to clear caption ink. It defaults to the vertical profile, which is the 9:16 frame.
+    When ``caption_times`` is supplied, only cues temporally overlapping each active end-card
+    interval are evaluated for lift and collision.
     """
     from .aivideo.subtitle_qa import PLATFORM_PROFILES
 
     margin_v = _legacy_margin(height)
+    intervals = schedule_overlay_blocks(blocks, labels, duration=duration)
+    if not intervals:
+        return margin_v, 0
 
-    def drawn() -> list[tuple[int, int, int, int]]:
+    def _active_inks_for(ov_window: tuple[float, float]) -> list[Sequence[int]]:
+        if caption_times is None:
+            return list(caption_ink)
+        return [
+            ink for ink, cue_win in zip(caption_ink, caption_times, strict=True) if _time_overlap(cue_win, ov_window)
+        ]
+
+    def drawn() -> list[tuple[tuple[float, float], tuple[int, int, int, int]]]:
         script = _script(blocks, labels, width=width, height=height, duration=duration, margin_v=margin_v)
         if "Dialogue:" not in script:
             return []
         with TemporaryDirectory(prefix="kc_end_card_ink_") as work:
             ink = measure_caption_ink(script, width=width, height=height, workdir=filter_safe_ass_workdir(work))
-        return [box for box in ink if box is not None]
+        return [
+            ((start_s, end_s), box)
+            for (_b, _l, start_s, end_s), box in zip(intervals, ink, strict=True)
+            if box is not None
+        ]
 
-    boxes = drawn() if caption_ink else []
+    has_relevant_captions = any(_active_inks_for((s, e)) for _b, _l, s, e in intervals)
+    boxes = drawn() if has_relevant_captions else []
     if boxes:
         gap = max(8, height // DEFAULT_OVERLAY_CAPTION_GAP_DIVISOR)
-        lift = max(_lift_above(box, caption_ink, gap=gap) for box in boxes)
+        lift = max(
+            (_lift_above(box, _active_inks_for(win), gap=gap) for win, box in boxes if _active_inks_for(win)),
+            default=0,
+        )
         if lift:
             safe_top = safe_bounds(PLATFORM_PROFILES[profile or "vertical"])[1]
-            margin_v = max(margin_v, min(margin_v + lift, height - safe_top - max(box[3] for box in boxes)))
+            margin_v = max(margin_v, min(margin_v + lift, height - safe_top - max(box[3] for _, box in boxes)))
             boxes = drawn()
-    covered = sum(1 for ink in caption_ink if any(_overlap(ink, box) for box in boxes))
+    if caption_times is not None:
+        covered = sum(
+            1
+            for ink, cue_win in zip(caption_ink, caption_times, strict=True)
+            if any(_time_overlap(cue_win, win) and _overlap(ink, box) for win, box in boxes)
+        )
+    else:
+        covered = sum(1 for ink in caption_ink if any(_overlap(ink, box) for _, box in boxes))
     return margin_v, covered

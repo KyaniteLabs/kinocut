@@ -264,7 +264,7 @@ def _run_ffmpeg_with_progress(
 def _build_ffmpeg_cmd(
     *inputs: str,
     output_path: str,
-    video_codec: str = "libx264",
+    video_codec: str | None = "libx264",
     video_filter: str | None = None,
     audio_codec: str | None = "aac",
     audio_filter: str | None = None,
@@ -273,6 +273,9 @@ def _build_ffmpeg_cmd(
     preset: str | None = None,
     extra: list[str] | None = None,
     movflags: bool = True,
+    allow_encoder_fallback: bool | None = None,
+    fallback_encoder: str | None = None,
+    encoder_out: dict[str, str | None] | None = None,
 ) -> list[str]:
     """Build a standard FFmpeg argument list for video encoding.
 
@@ -299,9 +302,14 @@ def _build_ffmpeg_cmd(
         preset: Encoding preset. Passed to ``_quality_args()``.
         extra: Extra arguments inserted before movflags/output.
         movflags: Whether to append ``-movflags +faststart`` for mp4/mov.
+        allow_encoder_fallback: Optional override for encoder fallback policy.
+        fallback_encoder: Optional fallback video encoder override.
+        encoder_out: Optional dict updated with resolved encoder contract metadata.
     """
     from .defaults import DEFAULT_AUDIO_BITRATE
-    from .engine_runtime_utils import _movflags_args, _quality_args
+    from .encoder_contract import default_fallback_for_encoder, resolve_encoder_with_fallback
+    from .engine_runtime_utils import _ffmpeg, _movflags_args, _quality_args
+    from .errors import FFmpegNotFoundError
 
     cmd: list[str] = []
     for inp in inputs:
@@ -312,10 +320,30 @@ def _build_ffmpeg_cmd(
     if audio_filter is not None:
         cmd.extend(["-af", audio_filter])
 
+    resolved_codec = video_codec
     if video_codec is not None:
-        cmd.extend(["-c:v", video_codec])
         if video_codec != "copy":
-            cmd.extend(_quality_args(crf=crf, preset=preset))
+            try:
+                _ffmpeg()
+            except FFmpegNotFoundError:
+                if encoder_out is not None:
+                    encoder_out.update(
+                        {"requested_encoder": video_codec, "actual_encoder": video_codec, "fallback_reason": None}
+                    )
+            else:
+                default_fb, default_allow = default_fallback_for_encoder(video_codec)
+                fb = fallback_encoder if fallback_encoder is not None else default_fb
+                allow = allow_encoder_fallback if allow_encoder_fallback is not None else default_allow
+                selection = resolve_encoder_with_fallback(video_codec, fallback_encoder=fb, allow_fallback=allow)
+                resolved_codec = selection.actual_encoder
+                if encoder_out is not None:
+                    encoder_out.update(selection.to_metadata())
+        elif encoder_out is not None:
+            encoder_out.update({"requested_encoder": "copy", "actual_encoder": "copy", "fallback_reason": None})
+        if resolved_codec is not None:
+            cmd.extend(["-c:v", resolved_codec])
+            if resolved_codec != "copy":
+                cmd.extend(_quality_args(crf=crf, preset=preset))
 
     if audio_codec is not None:
         cmd.extend(["-c:a", audio_codec])

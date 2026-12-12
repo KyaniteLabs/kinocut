@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import inspect
 import math
 import os
 import tempfile
@@ -14,10 +13,9 @@ from typing import Any, cast
 from ..errors import MCPVideoError, ProcessingError
 from ..engine_edit import trim
 from ..engine_merge import merge
-from ..engine_resize import crop_framing_filter, render_resize, resize
+from ..engine_resize import crop_framing_filter, pad_framing_filter, render_resize
 from ..engine_runtime_utils import _intermediate_outputs
 from ..engine_subtitle_generate import generate_subtitles
-from ..engine_subtitles import burn_subtitles
 from ..ffmpeg_helpers import _validate_input_path, _validate_output_path
 from ..models import ASPECT_RATIOS, QualityLevel
 from ..subtitles_common import staged_burn_source
@@ -321,7 +319,7 @@ def _prepare_captions(
     return generated.srt_path, _caption_receipt(caption_entries, generated, truncated_captions)
 
 
-def _render_crop(
+def _render_framed(
     assembled: str,
     output: str,
     srt: str | None,
@@ -329,11 +327,13 @@ def _render_crop(
     quality: QualityLevel,
     duration: float,
     progress: Progress | None,
+    *,
+    fit_mode: str = "crop",
     caption_profile: str | None = None,
 ) -> dict[str, Any] | None:
-    """Frame the assembled master and, when present, paint captions in output coordinates."""
+    """Frame the assembled master (crop or pad) and, when present, paint captions in one pass."""
     size = ASPECT_RATIOS["9:16"]
-    framing = crop_framing_filter(*size)
+    framing = pad_framing_filter(*size) if fit_mode == "pad" else crop_framing_filter(*size)
     if srt is None:
         render_resize(assembled, output, framing, quality, duration, progress)
         return None
@@ -341,7 +341,7 @@ def _render_crop(
         srt, assembled, output, style=style, display_size=size, caption_profile=caption_profile
     ) as burn:
         render_resize(assembled, output, f"{framing},{burn.video_filter}", quality, duration, progress)
-        return burn.advisory(assembled, profile=caption_profile or "vertical")
+        return burn.advisory(output, profile=caption_profile or "vertical")
 
 
 def _parse_segments(
@@ -398,43 +398,6 @@ def _caption_timings(source: str, parsed: list[tuple[float, float, str | None]])
     has_captions = any(text for (_start, _end, text) in parsed)
     _validate_source_duration(source, parsed, require_measurable=has_captions)
     return has_captions
-
-
-def _resize_with_pad(assembled: str, quality: QualityLevel, output: str, progress_cb: Progress | None):
-    kwargs: dict[str, Any] = {
-        "aspect_ratio": "9:16",
-        "quality": quality,
-        "output_path": output,
-        "on_progress": progress_cb,
-    }
-    if "fit_mode" in inspect.signature(resize).parameters:
-        kwargs["fit_mode"] = "pad"
-    return resize(assembled, **kwargs)
-
-
-def _render_pad(
-    assembled: str,
-    output: str,
-    srt: str | None,
-    style: str | None,
-    quality: QualityLevel,
-    workdir: str,
-    seconds: float,
-    progress: _StagedProgress,
-    caption_profile: str | None = None,
-) -> tuple[str, dict[str, Any] | None]:
-    """Resize to 9:16 first so captions render crisp at full vertical resolution."""
-    if srt is None:
-        resized = _resize_with_pad(assembled, quality, output, progress.stage(seconds))
-        return resized.output_path, None
-    vertical_path = os.path.join(workdir, "vertical.mp4")
-    resized_path = _resize_with_pad(assembled, quality, vertical_path, progress.stage(seconds)).output_path
-    progress.finish(seconds)
-    if caption_profile is not None:
-        burned, caption_qa = burn_subtitles(resized_path, srt, output_path=output, caption_profile=caption_profile)
-    else:
-        burned, caption_qa = burn_subtitles(resized_path, srt, output_path=output, style=style, qa_profile="vertical")
-    return burned.output_path, caption_qa
 
 
 def _shorts_result(
@@ -509,7 +472,6 @@ def video_shorts(
             [
                 seconds,
                 seconds if len(parsed) > 1 else 0.0,
-                seconds if has_captions and fit_mode == "pad" else 0.0,
                 seconds,
             ],
         )
@@ -519,30 +481,17 @@ def video_shorts(
             srt, caption_step = _prepare_captions(
                 parsed, segment_durations, assembled_path, workdir, truncated_captions
             )
-            caption_qa = None
-            if fit_mode == "crop":
-                caption_qa = _render_crop(
-                    assembled_path,
-                    final_output,
-                    srt,
-                    caption_style,
-                    quality,
-                    seconds,
-                    progress.stage(seconds),
-                    caption_profile,
-                )
-            else:
-                final_output, caption_qa = _render_pad(
-                    assembled_path,
-                    final_output,
-                    srt,
-                    caption_style,
-                    quality,
-                    workdir,
-                    seconds,
-                    progress,
-                    caption_profile,
-                )
+            caption_qa = _render_framed(
+                assembled_path,
+                final_output,
+                srt,
+                caption_style,
+                quality,
+                seconds,
+                progress.stage(seconds),
+                fit_mode=fit_mode,
+                caption_profile=caption_profile,
+            )
             if caption_qa is not None:
                 caption_step["subtitle_qa"] = caption_qa
             progress.finish(seconds)

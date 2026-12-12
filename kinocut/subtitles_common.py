@@ -267,14 +267,21 @@ def _caption_profile_error(reason: str) -> MCPVideoError:
     )
 
 
-def _write_layout_ass(source: str, fd: int, profile_name: str, input_path: str) -> tuple[CaptionLayout, ...]:
+def _write_layout_ass(
+    source: str,
+    fd: int,
+    profile_name: str,
+    input_path: str,
+    *,
+    display_size: tuple[int, int] | None = None,
+) -> tuple[CaptionLayout, ...]:
     """Write SRT/VTT cues as one safe-area laid-out ASS; return the per-cue plans for the QA."""
     from .aivideo.subtitle_qa import PLATFORM_PROFILES, parse_subtitle_cues
 
     profile = PLATFORM_PROFILES.get(profile_name)
     if profile is None:
         raise _caption_profile_error("unknown platform profile")
-    width, height = probe_display_dimensions(input_path)
+    width, height = display_size if display_size is not None else probe_display_dimensions(input_path)
     if abs(width * profile.display_height - height * profile.display_width) > 0.01 * height * profile.display_width:
         raise _caption_profile_error("the profile's aspect ratio differs from the video's")
     try:
@@ -340,7 +347,7 @@ def staged_burn_source(
                 _copy_authored_ass(source, owned)
             elif laid_out:
                 owned, fd = fd, -1
-                layouts = _write_layout_ass(source, owned, caption_profile or "", input_path)
+                layouts = _write_layout_ass(source, owned, caption_profile or "", input_path, display_size=display_size)
             else:
                 size = display_size if display_size is not None else probe_display_dimensions(input_path)
                 owned, fd = fd, -1

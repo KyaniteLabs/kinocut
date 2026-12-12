@@ -28,12 +28,13 @@ from ._errors import (
     RESUME_SPEC_MISMATCH,
     RESUME_VARIANT_MISMATCH,
     UNSAFE_WORKFLOW_SOURCE,
+    UNSUPPORTED_WORKFLOW_OP,
     workflow_error,
 )
 from ._versions import versions
 from .composite import render_composite_step
 from .inspector import read_receipt
-from .ops import OP_ADAPTERS, BurnInOpAdapter, CompositeOpAdapter, OpAdapter
+from .ops import BurnInOpAdapter, CompositeOpAdapter, InternalRepurposeOpAdapter, OpAdapter, get_op_adapter
 from .paths import (
     hash_inputs,
     make_run_dir,
@@ -66,6 +67,8 @@ def render_workflow(
     variant: str | None = None,
     all_variants: bool = False,
     save_receipt_dir: str | None = None,
+    *,
+    allow_internal_ops: bool = False,
 ) -> dict[str, Any]:
     """Execute a workflow job-spec (optionally a variant, or every variant).
 
@@ -106,8 +109,12 @@ def render_workflow(
                 "all_variants cannot be combined with resume; resume a single variant's receipt",
                 INVALID_WORKFLOW_SPEC,
             )
-        return _render_all_variants(spec_path, save_receipt_dir, keep_intermediates)
-    return _render_one(spec_path, resume_receipt, save_receipt, variant, keep_intermediates)
+        return _render_all_variants(
+            spec_path, save_receipt_dir, keep_intermediates, allow_internal_ops=allow_internal_ops
+        )
+    return _render_one(
+        spec_path, resume_receipt, save_receipt, variant, keep_intermediates, allow_internal_ops=allow_internal_ops
+    )
 
 
 def _render_one(
@@ -118,9 +125,12 @@ def _render_one(
     keep_intermediates: bool,
     *,
     _preloaded: tuple[Path, dict[str, Any], str] | None = None,
+    allow_internal_ops: bool = False,
 ) -> dict[str, Any]:
     """Render exactly one spec (base or a single variant) and return its receipt."""
-    verdict, spec, workspace_root, spec_hash = _load_render_spec(spec_path, variant, _preloaded=_preloaded)
+    verdict, spec, workspace_root, spec_hash = _load_render_spec(
+        spec_path, variant, _preloaded=_preloaded, allow_internal_ops=allow_internal_ops
+    )
     source_paths: dict[str, str] = verdict["source_paths"]
     output_paths: dict[str, str] = verdict["output_paths"]
     resuming, prior_by_id, run_dir_rel, run_dir_abs = _resolve_run_dir(
@@ -159,6 +169,7 @@ def _render_one(
             spec_hash,
             sources,
             keep_intermediates,
+            allow_internal_ops=allow_internal_ops,
         )
         return _finalize_render(
             spec.steps,
@@ -189,6 +200,7 @@ def _load_render_spec(
     variant: str | None,
     *,
     _preloaded: tuple[Path, dict[str, Any], str] | None = None,
+    allow_internal_ops: bool = False,
 ) -> tuple[dict[str, Any], WorkflowSpec, Path, str]:
     """Read once, hash, validate and parse the spec (eliminating read-between-validate TOCTOU)."""
     if _preloaded is not None:
@@ -197,7 +209,9 @@ def _load_render_spec(
         resolved = validate_spec_path(spec_path)
         raw, data = load_spec_bytes(resolved)
         spec_hash = "sha256:" + hashlib.sha256(raw).hexdigest()
-    verdict = validate_workflow_spec(spec_path, variant=variant, _preloaded=(resolved, data))
+    verdict = validate_workflow_spec(
+        spec_path, variant=variant, _preloaded=(resolved, data), allow_internal_ops=allow_internal_ops
+    )
     effective = apply_variant_overrides(data, variant) if variant is not None else data
     spec = parse_spec(effective)  # real param/input VALUES (verdict carries only names)
     workspace_root = Path(os.path.realpath(resolved.parent))
@@ -281,6 +295,7 @@ def _execute_steps(
     spec_hash: str,
     sources: list[dict[str, Any]],
     keep_intermediates: bool,
+    allow_internal_ops: bool = False,
 ) -> tuple[list[dict[str, Any]], list[str], MCPVideoError | None, int, str | None]:
     """Run each spec step sequentially; return (receipts, intermediates, failure, idx, resumed_from)."""
     steps_receipt: list[dict[str, Any]] = []
@@ -304,7 +319,12 @@ def _execute_steps(
         resuming,
     )
     for index, step in enumerate(spec.steps):
-        adapter = OP_ADAPTERS[step.op]
+        adapter = get_op_adapter(step.op, allow_internal_ops=allow_internal_ops)
+        if adapter is None:
+            raise workflow_error(
+                f"step {rejected_value(step.id)!r} uses unsupported workflow op: {rejected_value(step.op)!r}",
+                UNSUPPORTED_WORKFLOW_OP,
+            )
         output_rel, output_abs = resolve_output(
             step.output, workspace_root, run_dir_rel, run_dir_abs, output_paths, work_paths
         )
@@ -508,7 +528,13 @@ def _finalize_render(
 # --- Batch variants ----------------------------------------------------------
 
 
-def _render_all_variants(spec_path: str, save_receipt_dir: str | None, keep_intermediates: bool) -> dict[str, Any]:
+def _render_all_variants(
+    spec_path: str,
+    save_receipt_dir: str | None,
+    keep_intermediates: bool,
+    *,
+    allow_internal_ops: bool = False,
+) -> dict[str, Any]:
     """Render EVERY declared variant in turn; return a ``workflow_batch`` summary.
 
     Each variant renders into its OWN unique ``@work`` run dir (no cross-variant
@@ -526,14 +552,26 @@ def _render_all_variants(spec_path: str, save_receipt_dir: str | None, keep_inte
     spec_hash = "sha256:" + hashlib.sha256(raw).hexdigest()
     workspace_root = Path(os.path.realpath(resolved.parent))
     snapshot = (resolved, data, spec_hash)
-    _reject_variant_output_collisions(spec_path, ids, _preloaded=(resolved, data))
+    _reject_variant_output_collisions(
+        spec_path, ids, _preloaded=(resolved, data), allow_internal_ops=allow_internal_ops
+    )
     if save_receipt_dir is not None:
         _ensure_receipt_dir(save_receipt_dir, workspace_root)
 
     receipts: list[dict[str, Any]] = []
     for variant_id in ids:
         save_path = _variant_receipt_path(save_receipt_dir, variant_id)
-        receipts.append(_render_one(spec_path, None, save_path, variant_id, keep_intermediates, _preloaded=snapshot))
+        receipts.append(
+            _render_one(
+                spec_path,
+                None,
+                save_path,
+                variant_id,
+                keep_intermediates,
+                _preloaded=snapshot,
+                allow_internal_ops=allow_internal_ops,
+            )
+        )
 
     return {
         "schema_version": 1,
@@ -553,6 +591,7 @@ def _reject_variant_output_collisions(
     ids: list[str],
     *,
     _preloaded: tuple[Path, dict[str, Any]] | None = None,
+    allow_internal_ops: bool = False,
 ) -> None:
     """Fail closed when two variants resolve an output to the SAME path.
 
@@ -563,7 +602,9 @@ def _reject_variant_output_collisions(
     """
     seen: dict[str, str] = {}  # resolved output path -> owning variant id
     for variant_id in ids:
-        verdict = validate_workflow_spec(spec_path, variant=variant_id, _preloaded=_preloaded)
+        verdict = validate_workflow_spec(
+            spec_path, variant=variant_id, _preloaded=_preloaded, allow_internal_ops=allow_internal_ops
+        )
         for output_path in verdict["output_paths"].values():
             prior = seen.get(output_path)
             if prior is not None:
@@ -708,6 +749,8 @@ def _run_step(
     kwargs[adapter.engine_input_param] = resolved_input
     if adapter.has_output:
         kwargs["output_path"] = str(output_abs)
+    if isinstance(adapter, InternalRepurposeOpAdapter):
+        kwargs["analysis_cache_dir"] = str(run_dir_abs / "analysis_cache")
     adapter.engine_fn(**kwargs)
 
 

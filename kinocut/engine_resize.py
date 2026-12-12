@@ -5,6 +5,7 @@ from __future__ import annotations
 import subprocess
 from collections.abc import Callable
 
+from .bounded_process import run_bounded
 from .engine_probe import probe
 from .engine_runtime_utils import _build_edit_result, _ffmpeg, _run_video_only, _timed_operation
 from .errors import MCPVideoError
@@ -95,6 +96,15 @@ def blur_framing_filter(width: int, height: int) -> str:
     )
 
 
+def pad_framing_filter(width: int, height: int) -> str:
+    """Fit inside target dimensions with black padding in square-pixel display coordinates."""
+    return (
+        "scale='max(2,trunc(iw*sar/2)*2)':ih,setsar=1,"
+        f"scale={width}:{height}:force_original_aspect_ratio=decrease,"
+        f"pad={width}:{height}:(ow-iw)/2:(oh-ih)/2:black,setsar=1"
+    )
+
+
 def _sample_gray_frames(input_path: str, duration: float) -> list[bytes]:
     """Sample small grayscale frames across the clip for content-aware reframe focus."""
     fps_expr = f"{_REFRAME_MAX_FRAMES / max(duration, 0.5):.4f}" if duration > 0 else "2"
@@ -112,7 +122,7 @@ def _sample_gray_frames(input_path: str, duration: float) -> list[bytes]:
         "rawvideo",
         "pipe:1",
     ]
-    proc = subprocess.run(cmd, stdin=subprocess.DEVNULL, capture_output=True, timeout=15, check=False)  # noqa: S603
+    proc = run_bounded(cmd, timeout=15, text=False)
     if proc.returncode != 0 or not proc.stdout:
         return []
     frame_bytes = _REFRAME_SAMPLE_W * _REFRAME_SAMPLE_H
@@ -155,6 +165,10 @@ def _estimate_reframe_focus(
     default_y = max(0, (src_h - crop_h) // 2) & ~1
     try:
         frames = _sample_gray_frames(input_path, duration)
+    except MCPVideoError as exc:
+        if exc.code in {"process_ownership_unavailable", "process_cleanup_failed"}:
+            raise
+        return default_x, default_y
     except (OSError, subprocess.SubprocessError):
         return default_x, default_y
     if not frames:
@@ -237,6 +251,7 @@ def render_resize(
 ) -> EditResult:
     """Encode an already assembled framing filter into a validated output path."""
     preset = QUALITY_PRESETS[quality]
+    encoder_out: dict[str, str | None] = {}
     with _timed_operation() as timing, _atomic_output(output) as staged:
         args = _build_ffmpeg_cmd(
             input_path,
@@ -245,6 +260,7 @@ def render_resize(
             audio_codec="copy",
             crf=preset["crf"],
             preset=preset["preset"],
+            encoder_out=encoder_out,
         )
         if on_progress is None:
             _run_video_only(_run_ffmpeg, args)
@@ -253,6 +269,8 @@ def render_resize(
         result = _build_edit_result(staged, "resize", timing)
     result.output_path = output
     result.elapsed_ms = timing["elapsed_ms"]
+    if encoder_out:
+        result.encoder_metadata = encoder_out
     return result
 
 
@@ -307,10 +325,6 @@ def resize(
     elif resolved_fit == "reframe":
         vf = reframe_framing_filter(input_path, info, w, h, focus_x=focus_x, focus_y=focus_y)
     else:
-        vf = (
-            "scale='max(2,trunc(iw*sar/2)*2)':ih,setsar=1,"
-            f"scale={w}:{h}:force_original_aspect_ratio=decrease,"
-            f"pad={w}:{h}:(ow-iw)/2:(oh-ih)/2:black,setsar=1"
-        )
+        vf = pad_framing_filter(w, h)
 
     return render_resize(input_path, output, vf, quality, info.duration, on_progress)

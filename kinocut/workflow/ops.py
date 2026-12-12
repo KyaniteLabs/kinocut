@@ -24,6 +24,7 @@ from ..engine import add_text, convert, merge, probe, resize, trim
 from ..engine_composite_layers import composite_layers
 from ..engine_crop import crop
 from ..engine_subtitles import subtitles
+from ..repurpose_compiled import repurpose_variant_step
 from ..validation_errors import rejected_value
 from ._errors import INVALID_WORKFLOW_PARAMS, workflow_error
 
@@ -260,3 +261,26 @@ OP_ADAPTERS: dict[str, OpAdapter] = {
         multi_input=True,
     ),
 }
+
+
+class InternalRepurposeOpAdapter(OpAdapter):
+    """Internal-only adapter for projectstore repurpose jobs (never exposed in OP_ADAPTERS)."""
+
+
+INTERNAL_OP_ADAPTERS: dict[str, OpAdapter] = {
+    "repurpose_variant": InternalRepurposeOpAdapter(
+        "repurpose_variant",
+        repurpose_variant_step,
+        input_key="src",
+        engine_input_param="input_path",
+        excluded_params=frozenset({"analysis_cache_dir"}),
+    ),
+}
+
+
+def get_op_adapter(op: str, *, allow_internal_ops: bool = False) -> OpAdapter | None:
+    """Resolve an allowlisted workflow op (including internal ops only when explicitly trusted)."""
+    adapter = OP_ADAPTERS.get(op)
+    if adapter is None and allow_internal_ops:
+        adapter = INTERNAL_OP_ADAPTERS.get(op)
+    return adapter

@@ -39,25 +39,45 @@ def _stub_repurpose_pipeline(monkeypatch, *, fail_on_variant: int | None = None,
     )
     monkeypatch.setattr(engine_repurpose, "_captions_ready", lambda captions_srt=None: bool(captions_srt))
 
-    def _fake_resize(input_path, aspect_ratio="9:16", output_path=None, fit_mode="crop"):
-        with open(output_path, "wb") as f:
-            f.write(b"resized")
-        return EditResult(output_path=output_path)
-
-    def _fake_norm(input_path, target_lufs=-14.0, output_path=None):
-        with open(output_path, "wb") as f:
-            f.write(b"norm")
-        return EditResult(output_path=output_path)
+    from kinocut.repurpose_compiled import AudioNormalizePlan, CompiledVariantPlan, SourceRange, SpatialTransform
 
     variant_calls = {"count": 0}
 
-    def _fake_export(input_path, output_path=None, quality="high", format="mp4"):
+    def _fake_compile(analysis, *, platform, preset, output_path, captions_srt=None, **_kwargs):
+        cap_block = next((b for b in preset["hyperframes_blocks"] if b in engine_repurpose._CAPTION_BLOCKS), None)
+        verdict = (
+            {"status": "failed", "passed": False, "cue_count": 3, "findings": {"safe_area": 3}}
+            if fail_qa
+            else {"status": "passed", "passed": True, "cue_count": 1, "findings": {}}
+        )
+        return CompiledVariantPlan(
+            platform=platform,
+            aspect_ratio=preset["aspect_ratio"],
+            source_path=analysis.source_path,
+            output_path=output_path,
+            source_range=SourceRange(0.0, analysis.duration),
+            fps=30.0,
+            sample_rate=48000,
+            has_audio=True,
+            spatial=SpatialTransform("crop", preset["width"], preset["height"], "null"),
+            audio=AudioNormalizePlan(enabled=True, target_lufs=float(preset["target_lufs"])),
+            blocks=tuple(preset["hyperframes_blocks"]),
+            omitted_blocks=(),
+            caption_block=cap_block if captions_srt else None,
+            caption_layout_name="safe-area" if (cap_block and captions_srt) else None,
+            caption_profile="vertical" if (cap_block and captions_srt) else None,
+            caption_ass_content="[Events]\n" if (cap_block and captions_srt) else None,
+            caption_qa=verdict if (cap_block and captions_srt) else None,
+            caption_srt_path=captions_srt,
+        )
+
+    def _fake_render_variant(plan, **_kwargs):
         variant_calls["count"] += 1
         if fail_on_variant is not None and variant_calls["count"] == fail_on_variant:
             raise MCPVideoError("Simulated export failure", error_type="processing_error", code="export_failed")
-        with open(output_path, "wb") as f:
+        with open(plan.output_path, "wb") as f:
             f.write(b"exported")
-        return EditResult(output_path=output_path)
+        return EditResult(output_path=plan.output_path)
 
     def _fake_thumb(input_path, output_path=None):
         with open(output_path, "wb") as f:
@@ -71,24 +91,10 @@ def _stub_repurpose_pipeline(monkeypatch, *, fail_on_variant: int | None = None,
             f.write(b"frame")
         return type("Board", (), {"model_dump": lambda self: {"frames": [frame]}})()
 
-    monkeypatch.setattr(engine_repurpose, "resize", _fake_resize)
-    monkeypatch.setattr(engine_repurpose, "normalize_audio", _fake_norm)
-    monkeypatch.setattr(engine_repurpose, "export_video", _fake_export)
+    monkeypatch.setattr(engine_repurpose, "compile_variant", _fake_compile)
+    monkeypatch.setattr(engine_repurpose, "render_variant", _fake_render_variant)
     monkeypatch.setattr(engine_repurpose, "thumbnail", _fake_thumb)
     monkeypatch.setattr(engine_repurpose, "storyboard", _fake_board)
-
-    def _fake_burn(src, srt, output_path=None, check_captions=False, caption_profile=None):
-        dest = output_path or src
-        with open(dest, "wb") as f:
-            f.write(b"burned")
-        verdict = (
-            {"status": "failed", "passed": False, "cue_count": 3, "findings": {"safe_area": 3}}
-            if fail_qa
-            else {"status": "passed", "passed": True, "cue_count": 1, "findings": {}}
-        )
-        return EditResult(output_path=dest), verdict
-
-    monkeypatch.setattr(engine_repurpose, "burn_subtitles", _fake_burn)
 
 
 def test_repurpose_second_variant_failure_rolls_back_and_keeps_preexisting_files(tmp_path, monkeypatch) -> None:

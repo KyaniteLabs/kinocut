@@ -29,7 +29,7 @@ from ._errors import (
     workflow_error,
 )
 from .composite import validate_composite_inputs
-from .ops import OP_ADAPTERS, CompositeOpAdapter, OpAdapter
+from .ops import CompositeOpAdapter, OpAdapter, get_op_adapter
 from .spec import WorkflowSpec, load_spec, parse_spec, validate_spec_path
 from .variants import apply_variant_overrides
 from ..validation_errors import rejected_value
@@ -44,6 +44,7 @@ def validate_workflow_spec(
     variant: str | None = None,
     *,
     _preloaded: tuple[Path, dict[str, Any]] | None = None,
+    allow_internal_ops: bool = False,
 ) -> dict[str, Any]:
     """Validate a workflow job-spec, returning a structured verdict.
 
@@ -67,10 +68,12 @@ def validate_workflow_spec(
         data = apply_variant_overrides(data, variant)
     spec = parse_spec(data)
 
-    verdict_steps, source_paths, output_paths = _validate_structure(spec, workspace_root)
+    verdict_steps, source_paths, output_paths = _validate_structure(
+        spec, workspace_root, allow_internal_ops=allow_internal_ops
+    )
     _validate_variants(spec)
     if variant is None:
-        _validate_declared_variants(data, spec, workspace_root)
+        _validate_declared_variants(data, spec, workspace_root, allow_internal_ops=allow_internal_ops)
 
     return {
         "valid": True,
@@ -88,7 +91,7 @@ def validate_workflow_spec(
 
 
 def _validate_structure(
-    spec: WorkflowSpec, workspace_root: Path
+    spec: WorkflowSpec, workspace_root: Path, *, allow_internal_ops: bool = False
 ) -> tuple[list[dict[str, Any]], dict[str, str], dict[str, str]]:
     """Run the shared structural checks (schema, steps, path safety) for one spec.
 
@@ -100,15 +103,19 @@ def _validate_structure(
     _require_steps(spec)
     source_paths = _resolve_declared_paths(spec.sources, workspace_root, "sources")
     output_paths = _resolve_declared_paths(spec.outputs, workspace_root, "outputs")
-    verdict_steps = _validate_steps(spec, workspace_root, set(spec.sources), set(spec.outputs))
+    verdict_steps = _validate_steps(
+        spec, workspace_root, set(spec.sources), set(spec.outputs), allow_internal_ops=allow_internal_ops
+    )
     return verdict_steps, source_paths, output_paths
 
 
-def _validate_declared_variants(data: dict[str, Any], spec: WorkflowSpec, workspace_root: Path) -> None:
+def _validate_declared_variants(
+    data: dict[str, Any], spec: WorkflowSpec, workspace_root: Path, *, allow_internal_ops: bool = False
+) -> None:
     """Test-merge + structurally validate every declared variant (fail closed)."""
     for variant in spec.variants:
         merged = apply_variant_overrides(data, variant.id)
-        _validate_structure(parse_spec(merged), workspace_root)
+        _validate_structure(parse_spec(merged), workspace_root, allow_internal_ops=allow_internal_ops)
 
 
 def _check_schema_version(spec: WorkflowSpec) -> None:
@@ -159,7 +166,12 @@ def _resolve_workspace_path(raw: str, workspace_root: Path, label: str) -> str:
 
 
 def _validate_steps(
-    spec: WorkflowSpec, workspace_root: Path, source_ids: set[str], output_ids: set[str]
+    spec: WorkflowSpec,
+    workspace_root: Path,
+    source_ids: set[str],
+    output_ids: set[str],
+    *,
+    allow_internal_ops: bool = False,
 ) -> list[dict[str, Any]]:
     seen_ids: set[str] = set()
     work_produced: set[str] = set()
@@ -167,7 +179,7 @@ def _validate_steps(
     verdict: list[dict[str, Any]] = []
     for step in spec.steps:
         _validate_step_id(step.id, seen_ids)
-        adapter = _resolve_op(step.op, step.id)
+        adapter = _resolve_op(step.op, step.id, allow_internal_ops=allow_internal_ops)
         resolved_inputs = _validate_inputs(step, adapter, workspace_root, source_ids, work_produced)
         _validate_params(step, adapter)
         _validate_output(step, adapter, output_ids, work_produced)
@@ -201,8 +213,8 @@ def _validate_step_id(step_id: str, seen: set[str]) -> None:
     seen.add(step_id)
 
 
-def _resolve_op(op: str, step_id: str) -> OpAdapter:
-    adapter = OP_ADAPTERS.get(op)
+def _resolve_op(op: str, step_id: str, *, allow_internal_ops: bool = False) -> OpAdapter:
+    adapter = get_op_adapter(op, allow_internal_ops=allow_internal_ops)
     if adapter is None:
         raise workflow_error(
             f"step {rejected_value(step_id)!r} uses unsupported workflow op: {rejected_value(op)!r}",

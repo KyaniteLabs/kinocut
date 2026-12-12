@@ -10,7 +10,7 @@ from pathlib import Path
 import pytest
 
 from kinocut.aivideo import subtitle_advisory
-from kinocut.engine_resize import crop_framing_filter
+from kinocut.engine_resize import crop_framing_filter, pad_framing_filter
 from kinocut.publication import _files as atomic_publication, _staging as staged_writers
 from kinocut.errors import MCPVideoError
 from kinocut.product import shorts_flow
@@ -136,11 +136,11 @@ def test_shorts_matrix(source, tmp_path, monkeypatch, mode, captioned):
         str(output),
         on_progress=progress.append,
     )
-    assert len(encodes) == (2 if mode == "pad" and captioned else 1)
+    assert len(encodes) == 1
     assert len(qa_sources) == int(captioned)
     assert all(not path.exists() for path in qa_sources)
-    if mode == "crop":
-        assert encodes[0][encodes[0].index("-vf") + 1].partition(",subtitles=")[0] == crop_framing_filter(1080, 1920)
+    expected_framing = crop_framing_filter(1080, 1920) if mode == "crop" else pad_framing_filter(1080, 1920)
+    assert encodes[0][encodes[0].index("-vf") + 1].partition(",subtitles=")[0] == expected_framing
     assert progress == sorted(progress) and 0 <= progress[0] < progress[-1] == pytest.approx(100)
     _assert_media(output, mode, captioned)
     _assert_receipt(result, output, mode, captioned)

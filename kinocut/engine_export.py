@@ -105,6 +105,7 @@ def export_video(
             c2pa_signer_path=c2pa_signer_path,
         )
 
+    from .encoder_contract import default_fallback_for_encoder, resolve_encoder_with_fallback
     from .engine_convert import convert
 
     result = convert(
@@ -117,4 +118,11 @@ def export_video(
         target_bitrate=target_bitrate,
     )
     result.operation = "export"
+    if isinstance(result.encoder_metadata, dict):
+        req = result.encoder_metadata.get("requested_encoder")
+        if isinstance(req, str) and req and req != "gif":
+            fb, allow = default_fallback_for_encoder(req)
+            result.encoder_metadata = resolve_encoder_with_fallback(
+                req, fallback_encoder=fb, allow_fallback=allow
+            ).to_metadata()
     return result

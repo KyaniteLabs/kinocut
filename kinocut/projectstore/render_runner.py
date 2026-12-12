@@ -80,14 +80,69 @@ def run_job(project: Project, job_id: str) -> str:
         return "failed"
 
 
+def _resolve_repurpose_selection_spans(project: Project, head: Any) -> dict[str, list[list[float]]] | None:
+    """Lazily resolve any bound MomentSelectionRecord spans inside the detached Render runner."""
+    from kinocut.contracts._errors import INVALID_RECORD, contract_error
+    from kinocut.contracts.trusted_execution import MomentSelectionRecord, RepurposeSelectionBindingRecord
+    from kinocut.projectstore import store
+    from kinocut.projectstore.semantic_indexes import load_semantic_index
+
+    bindings = [
+        record
+        for record in store.read_records(project, "repurpose_selection_binding")
+        if isinstance(record, RepurposeSelectionBindingRecord)
+        and record.edit_project_id == head.edit_project_id
+        and record.revision_id == head.revision_id
+    ]
+    if not bindings:
+        return None
+    binding = bindings[-1]
+    selections = [
+        record
+        for record in store.read_records(project, "moment_selection")
+        if isinstance(record, MomentSelectionRecord) and record.record_id == binding.moment_selection_record_id
+    ]
+    if len(selections) != 1:
+        raise contract_error("bound moment selection record is missing", INVALID_RECORD)
+    selection = selections[0]
+    index = load_semantic_index(project, selection.edit_project_id, selection.revision_id, selection.index_digest)
+    by_id = {doc.span_id: doc for doc in index.documents}
+    spans: list[list[float]] = []
+    for span_id in selection.selected_span_ids:
+        doc = by_id.get(span_id)
+        if doc is None or doc.source_end_seconds <= doc.source_start_seconds:
+            raise contract_error(
+                "bound moment selection span could not be resolved from semantic index",
+                INVALID_RECORD,
+            )
+        spans.append([float(doc.source_start_seconds), float(doc.source_end_seconds)])
+    spans.sort(key=lambda pair: (pair[0], pair[1]))
+    record_key = selection.record_id or binding.moment_selection_record_id
+    return {record_key: spans}
+
+
 def _run_owned_job(project: Project, job_id: str, receipt_path: Path, resume_receipt: str | None) -> str:
     try:
-        result = render_workflow(
-            spec_path=str(job_spec_path(project, job_id)),
-            resume_receipt=resume_receipt,
-            save_receipt=str(receipt_path),
-            keep_intermediates=True,
-        )
+        head = get_render_job(project, job_id)
+        if head.created_by == "tool:repurpose":
+            from kinocut.repurpose_compiled import bind_durable_selection_spans
+
+            selection_spans = _resolve_repurpose_selection_spans(project, head)
+            with bind_durable_selection_spans(selection_spans):
+                result = render_workflow(
+                    spec_path=str(job_spec_path(project, job_id)),
+                    resume_receipt=resume_receipt,
+                    save_receipt=str(receipt_path),
+                    keep_intermediates=True,
+                    allow_internal_ops=True,
+                )
+        else:
+            result = render_workflow(
+                spec_path=str(job_spec_path(project, job_id)),
+                resume_receipt=resume_receipt,
+                save_receipt=str(receipt_path),
+                keep_intermediates=True,
+            )
         if isinstance(result, dict):
             from .repurpose_policy import enforce_repurpose_release_policy
 
