@@ -10,12 +10,15 @@ from .package_models import *  # noqa: F403
 from .shorts_package import package_approved_candidate
 from .selection_evidence import measure_golden_render_ssim
 from .shorts_plan import (
+    SHORTS_PLATFORMS,
     IntakeReport,
     RenderRecord,
     ReviewAction,
     ReviewDecision,
     ShortsPlan,
     ShortsPlanStatus,
+    ShortsPlatform,
+    create_shorts_plan,
     load_shorts_plan,
     propose_shorts_plan,
     save_shorts_plan,
@@ -24,6 +27,7 @@ from .shorts_review import resolve_approved_candidate, review_shorts_plan
 from .shorts_render import render_approved_candidate
 
 __all__ = [  # noqa: F405
+    "SHORTS_PLATFORMS",
     "IntakeReport",
     "PackageAsset",
     "PackageConfig",
@@ -37,8 +41,10 @@ __all__ = [  # noqa: F405
     "ShortsPackageManifest",
     "ShortsPlan",
     "ShortsPlanStatus",
+    "ShortsPlatform",
     "ThumbnailSpec",
     "canonical_manifest_bytes",
+    "create_shorts_plan",
     "load_shorts_plan",
     "manifest_artifact_digest",
     "measure_golden_render_ssim",

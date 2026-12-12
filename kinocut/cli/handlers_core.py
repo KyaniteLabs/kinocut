@@ -13,6 +13,7 @@ from .formatting import (
     _format_info_text,
     _format_storyboard_text,
     _format_thumbnail_text,
+    _format_workload_doctor_text,
 )
 from .runner import CommandRunner, _out, engine_cmd, plain_cmd
 
@@ -48,8 +49,14 @@ def _format_doctor_with_readiness(report: dict) -> None:
 
 def _register_diagnostics_commands(runner: CommandRunner) -> None:
     def _doctor(a, j):
-        from ..doctor import run_diagnostics
+        from ..doctor import run_diagnostics, run_workload_diagnostics
 
+        for_workload = getattr(a, "for_workload", None)
+        plan_path = getattr(a, "plan_path", None)
+        if for_workload or plan_path:
+            report = run_workload_diagnostics(for_workload or "plan", plan_path=plan_path)
+            _out(report, j or a.json, _format_workload_doctor_text)
+            return
         _out(run_diagnostics(), j or a.json, _format_doctor_with_readiness)
 
     runner.register("doctor", _doctor)

@@ -1,0 +1,89 @@
+{
+  "schema_version": 1,
+  "corpus_version": "2026.12.1",
+  "notes": "Opt-in zero-shoot Tier 1 (CC-BY/PD) and Tier 2 (adversarial TTS/AI-gen) benchmark manifest. Never auto-fetched in pytest or when KINOCUT_OFFLINE=1.",
+  "assets": [
+    {
+      "corpus_version": "2026.12.1",
+      "asset_id": "nasa_apollo_launch_pd_dev",
+      "tier": 1,
+      "split": "dev",
+      "source_url": "https://images-assets.nasa.gov/video/NHQ_2019_0716_Apollo%2011%20Launch%20HD/NHQ_2019_0716_Apollo%2011%20Launch%20HD~orig.mp4",
+      "license_id": "Public-Domain",
+      "license_evidence_url": "https://www.nasa.gov/nasa-brand-center/images-and-media/",
+      "attribution": "NASA Public Domain Archive",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "source_range": [0.0, 45.0],
+      "stress_tags": ["archive_pd", "landscape_to_vertical", "high_motion"],
+      "generation_recipe": null
+    },
+    {
+      "corpus_version": "2026.12.1",
+      "asset_id": "blender_big_buck_bunny_ccby_dev",
+      "tier": 1,
+      "split": "dev",
+      "source_url": "https://download.blender.org/peach/bigbuckbunny_movies/big_buck_bunny_720p_h264.mov",
+      "license_id": "CC-BY-3.0",
+      "license_evidence_url": "https://peach.blender.org/about/",
+      "attribution": "Blender Foundation | peach.blender.org",
+      "sha256": "2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824",
+      "source_range": [12.0, 72.0],
+      "stress_tags": ["animation", "off_center_subject", "scene_cuts"],
+      "generation_recipe": null
+    },
+    {
+      "corpus_version": "2026.12.1",
+      "asset_id": "blender_sintel_ccby_heldout",
+      "tier": 1,
+      "split": "heldout",
+      "source_url": "https://download.blender.org/durian/movies/Sintel.2010.720p.mkv",
+      "license_id": "CC-BY-3.0",
+      "license_evidence_url": "https://durian.blender.org/sharing/",
+      "attribution": "Blender Foundation | durian.blender.org",
+      "sha256": "486ea46224d1bb4fb680f34f7c9ad96a8f24ec88be73ea8e5a6c65260e9cb8a7",
+      "source_range": [30.0, 120.0],
+      "stress_tags": ["dark_grade", "cinematic_wide", "dialogue_and_sfx"],
+      "generation_recipe": null
+    },
+    {
+      "corpus_version": "2026.12.1",
+      "asset_id": "librispeech_prosody_talk_dev",
+      "tier": 2,
+      "split": "dev",
+      "source_url": "https://www.openslr.org/resources/12/dev-clean.tar.gz",
+      "license_id": "CC-BY-4.0",
+      "license_evidence_url": "https://www.openslr.org/12/",
+      "attribution": "OpenSLR LibriSpeech ASR Corpus (Panayotov et al.)",
+      "sha256": "76f8368f9c287918d78122f9d5f947350164a795f6f76653f259c0b59c803b14",
+      "source_range": [0.0, 60.0],
+      "stress_tags": ["clean_speech", "word_timestamps", "caption_animation_extrema"],
+      "generation_recipe": {
+        "kind": "tts_and_lavfi_composite",
+        "seed": 2401,
+        "resolution": "1920x1080",
+        "fps": 30,
+        "notes": "Synthetic moving talking-head proxy paired with LibriSpeech utterance timings."
+      }
+    },
+    {
+      "corpus_version": "2026.12.1",
+      "asset_id": "adversarial_multilingual_overflow_heldout",
+      "tier": 2,
+      "split": "heldout",
+      "source_url": "https://www.openslr.org/resources/12/test-clean.tar.gz",
+      "license_id": "CC-BY-4.0",
+      "license_evidence_url": "https://www.openslr.org/12/",
+      "attribution": "OpenSLR LibriSpeech ASR Corpus + Kinocut Synthetic Stress Generator",
+      "sha256": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08",
+      "source_range": [0.0, 50.0],
+      "stress_tags": ["captions_overflow", "end_card_temporal_boundary", "rapid_cps"],
+      "generation_recipe": {
+        "kind": "adversarial_caption_and_endcard_fixture",
+        "seed": 2402,
+        "resolution": "1920x1080",
+        "fps": 30,
+        "notes": "Combines long compound words and final-2.5s end-card overlap stress."
+      }
+    }
+  ]
+}

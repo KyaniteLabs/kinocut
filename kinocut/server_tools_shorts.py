@@ -50,26 +50,43 @@ async def video_shorts(
     return await anyio.to_thread.run_sync(attach_review_card, result, review)
 
 
+@mcp.tool(
+    annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=False, openWorldHint=False)
+)
+@_safe_tool
+def shorts_plan_create(
+    input_path: str,
+    output_dir: str | None = None,
+    project_dir: str | None = None,
+    platforms: list[str] | None = None,
+    transcript: list[dict[str, Any]] | None = None,
+    job_id: str | None = None,
+) -> dict[str, Any]:
+    """Create and save a shorts plan from a video across up to 5 platforms.
+
+    Supports ``youtube``, ``youtube-shorts``, ``tiktok``, ``instagram-reel``,
+    and ``instagram-post``. Never posts externally.
+    """
+    from .product.shorts_plan import create_shorts_plan, shorts_plan_payload
+
+    plan = create_shorts_plan(
+        input_path,
+        output_dir=output_dir,
+        project_dir=project_dir,
+        platforms=platforms,
+        transcript=transcript,
+        job_id=job_id,
+    )
+    return _result(shorts_plan_payload(plan, include_plan_path=True))
+
+
 @mcp.tool()
 @_safe_tool
 def shorts_plan_show(plan_path_or_dir: str) -> dict[str, Any]:
     """Load a saved shorts plan and return source-free proposals for review."""
-    from .product.shorts_plan import load_shorts_plan
+    from .product.shorts_plan import load_shorts_plan, shorts_plan_payload
 
-    plan = load_shorts_plan(plan_path_or_dir)
-    return _result(
-        {
-            "job_id": plan.job_id,
-            "status": plan.status,
-            "platforms": list(plan.platforms),
-            "proposals": [item.model_dump(mode="json") for item in plan.proposals],
-            "decisions": [item.model_dump(mode="json") for item in plan.decisions],
-            "renders": [item.model_dump(mode="json") for item in plan.renders],
-            "package_manifests": list(plan.package_manifests),
-            "external_posting": False,
-            "source_path": plan.intake.source_path,
-        }
-    )
+    return _result(shorts_plan_payload(load_shorts_plan(plan_path_or_dir)))
 
 
 @mcp.tool()

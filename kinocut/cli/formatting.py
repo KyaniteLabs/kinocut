@@ -293,6 +293,27 @@ def _format_doctor_text(report: dict[str, Any]) -> None:
     console.print(table)
 
 
+def _format_workload_doctor_text(report: dict[str, Any]) -> None:
+    """Display workload-specific preflight diagnostics."""
+    verdict = "READY" if report.get("ready") else "NOT READY"
+    console.print(f"[bold]Kinocut doctor --for {escape(str(report.get('workload')))}[/bold] - {verdict}")
+    table = Table(title="Workload Capabilities")
+    table.add_column("Capability", style="cyan")
+    table.add_column("Tier")
+    table.add_column("Status")
+    table.add_column("Detail")
+    for tier, rows in (("required", report.get("required", [])), ("optional", report.get("optional_enhancements", []))):
+        for item in rows:
+            state = "[green]OK[/green]" if item["ok"] else "[yellow]Missing[/yellow]"
+            detail = item.get("detail") or item.get("install_hint") or "-"
+            table.add_row(escape(str(item["name"])), tier, state, escape(str(detail)))
+    console.print(table)
+    encoders = report.get("encoders") or {}
+    usable = encoders.get("usable") or []
+    hw = encoders.get("hardware_usable") or []
+    console.print(f"Usable encoders: {', '.join(usable) or 'none'} (hardware: {', '.join(hw) or 'none'})")
+
+
 def _format_detect_scenes(result: Any) -> None:
     data = _model_dump(result)
     table = Table(title="Scene Detection")

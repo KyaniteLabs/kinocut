@@ -12,22 +12,34 @@ from ..revideo_models import RevideoRenderResult
 class ClientProductionsMixin:
     """Review and render saved shorts, sphere assemblies, and Revideo projects."""
 
+    def shorts_plan_create(
+        self,
+        input_path: str,
+        *,
+        output_dir: str | None = None,
+        project_dir: str | None = None,
+        platforms: list[str] | tuple[str, ...] | None = None,
+        transcript: list[dict[str, Any]] | None = None,
+        job_id: str | None = None,
+    ) -> dict[str, Any]:
+        """Create and save a shorts plan from a source video across up to 5 platforms."""
+        from ..product.shorts_plan import create_shorts_plan, shorts_plan_payload
+
+        plan = create_shorts_plan(
+            input_path,
+            output_dir=output_dir,
+            project_dir=project_dir,
+            platforms=platforms,
+            transcript=transcript,
+            job_id=job_id,
+        )
+        return shorts_plan_payload(plan, include_plan_path=True)
+
     def shorts_plan_show(self, plan_path_or_dir: str) -> dict[str, Any]:
         """Load a saved shorts plan and return proposals without re-ingesting source."""
-        from ..product.shorts_plan import load_shorts_plan
+        from ..product.shorts_plan import load_shorts_plan, shorts_plan_payload
 
-        plan = load_shorts_plan(plan_path_or_dir)
-        return {
-            "job_id": plan.job_id,
-            "status": plan.status,
-            "platforms": list(plan.platforms),
-            "proposals": [item.model_dump(mode="json") for item in plan.proposals],
-            "decisions": [item.model_dump(mode="json") for item in plan.decisions],
-            "renders": [item.model_dump(mode="json") for item in plan.renders],
-            "package_manifests": list(plan.package_manifests),
-            "external_posting": False,
-            "source_path": plan.intake.source_path,
-        }
+        return shorts_plan_payload(load_shorts_plan(plan_path_or_dir))
 
     def shorts_review(
         self,

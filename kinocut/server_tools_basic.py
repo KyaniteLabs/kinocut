@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from pathlib import PurePath
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 
 from mcp.types import ToolAnnotations
 from pydantic import Field
@@ -530,13 +530,23 @@ async def video_convert(
     ctx: Context | None = None,
     two_pass: bool = False,
     target_bitrate: int | None = None,
+    fps: Annotated[
+        float | None,
+        Field(description="Optional target frame rate in fps (e.g. 24, 29.97, 30, 60)."),
+    ] = None,
+    audio_disposition: Annotated[
+        Literal["preserve", "mute", "remove"],
+        Field(
+            description="Audio track handling: preserve (keep audio), mute (silence audio stream), or remove (strip audio)."
+        ),
+    ] = "preserve",
 ) -> dict[str, Any]:
-    """Convert a video to a different format or codec.
+    """Convert a video to a different format, codec, frame rate, or audio disposition.
 
-    Use ``video_convert`` when you need to change the container or codec
-    (e.g. mp4 → webm, or re-encode with a different CRF). For simple final
-    delivery with quality tuning, prefer :func:`video_export`. Long renders
-    stream MCP progress notifications so clients can show a live percentage.
+    Use ``video_convert`` when you need to change the container, codec, frame rate
+    (``fps``), or audio stream handling (``audio_disposition``: ``preserve``, ``mute``,
+    or ``remove``). For final delivery with quality tuning, prefer :func:`video_export`.
+    Long renders stream MCP progress notifications so clients can show a live percentage.
 
     Args:
         input_path: Absolute path to the existing input video. The source is read only.
@@ -549,6 +559,9 @@ async def video_convert(
             if an existing path is supplied.
         two_pass: Encode in two passes (mp4 or mov); requires target_bitrate.
         target_bitrate: Target video bitrate in kbps for two-pass encoding.
+        fps: Optional target frame rate in frames per second (0 < fps <= 240).
+        audio_disposition: How to handle the audio stream: preserve (default),
+            mute (retain a silent audio stream), or remove (strip audio).
     """
     if format is None:
         extension = PurePath(output_path or "").suffix.lower().removeprefix(".")
@@ -558,6 +571,13 @@ async def video_convert(
     if quality not in QUALITY_PRESETS:
         return _validation_error(
             f"Invalid quality: {rejected_value(quality)}. Must be one of {sorted(QUALITY_PRESETS)}"
+        )
+    from .engine_convert import VALID_AUDIO_DISPOSITIONS, _validate_convert_options
+
+    _validate_convert_options(format, quality, two_pass, target_bitrate, fps=fps, audio_disposition=audio_disposition)
+    if audio_disposition not in VALID_AUDIO_DISPOSITIONS:
+        return _validation_error(
+            f"Invalid audio_disposition: {rejected_value(audio_disposition)}. Must be one of {list(VALID_AUDIO_DISPOSITIONS)}"
         )
     input_path = _validate_input_path(input_path)
     run_convert = functools.partial(
@@ -569,6 +589,8 @@ async def video_convert(
         on_progress=_mcp_progress_reporter(ctx),
         two_pass=two_pass,
         target_bitrate=target_bitrate,
+        fps=fps,
+        audio_disposition=audio_disposition,
     )
     return _result(await anyio.to_thread.run_sync(run_convert))
 
