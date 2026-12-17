@@ -11,6 +11,15 @@ This project follows a simple release-note style:
 
 ## Unreleased
 
+### Changed
+
+- **Hermes Desktop safe-zone guide shows both vertical caption lines.** The 9:16 guide keeps its caption
+  band (66 to 78 % of the picture height) and adds the bottom line the safe-area check enforces (92 %, the
+  profile's 8 % margin). Kinocut draws a vertical caption's ink bottom at 90 %, between the two, by design:
+  the band is a conservative keep-out whose source is unrecorded, and its overlap with a platform's own
+  interface has never been measured. A test pins all three numbers and their order (78 < 90 < 92). No
+  exported video changes.
+
 ## 2.4.0 - 2026-12-12
 
 Kinocut compiles `repurpose`, `video_shorts`, and `shorts_render` onto a single-pass editorial rendering

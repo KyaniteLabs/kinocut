@@ -930,3 +930,55 @@ test('plugin.js full SDK integration: TOOL_MEDIA_RENDERER_AREA, tool-panel drawe
   assert.ok(hostLegacy.contribs.some(c => c.area === 'panes'))
 })
 
+test('9:16 safe-zone guide draws the caption band to 78 % and the caption check line at 92 %, in that order', async () => {
+  const plugin = (await import('./plugin.js')).default
+  const contribs = []
+  plugin.register({
+    onEvent: () => () => {},
+    onDispose: () => {},
+    setTimeout: () => () => {},
+    setInterval: () => () => {},
+    registerMany: list => {
+      contribs.push(...list)
+      return () => {}
+    },
+    os: {},
+    pet: {},
+    storage: undefined
+  })
+  const media = contribs.find(c => c.area === 'transcript.toolMedia')
+  assert.ok(media, 'tool media contribution registered')
+
+  const rt = createReactRuntime()
+  const render = () => {
+    const el = media.data.render({
+      file: { kind: 'video', path: '/proj/r/v.mp4', name: 'v.mp4', mime: 'video/mp4', resolveUrl: async () => 'blob:v' },
+      toolName: 'mcp__kinocut__video_trim',
+      args: {},
+      result: '{}',
+      sessionId: 'sess_1',
+      fallback: null
+    })
+    return el.type(el.props)
+  }
+  rt.render(render)
+  await new Promise(resolve => setTimeout(resolve, 0))
+  let els = collectElements(rt.render(render))
+  assert.equal(els.some(e => e.type === 'svg'), false, 'guide stays off until a ratio is chosen')
+  els.find(e => e.type === 'button' && textOf(e) === '9:16').props.onClick()
+
+  els = collectElements(rt.render(render))
+  const band = els.find(e => e.type === 'rect' && e.props.x === 10 && e.props.y === 66)
+  const checkLine = els.find(e => e.type === 'line')
+  assert.ok(band, 'caption band drawn')
+  assert.ok(checkLine, 'caption check line drawn')
+  assert.equal(band.props.y + band.props.height, 78)
+  assert.equal(checkLine.props.y1, 92)
+  assert.equal(checkLine.props.y2, 92)
+  assert.ok(band.props.y + band.props.height < checkLine.props.y1, 'band ends above the check line')
+  // The check line is the bottom edge of the box the safe-area check enforces: 8 % to 92 % of the width.
+  assert.equal(checkLine.props.x1, 8)
+  assert.equal(checkLine.props.x2, 92)
+  rt.cleanup()
+})
+
