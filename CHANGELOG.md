@@ -18,7 +18,7 @@ This project follows a simple release-note style:
   profile's 8 % margin). Kinocut draws a vertical caption's ink bottom at 90 %, between the two, by design:
   the band is a conservative keep-out whose source is unrecorded, and its overlap with a platform's own
   interface has never been measured. A test pins all three numbers and their order (78 < 90 < 92). No
-  exported video changes.
+  exported video changes. (#929)
 
 ## 2.4.0 - 2026-12-12
 
