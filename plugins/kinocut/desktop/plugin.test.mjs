@@ -931,6 +931,14 @@ test('plugin.js full SDK integration: TOOL_MEDIA_RENDERER_AREA, tool-panel drawe
 })
 
 test('9:16 safe-zone guide draws the caption band to 78 % and the caption check line at 92 %, in that order', async () => {
+  // Self-sufficient: bind the fake host the SDK reads, so the pin also runs first under --test-name-pattern.
+  globalThis.__FAKE_HERMES_CALLS__ = { downloads: [], clipboard: [] }
+  globalThis.__FAKE_HERMES_HOST__ = {
+    state: { gateway: { get: () => 'open', listen: () => () => {} } },
+    openWorkspace: () => () => {},
+    notify: () => {},
+    composer: {}
+  }
   const plugin = (await import('./plugin.js')).default
   const contribs = []
   plugin.register({
