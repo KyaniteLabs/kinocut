@@ -427,9 +427,15 @@ SUBTITLE_SAFE_AREA_PROFILES: tuple[SubtitleSafeAreaProfileData, ...] = (
         platform="vertical",
         display_width=1080,
         display_height=1920,
+        # The bottom line the safe-area check enforces for a caption: 8 % is 154 px, so ink must end by row 1766
+        # (92 % of the height).
         title_safe_margin_pct=0.08,
         subtitle_font_size_px=64,
         subtitle_anchor_x_pct=0.5,
+        # Where the vertical layout puts a caption's ink bottom by design: 90 %, row 1728. The Hermes Desktop
+        # safe-zone guide (plugins/kinocut/desktop/plugin.js) draws a tighter caption band, 66 to 78 %. The band
+        # is a conservative keep-out whose source is unrecorded, so the band, this anchor and the check's line
+        # differ on purpose; tests/test_desktop_plugin.py pins 78 < 90 < 92.
         subtitle_anchor_y_pct=0.90,
         max_chars_per_line=28,
         max_lines=3,

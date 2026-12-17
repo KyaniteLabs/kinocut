@@ -1187,10 +1187,20 @@ function submitComposerPrompt(prompt, { sessionId = null, insertOnly = false, ct
   return Promise.resolve(false)
 }
 
+// A 9:16 caption has three bottom lines, in percent of the picture height, and they differ by design:
+//   78  the caption band's bottom edge (y + height below): a conservative keep-out. Its source is
+//       unrecorded, and its overlap with a platform's own interface has never been measured.
+//   90  where Kinocut draws a vertical caption's ink bottom (`subtitle_anchor_y_pct` in
+//       kinocut/validation.py; row 1728 of 1920), which is below the band.
+//   92  the bottom of the title-safe box the safe-area check enforces (`title_safe_margin_pct` 0.08; row
+//       1766 of 1920). Ink that ends past that row is refused.
+// tests/test_desktop_plugin.py pins all three numbers and their order (78 < 90 < 92).
+// An entry with `x1` is a line; `dash` is optional and defaults to the dashed stroke of the boxes.
 const SAFE_ZONE_RECTS = {
   '9:16': [
     { x: 8, y: 12, width: 84, height: 66, stroke: 'var(--ui-text-primary)', opacity: 0.85, label: '9:16 safe' },
-    { x: 10, y: 66, width: 80, height: 12, stroke: 'var(--ui-accent-secondary, currentColor)', opacity: 0.9, label: 'caption band' }
+    { x: 10, y: 66, width: 80, height: 12, stroke: 'var(--ui-accent-secondary, currentColor)', opacity: 0.9, label: 'caption band' },
+    { x1: 8, y1: 92, x2: 92, y2: 92, stroke: 'var(--ui-accent-secondary, currentColor)', opacity: 0.9, dash: '7 3', label: 'caption check line' }
   ],
   '16:9': [
     { x: 5, y: 5, width: 90, height: 90, stroke: 'var(--ui-text-primary)', opacity: 0.7, label: 'action safe' },
@@ -1216,19 +1226,12 @@ function SafeZoneOverlay({ ratio }) {
       height: '100%',
       pointerEvents: 'none'
     },
-    children: guides.map((g, idx) =>
-      jsx('rect', {
-        x: g.x,
-        y: g.y,
-        width: g.width,
-        height: g.height,
-        fill: 'none',
-        stroke: g.stroke,
-        strokeOpacity: g.opacity,
-        strokeWidth: 0.75,
-        strokeDasharray: '2.5 1.5'
-      }, `g-${idx}`)
-    )
+    children: guides.map((g, idx) => {
+      const stroke = { stroke: g.stroke, strokeOpacity: g.opacity, strokeWidth: 0.75, strokeDasharray: g.dash ?? '2.5 1.5' }
+      return typeof g.x1 === 'number'
+        ? jsx('line', { x1: g.x1, y1: g.y1, x2: g.x2, y2: g.y2, ...stroke }, `g-${idx}`)
+        : jsx('rect', { x: g.x, y: g.y, width: g.width, height: g.height, fill: 'none', ...stroke }, `g-${idx}`)
+    })
   })
 }
 
