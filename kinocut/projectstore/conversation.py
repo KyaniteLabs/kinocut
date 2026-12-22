@@ -1,15 +1,20 @@
 """Durable conversation command journal for voice-editing sessions (V01 contract section 3).
 
 One command = one journal entry, then one kernel revision, then the entry's ``committed``
-supersession. Every step is an append-only record under the project lock, so a crash between any
-two steps is reconstructed from the journal (:func:`reconcile_session`): the entry stores the full
-removal descriptor, not only its hash, so the revision it describes is found — or completed
-exactly once — and never duplicated.
+supersession — all under the store's existing project lock, so one command commits at a time
+across processes and a redelivered or racing command id reads the settled entry instead of
+racing it. A crash between any two appends releases the lock and is reconstructed from the
+journal (:func:`reconcile_session`): the entry stores the full removal descriptor, not only its
+hash, so the revision it describes is found — or completed exactly once — and never duplicated.
 
 Session state is a pure function of the journal plus the revision records: an *edit sequence*
 (the root revision and every committed set/adjust/clear revision) with a *cursor* and a *redo
 stack*. Undo and redo are forward revisions that re-pin the cursor (contract D4); any new edit
 clears the redo stack, so a redo branch never outlives a later edit.
+
+Concurrency contract: every public entry point here takes ``_project_lock`` once and only calls
+the ``*_locked`` kernels inside it (the lock is an flock and not re-entrant). Nothing in this
+module writes a record, a revision or a status outside that lock.
 """
 
 from __future__ import annotations
@@ -25,15 +30,18 @@ from kinocut.contracts._errors import INVALID_RECORD, contract_error
 from kinocut.contracts.adapter import validate_record
 from kinocut.contracts.conversation import (
     CommandReceipt,
+    CommandStatus,
     ConversationCommandRecord,
     FrameRange,
     SourceIdentity,
+    command_status_transition,
 )
 from kinocut.contracts.trusted_execution import EditRevisionRecord
 from kinocut.errors import MCPVideoError
-from kinocut.projectstore.disfluency_cuts import apply_frame_removal_plan, compile_frame_removal_plan
-from kinocut.projectstore.edit_projects import append_revision, get_branch, redo
-from kinocut.projectstore.store import Project, append_record, read_records
+from kinocut.projectstore.compat import compile_repurpose_slice_locked
+from kinocut.projectstore.disfluency_cuts import compile_frame_removal_plan, frame_removal_descriptor
+from kinocut.projectstore.edit_projects import append_revision_locked, get_branch, redo_locked
+from kinocut.projectstore.store import Project, _project_lock, append_record_locked, read_records
 
 CREATED_BY = "tool:conversation"
 RECORD_KIND = "conversation_command"
@@ -106,6 +114,9 @@ def _now() -> str:
     return datetime.now(UTC).isoformat()
 
 
+# --- reads (lock-free; every mutating entry point re-reads under the lock) ---------------------------
+
+
 def read_journal(project: Project, session_id: str) -> list[ConversationCommandRecord]:
     """Every journal entry of one session in append order (superseded entries included)."""
     return [
@@ -131,9 +142,12 @@ def payload_digest(kind: str, args: Mapping[str, Any], epoch: int, base_revision
 
 
 def _plain(value: Any) -> Any:
+    """Canonical JSON for the payload digest; a range digests the same whatever shape carried it."""
     if isinstance(value, FrameRange):
         return [value.start_frame, value.end_frame]
     if isinstance(value, Mapping):
+        if "start_frame" in value and "end_frame" in value and len(value) == 2:
+            return [int(value["start_frame"]), int(value["end_frame"])]
         return {str(key): _plain(item) for key, item in value.items()}
     if isinstance(value, (list, tuple)):
         return [_plain(item) for item in value]
@@ -162,7 +176,7 @@ def session_state(project: Project, session_id: str) -> SessionState:
             sequence.append(root)
     cursor, redo_stack, epoch, ordinal = 0, [], 0, 0
     for entry in entries:
-        if entry.status != "committed":
+        if entry.status != CommandStatus.COMMITTED:
             continue
         epoch = max(epoch, entry.epoch)
         if entry.result_revision_id is None or entry.result_revision_id == entry.base_revision_id:
@@ -188,20 +202,6 @@ def session_state(project: Project, session_id: str) -> SessionState:
     )
 
 
-def start_session(project: Project, edit_project_id: str) -> str:
-    """Append the root revision (no removal) a session's edit sequence grows from; idempotent."""
-    head = head_revision(project, edit_project_id)
-    if head is not None:
-        return head
-    return append_revision(
-        project, edit_project_id, operation_ids=(), base_revision_id=None, created_by=CREATED_BY
-    ).record_id
-
-
-def head_revision(project: Project, edit_project_id: str) -> str | None:
-    return get_branch(project, edit_project_id).head_revision_id
-
-
 def root_revision(project: Project, edit_project_id: str) -> str | None:
     """Revision 1 of the edit project (no parent, no removal): the state a session's cursor starts at."""
     for record in read_records(project, "edit_revision"):
@@ -210,9 +210,8 @@ def root_revision(project: Project, edit_project_id: str) -> str | None:
     return None
 
 
-def receipt_for(project: Project, entry: ConversationCommandRecord, message: str = "") -> CommandReceipt:
-    """The recorded outcome of one journal entry as the adapter-facing receipt."""
-    return _receipt(entry, project, message)
+def head_revision(project: Project, edit_project_id: str) -> str | None:
+    return get_branch(project, edit_project_id).head_revision_id
 
 
 def revision_by_id(project: Project, revision_id: str | None) -> EditRevisionRecord | None:
@@ -236,7 +235,32 @@ def operation_id_for(entry: ConversationCommandRecord) -> str | None:
     ).operation_id
 
 
+def receipt_for(project: Project, entry: ConversationCommandRecord, message: str = "") -> CommandReceipt:
+    """The recorded outcome of one journal entry as the adapter-facing receipt."""
+    return _receipt(entry, project, message)
+
+
+# --- locked writes: every function below this line is called with the project lock held ------------------
+
+
+def start_session_locked(project: Project, edit_project_id: str) -> str:
+    """Append the root revision (no removal) a session's edit sequence grows from; idempotent, lock held."""
+    head = head_revision(project, edit_project_id)
+    if head is not None:
+        return head
+    return append_revision_locked(
+        project, edit_project_id, operation_ids=(), base_revision_id=None, created_by=CREATED_BY
+    ).record_id
+
+
+def start_session(project: Project, edit_project_id: str) -> str:
+    """Append the root revision (no removal) a session's edit sequence grows from; idempotent."""
+    with _project_lock(project):
+        return start_session_locked(project, edit_project_id)
+
+
 def _append(project: Project, fields: Mapping[str, Any], supersedes: str | None = None) -> ConversationCommandRecord:
+    """Append one journal entry; the caller holds the project lock (see the module docstring)."""
     record = validate_record(
         ConversationCommandRecord,
         {
@@ -247,24 +271,30 @@ def _append(project: Project, fields: Mapping[str, Any], supersedes: str | None 
             **({"supersedes": supersedes} if supersedes else {}),
         },
     )
-    return append_record(project, record)  # type: ignore[return-value]
+    return append_record_locked(project, record)  # type: ignore[return-value]
 
 
 def _superseding(entry: ConversationCommandRecord, **changes: Any) -> dict[str, Any]:
-    """The same journal entry with new status fields (everything else byte-identical)."""
+    """The same journal entry with new status fields (everything else byte-identical).
+
+    The lifecycle is checked here, at the one place a status changes: a settled entry never moves.
+    """
+    target = changes.get("status")
+    if isinstance(target, CommandStatus) and not command_status_transition(entry.status, target):
+        raise contract_error(f"a {entry.status} journal entry cannot become {target}", INVALID_RECORD)
     excluded = {"record_id", "supersedes", "created_at", "schema_version", "record_kind", "project_id", "created_by"}
     return {**entry.model_dump(mode="json", exclude=excluded), **changes}
 
 
 def _receipt(entry: ConversationCommandRecord, project: Project, message: str) -> CommandReceipt:
-    revision = revision_by_id(project, entry.result_revision_id) if entry.status == "committed" else None
+    revision = revision_by_id(project, entry.result_revision_id) if entry.status == CommandStatus.COMMITTED else None
     return CommandReceipt(
         session_id=entry.session_id,
         command_id=entry.command_id,
         payload_digest=entry.payload_digest,
         kind=entry.kind,
         epoch=entry.epoch,
-        outcome="rejected" if entry.status == "rejected" else "committed",
+        outcome="rejected" if entry.status == CommandStatus.REJECTED else "committed",
         rejection_code=entry.rejection_code,
         revision_id=revision.record_id if revision else None,
         revision_number=revision.revision_number if revision else None,
@@ -278,7 +308,95 @@ def _receipt(entry: ConversationCommandRecord, project: Project, message: str) -
 
 
 def _reject(project: Project, fields: Mapping[str, Any], code: str, message: str) -> CommandReceipt:
-    return _receipt(_append(project, {**fields, "status": "rejected", "rejection_code": code}), project, message)
+    return _receipt(
+        _append(project, {**fields, "status": CommandStatus.REJECTED, "rejection_code": code}), project, message
+    )
+
+
+def _reuse_receipt(
+    existing: ConversationCommandRecord, *, digest: str, kind: str, epoch: int, command_id: str
+) -> CommandReceipt:
+    """The same command id came back with another payload: refused, and never journaled under that id."""
+    return CommandReceipt(
+        session_id=existing.session_id,
+        command_id=command_id,
+        payload_digest=digest,
+        kind=kind,  # type: ignore[arg-type]
+        epoch=epoch,
+        outcome="rejected",
+        rejection_code="command_id_reuse",
+        message="command_id was already recorded for a different payload",
+    )
+
+
+def _recorded_outcome(
+    project: Project,
+    edit_project_id: str,
+    existing: ConversationCommandRecord,
+    *,
+    digest: str,
+    kind: str,
+    epoch: int,
+    command_id: str,
+) -> CommandReceipt:
+    """Answer a taken command id from its journal entry (settling an interrupted commit first).
+
+    The caller holds the project lock, so the settle here cannot race the original writer: either
+    that writer finished before the lock changed hands (the entry is settled) or it crashed (we finish).
+    """
+    if existing.payload_digest != digest:
+        return _reuse_receipt(existing, digest=digest, kind=kind, epoch=epoch, command_id=command_id)
+    if existing.status == CommandStatus.APPENDED:
+        _reconcile_locked(project, edit_project_id, existing.session_id)
+        existing = latest_commands(project, existing.session_id)[command_id]
+    return _receipt(existing, project, "recorded outcome")
+
+
+# --- public commands: each takes the project lock exactly once ------------------------------------------------
+
+
+def advance_epoch(
+    project: Project, session_id: str, edit_project_id: str, *, epoch: int, command_id: str
+) -> CommandReceipt:
+    """Record that an interpretive turn superseded earlier ones: lower epochs can no longer commit.
+
+    A taken command id is answered from its record, or refused as ``command_id_reuse`` for another
+    payload, exactly like :func:`submit_command`.
+    """
+    with _project_lock(project):
+        head = head_revision(project, edit_project_id)
+        if head is None:
+            raise contract_error("the session has no revision yet", INVALID_RECORD)
+        digest = payload_digest("advance_epoch", {"epoch": epoch}, epoch, head)
+        existing = latest_commands(project, session_id).get(command_id)
+        if existing is not None:
+            return _recorded_outcome(
+                project,
+                edit_project_id,
+                existing,
+                digest=digest,
+                kind="advance_epoch",
+                epoch=epoch,
+                command_id=command_id,
+            )
+        return _receipt(
+            _append(
+                project,
+                {
+                    "session_id": session_id,
+                    "edit_project_id": edit_project_id,
+                    "command_id": command_id,
+                    "payload_digest": digest,
+                    "kind": "advance_epoch",
+                    "epoch": epoch,
+                    "base_revision_id": head,
+                    "status": CommandStatus.COMMITTED,
+                    "result_revision_id": head,
+                },
+            ),
+            project,
+            f"epoch {epoch}",
+        )
 
 
 def reject_command(
@@ -294,49 +412,32 @@ def reject_command(
     code: str,
     message: str,
 ) -> CommandReceipt:
-    """Journal a refusal the controller decided before validation (e.g. an unqualified source property)."""
-    digest = payload_digest(kind, args, epoch, base_revision_id)
-    existing = latest_commands(project, session_id).get(command_id)
-    if existing is not None and existing.payload_digest == digest:
-        return _receipt(existing, project, "recorded outcome")
-    return _reject(
-        project,
-        {
-            "session_id": session_id,
-            "edit_project_id": edit_project_id,
-            "command_id": command_id,
-            "payload_digest": digest,
-            "kind": kind,
-            "epoch": epoch,
-            "base_revision_id": base_revision_id,
-        },
-        code,
-        message,
-    )
+    """Journal a refusal the controller decided before validation (e.g. an unqualified source property).
 
-
-def advance_epoch(
-    project: Project, session_id: str, edit_project_id: str, *, epoch: int, command_id: str
-) -> CommandReceipt:
-    """Record that an interpretive turn superseded earlier ones: lower epochs can no longer commit."""
-    head = head_revision(project, edit_project_id)
-    if head is None:
-        raise contract_error("the session has no revision yet", INVALID_RECORD)
-    fields = {
-        "session_id": session_id,
-        "edit_project_id": edit_project_id,
-        "command_id": command_id,
-        "payload_digest": payload_digest("advance_epoch", {"epoch": epoch}, epoch, head),
-        "kind": "advance_epoch",
-        "epoch": epoch,
-        "base_revision_id": head,
-    }
-    existing = latest_commands(project, session_id).get(command_id)
-    if existing is not None:
-        return _receipt(existing, project, "recorded outcome")
-    return _receipt(
-        _append(project, {**fields, "status": "committed", "result_revision_id": head}), project, f"epoch {epoch}"
-    )
+    A taken command id is answered from its record — or refused as ``command_id_reuse`` for another
+    payload — exactly like :func:`submit_command`; a refusal never shadows the real outcome.
+    """
+    with _project_lock(project):
+        digest = payload_digest(kind, args, epoch, base_revision_id)
+        existing = latest_commands(project, session_id).get(command_id)
+        if existing is not None:
+            return _recorded_outcome(
+                project, edit_project_id, existing, digest=digest, kind=kind, epoch=epoch, command_id=command_id
+            )
+        return _reject(
+            project,
+            {
+                "session_id": session_id,
+                "edit_project_id": edit_project_id,
+                "command_id": command_id,
+                "payload_digest": digest,
+                "kind": kind,
+                "epoch": epoch,
+                "base_revision_id": base_revision_id,
+            },
+            code,
+            message,
+        )
 
 
 def submit_command(
@@ -357,8 +458,36 @@ def submit_command(
     recorded outcome with no second mutation; the same command id with another payload is
     ``command_id_reuse`` (never journaled under that id, so it cannot shadow the real outcome);
     a stale base revision is ``stale_revision``; a superseded epoch is ``superseded_epoch``.
-    Rejections are journaled so the code stays observable after a restart.
+    Rejections are journaled so the code stays observable after a restart. The whole sequence
+    runs under the project lock, so two processes delivering the same id serialise: the second
+    reads the first one's settled entry.
     """
+    with _project_lock(project):
+        return _submit_locked(
+            project,
+            session_id=session_id,
+            edit_project_id=edit_project_id,
+            source=source,
+            kind=kind,
+            args=args,
+            epoch=epoch,
+            command_id=command_id,
+            base_revision_id=base_revision_id,
+        )
+
+
+def _submit_locked(
+    project: Project,
+    *,
+    session_id: str,
+    edit_project_id: str,
+    source: SourceIdentity,
+    kind: str,
+    args: Mapping[str, Any],
+    epoch: int,
+    command_id: str,
+    base_revision_id: str | None,
+) -> CommandReceipt:
     state = session_state(project, session_id)
     head = head_revision(project, edit_project_id)
     digest = payload_digest(kind, args, epoch, base_revision_id)
@@ -387,37 +516,11 @@ def submit_command(
         return _reject(project, fields, plan.rejection_code, str(plan))
     if plan is None:  # a no-op edit (same removal as the current state): nothing to commit
         return _receipt(
-            _append(project, {**fields, "status": "committed", "result_revision_id": head}), project, "unchanged"
+            _append(project, {**fields, "status": CommandStatus.COMMITTED, "result_revision_id": head}),
+            project,
+            "unchanged",
         )
-    return commit_entry(project, _append(project, _appended_fields(fields, source, plan)))
-
-
-def _recorded_outcome(
-    project: Project,
-    edit_project_id: str,
-    existing: ConversationCommandRecord,
-    *,
-    digest: str,
-    kind: str,
-    epoch: int,
-    command_id: str,
-) -> CommandReceipt:
-    """Answer a redelivered command id from its journal entry (reconciling an interrupted commit first)."""
-    if existing.payload_digest != digest:
-        return CommandReceipt(
-            session_id=existing.session_id,
-            command_id=command_id,
-            payload_digest=digest,
-            kind=kind,  # type: ignore[arg-type]
-            epoch=epoch,
-            outcome="rejected",
-            rejection_code="command_id_reuse",
-            message="command_id was already recorded for a different payload",
-        )
-    if existing.status == "appended":  # interrupted mid-commit: reconcile first, then answer
-        reconcile_session(project, edit_project_id, existing.session_id)
-        existing = latest_commands(project, existing.session_id)[command_id]
-    return _receipt(existing, project, "recorded outcome")
+    return _commit_entry(project, _append(project, _appended_fields(fields, source, plan)))
 
 
 def _appended_fields(fields: Mapping[str, Any], source: SourceIdentity, plan: _Planned) -> dict[str, Any]:
@@ -434,7 +537,7 @@ def _appended_fields(fields: Mapping[str, Any], source: SourceIdentity, plan: _P
     )
     cut = {"cut_id": plan.cut_id, "label": plan.label, "cut_ordinal": plan.cut_ordinal} if plan.cut_id else {}
     cursor = {"cursor_revision_id": plan.cursor_revision_id} if plan.cursor_revision_id else {}
-    return {**fields, "status": "appended", **descriptor, **cut, **cursor}
+    return {**fields, "status": CommandStatus.APPENDED, **descriptor, **cut, **cursor}
 
 
 @dataclass(frozen=True)
@@ -458,6 +561,19 @@ def _cut_ref_matches(active: ConversationCommandRecord, ref: Any) -> bool:
     return ref in (None, "", active.cut_id, active.label)
 
 
+def _frame_range(raw: Any) -> tuple[int, int] | None:
+    """``[start_frame, end_frame)`` from a ``FrameRange``, a mapping with both keys, or a 2-tuple."""
+    if isinstance(raw, FrameRange):
+        return raw.start_frame, raw.end_frame
+    if isinstance(raw, Mapping):
+        if "start_frame" not in raw or "end_frame" not in raw:
+            return None
+        return _int_frame(raw["start_frame"], "start_frame"), _int_frame(raw["end_frame"], "end_frame")
+    if isinstance(raw, (list, tuple)) and len(raw) == 2:
+        return _int_frame(raw[0], "start_frame"), _int_frame(raw[1], "end_frame")
+    return None
+
+
 def plan_command(
     state: SessionState,
     session_id: str,
@@ -471,14 +587,10 @@ def plan_command(
     active = state.active_cut()
     try:
         if kind == "set_removal":
-            raw = args.get("range")
-            if isinstance(raw, FrameRange):
-                start, end = raw.start_frame, raw.end_frame
-            elif isinstance(raw, (list, tuple)) and len(raw) == 2:
-                start, end = _int_frame(raw[0], "start_frame"), _int_frame(raw[1], "end_frame")
-            else:
+            span = _frame_range(args.get("range"))
+            if span is None:
                 raise CommandRejected("invalid_range", "a removal needs a [start_frame, end_frame) range")
-            removed = merge_ranges([validate_range(start, end, source.frame_count)], source.frame_count)
+            removed = merge_ranges([validate_range(*span, source.frame_count)], source.frame_count)
             if active is not None and removed == active.ranges_frames:
                 return None
             ordinal = state.cut_ordinal + 1
@@ -490,17 +602,14 @@ def plan_command(
             if not _cut_ref_matches(active, args.get("cut_ref")):
                 return CommandRejected("unknown_cut", "no active cut matches that reference")
             old_start, old_end = active.ranges_frames[0]
-            raw = args.get("range")
-            if isinstance(raw, FrameRange):
-                start, end = raw.start_frame, raw.end_frame
-            elif isinstance(raw, (list, tuple)) and len(raw) == 2:
-                start, end = _int_frame(raw[0], "start_frame"), _int_frame(raw[1], "end_frame")
-            else:
+            span = _frame_range(args.get("range"))
+            if span is None:
                 start = (
                     old_start if args.get("start_frame") is None else _int_frame(args.get("start_frame"), "start_frame")
                 )
                 end = old_end if args.get("end_frame") is None else _int_frame(args.get("end_frame"), "end_frame")
-            removed = merge_ranges([validate_range(start, end, source.frame_count)], source.frame_count)
+                span = (start, end)
+            removed = merge_ranges([validate_range(*span, source.frame_count)], source.frame_count)
             if removed == active.ranges_frames:
                 return None
             return _Planned(
@@ -526,11 +635,12 @@ def plan_command(
     return CommandRejected("unsupported_operation", f"{kind} is not a mutating operation of this build")
 
 
-def commit_entry(project: Project, entry: ConversationCommandRecord) -> CommandReceipt:
-    """Apply one ``appended`` journal entry, then supersede it with the committed outcome.
+def _commit_entry(project: Project, entry: ConversationCommandRecord) -> CommandReceipt:
+    """Apply one ``appended`` journal entry through the locked kernels, then supersede it as committed.
 
-    A crash anywhere in here leaves the ``appended`` entry for :func:`reconcile_session`; a kernel
-    refusal (another writer moved the head meanwhile) is journaled as ``stale_revision``.
+    A crash anywhere in here releases the lock and leaves the ``appended`` entry for
+    :func:`reconcile_session`; a kernel refusal (the base is no longer the head) is journaled as
+    ``stale_revision``.
     """
     base = entry.base_revision_id
     try:
@@ -541,64 +651,85 @@ def commit_entry(project: Project, entry: ConversationCommandRecord) -> CommandR
                 frame_count=entry.frame_count,  # type: ignore[arg-type]
                 ranges_frames=entry.ranges_frames,
             )
-            revision = apply_frame_removal_plan(
-                project, entry.edit_project_id, plan, base_revision_id=base, created_by=CREATED_BY
-            )  # type: ignore[arg-type]
+            descriptor = frame_removal_descriptor(
+                source_digest=plan.source_digest,
+                frame_rate=plan.frame_rate,
+                frame_count=plan.frame_count,
+                ranges_frames=plan.ranges_frames,
+            )
+            revision = compile_repurpose_slice_locked(
+                project, entry.edit_project_id, (descriptor,), base_revision_id=base, created_by=CREATED_BY
+            )
         elif entry.kind == "clear_removal":
-            revision = append_revision(
+            revision = append_revision_locked(
                 project, entry.edit_project_id, operation_ids=(), base_revision_id=base, created_by=CREATED_BY
-            )  # type: ignore[arg-type]
+            )
         elif entry.kind in _CURSOR_KINDS:
-            revision = redo(
+            revision = redo_locked(
                 project,
                 entry.edit_project_id,
-                replayed_revision_id=entry.cursor_revision_id,
+                replayed_revision_id=entry.cursor_revision_id,  # type: ignore[arg-type]
                 base_revision_id=base,
                 created_by=CREATED_BY,
-            )  # type: ignore[arg-type]
+            )
         else:
             raise contract_error("journal entry is not a mutating command", INVALID_RECORD)
     except MCPVideoError as exc:
         code = "stale_revision" if head_revision(project, entry.edit_project_id) != base else "commit_failed"
         rejected = _append(
-            project, _superseding(entry, status="rejected", rejection_code=code), supersedes=entry.record_id
+            project, _superseding(entry, status=CommandStatus.REJECTED, rejection_code=code), supersedes=entry.record_id
         )
         return _receipt(rejected, project, str(exc))
     done = _append(
         project,
-        _superseding(entry, status="committed", result_revision_id=revision.record_id),
+        _superseding(entry, status=CommandStatus.COMMITTED, result_revision_id=revision.record_id),
         supersedes=entry.record_id,
     )
     return _receipt(done, project, "committed")
 
 
 def reconcile_session(project: Project, edit_project_id: str, session_id: str) -> list[CommandReceipt]:
-    """Finish every journal entry left ``appended`` by a crash, exactly once each.
+    """Finish every journal entry left ``appended`` by a crash, exactly once each (under the project lock).
 
-    For each unfinished entry: if the revision it describes already exists (same parent, same
-    operation id or cursor state, and claimed by no other committed entry) the entry is marked
-    committed; else if the head still equals its base the command is completed now; else the entry
-    is closed as ``stale_revision``. No path appends a second revision for one command id.
+    For each unfinished entry: if its epoch was superseded meanwhile (an interrupt landed after
+    the crash) it is closed as ``superseded_epoch`` even though the head never moved; else if the
+    revision it describes already exists (same parent, same operation id or cursor state, and
+    claimed by no other committed entry) the entry is marked committed; else if the head still
+    equals its base the command is completed now; else the entry is closed as ``stale_revision``.
+    No path appends a second revision for one command id.
     """
+    with _project_lock(project):
+        return _reconcile_locked(project, edit_project_id, session_id)
+
+
+def _reconcile_locked(project: Project, edit_project_id: str, session_id: str) -> list[CommandReceipt]:
     receipts: list[CommandReceipt] = []
+    epoch_now = session_state(project, session_id).epoch
     # Only the newest entry per command id counts: a superseded "appended" entry is history, not work.
     for entry in latest_commands(project, session_id).values():
-        if entry.status != "appended":
+        if entry.status != CommandStatus.APPENDED:
             continue
         matching = _find_committed_revision(project, edit_project_id, session_id, entry)
         if matching is not None:
             done = _append(
                 project,
-                _superseding(entry, status="committed", result_revision_id=matching),
+                _superseding(entry, status=CommandStatus.COMMITTED, result_revision_id=matching),
                 supersedes=entry.record_id,
             )
             receipts.append(_receipt(done, project, "reconciled"))
+        elif entry.epoch < epoch_now:
+            done = _append(
+                project,
+                _superseding(entry, status=CommandStatus.REJECTED, rejection_code="superseded_epoch"),
+                supersedes=entry.record_id,
+            )
+            receipts.append(_receipt(done, project, "reconciled: the turn that issued this command was superseded"))
         elif head_revision(project, edit_project_id) == entry.base_revision_id:
-            receipts.append(commit_entry(project, entry))
+            receipts.append(_commit_entry(project, entry))
         else:
             done = _append(
                 project,
-                _superseding(entry, status="rejected", rejection_code="stale_revision"),
+                _superseding(entry, status=CommandStatus.REJECTED, rejection_code="stale_revision"),
                 supersedes=entry.record_id,
             )
             receipts.append(_receipt(done, project, "reconciled: the head moved on before the command committed"))
@@ -611,7 +742,7 @@ def _find_committed_revision(
     claimed = {
         other.result_revision_id
         for other in read_journal(project, session_id)
-        if other.status == "committed" and other.command_id != entry.command_id
+        if other.status == CommandStatus.COMMITTED and other.command_id != entry.command_id
     }
     target = revision_by_id(project, entry.cursor_revision_id) if entry.kind in _CURSOR_KINDS else None
     operation_id = operation_id_for(entry)

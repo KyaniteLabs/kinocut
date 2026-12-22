@@ -155,6 +155,8 @@ class ConversationController:
 
     def control(self, envelope: TurnEnvelope, verb: str, *, cut_ref: str | None = None) -> TurnResult:
         """Deterministic control verbs: ``undo`` and ``redo`` commit; stop/help verbs only report."""
+        if envelope.session_id != self.session_id:
+            raise CommandRejected("source_changed", "the envelope belongs to another session")
         if verb in {"stop_talking", "stop_playback", "help", "use_original_times"}:
             return TurnResult(
                 turn_ref=envelope.turn_ref, outcome="control_result", snapshot=self.get_state(), message=verb

@@ -279,74 +279,120 @@ def append_revision(
     source_digests: tuple[str, ...] | None = None,
     created_by: str = "agent",
 ) -> EditRevisionRecord:
-    """Append an immutable operation delta and advance one branch head."""
-    _require_edit_project_id(edit_project_id)
+    """Append an immutable operation delta and advance one branch head (under the project lock)."""
     with _project_lock(project):
-        head = _find_edit_project(project, edit_project_id)
-        if head is None:
-            raise contract_error("edit project not found", INVALID_RECORD)
-        branch = get_branch(project, edit_project_id, branch_name)
-        if base_revision_id != branch.head_revision_id:
-            raise contract_error("supplied base revision does not match the branch head", INVALID_RECORD)
-        next_number = head.revision_number + 1
-        parent = branch.head_revision_id
-        revision = validate_record(
-            EditRevisionRecord,
-            {
-                "edit_project_id": edit_project_id,
-                "revision_number": next_number,
-                "parent_revision_id": parent,
-                "operation_ids": operation_ids,
-                "project_id": project.project_id,
-                "created_by": created_by,
-                "created_at": _now(),
-            },
-        )
-        revision, revision_id = _with_record_id(revision)
-        event = _build_event_locked(
+        return append_revision_locked(
             project,
-            "revision.created",
-            edit_project_id=edit_project_id,
-            revision_id=revision_id,
-            subject_record_id=revision_id,
+            edit_project_id,
+            operation_ids=operation_ids,
+            branch_name=branch_name,
+            base_revision_id=base_revision_id,
+            source_digests=source_digests,
             created_by=created_by,
         )
-        sources = (
-            _revision_sources_record(revision_id, source_digests, project, created_by)
-            if source_digests is not None
-            else None
-        )
-        new_head = validate_record(
-            EditProjectRecord,
-            {
-                "edit_project_id": edit_project_id,
-                "revision_number": next_number,
-                "head_revision_id": revision_id,
-                "project_id": project.project_id,
-                "created_by": created_by,
-                "created_at": _now(),
-                "supersedes": head.record_id,
-            },
-        )
-        prior_branch = _find_branch_record(project, edit_project_id, branch_name)
-        new_branch = validate_record(
-            BranchRecord,
-            {
-                "edit_project_id": edit_project_id,
-                "branch_name": branch_name,
-                "head_revision_id": revision_id,
-                "project_id": project.project_id,
-                "created_by": created_by,
-                "created_at": _now(),
-                **({"supersedes": prior_branch.record_id} if prior_branch is not None else {}),
-            },
-        )
-        records = [revision, event]
-        if sources is not None:
-            records.append(sources)
-        records.extend((new_head, new_branch))
-        _append_transaction(project, records)
-        return revision
+
+
+def append_revision_locked(
+    project: Project,
+    edit_project_id: str,
+    *,
+    operation_ids: tuple[str, ...] = (),
+    branch_name: str = "main",
+    base_revision_id: str | None = None,
+    source_digests: tuple[str, ...] | None = None,
+    created_by: str = "agent",
+) -> EditRevisionRecord:
+    """Append one revision assuming the caller already holds the project lock.
+
+    Same checks as :func:`append_revision`; a caller that holds the lock composes a revision
+    with its own records (journal, receipts) as one lock transaction.
+    """
+    _require_edit_project_id(edit_project_id)
+    head = _find_edit_project(project, edit_project_id)
+    if head is None:
+        raise contract_error("edit project not found", INVALID_RECORD)
+    branch = get_branch(project, edit_project_id, branch_name)
+    if base_revision_id != branch.head_revision_id:
+        raise contract_error("supplied base revision does not match the branch head", INVALID_RECORD)
+    return _append_revision_records(
+        project,
+        head,
+        branch_name,
+        operation_ids,
+        source_digests,
+        created_by,
+    )
+
+
+def _append_revision_records(
+    project: Project,
+    head: EditProjectRecord,
+    branch_name: str,
+    operation_ids: tuple[str, ...],
+    source_digests: tuple[str, ...] | None,
+    created_by: str,
+) -> EditRevisionRecord:
+    """Build and atomically append the revision, its event, sources and the new heads (lock held)."""
+    edit_project_id = head.edit_project_id
+    next_number = head.revision_number + 1
+    parent = get_branch(project, edit_project_id, branch_name).head_revision_id
+    revision = validate_record(
+        EditRevisionRecord,
+        {
+            "edit_project_id": edit_project_id,
+            "revision_number": next_number,
+            "parent_revision_id": parent,
+            "operation_ids": operation_ids,
+            "project_id": project.project_id,
+            "created_by": created_by,
+            "created_at": _now(),
+        },
+    )
+    revision, revision_id = _with_record_id(revision)
+    event = _build_event_locked(
+        project,
+        "revision.created",
+        edit_project_id=edit_project_id,
+        revision_id=revision_id,
+        subject_record_id=revision_id,
+        created_by=created_by,
+    )
+    sources = (
+        _revision_sources_record(revision_id, source_digests, project, created_by)
+        if source_digests is not None
+        else None
+    )
+    new_head = validate_record(
+        EditProjectRecord,
+        {
+            "edit_project_id": edit_project_id,
+            "revision_number": next_number,
+            "head_revision_id": revision_id,
+            "project_id": project.project_id,
+            "created_by": created_by,
+            "created_at": _now(),
+            "supersedes": head.record_id,
+        },
+    )
+    prior_branch = _find_branch_record(project, edit_project_id, branch_name)
+    new_branch = validate_record(
+        BranchRecord,
+        {
+            "edit_project_id": edit_project_id,
+            "branch_name": branch_name,
+            "head_revision_id": revision_id,
+            "project_id": project.project_id,
+            "created_by": created_by,
+            "created_at": _now(),
+            **({"supersedes": prior_branch.record_id} if prior_branch is not None else {}),
+        },
+    )
+    records = [revision, event]
+    if sources is not None:
+        records.append(sources)
+    records.extend((new_head, new_branch))
+    _append_transaction(project, records)
+    return revision
 
 
 def undo(
@@ -387,11 +433,32 @@ def redo(
     owns redo validity (nothing new committed since the undo); the kernel refuses a replay that
     is not a revision of this edit project and a stale ``base_revision_id``.
     """
+    with _project_lock(project):
+        return redo_locked(
+            project,
+            edit_project_id,
+            replayed_revision_id=replayed_revision_id,
+            branch_name=branch_name,
+            base_revision_id=base_revision_id,
+            created_by=created_by,
+        )
+
+
+def redo_locked(
+    project: Project,
+    edit_project_id: str,
+    *,
+    replayed_revision_id: str,
+    branch_name: str = "main",
+    base_revision_id: str | None = None,
+    created_by: str = "agent",
+) -> EditRevisionRecord:
+    """Redo body assuming the caller already holds the project lock (see :func:`append_revision_locked`)."""
     _require_edit_project_id(edit_project_id)
     replayed = _revision_by_id(project, replayed_revision_id)
     if replayed.edit_project_id != edit_project_id:
         raise contract_error("replayed revision is not a revision of this edit project", INVALID_RECORD)
-    return append_revision(
+    return append_revision_locked(
         project,
         edit_project_id,
         operation_ids=replayed.operation_ids,

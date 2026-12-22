@@ -8,6 +8,7 @@ revision, command id or receipt is never trusted. The journal record
 
 from __future__ import annotations
 
+from enum import StrEnum
 from typing import Annotated, Literal
 
 from pydantic import Field, model_validator
@@ -43,6 +44,30 @@ _REJECTION_CODES: frozenset[str] = frozenset(
     }
 )
 CommandKind = Literal["set_removal", "adjust_removal", "clear_removal", "undo", "redo", "advance_epoch"]
+
+
+class CommandStatus(StrEnum):
+    """Journal entry lifecycle: a fresh entry is ``appended`` and settles exactly once."""
+
+    APPENDED = "appended"
+    COMMITTED = "committed"
+    REJECTED = "rejected"
+
+
+_COMMAND_TRANSITIONS: dict[CommandStatus, frozenset[CommandStatus]] = {
+    CommandStatus.APPENDED: frozenset({CommandStatus.COMMITTED, CommandStatus.REJECTED}),
+    CommandStatus.COMMITTED: frozenset(),
+    CommandStatus.REJECTED: frozenset(),
+}
+
+
+def command_status_transition(current: CommandStatus | None, target: CommandStatus) -> bool:
+    """``None -> appended`` for a new entry; ``appended -> committed | rejected``; settled entries never move."""
+    if current is None:
+        return target is CommandStatus.APPENDED
+    return target in _COMMAND_TRANSITIONS[current]
+
+
 ProposalOperation = Literal["set_removal", "adjust_removal", "clear_removal", "request_preview", "export"]
 TimeDomain = Literal["original", "edited"]
 
@@ -246,7 +271,7 @@ class ConversationCommandRecord(RecordBase):
     kind: CommandKind
     epoch: int = Field(ge=0)
     base_revision_id: Sha256 | None = None
-    status: Literal["appended", "committed", "rejected"]
+    status: CommandStatus
     rejection_code: str | None = Field(default=None, max_length=64)
     source_digest: Sha256 | None = None
     frame_rate: tuple[int, int] | None = None
@@ -307,6 +332,7 @@ __all__ = [
     "Clarification",
     "CommandKind",
     "CommandReceipt",
+    "CommandStatus",
     "ConversationCommandRecord",
     "CutId",
     "EditProposal",
@@ -321,4 +347,5 @@ __all__ = [
     "TurnEnvelope",
     "TurnOutcome",
     "TurnResult",
+    "command_status_transition",
 ]

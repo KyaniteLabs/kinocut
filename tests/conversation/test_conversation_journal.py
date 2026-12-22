@@ -231,9 +231,9 @@ def test_f3_1_crash_before_the_revision_is_reconciled_into_exactly_one_commit(tm
     base = ctl.get_state().revision_id
 
     def crash(*_args, **_kwargs):
-        raise _Crash("power loss before append_revision")
+        raise _Crash("power loss before append_revision_locked")
 
-    monkeypatch.setattr(journal, "apply_frame_removal_plan", crash)
+    monkeypatch.setattr(journal, "compile_repurpose_slice_locked", crash)
     with pytest.raises(_Crash):
         submit(ctl, "c1", kind="set_removal")
     entries = journal_entries(ctl.project, "c1")
@@ -281,7 +281,7 @@ def test_f3_3_crash_during_an_undo_is_completed_by_reconciliation(tmp_path, monk
     def crash(*_args, **_kwargs):
         raise _Crash("power loss before the undo revision")
 
-    monkeypatch.setattr(journal, "redo", crash)
+    monkeypatch.setattr(journal, "redo_locked", crash)
     with pytest.raises(_Crash):
         submit(ctl, "c3", kind="undo")
     monkeypatch.undo()
@@ -324,7 +324,7 @@ def test_f3_5_crash_then_the_head_moved_on_closes_the_command_as_stale_without_a
     def crash(*_args, **_kwargs):
         raise _Crash("power loss")
 
-    monkeypatch.setattr(journal, "apply_frame_removal_plan", crash)
+    monkeypatch.setattr(journal, "compile_repurpose_slice_locked", crash)
     with pytest.raises(_Crash):
         submit(ctl, "c1", kind="set_removal")
     monkeypatch.undo()  # the kernel works again; the crashed command is still only "appended"

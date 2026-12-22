@@ -25,9 +25,9 @@ from typing import Any
 from kinocut.contracts._errors import INVALID_RECORD, contract_error
 from kinocut.contracts.trusted_execution import CASManifestRecord, EditRevisionRecord
 from kinocut.projectstore.cas import resolve_blob
-from kinocut.projectstore.edit_projects import append_revision, get_branch
+from kinocut.projectstore.edit_projects import append_revision_locked, get_branch
 from kinocut.projectstore.render_jobs import job_spec_path
-from kinocut.projectstore.store import Project, read_records
+from kinocut.projectstore.store import Project, _project_lock, read_records
 
 __all__ = [
     "CAS_PRODUCER_KINDS",
@@ -378,10 +378,28 @@ def compile_repurpose_slice(
     Delegates to :func:`append_revision`: head advances by one, a ``revision.created``
     event fires, and a stale ``base_revision_id`` fails closed (no new public surface).
     """
+    with _project_lock(project):
+        return compile_repurpose_slice_locked(
+            project,
+            edit_project_id,
+            operations,
+            base_revision_id=base_revision_id,
+            created_by=created_by,
+        )
+
+
+def compile_repurpose_slice_locked(
+    project: Project,
+    edit_project_id: str,
+    operations: Iterable[Mapping[str, Any]],
+    base_revision_id: str | None = None,
+    created_by: str = "agent",
+) -> EditRevisionRecord:
+    """:func:`compile_repurpose_slice` assuming the caller already holds the project lock."""
     normalized = tuple(_normalize_operation(descriptor, index) for index, descriptor in enumerate(operations))
     operation_ids = tuple(_operation_id(operation) for operation in normalized)
     source_digests = tuple(dict.fromkeys(digest for operation in normalized for digest in operation.sources))
-    return append_revision(
+    return append_revision_locked(
         project,
         edit_project_id,
         operation_ids=operation_ids,
