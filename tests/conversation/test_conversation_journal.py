@@ -151,6 +151,28 @@ def test_f1_6_duplicate_of_a_rejected_command_returns_the_same_rejection(tmp_pat
     assert sum(1 for r in revisions(ctl.project) if r.operation_ids) == 0
 
 
+def test_interrupt_redelivered_after_a_new_commit_returns_the_recorded_outcome(tmp_path) -> None:
+    # review round 1 (R1), beyond the 17 protocol cases: an interrupt carries no base revision, so its
+    # digest must not follow the live head; a legitimate retry after another commit is a redelivery
+    ctl = controller(tmp_path)
+    submit(ctl, "c1", kind="set_removal")
+    first = ctl.interrupt(epoch=2, command_id="turn2")
+    assert first.outcome == "committed" and first.message == "epoch 2"
+    commit = submit(ctl, "c2", kind="adjust_removal", args={"end_frame": 78}, epoch=2)
+    assert commit.receipt.outcome == "committed"
+    head = ctl.get_state().revision_id
+    again = ctl.interrupt(epoch=2, command_id="turn2")
+    assert again.outcome == "committed" and again.message == "recorded outcome"
+    assert again.rejection_code is None and again.epoch == 2
+    state = ctl.get_state()
+    assert state.epoch == 2 and state.revision_id == head and state.active_cut.range.end_frame == 78
+    assert len(journal_entries(ctl.project, "turn2")) == 1  # one record, no second epoch entry
+    assert sum(1 for r in revisions(ctl.project) if r.operation_ids) == 2  # at most one commit per command
+    # the control: the same interrupt with another epoch under the taken id is still a payload collision
+    other = journal.advance_epoch(ctl.project, SID, ctl.edit_project_id, epoch=3, command_id="turn2")
+    assert other.rejection_code == "command_id_reuse" and ctl.get_state().epoch == 2
+
+
 # --- family 2: stale revision / superseded epoch (6) ------------------------------------------------
 
 

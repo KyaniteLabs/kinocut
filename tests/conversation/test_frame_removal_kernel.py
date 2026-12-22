@@ -94,6 +94,78 @@ def test_frame_form_requires_all_three_frame_keys() -> None:
             compile_operations((partial,))
 
 
+# computed at 8a2d1793, before the descriptor builder refused non-int inputs, for ranges [(53, 77)],
+# rate (24, 1), count 384: the strict builder must not move an integer plan's id
+INTEGER_PLAN_ID = "sha256:d1e3ab9d4adea55254bbe1a5b8434da0fc766864ace8edff495efeaf7ca1ab1b"
+
+
+def test_integer_inputs_keep_their_descriptor_and_id_across_the_strict_builder() -> None:
+    plan = compile_frame_removal_plan(
+        source_digest=DIGEST, frame_rate=(24, 1), frame_count=384, ranges_frames=[(53, 77)]
+    )
+    assert plan.operation_id == INTEGER_PLAN_ID
+    descriptor = frame_removal_descriptor(
+        source_digest=DIGEST, frame_rate=(24, 1), frame_count=384, ranges_frames=[(53, 77)]
+    )
+    assert descriptor == {
+        "kind": "silence_cut",
+        "source": DIGEST,
+        "ranges_frames": [[53, 77]],
+        "frame_rate": [24, 1],
+        "frame_count": 384,
+    }
+    assert compile_operations((descriptor,)) == (INTEGER_PLAN_ID,)
+    # an unreduced integer rate still passes through as given (the normaliser reduces it, so the id holds)
+    unreduced = frame_removal_descriptor(
+        source_digest=DIGEST, frame_rate=(48, 2), frame_count=384, ranges_frames=[(53, 77)]
+    )
+    assert unreduced["frame_rate"] == [48, 2] and compile_operations((unreduced,)) == (INTEGER_PLAN_ID,)
+
+
+NON_INT_SHAPES = [
+    ("float_fractional", dict(ranges_frames=[(10.7, 20.2)])),
+    ("float_frame", dict(ranges_frames=[(10.0, 20.0)])),
+    ("string_frame", dict(ranges_frames=[("10", "20")])),
+    ("bool_frame", dict(ranges_frames=[(True, 20)])),
+    ("float_rate", dict(frame_rate=(24.0, 1))),
+    ("bool_rate", dict(frame_rate=(True, 1))),
+    ("string_rate", dict(frame_rate=("24", "1"))),
+    ("float_frame_count", dict(frame_count=384.0)),
+    ("bool_frame_count", dict(frame_count=True)),
+    ("string_frame_count", dict(frame_count="384")),
+    ("three_term_range", dict(ranges_frames=[(10, 20, 30)])),
+    ("string_range", dict(ranges_frames=["ab"])),
+    ("one_term_rate", dict(frame_rate=(24,))),
+]
+
+
+@pytest.mark.parametrize(
+    ("changes"), [changes for _, changes in NON_INT_SHAPES], ids=[name for name, _ in NON_INT_SHAPES]
+)
+def test_frame_removal_descriptor_refuses_every_non_int_shape_with_the_typed_rejection(changes) -> None:
+    # review round 1 (R2): nothing is coerced at the kernel's own entry, so a float, a bool or a numeric
+    # string can never take the operation id of the integer plan it would truncate to
+    kwargs = {
+        "source_digest": DIGEST,
+        "frame_rate": (24, 1),
+        "frame_count": 384,
+        "ranges_frames": [(10, 20)],
+        **changes,
+    }
+    for build in (frame_removal_descriptor, compile_frame_removal_plan):
+        with pytest.raises(MCPVideoError) as info:
+            build(**kwargs)
+        assert info.value.code == "invalid_record"
+    integer = frame_removal_descriptor(
+        source_digest=DIGEST, frame_rate=(24, 1), frame_count=384, ranges_frames=[(10, 20)]
+    )
+    assert compile_operations((integer,)) == (
+        compile_frame_removal_plan(
+            source_digest=DIGEST, frame_rate=(24, 1), frame_count=384, ranges_frames=[(10, 20)]
+        ).operation_id,
+    )
+
+
 def test_adjacent_removal_ranges_are_accepted_and_kept_adjacent() -> None:
     # the kernel normaliser validates non-overlap; adjacent ranges stay adjacent in the descriptor
     plan = compile_frame_removal_plan(

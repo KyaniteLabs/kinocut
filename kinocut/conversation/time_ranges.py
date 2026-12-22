@@ -43,16 +43,22 @@ def to_fraction(value: Fraction | int | str | float) -> Fraction:
         return Fraction(repr(value))
     if isinstance(value, str):
         text = value.strip()
-        if "/" in text:
-            numerator, _, denominator = text.partition("/")
-            return Fraction(int(numerator.strip()), int(denominator.strip()))
-        if ":" in text:  # HH:MM:SS(.fff) / MM:SS(.fff)
-            parts = text.split(":")
-            seconds = Fraction(parts[-1])
-            for part in reversed(parts[:-1]):
-                seconds += int(part) * 60
-            return seconds
-        return Fraction(text)
+        try:
+            if "/" in text:
+                numerator, _, denominator = text.partition("/")
+                return Fraction(int(numerator.strip()), int(denominator.strip()))
+            if ":" in text:  # HH:MM:SS(.fff) / MM:SS(.fff)
+                parts = text.split(":")
+                seconds = Fraction(parts[-1])
+                for part in reversed(parts[:-1]):
+                    seconds += int(part) * 60
+                return seconds
+            return Fraction(text)
+        except (ValueError, ZeroDivisionError):
+            # a malformed ratio ("2.5/24"), a zero denominator or non-numeric text: the typed refusal, never a bare error
+            raise RangeRejected(
+                "invalid_range", "a time must be seconds, an integer ratio like 25/1000, or MM:SS"
+            ) from None
     raise RangeRejected("invalid_range", f"cannot read {type(value).__name__} as seconds")
 
 

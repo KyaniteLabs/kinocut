@@ -22,7 +22,9 @@ This project follows a simple release-note style:
   (`projectstore.edit_projects.redo`). No public CLI/MCP tool changed.
 - **Frame-indexed `silence_cut` descriptors (`ranges_frames` + `frame_rate` + `frame_count`).** The kernel normaliser
   accepts the integer form beside the legacy float `keep_segments` form (legacy operation ids are unchanged) and lowers
-  it to one internal `frame_cut` workflow step.
+  it to one internal `frame_cut` workflow step. Nothing is coerced: a float, bool or numeric string for any frame, rate
+  term or count is refused with the typed `invalid_record`, never truncated into the id of the integer plan it
+  resembles.
 
 ### Fixed
 

@@ -361,13 +361,16 @@ def advance_epoch(
     """Record that an interpretive turn superseded earlier ones: lower epochs can no longer commit.
 
     A taken command id is answered from its record, or refused as ``command_id_reuse`` for another
-    payload, exactly like :func:`submit_command`.
+    payload, exactly like :func:`submit_command`. An interrupt carries no base revision (the caller
+    supplies only the epoch), so its digest covers the payload alone; the live head is recorded on
+    the entry for state reconstruction but never enters the digest. A redelivery after another
+    commit moved the head therefore answers the recorded outcome, not a payload collision.
     """
     with _project_lock(project):
         head = head_revision(project, edit_project_id)
         if head is None:
             raise contract_error("the session has no revision yet", INVALID_RECORD)
-        digest = payload_digest("advance_epoch", {"epoch": epoch}, epoch, head)
+        digest = payload_digest("advance_epoch", {"epoch": epoch}, epoch, None)
         existing = latest_commands(project, session_id).get(command_id)
         if existing is not None:
             return _recorded_outcome(

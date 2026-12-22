@@ -80,6 +80,15 @@ def test_frame_to_seconds_is_exact_and_derived_never_formatted() -> None:
     assert info.value.rejection_code == "invalid_range"
 
 
+@pytest.mark.parametrize("text", ["2.5/24", "1/0", "ab:cd", "abc", "1:2:3:4x"])
+def test_a_malformed_time_string_is_the_typed_refusal_never_a_bare_error(text) -> None:
+    # review round 1 (N2): a fractional ratio, a zero denominator or non-numeric text refuses as invalid_range
+    with pytest.raises(RangeRejected) as info:
+        to_fraction(text)
+    assert info.value.rejection_code == "invalid_range"
+    assert "2.5" not in str(info.value)  # the refused text is not echoed into the public message
+
+
 def test_snap_range_snaps_both_endpoints_independently() -> None:
     assert snap_range("2.2", "3.2", (24, 1), 384) == (53, 77)
     assert snap_range("2.25", "3.25", (24, 1), 384) == (54, 78)

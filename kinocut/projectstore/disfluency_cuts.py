@@ -9,12 +9,14 @@ import json
 from pydantic import Field
 
 from kinocut.contracts._common import Sha256, ValueObject
+from kinocut.contracts._errors import INVALID_RECORD, contract_error
 from kinocut.errors import ValidationError as MCPValidationError
 from kinocut.semantic.edl import EditApproval, EditDecisionList, EditOperation
 from kinocut.semantic.models import SemanticTimeline
 
 from . import store
 from .compat import (
+    _int,
     _normalize_operation,
     _operation_id,
     compile_operations,
@@ -120,13 +122,38 @@ def frame_removal_descriptor(
     frame_count: int,
     ranges_frames: Sequence[tuple[int, int]],
 ) -> dict:
-    """The canonical ``silence_cut`` descriptor for a frame-indexed removal (kernel-normalised keys only)."""
+    """The canonical ``silence_cut`` descriptor for a frame-indexed removal (kernel-normalised keys only).
+
+    Nothing is coerced here: every frame, both rate terms and the count must already be an ``int``
+    (a ``bool`` is not one). A float, a bool or a numeric string that reaches this entry is refused
+    with the kernel's typed ``invalid_record`` — the same refusal the raw descriptor path gives —
+    instead of being truncated into the id of the plan it never was (the F-V01-4 class). Ordering,
+    overlap and the source bound stay with the kernel normaliser, as before.
+    """
+    if not isinstance(frame_rate, (list, tuple)) or len(frame_rate) != 2:
+        raise contract_error("silence_cut frame_rate must be a [numerator, denominator] pair", INVALID_RECORD)
+    count = _int(frame_count, "silence_cut frame_count", minimum=1)
+    ranges = []
+    for index, entry in enumerate(ranges_frames):
+        if not isinstance(entry, (list, tuple)) or len(entry) != 2:
+            raise contract_error(
+                f"silence_cut ranges_frames[{index}] must be a [start_frame, end_frame] pair", INVALID_RECORD
+            )
+        ranges.append(
+            [
+                _int(entry[0], f"silence_cut ranges_frames[{index}] start_frame", minimum=0),
+                _int(entry[1], f"silence_cut ranges_frames[{index}] end_frame", minimum=1),
+            ]
+        )
     return {
         "kind": "silence_cut",
         "source": source_digest,
-        "ranges_frames": [[int(start), int(end)] for start, end in ranges_frames],
-        "frame_rate": [int(frame_rate[0]), int(frame_rate[1])],
-        "frame_count": int(frame_count),
+        "ranges_frames": ranges,
+        "frame_rate": [
+            _int(frame_rate[0], "silence_cut frame_rate numerator", minimum=1),
+            _int(frame_rate[1], "silence_cut frame_rate denominator", minimum=1),
+        ],
+        "frame_count": count,
     }
 
 
