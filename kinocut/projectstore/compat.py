@@ -4,6 +4,8 @@ Compiles closed kinds (trim/merge/burn_in/reframe/crop/silence_cut) into durable
 ids without a timeline IR/DAG or public-surface change (analysis ops stay CAS producers).
 ``synthesize_workflow_spec`` lowers the renderable subset (trim/merge/reframe/silence_cut plus
 crop/burn_in over the agreed workflow op names), reporting only the genuinely unrenderable kinds.
+A frame-indexed ``silence_cut`` (``ranges_frames``) lowers to one internal ``frame_cut`` step whose
+join is timestamp-normalised; the legacy float form still lowers to trim work steps plus a merge.
 """
 
 from __future__ import annotations
@@ -16,6 +18,7 @@ import os
 import re
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
+from fractions import Fraction
 from pathlib import Path
 from typing import Any
 
@@ -79,8 +82,13 @@ _ALLOWED_KEYS: dict[str, frozenset[str]] = {
     "reframe": frozenset({"kind", "source", "width", "height"}),
     "crop": frozenset({"kind", "source", "x", "y", "width", "height", "crop_percent"}),
     "burn_in": frozenset({"kind", "source", "subtitle"}),
-    "silence_cut": frozenset({"kind", "source", "keep_segments"}),
+    # Two closed forms: legacy float ``keep_segments``, or the frame-indexed form
+    # (``ranges_frames`` + ``frame_rate`` + ``frame_count``, V01 contract D1/D5). A descriptor
+    # that mixes the two is refused; the legacy ids are unchanged.
+    "silence_cut": frozenset({"kind", "source", "keep_segments", "ranges_frames", "frame_rate", "frame_count"}),
 }
+
+_FRAME_FORM_KEYS: frozenset[str] = frozenset({"ranges_frames", "frame_rate", "frame_count"})
 
 
 @dataclass(frozen=True)
@@ -146,6 +154,73 @@ def _keep_segments(descriptor: Mapping[str, Any]) -> list[list[float]]:
         if current[0] < previous[1]:
             raise contract_error("silence_cut keep_segments must be ordered and non-overlapping", INVALID_RECORD)
     return segments
+
+
+def _frame_rate(value: Any) -> list[int]:
+    """Normalise a rational frame rate to its reduced ``[numerator, denominator]`` ints."""
+    if not isinstance(value, (list, tuple)) or len(value) != 2:
+        raise contract_error("silence_cut frame_rate must be a [numerator, denominator] pair", INVALID_RECORD)
+    numerator = _int(value[0], "silence_cut frame_rate numerator", minimum=1)
+    denominator = _int(value[1], "silence_cut frame_rate denominator", minimum=1)
+    rate = Fraction(numerator, denominator)
+    return [rate.numerator, rate.denominator]
+
+
+def _frame_ranges(value: Any, label: str, *, frame_count: int) -> list[list[int]]:
+    """Validate ordered, non-overlapping half-open ``[start_frame, end_frame)`` ints inside the source."""
+    if not isinstance(value, (list, tuple)) or not value:
+        raise contract_error(f"silence_cut {label} requires a non-empty list of frame ranges", INVALID_RECORD)
+    ranges: list[list[int]] = []
+    for index, entry in enumerate(value):
+        if not isinstance(entry, (list, tuple)) or len(entry) != 2:
+            raise contract_error(
+                f"silence_cut {label}[{index}] must be a [start_frame, end_frame] pair", INVALID_RECORD
+            )
+        start = _int(entry[0], f"silence_cut {label}[{index}] start_frame", minimum=0)
+        end = _int(entry[1], f"silence_cut {label}[{index}] end_frame", minimum=1)
+        if end <= start:
+            raise contract_error(
+                f"silence_cut {label}[{index}] end_frame must be greater than start_frame", INVALID_RECORD
+            )
+        if end > frame_count:
+            raise contract_error(
+                f"silence_cut {label}[{index}] end_frame is beyond the source frame_count", INVALID_RECORD
+            )
+        ranges.append([start, end])
+    for previous, current in itertools.pairwise(ranges):
+        if current[0] < previous[1]:
+            raise contract_error(f"silence_cut {label} must be ordered and non-overlapping", INVALID_RECORD)
+    return ranges
+
+
+def _complement_frames(ranges: list[list[int]], frame_count: int) -> list[list[int]]:
+    """Invert removed half-open ranges into the kept ranges over ``[0, frame_count)``."""
+    keep: list[list[int]] = []
+    cursor = 0
+    for start, end in ranges:
+        if start > cursor:
+            keep.append([cursor, start])
+        cursor = end
+    if cursor < frame_count:
+        keep.append([cursor, frame_count])
+    return keep
+
+
+def _frame_removal(descriptor: Mapping[str, Any]) -> dict[str, Any]:
+    """Frame-indexed removal (V01 contract D1/D5): removed source ranges, rational rate, source count."""
+    present = _FRAME_FORM_KEYS & set(descriptor)
+    if present != _FRAME_FORM_KEYS:
+        raise contract_error(
+            "silence_cut frame form requires ranges_frames, frame_rate and frame_count together (or keep_segments alone)",
+            INVALID_RECORD,
+        )
+    frame_rate = _frame_rate(descriptor["frame_rate"])
+    frame_count = _int(descriptor["frame_count"], "silence_cut frame_count", minimum=1)
+    ranges = _frame_ranges(descriptor["ranges_frames"], "ranges_frames", frame_count=frame_count)
+    keep = _complement_frames(ranges, frame_count)
+    if not keep:
+        raise contract_error("silence_cut ranges_frames may not remove the entire source", INVALID_RECORD)
+    return {"ranges_frames": ranges, "frame_rate": frame_rate, "frame_count": frame_count, "keep_frames": keep}
 
 
 def _crop_percent(value: Any, label: str) -> float:
@@ -256,8 +331,16 @@ def _normalize_operation(descriptor: Any, order: int) -> NormalizedOperation:
                     params["y"] = _int(descriptor["y"], "crop y", minimum=0)
             else:
                 raise contract_error("crop requires width+height or crop_percent", INVALID_RECORD)
-        else:  # silence_cut
-            params = {"keep_segments": _keep_segments(descriptor)}
+        else:  # silence_cut: legacy float keep-segments, or the frame-indexed removal form
+            if _FRAME_FORM_KEYS & set(descriptor):
+                if "keep_segments" in descriptor:
+                    raise contract_error(
+                        "silence_cut: use either keep_segments or the frame form (ranges_frames, frame_rate, frame_count)",
+                        INVALID_RECORD,
+                    )
+                params = _frame_removal(descriptor)
+            else:
+                params = {"keep_segments": _keep_segments(descriptor)}
     return NormalizedOperation(kind=kind, sources=sources, params=params, order=order)
 
 
@@ -288,6 +371,7 @@ def compile_repurpose_slice(
     edit_project_id: str,
     operations: Iterable[Mapping[str, Any]],
     base_revision_id: str | None = None,
+    created_by: str = "agent",
 ) -> EditRevisionRecord:
     """Compile ``operations`` to ordered ids and append one linear revision.
 
@@ -303,6 +387,7 @@ def compile_repurpose_slice(
         operation_ids=operation_ids,
         source_digests=source_digests,
         base_revision_id=base_revision_id,
+        created_by=created_by,
     )
 
 
@@ -348,7 +433,23 @@ def _lower_operation(
         )
     elif op.kind == "crop":  # crop -> agreed "crop" op; canonical params pass straight through
         steps.append(_step(f"crop_{output_id}", "crop", {"src": src}, dict(op.params), out))
-    else:  # silence_cut -> ordered trim work steps + merge
+    elif "ranges_frames" in op.params:  # frame-indexed removal -> one timestamp-normalised join (F-V01-1)
+        frame_rate = op.params["frame_rate"]
+        steps.append(
+            _step(
+                f"frame_cut_{output_id}",
+                "frame_cut",
+                {"src": src},
+                {
+                    "keep": op.params["keep_frames"],
+                    "fps_num": frame_rate[0],
+                    "fps_den": frame_rate[1],
+                    "frame_count": op.params["frame_count"],
+                },
+                out,
+            )
+        )
+    else:  # legacy silence_cut -> ordered trim work steps + merge
         names: list[str] = []
         for index, (start, end) in enumerate(op.params["keep_segments"]):
             name = f"seg_{output_id}_{index}.mp4"

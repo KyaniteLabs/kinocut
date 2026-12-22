@@ -15,6 +15,8 @@ from kinocut.semantic.models import SemanticTimeline
 
 from . import store
 from .compat import (
+    _normalize_operation,
+    _operation_id,
     compile_operations,
     compile_repurpose_slice,
     materialize_workflow_sources,
@@ -66,6 +68,14 @@ def compile_disfluency_cut_plan(
     )
 
 
+def _plan_descriptor(plan: DisfluencyCutPlan) -> dict:
+    return {
+        "kind": "silence_cut",
+        "source": plan.source_digest,
+        "keep_segments": plan.keep_segments,
+    }
+
+
 def apply_disfluency_cut_plan(
     project: Project,
     edit_project_id: str,
@@ -75,11 +85,7 @@ def apply_disfluency_cut_plan(
 ):
     """Append one revision from an already-reviewed plan; never select edits implicitly."""
 
-    descriptor = {
-        "kind": "silence_cut",
-        "source": plan.source_digest,
-        "keep_segments": plan.keep_segments,
-    }
+    descriptor = _plan_descriptor(plan)
     if compile_operations((descriptor,))[0] != plan.operation_id:
         raise MCPValidationError("plan", "operation identity does not match the reviewed cut plan")
     return compile_repurpose_slice(project, edit_project_id, (descriptor,), base_revision_id=base_revision_id)
@@ -93,11 +99,110 @@ def submit_disfluency_cut_job(
 ):
     """Submit the reviewed typed cut as a normal projectstore workflow job."""
 
-    descriptor = {
+    return _submit_cut_job(project, edit_project_id, revision_id, _plan_descriptor(plan))
+
+
+class FrameRemovalPlan(ValueObject):
+    """A frame-indexed removal (V01 contract D1/D5): half-open source ranges, no authored floats."""
+
+    source_digest: Sha256
+    frame_rate: tuple[int, int]  # reduced (numerator, denominator)
+    frame_count: int = Field(ge=1)  # decoded source frame count N
+    ranges_frames: tuple[tuple[int, int], ...] = Field(min_length=1)  # removed [start_frame, end_frame)
+    keep_frames: tuple[tuple[int, int], ...] = Field(min_length=1)  # derived complement
+    operation_id: Sha256
+
+
+def frame_removal_descriptor(
+    *,
+    source_digest: str,
+    frame_rate: tuple[int, int] | list[int],
+    frame_count: int,
+    ranges_frames: Sequence[tuple[int, int]],
+) -> dict:
+    """The canonical ``silence_cut`` descriptor for a frame-indexed removal (kernel-normalised keys only)."""
+    return {
         "kind": "silence_cut",
-        "source": plan.source_digest,
-        "keep_segments": plan.keep_segments,
+        "source": source_digest,
+        "ranges_frames": [[int(start), int(end)] for start, end in ranges_frames],
+        "frame_rate": [int(frame_rate[0]), int(frame_rate[1])],
+        "frame_count": int(frame_count),
     }
+
+
+def compile_frame_removal_plan(
+    *,
+    source_digest: str,
+    frame_rate: tuple[int, int] | list[int],
+    frame_count: int,
+    ranges_frames: Sequence[tuple[int, int]],
+) -> FrameRemovalPlan:
+    """Compile frame-indexed removed ranges to one typed plan without mutating a project.
+
+    The kernel normaliser validates every range (``0 <= start < end <= frame_count``, ordered,
+    non-overlapping, at least one retained frame) fail-closed; ``keep_frames`` is derived here from
+    the same complement the lowerer uses, so the plan, the descriptor and the rendered spec agree.
+    """
+    descriptor = frame_removal_descriptor(
+        source_digest=source_digest, frame_rate=frame_rate, frame_count=frame_count, ranges_frames=ranges_frames
+    )
+    normalized = _normalize_operation(descriptor, 0)
+    removed = tuple((start, end) for start, end in normalized.params["ranges_frames"])
+    keep = tuple((start, end) for start, end in normalized.params["keep_frames"])
+    rate = normalized.params["frame_rate"]
+    return FrameRemovalPlan(
+        source_digest=source_digest,
+        frame_rate=(rate[0], rate[1]),
+        frame_count=normalized.params["frame_count"],
+        ranges_frames=removed,
+        keep_frames=keep,
+        operation_id=_operation_id(normalized),
+    )
+
+
+def apply_frame_removal_plan(
+    project: Project,
+    edit_project_id: str,
+    plan: FrameRemovalPlan,
+    *,
+    base_revision_id: str | None = None,
+    created_by: str = "agent",
+):
+    """Append one revision from an already-compiled frame-indexed plan; the id must still match."""
+
+    descriptor = frame_removal_descriptor(
+        source_digest=plan.source_digest,
+        frame_rate=plan.frame_rate,
+        frame_count=plan.frame_count,
+        ranges_frames=plan.ranges_frames,
+    )
+    if compile_operations((descriptor,))[0] != plan.operation_id:
+        raise MCPValidationError("plan", "operation identity does not match the reviewed cut plan")
+    return compile_repurpose_slice(
+        project, edit_project_id, (descriptor,), base_revision_id=base_revision_id, created_by=created_by
+    )
+
+
+def submit_frame_removal_job(
+    project: Project,
+    edit_project_id: str,
+    revision_id: str,
+    plan: FrameRemovalPlan,
+):
+    """Submit the compiled frame-indexed removal as a normal projectstore workflow job."""
+
+    descriptor = frame_removal_descriptor(
+        source_digest=plan.source_digest,
+        frame_rate=plan.frame_rate,
+        frame_count=plan.frame_count,
+        ranges_frames=plan.ranges_frames,
+    )
+    return _submit_cut_job(project, edit_project_id, revision_id, descriptor)
+
+
+def _submit_cut_job(project: Project, edit_project_id: str, revision_id: str, descriptor: dict):
+    """Lower one reviewed cut descriptor against the pinned head revision and queue its render job."""
+
     synthesis = synthesize_workflow_spec(
         project,
         edit_project_id,
@@ -152,7 +257,12 @@ def _invert_ranges(
 
 __all__ = [
     "DisfluencyCutPlan",
+    "FrameRemovalPlan",
     "apply_disfluency_cut_plan",
+    "apply_frame_removal_plan",
     "compile_disfluency_cut_plan",
+    "compile_frame_removal_plan",
+    "frame_removal_descriptor",
     "submit_disfluency_cut_job",
+    "submit_frame_removal_job",
 ]

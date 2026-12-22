@@ -369,3 +369,33 @@ def undo(
         base_revision_id=base_revision_id,
         created_by=created_by,
     )
+
+
+def redo(
+    project: Project,
+    edit_project_id: str,
+    *,
+    replayed_revision_id: str,
+    branch_name: str = "main",
+    base_revision_id: str | None = None,
+    created_by: str = "agent",
+) -> EditRevisionRecord:
+    """Append the recorded operations of ``replayed_revision_id`` as a new forward revision.
+
+    Undo and redo are both forward moves through immutable revisions (V01 contract D4): the
+    replayed operations keep their ids, so a redo restores the exact cut identity. The caller
+    owns redo validity (nothing new committed since the undo); the kernel refuses a replay that
+    is not a revision of this edit project and a stale ``base_revision_id``.
+    """
+    _require_edit_project_id(edit_project_id)
+    replayed = _revision_by_id(project, replayed_revision_id)
+    if replayed.edit_project_id != edit_project_id:
+        raise contract_error("replayed revision is not a revision of this edit project", INVALID_RECORD)
+    return append_revision(
+        project,
+        edit_project_id,
+        operation_ids=replayed.operation_ids,
+        branch_name=branch_name,
+        base_revision_id=base_revision_id,
+        created_by=created_by,
+    )

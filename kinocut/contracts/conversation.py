@@ -1,0 +1,324 @@
+"""Voice-editing conversation records, contract version 1 (V01 frozen contract sections 3-5).
+
+Every model here is immutable and rejects unknown fields. The model (LLM) may emit an
+:class:`EditProposal`; the controller validates it and assigns every id — a model-supplied
+revision, command id or receipt is never trusted. The journal record
+(:class:`ConversationCommandRecord`) is the durable command log the kernel reconciles from.
+"""
+
+from __future__ import annotations
+
+from typing import Annotated, Literal
+
+from pydantic import Field, model_validator
+
+from kinocut.contracts._common import RecordBase, Sha256, ValueObject
+from kinocut.contracts.trusted_execution import EditProjectId, JobId
+
+CONTRACT_VERSION = 1
+
+#: Caller-generated session identity (bounded, filename-safe, never a path).
+SessionId = Annotated[str, Field(pattern=r"^session:[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$")]
+#: Kernel-assigned stable cut identity; a different removal gets a new id, never a recycled one.
+CutId = Annotated[str, Field(pattern=r"^cut:[0-9a-f]{32}$")]
+#: Caller-generated command identity, unique per session; redelivery is deduplicated on it.
+CommandId = Annotated[str, Field(min_length=1, max_length=128)]
+_REJECTION_CODES: frozenset[str] = frozenset(
+    {
+        "command_id_reuse",
+        "stale_revision",
+        "superseded_epoch",
+        "invalid_range",
+        "range_beyond_source",
+        "empty_output",
+        "unknown_cut",
+        "ambiguous_junction",
+        "nothing_to_undo",
+        "not_redoable",
+        "unsupported_operation",
+        "unknown_field",
+        "source_changed",
+        "unsupported_property",
+        "commit_failed",
+    }
+)
+CommandKind = Literal["set_removal", "adjust_removal", "clear_removal", "undo", "redo", "advance_epoch"]
+ProposalOperation = Literal["set_removal", "adjust_removal", "clear_removal", "request_preview", "export"]
+TimeDomain = Literal["original", "edited"]
+
+
+class FrameRange(ValueObject):
+    """Half-open ``[start_frame, end_frame)`` in source frame indices (contract D1)."""
+
+    start_frame: int = Field(ge=0)
+    end_frame: int = Field(ge=1)
+
+    @model_validator(mode="after")
+    def _ordered(self) -> FrameRange:
+        if self.end_frame <= self.start_frame:
+            raise ValueError("end_frame must be greater than start_frame")
+        return self
+
+
+class SourceIdentity(ValueObject):
+    """``sha256(bytes)`` plus the media fingerprint every dependent operation is bound to (contract §3)."""
+
+    sha256: Sha256
+    width: int = Field(ge=1)
+    height: int = Field(ge=1)
+    fps_num: int = Field(ge=1)
+    fps_den: int = Field(ge=1)
+    frame_count: int = Field(ge=1)
+    vcodec: str = Field(min_length=1, max_length=32)
+    pix_fmt: str = Field(min_length=1, max_length=32)
+    acodec: str = Field(min_length=1, max_length=32)
+    sample_rate: int = Field(ge=1)
+    channels: int = Field(ge=1)
+    rotation: int = Field(ge=0, le=359)
+
+
+class TurnEnvelope(ValueObject):
+    """One interpreted user turn as the controller receives it (the model never fills ids)."""
+
+    contract_version: Literal[1] = 1
+    session_id: SessionId
+    command_id: CommandId
+    epoch: int = Field(ge=0)
+    base_revision_id: Sha256 | None = None
+    turn_ref: str = Field(min_length=1, max_length=128)
+    utterance: str = Field(max_length=4096)
+    time_domain: TimeDomain = "original"
+    selection: FrameRange | None = None
+
+
+class EditProposal(ValueObject):
+    """A closed-set operation proposal; ``args`` fields are typed and validated against the operation."""
+
+    contract_version: Literal[1] = 1
+    operation: ProposalOperation
+    range: FrameRange | None = None
+    cut_ref: str | None = Field(default=None, max_length=64)
+    start_frame: int | None = Field(default=None, ge=0)
+    end_frame: int | None = Field(default=None, ge=1)
+    time_domain: TimeDomain = "original"
+    turn_ref: str = Field(min_length=1, max_length=128)
+
+    @model_validator(mode="after")
+    def _args_match_operation(self) -> EditProposal:
+        if self.operation == "set_removal":
+            if (
+                self.range is None
+                or self.cut_ref is not None
+                or self.start_frame is not None
+                or self.end_frame is not None
+            ):
+                raise ValueError("set_removal takes exactly a range")
+        elif self.operation == "adjust_removal":
+            if self.range is not None or (self.start_frame is None and self.end_frame is None):
+                raise ValueError("adjust_removal takes start_frame and/or end_frame")
+        elif self.operation == "clear_removal":
+            if self.range is not None or self.start_frame is not None or self.end_frame is not None:
+                raise ValueError("clear_removal takes no range")
+        elif (
+            self.range is not None
+            or self.cut_ref is not None
+            or self.start_frame is not None
+            or self.end_frame is not None
+        ):
+            raise ValueError(f"{self.operation} takes no arguments")
+        return self
+
+
+class Clarification(ValueObject):
+    """A focused question asked before any mutation (contract §4-5); never a model self-confidence call."""
+
+    contract_version: Literal[1] = 1
+    question_id: str = Field(min_length=1, max_length=128)
+    reason_code: Literal[
+        "ambiguous_reference",
+        "ambiguous_junction",
+        "uncertain_numeral",
+        "conflicting_instructions",
+        "stale_context",
+        "unsupported_scope",
+    ]
+    question: str = Field(min_length=1, max_length=512)
+    options: tuple[str, ...] = Field(default=(), max_length=3)
+    retry_allowance_remaining: int = Field(ge=0)
+
+
+class JobSnapshot(ValueObject):
+    """A running or finished job as the session reports it (states map 1:1 to render_jobs)."""
+
+    job_id: JobId
+    kind: Literal["render", "preview", "export"]
+    status: str = Field(min_length=1, max_length=32)
+    stage: str | None = None
+    progress: int | None = Field(default=None, ge=0, le=100)
+    revision_id: Sha256
+
+
+class PreviewState(ValueObject):
+    """Preview binding (filled by the preview package; the snapshot never invents one)."""
+
+    artifact_identity: Sha256
+    bound_revision_id: Sha256
+    state: Literal["current", "stale"]
+
+
+class ActiveCut(ValueObject):
+    """The single active contiguous removal: stable id and label, half-open source frames."""
+
+    cut_id: CutId
+    label: str = Field(min_length=1, max_length=32)
+    range: FrameRange
+
+
+class SessionSnapshot(ValueObject):
+    """Authoritative session state outside the model transcript (contract §3)."""
+
+    contract_version: Literal[1] = 1
+    session_id: SessionId
+    epoch: int = Field(ge=0)
+    source: SourceIdentity
+    revision_id: Sha256 | None = None
+    revision_number: int = Field(ge=0)
+    active_cut: ActiveCut | None = None
+    can_undo: bool = False
+    can_redo: bool = False
+    time_domain: TimeDomain = "original"
+    selection: FrameRange | None = None
+    active_clarification: Clarification | None = None
+    preview: PreviewState | None = None
+    running_jobs: tuple[JobSnapshot, ...] = ()
+    allowed_operations: tuple[ProposalOperation, ...] = (
+        "set_removal",
+        "adjust_removal",
+        "clear_removal",
+        "request_preview",
+        "export",
+    )
+
+
+class CommandReceipt(ValueObject):
+    """The recorded outcome of one command; a redelivered command id returns this unchanged."""
+
+    contract_version: Literal[1] = 1
+    session_id: SessionId
+    command_id: CommandId
+    payload_digest: Sha256
+    kind: CommandKind
+    epoch: int = Field(ge=0)
+    outcome: Literal["committed", "rejected", "unchanged"]
+    rejection_code: str | None = None
+    revision_id: Sha256 | None = None
+    revision_number: int | None = Field(default=None, ge=0)
+    cut_id: CutId | None = None
+    label: str | None = None
+    ranges_frames: tuple[tuple[int, int], ...] = ()
+    operation_id: Sha256 | None = None
+    job_id: JobId | None = None
+    message: str = Field(default="", max_length=512)
+
+    @model_validator(mode="after")
+    def _codes_are_closed(self) -> CommandReceipt:
+        if self.rejection_code is not None and self.rejection_code not in _REJECTION_CODES:
+            raise ValueError("unknown rejection code")
+        if (self.outcome == "rejected") != (self.rejection_code is not None):
+            raise ValueError("a rejected receipt carries a rejection code and only a rejected one does")
+        return self
+
+
+class ConversationCommandRecord(RecordBase):
+    """Durable command-journal entry: the descriptor is stored, not only its hash.
+
+    ``status`` moves ``appended`` -> ``committed`` | ``rejected`` by supersession (append-only store).
+    A crash between the ``appended`` write and the revision update is reconciled from this record:
+    the descriptor re-compiles to the operation id, so the revision can be found or completed
+    without a second mutation.
+    """
+
+    record_kind: Literal["conversation_command"] = "conversation_command"
+    session_id: SessionId
+    edit_project_id: EditProjectId
+    command_id: CommandId
+    payload_digest: Sha256
+    kind: CommandKind
+    epoch: int = Field(ge=0)
+    base_revision_id: Sha256 | None = None
+    status: Literal["appended", "committed", "rejected"]
+    rejection_code: str | None = Field(default=None, max_length=64)
+    source_digest: Sha256 | None = None
+    frame_rate: tuple[int, int] | None = None
+    frame_count: int | None = Field(default=None, ge=1)
+    ranges_frames: tuple[tuple[int, int], ...] = ()
+    cut_id: CutId | None = None
+    label: str | None = Field(default=None, max_length=32)
+    cut_ordinal: int | None = Field(default=None, ge=1)
+    result_revision_id: Sha256 | None = None
+    cursor_revision_id: Sha256 | None = None  # undo/redo: the edit revision whose state becomes current
+
+    @model_validator(mode="after")
+    def _status_shape(self) -> ConversationCommandRecord:
+        if (self.status == "rejected") != (self.rejection_code is not None):
+            raise ValueError("only a rejected journal entry carries a rejection code")
+        if self.status == "committed" and self.result_revision_id is None:
+            raise ValueError("a committed journal entry names its revision")
+        if (
+            self.kind in {"set_removal", "adjust_removal"}
+            and self.status == "appended"
+            and (
+                self.source_digest is None
+                or self.frame_rate is None
+                or self.frame_count is None
+                or not self.ranges_frames
+            )
+        ):
+            raise ValueError("a removal journal entry stores its full descriptor")
+        return self
+
+
+TurnOutcome = Literal["proposal", "clarification", "control_result", "unsupported", "error"]
+
+
+class TurnResult(ValueObject):
+    """What one turn produced: the authoritative snapshot plus at most one receipt or clarification."""
+
+    contract_version: Literal[1] = 1
+    turn_ref: str = Field(min_length=1, max_length=128)
+    outcome: TurnOutcome
+    snapshot: SessionSnapshot
+    receipt: CommandReceipt | None = None
+    clarification: Clarification | None = None
+    message: str = Field(default="", max_length=512)
+
+    @model_validator(mode="after")
+    def _one_payload(self) -> TurnResult:
+        if self.receipt is not None and self.clarification is not None:
+            raise ValueError("a turn carries at most one of receipt or clarification")
+        if self.outcome == "clarification" and self.clarification is None:
+            raise ValueError("a clarification outcome carries the clarification")
+        return self
+
+
+__all__ = [
+    "CONTRACT_VERSION",
+    "ActiveCut",
+    "Clarification",
+    "CommandKind",
+    "CommandReceipt",
+    "ConversationCommandRecord",
+    "CutId",
+    "EditProposal",
+    "FrameRange",
+    "JobSnapshot",
+    "PreviewState",
+    "ProposalOperation",
+    "SessionId",
+    "SessionSnapshot",
+    "SourceIdentity",
+    "TimeDomain",
+    "TurnEnvelope",
+    "TurnOutcome",
+    "TurnResult",
+]

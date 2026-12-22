@@ -147,6 +147,8 @@ ignore = ["E501", "S311"]
 # audits add no security value there.
 "tests/**/*.py" = ["S101", "S108", "S603", "S607"]
 "manual/**/*.py" = ["S101", "S603", "S607"]
+# Voice-editing oracle scripts run developer-controlled ffmpeg/ffprobe fixtures (V02, benchmarks/voice).
+"benchmarks/**/*.py" = ["S101", "S603", "S607"]
 "demo/**/*.py" = ["S101", "S603", "S607"]
 # Repo automation runs hardcoded commands/URLs; not a user-input surface.
 "scripts/**/*.py" = ["S603", "S607", "S310"]
