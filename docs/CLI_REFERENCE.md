@@ -30,7 +30,7 @@ disabled unless `KINOCUT_REVIDEO_TELEMETRY=true`. See
 
 | Command | Description |
 |---------|-------------|
-| `doctor` | Check FFmpeg, Hyperframes, image, and AI dependencies. Optional `sphere_director` reports configured 360 director IDs (probe only; no network). |
+| `doctor` | Check FFmpeg, Hyperframes, image, and AI dependencies. Warn if PyPI has a newer Kinocut release; `--offline` or `KINOCUT_OFFLINE=1` skips that check. Optional `sphere_director` reports configured 360 director IDs (probe only; no network). |
 
 ## Project-backed Inspection
 

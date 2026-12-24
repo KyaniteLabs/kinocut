@@ -494,7 +494,7 @@ def test_run_diagnostics_reports_kinocut_import_path_when_distribution_metadata_
 
 def test_cli_doctor_json_outputs_structured_report():
     result = subprocess.run(
-        [sys.executable, "-m", "mcp_video", "doctor", "--json"],
+        [sys.executable, "-m", "mcp_video", "doctor", "--offline", "--json"],
         capture_output=True,
         text=True,
         encoding="utf-8",
@@ -513,7 +513,7 @@ def test_cli_doctor_json_outputs_structured_report():
 
 def test_cli_doctor_text_outputs_summary():
     result = subprocess.run(
-        [sys.executable, "-m", "mcp_video", "doctor"],
+        [sys.executable, "-m", "mcp_video", "doctor", "--offline"],
         capture_output=True,
         text=True,
         encoding="utf-8",
@@ -627,3 +627,83 @@ def test_the_public_doctor_report_does_not_carry_machine_paths():
     text = json.dumps(report, default=str)
     assert "/usr/" not in text
     assert "site-packages" not in text
+
+
+@pytest.mark.parametrize(
+    ("installed", "published", "yanked", "expected"),
+    [
+        ("1.16.0", "2.0.1", False, "2.0.1"),
+        ("2.0.0", "2.0.1", True, None),
+        ("2.0.1", "2.0.1", False, None),
+        ("2.0.2", "2.1.0rc1", False, None),
+        ("2.0.2", "2.0.1", False, None),
+        ("2.0.2", None, False, None),
+        ("2.4.0", "2.10.0", False, "2.10.0"),
+    ],
+)
+def test_doctor_checks_for_newer_stable_releases(monkeypatch, installed, published, yanked, expected):
+    from io import BytesIO
+
+    from kinocut import doctor
+
+    payload = {"info": {"version": published}, "urls": [{"yanked": yanked}]}
+    monkeypatch.setattr(doctor, "urlopen", lambda *_args, **_kwargs: BytesIO(json.dumps(payload).encode()))
+    assert doctor._newer_release(installed) == expected
+
+
+def test_doctor_can_skip_unreachable_release_check(monkeypatch):
+    from kinocut import doctor
+
+    requests = []
+
+    def unreachable(url, *, timeout):
+        requests.append(url)
+        raise TimeoutError
+
+    monkeypatch.setattr(doctor, "urlopen", unreachable)
+
+    def installed_version(name):
+        return "1.16.0" if name == "kinocut" else doctor._DEFAULT_PROBES.package_version(name)
+
+    # Programmatic diagnostics stay offline by default.
+    assert "latest_version" not in doctor.run_diagnostics(package_version=installed_version)["checks"][0]
+    assert requests == []
+    report = doctor.run_diagnostics(check_release=True, package_version=installed_version)
+    assert "latest_version" not in report["checks"][0]
+    assert requests == ["https://pypi.org/pypi/kinocut/json"]
+
+
+def test_doctor_release_check_runs_alongside_the_other_checks(monkeypatch):
+    from kinocut import doctor
+
+    def installed_version(name):
+        return "1.16.0" if name == "kinocut" else doctor._DEFAULT_PROBES.package_version(name)
+
+    monkeypatch.setattr(doctor, "_newer_release", lambda installed: "2.0.1" if installed else None)
+    report = doctor.run_diagnostics(check_release=True, package_version=installed_version)
+    assert report["checks"][0]["name"] == "mcp-video"
+    assert report["checks"][0]["latest_version"] == "2.0.1"
+    # The MCP tool's path, which leaves machine paths out, never asks PyPI.
+    assert (
+        "latest_version"
+        not in doctor.run_diagnostics(package_version=installed_version, include_paths=False)["checks"][0]
+    )
+
+
+def test_doctor_text_reports_an_available_update(capsys):
+    from kinocut.cli import formatting
+
+    check = {
+        "name": "mcp-video",
+        "category": "core",
+        "required": True,
+        "ok": True,
+        "version": "2.0.1",
+        "latest_version": "2.1.0",
+    }
+    report = {"summary": {"required_ok": True}, "checks": [check]}
+    formatting._format_doctor_text(report)
+    text = capsys.readouterr().out
+    assert "Update available" in text
+    assert "2.0.1 (2.1.0 available)" in text
+    assert "WARN" in text

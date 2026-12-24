@@ -287,6 +287,8 @@ def _format_doctor_text(report: dict[str, Any]) -> None:
     """Display diagnostics as a compact table."""
     summary = report["summary"]
     status = "OK" if summary["required_ok"] else "Missing required dependencies"
+    if summary["required_ok"] and any(check.get("latest_version") for check in report["checks"]):
+        status = "Update available"
     console.print(f"[bold]Kinocut doctor[/bold] - {status}")
     table = Table(title="Environment Checks")
     table.add_column("Name", style="cyan")
@@ -299,6 +301,9 @@ def _format_doctor_text(report: dict[str, Any]) -> None:
         version = check.get("version")
         hint = check.get("install_hint")
         detail = f"{version} — {hint}" if not check["ok"] and version and hint else version or hint or "-"
+        if latest := check.get("latest_version"):
+            state = "[yellow]WARN[/yellow]"
+            detail = f"{version} ({latest} available)"
         name = "Kinocut" if check["name"] == "mcp-video" else check["name"]
         table.add_row(name, check["category"], "yes" if check["required"] else "no", state, escape(detail))
     console.print(table)

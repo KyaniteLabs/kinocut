@@ -753,7 +753,7 @@ def runtime(args: argparse.Namespace) -> int:
         progress["gates"] = gates
         if args.mode == "optional":
             progress["phase"] = "optional_discovery"
-            doctor = json.loads(_run([str(desired_python), "-m", "kinocut", "doctor", "--json"]))
+            doctor = json.loads(_run([str(desired_python), "-m", "kinocut", "doctor", "--offline", "--json"]))
             checks = {check.get("name"): check for check in doctor.get("checks", [])}
             if checks.get("imagehash", {}).get("ok") is not True:
                 raise RuntimeError("imagehash_discovery_failed")

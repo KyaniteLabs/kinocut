@@ -50,6 +50,7 @@ def _format_doctor_with_readiness(report: dict) -> None:
 def _register_diagnostics_commands(runner: CommandRunner) -> None:
     def _doctor(a, j):
         from ..doctor import run_diagnostics, run_workload_diagnostics
+        from ..offline import is_offline_mode
 
         for_workload = getattr(a, "for_workload", None)
         plan_path = getattr(a, "plan_path", None)
@@ -57,7 +58,9 @@ def _register_diagnostics_commands(runner: CommandRunner) -> None:
             report = run_workload_diagnostics(for_workload or "plan", plan_path=plan_path)
             _out(report, j or a.json, _format_workload_doctor_text)
             return
-        _out(run_diagnostics(), j or a.json, _format_doctor_with_readiness)
+        # The release check is the one doctor step that uses the network.
+        check_release = not getattr(a, "offline", False) and not is_offline_mode()
+        _out(run_diagnostics(check_release=check_release), j or a.json, _format_doctor_with_readiness)
 
     runner.register("doctor", _doctor)
     _info_default = plain_cmd(

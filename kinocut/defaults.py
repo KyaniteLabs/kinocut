@@ -221,6 +221,13 @@ STILL_SHADOW_LUMA_MAX = 0.18
 STILL_NEAR_BLACK_MAX = 0.05
 STILL_NEAR_WHITE_MIN = 0.95
 
+# `kino doctor` release check: the PyPI index it reads, how long it waits, and
+# the most it reads from the response. A slow or unreachable index is a skipped
+# check, never a failed diagnostic.
+RELEASE_INDEX_URL = "https://pypi.org/pypi/kinocut/json"
+RELEASE_CHECK_TIMEOUT = 1.5
+RELEASE_INDEX_MAX_BYTES = 1_000_000
+
 
 # Graphics canvas defaults (applied when the caller omits the field).
 DEFAULT_GRAPHICS_CANVAS_FPS = 24.0

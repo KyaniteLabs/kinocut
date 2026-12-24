@@ -40,6 +40,7 @@ def _add_core_edit_parsers(subparsers: argparse._SubParsersAction) -> None:
         default=None,
         help="Path to a JSON plan when diagnosing with --for plan",
     )
+    doctor_p.add_argument("--offline", action="store_true", help="Skip the Kinocut release check")
 
     # info
     info_p = subparsers.add_parser("info", help="Get video metadata")
