@@ -26,6 +26,15 @@ This project follows a simple release-note style:
   term or count is refused with the typed `invalid_record`, never truncated into the id of the integer plan it
   resembles.
 
+### Changed
+
+- **Hermes Desktop safe-zone guide shows both vertical caption lines.** The 9:16 guide keeps its caption
+  band (66 to 78 % of the picture height) and adds the bottom line the safe-area check enforces (92 %, the
+  profile's 8 % margin). Kinocut draws a vertical caption's ink bottom at 90 %, between the two, by design:
+  the band is a conservative keep-out whose source is unrecorded, and its overlap with a platform's own
+  interface has never been measured. A test pins all three numbers and their order (78 < 90 < 92). No
+  exported video changes. (#929)
+
 ### Fixed
 
 - **Two-clip joins no longer start video one frame late on the frame-indexed path.** The stream-copy concat used by
@@ -34,6 +43,7 @@ This project follows a simple release-note style:
   ranges in one decode pass through the concat filter, re-stamped from zero; on the V01 1080p24 oracle fixture the cuts
   [53,77) and [54,78) decode to exactly 360 frames with ids 0..52,77..383 / 0..53,78..383 and audio onset within one
   frame. The legacy float path keeps its previous behaviour.
+
 
 ## 2.4.0 - 2026-12-12
 
