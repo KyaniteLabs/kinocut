@@ -95,6 +95,22 @@ including locked ones. The lock documents a dependency snapshot; it does not gua
 approval or a Verified badge. The directory-only icon, documentation, support,
 privacy and terms fields are intentional listing metadata.
 
+### Install from a repository checkout
+
+In Claude Code, run these commands from the repository root.
+
+```
+/plugin marketplace add ./
+/plugin install kinocut@kyanitelabs-kinocut
+```
+
+For Codex, run these commands from the same checkout.
+
+```sh
+codex plugin marketplace add .
+codex plugin add kinocut@kyanitelabs-kinocut
+```
+
 ## What's in this folder
 
 | Agent | Files |
