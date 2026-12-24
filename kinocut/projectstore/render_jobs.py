@@ -44,6 +44,10 @@ from kinocut.projectstore.store import (
 
 _SHA256_LEN = len("sha256:" + "0" * 64)
 _MESSAGE_CAP = 256
+#: Job creators whose specs are synthesised by the kernel (never caller-authored) may use the
+#: internal workflow ops (``workflow.ops.INTERNAL_OP_ADAPTERS``): repurpose variants and the
+#: frame-indexed removal join lowered for a ``silence_cut`` descriptor.
+INTERNAL_OP_JOB_CREATORS: frozenset[str] = frozenset({"tool:repurpose", "tool:disfluency-cut"})
 
 
 def _now() -> str:
@@ -315,7 +319,7 @@ def submit_render_job(
             raise contract_error("revision_id must match the current main branch head", INVALID_RECORD)
         spec_abs = _resolve_spec(project, spec_path)
         verdict = validate_workflow_spec(
-            str(spec_abs), allow_internal_ops=(created_by == "tool:repurpose")
+            str(spec_abs), allow_internal_ops=created_by in INTERNAL_OP_JOB_CREATORS
         )  # fail closed on an unsafe/invalid spec
         spec_bytes = spec_abs.read_bytes()
         spec_digest = "sha256:" + hashlib.sha256(spec_bytes).hexdigest()

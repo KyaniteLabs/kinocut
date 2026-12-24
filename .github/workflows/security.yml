@@ -53,7 +53,10 @@ jobs:
           .venv-audit/bin/pip install --quiet --timeout 60 --retries 3 -e ".[dev,image,image-ai,ai,transcribe,lfm3-audio,stems,upscale,object-matte]"
           .venv-audit/bin/pip freeze --exclude-editable > audit-frozen.txt
           .venv-audit/bin/pip install --quiet --timeout 60 --retries 3 pip-audit
-          mapfile -t ignore_flags < <(grep -vE '^[[:space:]]*(#|$)' scripts/pip_audit_allowlist.txt | awk '{print "--ignore-vuln", $1}')
+          # Each allowlist row is "ADVISORY_ID  # rationale". pip-audit reads one
+          # joined "--ignore-vuln ID" word as a project path, which -r forbids.
+          ignore_flags=()
+          while read -r vuln_id _; do ignore_flags+=("--ignore-vuln" "$vuln_id"); done < <(grep -vE '^[[:space:]]*(#|$)' scripts/pip_audit_allowlist.txt)
           .venv-audit/bin/pip-audit --no-deps -r audit-frozen.txt "${ignore_flags[@]}"
       - name: npm dependency audit
         shell: bash

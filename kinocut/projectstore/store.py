@@ -43,6 +43,7 @@ from kinocut.contracts._paths import location_violation
 from kinocut.contracts.acceptance import GenerationAcceptanceSpec
 from kinocut.contracts.adapter import parse_record_json, validate_record
 from kinocut.contracts.asset import AssetRecord
+from kinocut.contracts.conversation import ConversationCommandRecord
 from kinocut.contracts.defect import DefectFinding
 from kinocut.contracts.editorial import BeatMap, ContinuityPlan
 from kinocut.contracts.learning import (
@@ -131,6 +132,7 @@ _RECORD_REGISTRY: dict[str, type[RecordBase]] = {
     "semantic_index_artifact": SemanticIndexArtifactRecord,
     "moment_selection": MomentSelectionRecord,
     "repurpose_selection_binding": RepurposeSelectionBindingRecord,
+    "conversation_command": ConversationCommandRecord,
 }
 
 

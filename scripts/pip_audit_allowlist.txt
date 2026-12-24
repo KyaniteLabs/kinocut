@@ -6,3 +6,4 @@
 # Baseline 2026-09-18: pip-audit over the full runtime dependency freeze
 # (33 pins, resolved exactly as the pipeline installs them) reported
 # "No known vulnerabilities found" — empty allowlist by evidence, not by omitting the run.
+GHSA-rr9w-vmjp-9cg9 # CVE-2026-137940 pillow 13.0.0 ImageMath INT32_MIN/-1 crash (medium): no patched release as of 2026-12-22, kinocut has 0 ImageMath call sites; remove when a pillow release carries the upstream fix (f1d7ae17) - Security review of PR 931, SE07-F101
