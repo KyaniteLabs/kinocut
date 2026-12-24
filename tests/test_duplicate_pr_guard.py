@@ -2,6 +2,7 @@
 
 import datetime as dt
 import importlib.util
+import re
 from pathlib import Path
 
 _PATH = Path(__file__).resolve().parents[1] / ".github" / "scripts" / "duplicate-pr-guard.py"
@@ -38,3 +39,12 @@ def test_preflight_exit_codes(monkeypatch, capsys):
     monkeypatch.setattr(guard, "find_overlaps", unauthenticated)
     assert guard.preflight("o/r", "#679") == 2
     assert "UNKNOWN" in capsys.readouterr().out
+
+
+def test_workflow_uses_pull_request_and_checks_out_only_the_base():
+    """GitHub blocks pull_request_target in public repositories by default, so the
+    guard must run on pull_request and must never check out pull request code."""
+    workflow = (_PATH.parents[1] / "workflows" / "duplicate-pr-guard.yml").read_text(encoding="utf-8")
+    assert re.search(r"^on:\n  pull_request:\n", workflow, re.MULTILINE)
+    assert not re.search(r"^  pull_request_target:", workflow, re.MULTILINE)
+    assert "ref: ${{ github.event.pull_request.base.sha }}" in workflow

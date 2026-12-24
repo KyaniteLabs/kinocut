@@ -4,11 +4,14 @@ name: Duplicate PR guard
 # recently merged PR already claims. Advisory only: it never fails, so it cannot
 # block merges.
 #
-# pull_request_target so fork PRs can be commented on. Safe because the job
-# checks out the BASE branch only and reads PR text through the API; it never
-# checks out or runs PR code.
+# pull_request, not pull_request_target: since 2026-12-02 GitHub blocks
+# pull_request_target in public repositories unless an Actions event policy
+# allows it, and those runs end in startup_failure before any job exists. The
+# job still checks out the BASE commit only and reads PR text through the API;
+# it never checks out or runs PR code. Fork pull requests get a read-only token,
+# so for them the report stays in the step summary and the comment step warns.
 on:
-  pull_request_target:
+  pull_request:
     types: [opened, reopened]
     branches: [master]
 
@@ -25,6 +28,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          ref: ${{ github.event.pull_request.base.sha }}
       - name: Check for overlapping PRs
         env:
           GH_TOKEN: ${{ github.token }}
