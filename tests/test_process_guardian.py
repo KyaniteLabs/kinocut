@@ -373,4 +373,5 @@ def test_retaining_supervisor_preserves_signal_reader_eof_and_descendant_deadlin
         )
         assert result.frames == 1 and result.means()["lavfi.signalstats.YAVG"] == 37
     assert time.monotonic() - start < 2
-    assert {thread.ident for thread in threading.enumerate()} == before
+    # Only threads started here are leaks; one left by an earlier test may exit meanwhile.
+    assert {thread.ident for thread in threading.enumerate()} - before == set()

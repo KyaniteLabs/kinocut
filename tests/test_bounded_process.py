@@ -28,7 +28,8 @@ def test_byte_overflow_is_failure_and_sink_never_exceeds_budget(stream):
         )
     assert error.value.code == f"command_{stream}_limit_exceeded"
     assert len(sink.getvalue()) <= 1024
-    assert {thread.ident for thread in threading.enumerate()} == before
+    # Only threads started here are leaks; one left by an earlier test may exit meanwhile.
+    assert {thread.ident for thread in threading.enumerate()} - before == set()
 
 
 def test_concurrent_exact_budget_preserves_payload_exit_code_and_utf8():
