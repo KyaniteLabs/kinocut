@@ -609,9 +609,25 @@ class TestDispatchCustomLambdas:
         assert result is True
 
     def test_doctor(self, monkeypatch):
+        args = _make_args(command="doctor", offline=True)
+        result = _reload_and_dispatch("mcp_video.cli.handlers_core", "doctor", args, monkeypatch)
+        assert result is True
+
+    @pytest.mark.parametrize(("offline_env", "expects_request"), [("", True), ("1", False)])
+    def test_doctor_release_check_follows_offline_mode(self, monkeypatch, offline_env, expects_request):
+        """`kino doctor` asks PyPI for a newer release unless --offline or KINOCUT_OFFLINE=1."""
+        from kinocut import doctor
+
+        requests = []
+        monkeypatch.setattr(doctor, "_newer_release", lambda installed: requests.append(installed))
+        if offline_env:
+            monkeypatch.setenv("KINOCUT_OFFLINE", offline_env)
+        else:
+            monkeypatch.delenv("KINOCUT_OFFLINE", raising=False)
         args = _make_args(command="doctor")
         result = _reload_and_dispatch("mcp_video.cli.handlers_core", "doctor", args, monkeypatch)
         assert result is True
+        assert bool(requests) is expects_request
 
     def test_video_analyze(self, monkeypatch):
         args = _make_args(command="video-analyze", input="test.mp4")

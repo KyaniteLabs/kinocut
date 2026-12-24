@@ -200,7 +200,7 @@ def main(argv: list[str] | None = None) -> int:
     steps.append(
         _time_step(
             "doctor",
-            [py, "-m", "kinocut", "doctor", "--json"],
+            [py, "-m", "kinocut", "doctor", "--offline", "--json"],
             runs=args.runs,
             timeout=STEP_TIMEOUT_S,
         )

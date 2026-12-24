@@ -839,7 +839,7 @@ def test_staged_mcpb_workflow_has_exact_evidence_boundaries() -> None:
     assert "async with asyncio.timeout(PHASE_TIMEOUT)" in helper
     assert "MAX_CAPTURE" in helper
     assert "KINOCUT_MCPB_RUNTIME_CHILD" in helper
-    assert '"-m", "kinocut", "doctor", "--json"' in helper
+    assert '"-m", "kinocut", "doctor", "--offline", "--json"' in helper
     assert "core_after_missing_whisper" in helper
     assert "missing_whisper" in helper and "hyperframes_not_found" in helper
     assert "cleanup-probe" in workflow

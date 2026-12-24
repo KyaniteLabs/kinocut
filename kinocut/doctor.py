@@ -2,13 +2,16 @@
 
 from __future__ import annotations
 
+import json
 import logging
 import os
 import platform
 import re
 import sys
 from collections.abc import Callable
+from http.client import HTTPException
 from typing import Any
+from urllib.request import urlopen
 
 from concurrent.futures import ThreadPoolExecutor
 
@@ -31,6 +34,9 @@ from .defaults import (
     MIN_FFMPEG_VERSION,
     MIN_FFMPEG_VERSION_HARD,
     MIN_PYTHON_VERSION,
+    RELEASE_CHECK_TIMEOUT,
+    RELEASE_INDEX_MAX_BYTES,
+    RELEASE_INDEX_URL,
 )
 
 logger = logging.getLogger(__name__)
@@ -345,6 +351,35 @@ def _check_mcp_video(find_spec: FindSpecFn, package_version: PackageVersionFn) -
     }
 
 
+def _stable_release(text: str | None) -> tuple[int, int, int] | None:
+    """Parse a plain ``major.minor.patch`` release; a pre-release or any other form is not one."""
+    if not isinstance(text, str):
+        return None
+    parts = text.strip().split(".")
+    if len(parts) > 3 or not all(part.isdigit() for part in parts):
+        return None
+    numbers = [int(part) for part in parts]
+    return (numbers[0], numbers[1] if len(numbers) > 1 else 0, numbers[2] if len(numbers) > 2 else 0)
+
+
+def _newer_release(installed: str | None) -> str | None:
+    """Return a newer stable release when PyPI is reachable."""
+    current = _stable_release(installed)
+    if current is None:
+        return None
+    try:
+        with urlopen(RELEASE_INDEX_URL, timeout=RELEASE_CHECK_TIMEOUT) as response:  # noqa: S310
+            payload = json.loads(response.read(RELEASE_INDEX_MAX_BYTES))
+        published = payload["info"]["version"]
+        available = any(not file["yanked"] for file in payload["urls"])
+    except (OSError, HTTPException, ValueError, TypeError, KeyError):
+        return None
+    latest = _stable_release(published)
+    if available and latest is not None and latest > current:
+        return published
+    return None
+
+
 # Probe for @hyperframes/core in the active Node package layout. The package is
 # ESM-only with a restrictive "exports" map (no "./package.json" subpath and no
 # "require" condition), so require()/require.resolve() throw
@@ -584,12 +619,14 @@ def run_diagnostics(
     package_version: PackageVersionFn | None = None,
     import_module: ImportModuleFn | None = None,
     include_paths: bool = True,
+    check_release: bool = False,
 ) -> dict[str, Any]:
     """Return a structured report for core and optional integration dependencies.
 
     The report names the machine's own paths, which is what an operator
     running this locally needs. A caller that hands the report onward — the
-    MCP tool — asks for the paths to be left out.
+    MCP tool — asks for the paths to be left out. ``check_release`` also asks
+    PyPI whether a newer stable Kinocut release exists; it is off unless asked.
     """
     probes = probes or HostProbes()
     probes = replace(
@@ -601,12 +638,13 @@ def run_diagnostics(
         package_version=package_version or probes.package_version,
         import_module=import_module or probes.import_module,
     )
-    checks = [
-        _check_mcp_video(probes.find_spec, probes.package_version),
-        _check_mcp_server_import(probes.import_module),
-    ]
-    with ThreadPoolExecutor(max_workers=min(8, len(COMMAND_CHECKS))) as pool:
+    kinocut_check = _check_mcp_video(probes.find_spec, probes.package_version)
+    checks = [kinocut_check, _check_mcp_server_import(probes.import_module)]
+    with ThreadPoolExecutor(max_workers=min(8, len(COMMAND_CHECKS) + check_release)) as pool:
+        latest_release = pool.submit(_newer_release, kinocut_check["version"]) if check_release else None
         checks.extend(pool.map(lambda definition: _check_command(definition, probes), COMMAND_CHECKS))
+        if latest_release is not None and (available := latest_release.result()) is not None:
+            kinocut_check["latest_version"] = available
     checks.extend(
         [
             _check_hyperframes_cli(probes),

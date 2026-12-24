@@ -237,7 +237,7 @@ def main() -> int:
     try:
         commit = _commit_identity()
         doctor = _run(
-            [sys.executable, "-m", "kinocut", "doctor", "--json"],
+            [sys.executable, "-m", "kinocut", "doctor", "--offline", "--json"],
             timeout=min(60, DEFAULT_FFMPEG_TIMEOUT),
         )
         if doctor.returncode:
