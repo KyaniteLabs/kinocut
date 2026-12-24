@@ -52,9 +52,11 @@ launcher does not install; to use them, change the launcher to
 `uvx --from 'kinocut[image]==2.4.0' kinocut`. Hermes owns its model selection, credentials
 and fallback policy; Kinocut's MCP process does not automatically inherit them.
 
-The optional product adapter supports explicit `local` and `remote` modes using
-the Anthropic-compatible Messages protocol. Local mode requires a loopback endpoint,
-has no cloud fallback and cannot activate the separate Anthropic QC worker.
+The optional product adapter supports explicit `local` and `remote` modes and
+speaks either the Anthropic-compatible Messages protocol or OpenAI-compatible
+chat completions. Local mode requires a loopback endpoint and has no cloud
+fallback; there, semantic QC uses a loopback OpenAI-compatible endpoint and never
+the Anthropic cloud worker.
 Missing model support must be reported as unavailable; host observations do not
 turn an unevaluated Kinocut assessment into a scored pass. See the
 [vision and network policy](https://github.com/KyaniteLabs/kinocut/blob/v2.4.0/docs/VISION_PRIVACY.md) for configuration and limits.
