@@ -25,28 +25,40 @@ necessary. Missing image support must produce an explicit limitation.
 | Mode | Product description (`use_ai=true`) | Semantic QC |
 | --- | --- | --- |
 | `off` (default) | Refused before provider execution | Frames retained; model assessment unavailable |
-| `local` | Requires loopback `KINOCUT_VISION_BASE_URL` | Unavailable; fixed cloud worker cannot serve this route |
-| `remote` | Explicit permission for configured or default endpoint | Requires model and Anthropic key, with no custom base URL |
+| `local` | A loopback endpoint only: `KINOCUT_VISION_BASE_URL` or `LFM3_VL_URL` | A loopback OpenAI-compatible endpoint only, from the same variables; otherwise unavailable |
+| `remote` | Explicit permission for the configured or default endpoint | A configured loopback OpenAI-compatible endpoint; otherwise the fixed cloud worker, which needs a model and an Anthropic key and is off while any custom base URL is set |
 
-The product adapter speaks the Anthropic-compatible Messages protocol, including
-for local servers. This is not generic OpenAI-compatible support. Configure
-`KINOCUT_VISION_MODEL` for your local server; no local API key is required.
-Local requests ignore environment proxies, reject redirects, and never retry
-through a cloud endpoint. Custom remote endpoints require their own
-`KINOCUT_VISION_API_KEY`; the default endpoint requires `ANTHROPIC_API_KEY`.
-The product adapter disables ambient auth-token discovery and rejects nonempty
-`ANTHROPIC_CUSTOM_HEADERS` to prevent inherited credentials reaching another
-endpoint. The default remote product endpoint is
+Each adapter speaks either the Anthropic-compatible Messages protocol or
+OpenAI-compatible chat completions. `KINOCUT_VISION_API_STYLE=openai` or
+`anthropic` selects it. Unset, a loopback base URL whose path ends in `/v1` or
+`/v1/chat/completions`, or a value taken from `LFM3_VL_URL`, selects
+OpenAI-compatible; a loopback base URL whose path ends in `/v1/messages`
+selects Messages; anything else selects Messages. Semantic QC takes the
+OpenAI-compatible route only, so an Anthropic-compatible loopback endpoint
+serves product descriptions and not QC. Configure `KINOCUT_VISION_MODEL` for
+your local server (the OpenAI-compatible default is `LFM3-VL-2B`); loopback
+endpoints need no API key. Local requests ignore environment proxies, reject
+redirects, and never retry through a cloud endpoint; OpenAI-compatible requests
+do the same for every endpoint. Custom remote endpoints must use HTTPS and
+require their own `KINOCUT_VISION_API_KEY`, and a custom endpoint that receives
+that key must resolve to a public address; the default endpoint requires
+`ANTHROPIC_API_KEY`. The Messages adapter disables ambient auth-token discovery
+and rejects nonempty `ANTHROPIC_CUSTOM_HEADERS` to prevent inherited
+credentials reaching another endpoint. The default remote product endpoint is
 `https://api.anthropic.com`, with the legacy default model
-`claude-sonnet-4-20250514` unless overridden. The adapters are optional; their
-availability does not establish model accuracy or current vendor access.
+`claude-sonnet-4-20250514` unless overridden. With `KINOCUT_OFFLINE=1`, only a
+loopback endpoint may be used, whatever `KINOCUT_VISION_MODE` permits. The
+adapters are optional; their availability does not establish model accuracy or
+current vendor access.
 
 With explicit remote consent, the product adapter sends image bytes and a text
-prompt to the selected endpoint. The separate QC worker sends sampled keyframe
-bytes and a prompt only to `https://api.anthropic.com/v1/messages`, and requires
-`KINOCUT_VISION_MODEL` plus `ANTHROPIC_API_KEY`. Setting any
-`KINOCUT_VISION_BASE_URL` disables that worker so a local/custom product route
-cannot silently activate cloud QC. Neither adapter falls back to another provider.
+prompt to the selected endpoint. The semantic QC adapter sends sampled keyframe
+bytes and a prompt to a configured loopback OpenAI-compatible endpoint, or to
+`https://api.anthropic.com/v1/messages`, which it reaches only in `remote` mode
+with no custom base URL set and which requires `KINOCUT_VISION_MODEL` plus
+`ANTHROPIC_API_KEY`. Setting any `KINOCUT_VISION_BASE_URL` or `LFM3_VL_URL`
+turns that cloud worker off, so a local or custom route cannot silently activate
+cloud QC. Neither adapter falls back to another provider.
 
 Set `KINOCUT_VISION_MODE=off` to disable both adapters. This does not control the
 host's own model calls or sandbox all network access.
