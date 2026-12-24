@@ -23,6 +23,7 @@ from typing import Any, Literal, Union, get_args, get_origin, get_type_hints
 from ..engine import add_text, convert, merge, probe, resize, trim
 from ..engine_composite_layers import composite_layers
 from ..engine_crop import crop
+from ..engine_edit import frame_cut
 from ..engine_subtitles import subtitles
 from ..repurpose_compiled import repurpose_variant_step
 from ..validation_errors import rejected_value
@@ -274,6 +275,15 @@ INTERNAL_OP_ADAPTERS: dict[str, OpAdapter] = {
         input_key="src",
         engine_input_param="input_path",
         excluded_params=frozenset({"analysis_cache_dir"}),
+    ),
+    # Frame-indexed removal join lowered by projectstore/compat.py for a ``silence_cut`` descriptor
+    # that carries ``ranges_frames`` (V01 contract D1/D5). Timestamp-normalised single pass (F-V01-1).
+    # A plain OpAdapter: the executor injects ``analysis_cache_dir`` only into InternalRepurposeOpAdapter.
+    "frame_cut": OpAdapter(
+        "frame_cut",
+        frame_cut,
+        input_key="src",
+        engine_input_param="input_path",
     ),
 }
 

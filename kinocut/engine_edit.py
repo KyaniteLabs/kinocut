@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 from collections.abc import Callable
+from typing import Any
 
 from .ffmpeg_helpers import _build_ffmpeg_cmd, _format_ffmpeg_number, _sanitize_ffmpeg_number
 from .ffmpeg_helpers import _validate_input_path, _validate_output_path
 from .engine_runtime_utils import _build_edit_result, _movflags_args, _transactional_edit
+from .limits import DEFAULT_CRF, DEFAULT_PRESET
 from .paths import _auto_output
 from .ffmpeg_helpers import _run_ffmpeg, _run_ffmpeg_with_progress
 from .errors import CodecError, MCPVideoError, ProcessingError
@@ -237,3 +239,159 @@ def trim(
             "Stream copy can snap cuts to nearby keyframes; the output may not match the requested boundaries."
         )
     return result.model_copy(update={"warnings": [*result.warnings, *messages]}) if messages else result
+
+
+def _frame_count(value: Any, name: str, *, minimum: int) -> int:
+    if isinstance(value, bool) or not isinstance(value, int) or value < minimum:
+        raise MCPVideoError(
+            f"{name} must be an integer >= {minimum}",
+            error_type="validation_error",
+            code="invalid_parameter",
+        )
+    return value
+
+
+def _frame_seconds(numerator_units: int, fps_num: int, fps_den: int, *, scale: int = 1) -> str:
+    """Exact decimal seconds for ``numerator_units / scale`` source frames at ``fps_num/fps_den``.
+
+    Everything stays in integer microseconds (FFmpeg's own duration resolution), so no float
+    formatting can move a boundary (F-V01-4): a frame is 20 ms wide at 24 fps, a microsecond is not.
+    """
+    total = numerator_units * 1_000_000 * fps_den
+    divisor = fps_num * scale
+    micros = (total + divisor // 2) // divisor
+    micros = max(micros, 0)
+    return f"{micros // 1_000_000}.{micros % 1_000_000:06d}"
+
+
+def _validate_frame_keep(keep: Any, frame_count: int | None) -> list[tuple[int, int]]:
+    if not isinstance(keep, (list, tuple)) or not keep:
+        raise MCPVideoError(
+            "keep must be a non-empty list of [start_frame, end_frame] ranges",
+            error_type="validation_error",
+            code="invalid_parameter",
+        )
+    limit = frame_count if frame_count is not None else None
+    ranges: list[tuple[int, int]] = []
+    for index, entry in enumerate(keep):
+        if not isinstance(entry, (list, tuple)) or len(entry) != 2:
+            raise MCPVideoError(
+                f"keep[{index}] must be a [start_frame, end_frame] pair",
+                error_type="validation_error",
+                code="invalid_parameter",
+            )
+        start = _frame_count(entry[0], f"keep[{index}] start_frame", minimum=0)
+        end = _frame_count(entry[1], f"keep[{index}] end_frame", minimum=1)
+        if end <= start or (limit is not None and end > limit):
+            raise MCPVideoError(
+                f"keep[{index}] must satisfy 0 <= start_frame < end_frame <= frame_count",
+                error_type="validation_error",
+                code="invalid_parameter",
+            )
+        if ranges and start < ranges[-1][1]:
+            raise MCPVideoError(
+                "keep ranges must be ordered and non-overlapping",
+                error_type="validation_error",
+                code="invalid_parameter",
+            )
+        ranges.append((start, end))
+    return ranges
+
+
+def _frame_cut_filter(
+    keep: list[tuple[int, int]], fps_num: int, fps_den: int, *, has_audio: bool
+) -> tuple[str, list[str]]:
+    """One filter graph: every kept range is selected on the decoded timeline, then concatenated.
+
+    Video is selected at frame midpoints (``trim`` keeps frames whose pts lie in
+    ``[(k-1/2)/fps, (m-1/2)/fps)``, i.e. source frames ``k..m-1``), audio at the exact frame
+    times (``atrim``), each part re-stamped from zero and joined by ``concat``, so the output
+    timeline starts at pts 0 with no repeated or dropped head frame (F-V01-1).
+    """
+    count = len(keep)
+    parts: list[str] = []
+    if count > 1:
+        outs = "".join(f"[vi{i}]" for i in range(count))
+        parts.append(f"[0:v]split={count}{outs}")
+        if has_audio:
+            outs = "".join(f"[ai{i}]" for i in range(count))
+            parts.append(f"[0:a]asplit={count}{outs}")
+    for index, (start, end) in enumerate(keep):
+        vsrc = f"vi{index}" if count > 1 else "0:v"
+        vstart = "0" if start == 0 else _frame_seconds(2 * start - 1, fps_num, fps_den, scale=2)
+        vend = _frame_seconds(2 * end - 1, fps_num, fps_den, scale=2)
+        parts.append(f"[{vsrc}]trim=start={vstart}:end={vend},setpts=PTS-STARTPTS[v{index}]")
+        if has_audio:
+            asrc = f"ai{index}" if count > 1 else "0:a"
+            astart = _frame_seconds(start, fps_num, fps_den)
+            aend = _frame_seconds(end, fps_num, fps_den)
+            parts.append(f"[{asrc}]atrim=start={astart}:end={aend},asetpts=PTS-STARTPTS[a{index}]")
+    if count > 1:
+        joined = "".join(f"[v{i}][a{i}]" if has_audio else f"[v{i}]" for i in range(count))
+        parts.append(f"{joined}concat=n={count}:v=1:a={1 if has_audio else 0}[vout]" + ("[aout]" if has_audio else ""))
+    else:
+        video_line = -2 if has_audio else -1
+        parts[video_line] = parts[video_line].replace("[v0]", "[vout]")
+        if has_audio:
+            parts[-1] = parts[-1].replace("[a0]", "[aout]")
+    mapping = ["-map", "[vout]", "-map", "[aout]"] if has_audio else ["-map", "[vout]", "-an"]
+    return ";".join(parts), mapping
+
+
+def frame_cut(
+    input_path: str,
+    keep: list[list[int]],
+    fps_num: int,
+    fps_den: int,
+    frame_count: int | None = None,
+    output_path: str | None = None,
+    on_progress: Callable[[float], None] | None = None,
+) -> EditResult:
+    """Keep only the listed half-open source frame ranges and join them into one CFR output.
+
+    Frame-indexed (V01 contract D1): ``keep`` is ``[[start_frame, end_frame), ...]`` in source
+    frame indices at ``fps_num/fps_den``; engine times are derived inside, never authored. One
+    decode pass through the concat filter re-stamps the joined timeline from zero, which is the
+    timestamp-normalised join that fixes F-V01-1 (the stream-copy concat started video one frame
+    late). ``frame_count``, when given, is checked against the decoded source frame count so a
+    descriptor compiled against other bytes fails closed instead of cutting the wrong frames.
+    """
+    from .engine_probe import probe, probe_exact
+
+    fps_num = _frame_count(fps_num, "fps_num", minimum=1)
+    fps_den = _frame_count(fps_den, "fps_den", minimum=1)
+    if frame_count is not None:
+        frame_count = _frame_count(frame_count, "frame_count", minimum=1)
+    keep_ranges = _validate_frame_keep(keep, frame_count)
+    input_path = _validate_input_path(input_path)
+    output = output_path or _auto_output(input_path, "frame_cut")
+    _validate_output_path(output)
+    if frame_count is not None:
+        exact = probe_exact(input_path)
+        if exact.frame_count is not None and exact.frame_count != frame_count:
+            raise MCPVideoError(
+                f"source decodes to {exact.frame_count} frames, not the declared {frame_count}",
+                error_type="validation_error",
+                code="frame_count_mismatch",
+            )
+    has_audio = probe(input_path).audio_codec is not None
+    graph, mapping = _frame_cut_filter(keep_ranges, fps_num, fps_den, has_audio=has_audio)
+    total_frames = sum(end - start for start, end in keep_ranges)
+    seconds = total_frames * fps_den / fps_num
+    audio_args = {} if has_audio else {"audio_codec": None}
+
+    def render(staged: str) -> None:
+        _run_ffmpeg_with_progress(
+            _build_ffmpeg_cmd(
+                input_path,
+                output_path=staged,
+                crf=DEFAULT_CRF,
+                preset=DEFAULT_PRESET,
+                extra=["-filter_complex", graph, *mapping, "-pix_fmt", "yuv420p"],
+                **audio_args,
+            ),
+            seconds,
+            on_progress,
+        )
+
+    return _transactional_edit(output, "frame_cut", render)

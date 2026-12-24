@@ -11,6 +11,21 @@ This project follows a simple release-note style:
 
 ## Unreleased
 
+### Added
+
+- **Voice-editing conversation kernel (V02 of the KLH-278 epic): durable, reversible, frame-indexed removal
+  sessions.** `kinocut.conversation` (controller, context, `time_ranges` D1 rule, compiler) and
+  `kinocut.contracts.conversation` (contract version 1: `TurnEnvelope`, `EditProposal`, `SessionSnapshot`,
+  `CommandReceipt`, `Clarification`) turn typed proposals into journalled commands; `kinocut.projectstore.conversation`
+  is the append-only command journal with payload dedup, `stale_revision` / `superseded_epoch` / `command_id_reuse`
+  rejections, exactly-once crash reconciliation, stable cut ids and labels, and undo/redo as forward revisions
+  (`projectstore.edit_projects.redo`). No public CLI/MCP tool changed.
+- **Frame-indexed `silence_cut` descriptors (`ranges_frames` + `frame_rate` + `frame_count`).** The kernel normaliser
+  accepts the integer form beside the legacy float `keep_segments` form (legacy operation ids are unchanged) and lowers
+  it to one internal `frame_cut` workflow step. Nothing is coerced: a float, bool or numeric string for any frame, rate
+  term or count is refused with the typed `invalid_record`, never truncated into the id of the integer plan it
+  resembles.
+
 ### Changed
 
 - **Hermes Desktop safe-zone guide shows both vertical caption lines.** The 9:16 guide keeps its caption
@@ -19,6 +34,16 @@ This project follows a simple release-note style:
   the band is a conservative keep-out whose source is unrecorded, and its overlap with a platform's own
   interface has never been measured. A test pins all three numbers and their order (78 < 90 < 92). No
   exported video changes. (#929)
+
+### Fixed
+
+- **Two-clip joins no longer start video one frame late on the frame-indexed path.** The stream-copy concat used by
+  `trim + merge` carried the first clip's audio priming into the video timestamps (first video pts 0.020996 s, 361
+  decoded frames for a 360-frame cut). The internal `engine_edit.frame_cut` keeps the listed half-open source frame
+  ranges in one decode pass through the concat filter, re-stamped from zero; on the V01 1080p24 oracle fixture the cuts
+  [53,77) and [54,78) decode to exactly 360 frames with ids 0..52,77..383 / 0..53,78..383 and audio onset within one
+  frame. The legacy float path keeps its previous behaviour.
+
 
 ## 2.4.0 - 2026-12-12
 

@@ -36,9 +36,13 @@ from kinocut.projectstore.compat import (
 )
 from kinocut.projectstore.disfluency_cuts import (
     DisfluencyCutPlan,
+    FrameRemovalPlan,
     apply_disfluency_cut_plan,
+    apply_frame_removal_plan,
     compile_disfluency_cut_plan,
+    compile_frame_removal_plan,
     submit_disfluency_cut_job,
+    submit_frame_removal_job,
 )
 from kinocut.projectstore.edit_projects import (
     append_revision,
@@ -49,6 +53,7 @@ from kinocut.projectstore.edit_projects import (
     get_branch,
     get_edit_project,
     list_branches,
+    redo,
     undo,
 )
 from kinocut.projectstore.event_retention import retain_events
@@ -91,6 +96,7 @@ __all__ = [
     "CAS_PRODUCER_KINDS",
     "CLOSED_KINDS",
     "DisfluencyCutPlan",
+    "FrameRemovalPlan",
     "NormalizedOperation",
     "Project",
     "WorkflowSpecSynthesis",
@@ -99,9 +105,11 @@ __all__ = [
     "append_record",
     "append_revision",
     "apply_disfluency_cut_plan",
+    "apply_frame_removal_plan",
     "cancel_render_job",
     "checkout",
     "compile_disfluency_cut_plan",
+    "compile_frame_removal_plan",
     "compile_operations",
     "compile_repurpose_slice",
     "create_edit_project",
@@ -127,6 +135,7 @@ __all__ = [
     "read_records",
     "rebuild_indexes",
     "reconcile_render_jobs",
+    "redo",
     "render_job_status",
     "resolve_blob",
     "resume_render_job",
@@ -134,6 +143,7 @@ __all__ = [
     "sanitize_event_summary",
     "start_render_job",
     "submit_disfluency_cut_job",
+    "submit_frame_removal_job",
     "submit_render_job",
     "synthesize_workflow_spec",
     "terminate_render_job",

@@ -31,6 +31,7 @@ from kinocut.publication import durable_receipt_ownership, with_output_policy
 from kinocut.request_log import redact_text
 from kinocut.type_names import exception_kind
 from kinocut.projectstore.render_jobs import (
+    INTERNAL_OP_JOB_CREATORS,
     RenderJobStatus,
     get_render_job,
     job_lease_path,
@@ -124,6 +125,7 @@ def _resolve_repurpose_selection_spans(project: Project, head: Any) -> dict[str,
 def _run_owned_job(project: Project, job_id: str, receipt_path: Path, resume_receipt: str | None) -> str:
     try:
         head = get_render_job(project, job_id)
+        internal_ops = head.created_by in INTERNAL_OP_JOB_CREATORS
         if head.created_by == "tool:repurpose":
             from kinocut.repurpose_compiled import bind_durable_selection_spans
 
@@ -142,6 +144,7 @@ def _run_owned_job(project: Project, job_id: str, receipt_path: Path, resume_rec
                 resume_receipt=resume_receipt,
                 save_receipt=str(receipt_path),
                 keep_intermediates=True,
+                allow_internal_ops=internal_ops,
             )
         if isinstance(result, dict):
             from .repurpose_policy import enforce_repurpose_release_policy
