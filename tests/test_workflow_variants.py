@@ -640,15 +640,10 @@ def test_variants_do_not_change_public_surface_counts():
 
 
 def test_variant_flags_do_not_add_cli_commands():
-    import re
+    import argparse
 
-    result = subprocess.run(
-        [sys.executable, "-m", "mcp_video", "--help"],
-        capture_output=True,
-        text=True,
-        timeout=30,
-    )
-    assert result.returncode == 0
-    command_lists = re.findall(r"\{([^}]+)\}", result.stdout)
-    command_list = max(command_lists, key=lambda value: len(value.split(",")))
-    assert len(set(command_list.split(","))) == 179  # Current development-tip CLI surface.
+    from mcp_video.cli.parser import build_parser
+
+    actions = build_parser()._actions
+    commands = next(action.choices for action in actions if isinstance(action, argparse._SubParsersAction))
+    assert len(commands) == 179  # Current development-tip CLI surface.

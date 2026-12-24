@@ -379,3 +379,29 @@ class TestParserReleaseCheckpoint:
         assert args.output_dir == "review"
         assert args.min_score == pytest.approx(65.5)
         assert args.frame_count == 3
+
+
+def test_root_help_groups_common_commands(capsys):
+    from mcp_video.cli.parser import build_parser
+
+    parser = build_parser()
+    with pytest.raises(SystemExit) as error:
+        parser.parse_args(["--help"])
+    assert error.value.code == 0
+    help_text = capsys.readouterr().out
+    assert "usage: kino [options] <command> ..." in help_text
+    assert "Common commands by task:" in help_text
+    assert help_text.count("hyperframes-render") == 1
+    assert "release-checkpoint" in help_text
+    assert "kino <command> --help" in help_text
+
+
+def test_unknown_command_suggests_close_registered_name(capsys):
+    from mcp_video.cli.parser import build_parser
+
+    with pytest.raises(SystemExit) as error:
+        build_parser().parse_args(["hyperframes-rendr"])
+    assert error.value.code == 2
+    message = capsys.readouterr().err
+    assert "Did you mean 'hyperframes-render'?" in message
+    assert "shorts-render" not in message
