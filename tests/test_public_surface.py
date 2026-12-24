@@ -1,5 +1,6 @@
 """Characterization tests for public import and command surfaces."""
 
+import argparse
 import re
 import os
 import subprocess
@@ -116,20 +117,12 @@ def _maintained_markdown_paths() -> list[Path]:
     return sorted(paths)
 
 
-def test_cli_help_lists_all_commands():
-    result = subprocess.run(
-        [sys.executable, "-m", "mcp_video", "--help"],
-        capture_output=True,
-        text=True,
-        timeout=30,
-    )
+def test_cli_registers_all_public_commands():
+    from mcp_video.cli.parser import build_parser
 
-    assert result.returncode == 0
-    command_lists = re.findall(r"\{([^}]+)\}", result.stdout)
-    command_list = max(command_lists, key=lambda value: len(value.split(",")))
-    help_commands = set(command_list.split(","))
-
-    assert help_commands == EXPECTED_CLI_COMMANDS
+    actions = build_parser()._actions
+    commands = next(action.choices for action in actions if isinstance(action, argparse._SubParsersAction))
+    assert set(commands) == EXPECTED_CLI_COMMANDS
     assert len(EXPECTED_CLI_COMMANDS) == 179
 
 
@@ -237,16 +230,11 @@ def test_cli_retry_names_resolve_to_real_parser_commands():
     command must exist in the parser, and tools without a CLI equivalent must
     say so instead of inventing one."""
     from kinocut.errors import _cli_tool_name, retry_context, retry_message
+    from mcp_video.cli.parser import build_parser
 
-    help_result = subprocess.run(
-        [sys.executable, "-m", "kinocut", "--help"],
-        capture_output=True,
-        text=True,
-        env={**os.environ, "KINOCUT_TOOLS": ""},
-        timeout=60,
-    )
-    groups = re.findall(r"\{([^}]+)\}", help_result.stdout)
-    choices = set(next(g for g in groups if ",trim," in f",{g},").split(","))
+    actions = build_parser()._actions
+    subparsers = next(action for action in actions if isinstance(action, argparse._SubParsersAction))
+    choices = set(subparsers.choices)
 
     for tool_name in DEFAULT_SERVER_TOOLS:
         cli_name = _cli_tool_name(tool_name)

@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import argparse
+from difflib import get_close_matches
 
 from ...defaults import DEFAULT_OVERWRITE
+from ...errors import truncate_echo
 
 from . import advanced
 from . import ai
@@ -30,8 +32,33 @@ from . import intent
 from . import revideo
 
 
+_ROOT_HELP = (
+    "Common commands by task:\n"
+    "  Inspect      doctor, info, extract-frame\n"
+    "  Edit         trim, merge, edit\n"
+    "  Audio        normalize-audio, audio-preset, audio-synthesize\n"
+    "  Hyperframes  hyperframes-render, hyperframes-inspect, hyperframes-preview\n"
+    "  Review       review-run, review-decide, release-checkpoint\n"
+    "  Shorts       shorts-plan-show, shorts-review, shorts-render\n"
+    "\n"
+    "Run 'kino <command> --help' for command options.\n"
+    "Some commands accept a namespaced alias, such as 'kino aivideo verdict'\n"
+    "for 'kino video-verdict'. Alias groups: aivideo, audio, qa, edit, shorts, sound.\n"
+    "See docs/CLI_REFERENCE.md for the full command reference."
+)
+
+
 class _KinocutArgumentParser(argparse.ArgumentParser):
     """ArgumentParser that resolves unified positional/``-i`` single-input arguments."""
+
+    def _check_value(self, action: argparse.Action, value: str) -> None:
+        if action.dest != "command" or action.choices is None or value in action.choices:
+            super()._check_value(action, value)
+            return
+        label = truncate_echo(value)
+        matches = get_close_matches(label, action.choices, n=1)
+        hint = f" Did you mean {matches[0]!r}?" if matches else ""
+        raise argparse.ArgumentError(action, f"unknown command {label!r}.{hint} See 'kino --help'.")
 
     def parse_known_args(self, args=None, namespace=None):
         ns, extras = super().parse_known_args(args, namespace)
@@ -76,12 +103,10 @@ def build_parser() -> argparse.ArgumentParser:
     """Build and return the Kinocut CLI argument parser."""
     parser = _KinocutArgumentParser(
         prog="kino",
+        usage="%(prog)s [options] <command> ...",
+        formatter_class=argparse.RawDescriptionHelpFormatter,
         description="Kinocut - trusted video editing for AI agents (and humans)",
-        epilog=(
-            "Namespaced aliases: `kino <group> <action> ...` rewrites to the matching "
-            "flat command (e.g. `kino aivideo verdict` -> `kino video-verdict`). "
-            "Groups: aivideo, audio, qa, edit, shorts, sound. The flat command set above is unchanged."
-        ),
+        epilog=_ROOT_HELP,
     )
     parser.add_argument(
         "--mcp",
@@ -118,7 +143,7 @@ def build_parser() -> argparse.ArgumentParser:
         metavar="PATH",
         help="Write structured DEBUG logs to PATH (implies verbose to file; combine with -v for stderr too)",
     )
-    subparsers = parser.add_subparsers(dest="command", help="CLI commands")
+    subparsers = parser.add_subparsers(dest="command", metavar="<command>", help=argparse.SUPPRESS)
 
     core.add_parsers(subparsers)
     media.add_parsers(subparsers)

@@ -10,7 +10,6 @@ aliases; T7d adds the ten ``edit`` aliases on top of the merged router.
 
 from __future__ import annotations
 
-import re
 import subprocess
 import sys
 
@@ -387,19 +386,9 @@ def test_edit_collision_input_keeps_flat_edit_timeline_parser():
     assert "timeline" in result.stdout
 
 
-def test_group_help_does_not_add_namespace_groups_to_top_level_command_list():
-    """`kino --help` mentions all five groups yet lists exactly the flat 134 commands."""
+def test_root_help_mentions_namespace_groups():
+    """`kino --help` tells users which namespace aliases are available."""
 
     result = _cli("--help")
     assert result.returncode == 0, result.stderr
-    command_lists = re.findall(r"\{([^}]+)\}", result.stdout)
-    command_list = max(command_lists, key=lambda value: len(value.split(",")))
-    help_commands = set(command_list.split(","))
-    assert help_commands == EXPECTED_CLI_COMMANDS
-    assert "aivideo" not in help_commands
-    assert "audio" not in help_commands
-    assert "qa" not in help_commands
-    assert "edit" in help_commands  # Existing flat command remains visible.
-    # Grouped help names all four namespace groups in the epilog without adding commands.
-    for group in ("aivideo", "audio", "qa", "edit"):
-        assert group in result.stdout
+    assert "Alias groups: aivideo, audio, qa, edit, shorts, sound." in result.stdout
