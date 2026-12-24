@@ -115,7 +115,8 @@ def test_timeout_reaps_child_and_both_readers(child, tmp_path, monkeypatch):
     if os.name == "posix":
         with pytest.raises(ProcessLookupError):
             os.kill(process.pid, 0)
-    assert {t.ident for t in threading.enumerate()} == before
+    # Only threads started here are leaks; one left by an earlier test may exit meanwhile.
+    assert {t.ident for t in threading.enumerate()} - before == set()
 
 
 @pytest.mark.skipif(os.name != "posix", reason="POSIX group cleanup")
@@ -169,7 +170,8 @@ def test_repeated_keyboard_interrupt_still_reaps_child_and_readers(child, monkey
     with pytest.raises(KeyboardInterrupt):
         child("import time; time.sleep(30)")
     assert interruptions == 2
-    assert {t.ident for t in threading.enumerate()} == before
+    # Only threads started here are leaks; one left by an earlier test may exit meanwhile.
+    assert {t.ident for t in threading.enumerate()} - before == set()
 
 
 @pytest.mark.parametrize(
