@@ -14,6 +14,13 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from ..errors import MCPVideoError, ProcessingError
+from ..film_chemistry_themes import (
+    build_all_states_css,
+    build_bath_inspector_html,
+    build_bath_inspector_js,
+    get_lab_crest_svg,
+    resolve_active_theme,
+)
 from ..ffmpeg_helpers import _run_ffmpeg, _run_ffprobe_json
 from ..publication import anchored_tree, atomic_output, record_operation_input
 from .onsets import _nonnegative
@@ -220,98 +227,77 @@ def _mux(
     return [(stage, index) for index in range(len(entries))]
 
 
-_PLAYER = """
-const picture = document.querySelector('video');
-const picker = document.querySelector('select');
-const enable = document.querySelector('#enable');
-const loop = document.querySelector('#loop');
-const status = document.querySelector('#status');
-const [loopStart, loopEnd] = JSON.parse(document.querySelector('#loop-range').textContent);
-const tracks = [...document.querySelectorAll('.track')];
-let context, buffers, gains, voices = [], anchor, flowing = false;
+_AUDITION_CSS = """
+[data-kc-theme="silver-halide"][data-kc-mode="dark"]{--kc-bg-void:#070a0e;--kc-depth-tint-rgb:13 20 28;--kc-depth-tint-rgb-2:10 16 23;--kc-text:#f2f6fa;--kc-muted:#ccd6e2;--kc-dim:#aab8c8;--kc-accent:#b8dced;--kc-accent-rgb:184 220 237;--kc-action:#162834;--kc-action-ink:#f2f6fa;--kc-line:rgba(184,220,237,.16);--kc-line-strong:rgba(184,220,237,.30);--kc-plate-base:#070a0e;--kc-plate-cones:radial-gradient(ellipse 72% 48% at 16% 12%,rgba(120,194,228,.26),transparent 62%),radial-gradient(ellipse 64% 46% at 86% 80%,rgba(184,220,237,.18),transparent 60%),linear-gradient(128deg,transparent 14%,rgba(114,178,214,.14) 42%,rgba(212,236,250,.11) 52%,transparent 80%)}
+[data-kc-theme="silver-halide"][data-kc-mode="light"]{--kc-bg-void:#f2f5f8;--kc-depth-tint-rgb:247 249 251;--kc-depth-tint-rgb-2:237 242 246;--kc-text:#0b1016;--kc-muted:#24313f;--kc-dim:#3c4b5c;--kc-accent:#164e63;--kc-accent-rgb:22 78 99;--kc-action:#164e63;--kc-action-ink:#f4f8fa;--kc-line:rgba(22,78,99,.16);--kc-line-strong:rgba(22,78,99,.30);--kc-plate-base:#f2f5f8;--kc-plate-cones:radial-gradient(ellipse 72% 48% at 16% 12%,rgba(112,184,214,.28),transparent 62%),radial-gradient(ellipse 64% 46% at 86% 80%,rgba(166,206,224,.30),transparent 60%)}
+[data-kc-theme="ecn2-bath"][data-kc-mode="dark"]{--kc-bg-void:#07090e;--kc-depth-tint-rgb:13 17 26;--kc-depth-tint-rgb-2:10 13 21;--kc-text:#f4f6fa;--kc-muted:#cdd5e2;--kc-dim:#abb5c6;--kc-accent:#e5cfa0;--kc-accent-rgb:229 207 160;--kc-action:#1b2630;--kc-action-ink:#f4f6fa;--kc-line:rgba(229,207,160,.16);--kc-line-strong:rgba(229,207,160,.30);--kc-plate-base:#07090e;--kc-plate-cones:radial-gradient(ellipse 72% 48% at 16% 14%,rgba(72,202,208,.26),transparent 60%),radial-gradient(ellipse 64% 46% at 86% 78%,rgba(112,92,218,.22),transparent 60%),linear-gradient(146deg,transparent 10%,rgba(94,200,200,.18) 38%,rgba(124,96,224,.14) 52%,rgba(229,207,160,.14) 64%,transparent 84%)}
+[data-kc-theme="ecn2-bath"][data-kc-mode="light"]{--kc-bg-void:#f5f6f4;--kc-depth-tint-rgb:250 251 249;--kc-depth-tint-rgb-2:238 240 237;--kc-text:#0c1015;--kc-muted:#26303b;--kc-dim:#3f4a57;--kc-accent:#154f57;--kc-accent-rgb:21 79 87;--kc-action:#154f57;--kc-action-ink:#f7faf9;--kc-line:rgba(21,79,87,.16);--kc-line-strong:rgba(21,79,87,.30);--kc-plate-base:#f5f6f4;--kc-plate-cones:radial-gradient(ellipse 72% 48% at 16% 14%,rgba(84,182,188,.24),transparent 60%),radial-gradient(ellipse 64% 46% at 86% 78%,rgba(126,120,198,.16),transparent 60%)}
+[data-kc-theme="safelight-fixer"][data-kc-mode="dark"]{--kc-bg-void:#06070a;--kc-depth-tint-rgb:14 16 22;--kc-depth-tint-rgb-2:10 11 16;--kc-text:#f4f5f8;--kc-muted:#cfd3dc;--kc-dim:#adb3c0;--kc-accent:#e6485e;--kc-accent-rgb:230 72 94;--kc-action:#261217;--kc-action-ink:#f8f2f3;--kc-line:rgba(230,72,94,.18);--kc-line-strong:rgba(230,72,94,.34);--kc-plate-base:#06070a;--kc-plate-cones:radial-gradient(ellipse 72% 50% at 86% 12%,rgba(230,56,84,.28),transparent 60%),radial-gradient(ellipse 64% 46% at 14% 84%,rgba(72,178,196,.20),transparent 60%),linear-gradient(124deg,transparent 14%,rgba(230,72,94,.16) 40%,rgba(90,180,196,.14) 56%,transparent 80%)}
+[data-kc-theme="safelight-fixer"][data-kc-mode="light"]{--kc-bg-void:#f5f5f7;--kc-depth-tint-rgb:250 250 253;--kc-depth-tint-rgb-2:237 237 241;--kc-text:#0c0b10;--kc-muted:#2a2833;--kc-dim:#43404f;--kc-accent:#991b32;--kc-accent-rgb:153 27 50;--kc-action:#991b32;--kc-action-ink:#faf5f6;--kc-line:rgba(153,27,50,.16);--kc-line-strong:rgba(153,27,50,.30);--kc-plate-base:#f5f5f7;--kc-plate-cones:radial-gradient(ellipse 72% 50% at 86% 12%,rgba(196,56,82,.22),transparent 60%),radial-gradient(ellipse 64% 46% at 14% 84%,rgba(38,108,122,.18),transparent 60%)}
+*{box-sizing:border-box} html,body{max-width:100%;overflow-x:hidden}
+body{margin:0;padding:.55rem 1rem 2.35rem;min-height:100vh;background-color:var(--kc-bg-void);color:var(--kc-text);font:.88rem/1.42 var(--kc-font-body)}
+.kc-bezel{background:transparent!important;padding:3px!important;border-radius:calc(var(--kc-radius) + 3px);box-shadow:0 16px 40px rgba(0,0,0,.38),inset 0 0 0 1px var(--kc-line)!important}
+.kc-film,.kc-film-d2,.kc-film-surface{--kc-depth-alpha:clamp(.16,calc(.14 + .20 * var(--kc-presence)),.44);background:linear-gradient(180deg,rgb(var(--kc-depth-tint-rgb)/var(--kc-depth-alpha)),rgb(var(--kc-depth-tint-rgb-2)/max(.12,calc(var(--kc-depth-alpha) - .04))))!important;backdrop-filter:blur(18px) saturate(172%)!important;-webkit-backdrop-filter:blur(18px) saturate(172%)!important;box-shadow:inset 0 1px 0 rgba(255,255,255,.20),inset 0 -1px 0 rgba(0,0,0,.36)!important}
+.kc-film-d1{--kc-depth-alpha:clamp(.10,calc(.08 + .14 * var(--kc-presence)),.28);background:rgb(var(--kc-depth-tint-rgb-2)/var(--kc-depth-alpha))!important;backdrop-filter:blur(12px) saturate(160%)!important;-webkit-backdrop-filter:blur(12px) saturate(160%)!important}
+.kc-film-d3{--kc-depth-alpha:clamp(.20,calc(.18 + .24 * var(--kc-presence)),.52);background:linear-gradient(180deg,rgb(var(--kc-depth-tint-rgb)/var(--kc-depth-alpha)),rgb(var(--kc-depth-tint-rgb-2)/max(.16,calc(var(--kc-depth-alpha) - .04))))!important;backdrop-filter:blur(22px) saturate(178%)!important;-webkit-backdrop-filter:blur(22px) saturate(178%)!important}
+.kc-audition-shell{position:relative;z-index:2;max-width:1240px;margin:0 auto;display:flex;flex-direction:column;gap:.55rem;min-width:0}
+.kc-topbar-bezel{z-index:30} .kc-topbar{height:44px;padding:0 .75rem;display:flex;align-items:center;justify-content:space-between;gap:.65rem;overflow:visible}
+.kc-brand{display:flex;align-items:center;gap:.55rem;min-width:0} .kc-crest-well{width:28px;height:28px;flex:0 0 28px;display:grid;place-items:center;border-radius:var(--kc-radius-sm);color:var(--kc-accent);box-shadow:inset 0 1px 0 rgba(255,255,255,.18),inset 0 0 0 1px var(--kc-line)}
+h1{margin:0;font:600 .86rem/1 var(--kc-font-mono);letter-spacing:.12em;text-transform:uppercase;white-space:nowrap} .kc-badge{font:.68rem/1.15 var(--kc-font-mono);padding:.2rem .46rem;border-radius:var(--kc-radius-sm);color:var(--kc-muted);box-shadow:inset 0 0 0 1px var(--kc-line);font-variant-numeric:tabular-nums;white-space:nowrap}
+.kc-stage-wrap{position:relative;width:100%} .kc-stage-wrap::before{content:"";position:absolute;inset:-12px 4% -8px;z-index:0;pointer-events:none;border-radius:26px;background:radial-gradient(ellipse 68% 58% at 50% 48%,rgba(var(--kc-accent-rgb),.18),transparent 72%);filter:blur(24px);opacity:calc(.35 + .55 * var(--kc-halation))}
+.kc-stage-card{position:relative;z-index:1;padding:.2rem;min-width:0} .kc-video-well{border-radius:var(--kc-radius);overflow:hidden;background:#040609;box-shadow:inset 0 0 0 1px rgba(255,255,255,.08)}
+video{display:block;width:100%;max-height:490px;aspect-ratio:16/9;object-fit:contain;background:#040609}
+.kc-console-card{padding:.48rem .7rem;display:flex;flex-wrap:wrap;align-items:center;gap:.5rem;min-width:0}
+.kc-console-grid{display:flex;flex-wrap:wrap;align-items:center;gap:.4rem;flex:1 1 auto;min-width:0}
+.kc-track-btn{display:inline-flex;align-items:center;gap:.45rem;min-height:34px;padding:.28rem .65rem;border:1px solid var(--kc-line);border-radius:var(--kc-radius-sm);color:var(--kc-text);background:rgb(var(--kc-depth-tint-rgb-2)/.24);backdrop-filter:blur(12px) saturate(160%);-webkit-backdrop-filter:blur(12px) saturate(160%);box-shadow:inset 0 1px 0 rgba(255,255,255,.16);cursor:pointer;transition:border-color 150ms var(--kc-ease-out),background 150ms var(--kc-ease-out)}
+.kc-track-btn:hover{border-color:var(--kc-accent);background:rgba(var(--kc-accent-rgb),.12)} .kc-track-btn[aria-pressed="true"]{border-color:var(--kc-accent);background:linear-gradient(180deg,rgba(var(--kc-accent-rgb),.22),rgba(var(--kc-accent-rgb),.09));box-shadow:inset 0 1px 0 rgba(255,255,255,.24),0 0 12px rgba(var(--kc-accent-rgb),.14)}
+.kc-track-name{font:600 .78rem/1 var(--kc-font-body);white-space:nowrap} .kc-track-sub{font:.62rem/1 var(--kc-font-mono);color:var(--kc-dim);text-transform:uppercase;white-space:nowrap}
+.kc-led{width:5px;height:5px;flex:0 0 5px;border-radius:50%;background:var(--kc-dim);transition:background 180ms var(--kc-ease-out),box-shadow 180ms var(--kc-ease-out)} .kc-led.is-live{background:var(--kc-accent);box-shadow:0 0 7px var(--kc-accent)}
+.kc-controls{display:inline-flex;flex-wrap:wrap;gap:.45rem;align-items:center} label{display:inline-flex;align-items:center;gap:.35rem;font:.72rem var(--kc-font-mono);color:var(--kc-muted);min-height:32px}
+select,button{min-height:34px;font:500 .78rem var(--kc-font-body);padding:.28rem .65rem;border-radius:var(--kc-radius-sm);border:1px solid var(--kc-line-strong);background:rgb(var(--kc-depth-tint-rgb)/.26);color:var(--kc-text);cursor:pointer;backdrop-filter:blur(14px) saturate(160%);-webkit-backdrop-filter:blur(14px) saturate(160%);box-shadow:inset 0 1px 0 rgba(255,255,255,.18)}
+button#enable{border-color:var(--kc-accent);background:linear-gradient(180deg,rgba(var(--kc-accent-rgb),.24),rgba(var(--kc-accent-rgb),.10));color:var(--kc-text);font-weight:600;box-shadow:inset 0 1px 0 rgba(255,255,255,.26),0 0 14px rgba(var(--kc-accent-rgb),.16)}
+button#enable:hover{background:linear-gradient(180deg,rgba(var(--kc-accent-rgb),.32),rgba(var(--kc-accent-rgb),.16))} button:focus-visible,select:focus-visible,input:focus-visible{outline:2px solid var(--kc-accent);outline-offset:2px}
+#status{margin:0 0 0 auto;font:.7rem var(--kc-font-mono);color:var(--kc-muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:280px}
+.kc-inspector-trigger{min-height:30px;padding:.22rem .55rem;background:rgb(var(--kc-depth-tint-rgb-2)/.28);border:1px solid var(--kc-line-strong);font:.72rem var(--kc-font-mono)}
+.kc-bottom-rail{position:fixed;left:0;right:0;bottom:0;z-index:25;height:28px;padding:0 1rem;border-top:1px solid var(--kc-line-strong);display:flex;align-items:center;justify-content:space-between;gap:.6rem;font:.66rem/1 var(--kc-font-mono);font-variant-numeric:tabular-nums;color:var(--kc-muted)}
+.kc-rail-group{display:inline-flex;align-items:center;gap:.45rem;white-space:nowrap} .kc-rail-strong{color:var(--kc-text);font-weight:600}
+[data-kc-solid="true"] .kc-bezel{background:var(--kc-surface-1)!important;box-shadow:0 0 0 1px var(--kc-line-strong)!important} [data-kc-solid="true"] .kc-led.is-live{box-shadow:none!important}
+@media (max-width:600px){body{padding:.45rem .45rem 3.4rem}.kc-topbar{height:auto;padding:.45rem .6rem;flex-wrap:wrap}.kc-console-card{flex-direction:column;align-items:stretch}#status{margin-left:0;max-width:none}.kc-bottom-rail{height:auto;padding:.35rem .55rem;flex-wrap:wrap;font-size:.62rem}}
+@media (prefers-reduced-transparency:reduce){.kc-bottom-rail,.kc-film,.kc-film-d1,.kc-film-d2,.kc-film-d3{background:Canvas!important;color:CanvasText!important;border-color:CanvasText}} @media (forced-colors:active){.kc-led.is-live{box-shadow:none!important;border:1px solid CanvasText}.kc-track-btn,.kc-badge{border:1px solid CanvasText;box-shadow:none}}
+""".strip()
 
-function selectMix() {
-  gains?.forEach((bus, index) => bus.gain.setValueAtTime(Number(index === picker.selectedIndex), context.currentTime));
-}
-function stopVoices() {
-  voices.forEach(voice => { voice.stop(); voice.disconnect(); });
-  voices = [];
-  anchor = undefined;
-}
-function startVoices() {
-  stopVoices();
-  const rate = picture.playbackRate;
-  if (!buffers || !flowing || picture.paused || picture.seeking || rate <= 0) return;
-  const when = context.currentTime + 0.01;
-  const mediaTime = picture.currentTime + 0.01 * rate;
-  anchor = {when, mediaTime, rate};
-  buffers.forEach((buffer, index) => {
-    if (mediaTime >= buffer.duration) return;
-    const voice = context.createBufferSource();
-    voice.buffer = buffer;
-    voice.playbackRate.value = rate;
-    voice.connect(gains[index]);
-    voice.start(when, mediaTime);
-    voices.push(voice);
-  });
-}
-function tick() {
-  if (flowing && !picture.paused && !picture.seeking) {
-    if (loop.checked && (picture.currentTime >= loopEnd || picture.currentTime < loopStart)) {
-      picture.currentTime = loopStart;
-    } else if (anchor) {
-      const expected = anchor.mediaTime + (context.currentTime - anchor.when) * anchor.rate;
-      if (Math.abs(expected - picture.currentTime) > 0.025) startVoices();
-    }
-  }
-  requestAnimationFrame(tick);
-}
-enable.addEventListener('click', async () => {
-  enable.disabled = true;
-  status.textContent = 'Loading mixes…';
-  try {
-    context ??= new AudioContext();
-    await context.resume();
-    buffers ??= await Promise.all(tracks.map(track => {
-      const payload = track.textContent.replace(/^data:[^;]+;base64,/, '');
-      const bytes = Uint8Array.from(atob(payload), character => character.charCodeAt(0));
-      return context.decodeAudioData(bytes.buffer);
-    }));
-    gains ??= buffers.map(() => {
-      const bus = context.createGain();
-      bus.connect(context.destination);
-      return bus;
-    });
-    selectMix();
-    if (picture.paused) await picture.play();
-    else startVoices();
-    status.textContent = 'Ready';
-    enable.hidden = true;
-  } catch (error) {
-    status.textContent = 'Could not start audition audio: ' + error.message;
-    enable.disabled = false;
-  }
-});
-picker.addEventListener('change', selectMix);
-picture.addEventListener('playing', () => { flowing = true; startVoices(); });
-for (const name of ['waiting', 'pause']) {
-  picture.addEventListener(name, () => { flowing = false; stopVoices(); });
-}
-picture.addEventListener('ended', () => {
-  flowing = false;
-  stopVoices();
-  if (loop.checked && loopStart < picture.duration) {
-    picture.currentTime = loopStart;
-    picture.play().catch(error => { status.textContent = error.message; });
-  }
-});
-picture.addEventListener('seeking', stopVoices);
-for (const name of ['seeked', 'ratechange']) picture.addEventListener(name, startVoices);
-if (loopStart === null) {
-  loop.disabled = true;
-  loop.parentElement.hidden = true;
-}
-requestAnimationFrame(tick);
+_PLAYER = """
+const picture = document.querySelector('video'); const picker = document.querySelector('select'); const enable = document.querySelector('#enable'); const loop = document.querySelector('#loop');
+const status = document.querySelector('#status'); const [loopStart, loopEnd] = JSON.parse(document.querySelector('#loop-range').textContent); const tracks = [...document.querySelectorAll('.track')];
+let context, buffers, gains, voices = [], anchor, flowing = false; function syncDeckUi() { if (typeof document.getElementById !== 'function') return;
+const idx = picker ? (picker.selectedIndex || 0) : 0; const rMix = document.getElementById('railMix');
+if (rMix && picker && picker.options && picker.options[idx]) rMix.textContent = picker.options[idx].textContent; const rLed = document.getElementById('railLed');
+if (rLed && rLed.classList) rLed.classList.toggle('is-live', flowing); const cards = typeof document.querySelectorAll === 'function' ? [...document.querySelectorAll('.kc-track-btn')] : [];
+cards.forEach((card, i) => { const active = i === idx; if (card && card.setAttribute) card.setAttribute('aria-pressed', active ? 'true' : 'false');
+const led = card && card.querySelector ? card.querySelector('.kc-led') : null; if (led && led.classList) led.classList.toggle('is-live', active && flowing); }); const root = document.documentElement;
+const sys = (root && root.dataset && root.dataset.kcTheme) || 'safelight-fixer'; const rf = document.getElementById('railFormula');
+const map = {'silver-halide':'AgBr · Gelatin-Silver · Na₂SeO₃','ecn2-bath':'500T · Dichroic · Champagne / Cyan','safelight-fixer':'650nm Ortho · Thiosulfate Quartz'}; if (rf && map[sys]) rf.textContent = map[sys];
+const rd = document.getElementById('railDensity'); const pSl = document.getElementById('kcPresenceSlider'); if (rd && pSl) rd.textContent = Math.round(Number(pSl.value || 0.68) * 100) + '%'; }
+function selectMix() { gains?.forEach((bus, index) => bus.gain.setValueAtTime(Number(index === picker.selectedIndex), context.currentTime)); syncDeckUi(); } function stopVoices() {
+voices.forEach(voice => { voice.stop(); voice.disconnect(); }); voices = []; anchor = undefined; } function startVoices() { stopVoices(); const rate = picture.playbackRate;
+if (!buffers || !flowing || picture.paused || picture.seeking || rate <= 0) return; const when = context.currentTime + 0.01; const mediaTime = picture.currentTime + 0.01 * rate;
+anchor = {when, mediaTime, rate}; buffers.forEach((buffer, index) => { if (mediaTime >= buffer.duration) return; const voice = context.createBufferSource(); voice.buffer = buffer;
+voice.playbackRate.value = rate; voice.connect(gains[index]); voice.start(when, mediaTime); voices.push(voice); }); } function tick() { if (flowing && !picture.paused && !picture.seeking) {
+if (loop.checked && (picture.currentTime >= loopEnd || picture.currentTime < loopStart)) { picture.currentTime = loopStart; } else if (anchor) {
+const expected = anchor.mediaTime + (context.currentTime - anchor.when) * anchor.rate; if (Math.abs(expected - picture.currentTime) > 0.025) startVoices(); } } requestAnimationFrame(tick); }
+enable.addEventListener('click', async () => { enable.disabled = true; status.textContent = 'Loading mixes…'; try { context ??= new AudioContext(); await context.resume();
+buffers ??= await Promise.all(tracks.map(track => { const payload = track.textContent.replace(/^data:[^;]+;base64,/, '');
+const bytes = Uint8Array.from(atob(payload), character => character.charCodeAt(0)); return context.decodeAudioData(bytes.buffer); })); gains ??= buffers.map(() => { const bus = context.createGain();
+bus.connect(context.destination); return bus; }); selectMix(); if (picture.paused) await picture.play(); else startVoices(); status.textContent = 'Ready'; enable.hidden = true; } catch (error) {
+status.textContent = 'Could not start audition audio: ' + error.message; enable.disabled = false; } }); picker.addEventListener('change', selectMix);
+picture.addEventListener('playing', () => { flowing = true; startVoices(); syncDeckUi(); }); for (const name of ['waiting', 'pause']) {
+picture.addEventListener(name, () => { flowing = false; stopVoices(); syncDeckUi(); }); } picture.addEventListener('ended', () => { flowing = false; stopVoices(); syncDeckUi();
+if (loop.checked && loopStart < picture.duration) { picture.currentTime = loopStart; picture.play().catch(error => { status.textContent = error.message; }); } });
+picture.addEventListener('seeking', stopVoices); for (const name of ['seeked', 'ratechange']) picture.addEventListener(name, startVoices); if (loopStart === null) { loop.disabled = true;
+loop.parentElement.hidden = true; } if (typeof document.getElementById === 'function' && typeof document.querySelectorAll === 'function') {
+[...document.querySelectorAll('.kc-track-btn')].forEach((btn, i) => { if (btn && btn.addEventListener) btn.addEventListener('click', () => { if (picker) picker.selectedIndex = i; selectMix(); }); });
+if (typeof document.addEventListener === 'function') { document.addEventListener('click', syncDeckUi); document.addEventListener('input', syncDeckUi); } syncDeckUi(); } requestAnimationFrame(tick);
+__BATH_INSPECTOR_JS__
 """
 
 
@@ -354,27 +340,71 @@ def _write_encoded_track(page, track: Path) -> None:
         page.write("</script>\n")
 
 
+def _build_track_console_html(entries: list[dict]) -> str:
+    cards = []
+    for idx, entry in enumerate(entries):
+        label = html.escape(entry["display_label"])
+        pressed = "true" if idx == 0 else "false"
+        cards.append(
+            f'<button type="button" class="kc-track-btn" aria-pressed="{pressed}">'
+            '<span class="kc-led" aria-hidden="true"></span>'
+            f'<span class="kc-track-name">{label}</span>'
+            f'<span class="kc-track-sub">Bus {idx + 1:02d}</span></button>'
+        )
+    return f'<div class="kc-console-grid" role="group" aria-label="Audio mix consoles">{"".join(cards)}</div>'
+
+
 def _write_page(path: Path, picture: str, entries: list[dict], tracks: list[Path], loop: list) -> None:
+    resolved = resolve_active_theme()
+    sys_id = resolved["system"]
+    pol = resolved["resolved_polarity"]
+    spec = resolved["spec"]
+    pres = float(resolved["presence"])
+    hala = float(resolved["halation"])
+    solid = bool(resolved["solid"])
+    solid_attr = ' data-kc-solid="true"' if solid else ""
+    inspector = build_bath_inspector_html(
+        active_system=sys_id, active_polarity=pol, presence=pres, halation=hala, solid=solid
+    )
+    crest = get_lab_crest_svg(sys_id, 18)
+    first_mix = html.escape(entries[0]["display_label"]) if entries else "None"
+    loop_badge = f"Loop {loop[0]:.2f}s-{loop[1]:.2f}s" if loop[0] is not None and loop[1] is not None else "Full cut"
+    player_js = _PLAYER.replace("__BATH_INSPECTOR_JS__", build_bath_inspector_js())
     with path.open("w", encoding="utf-8") as page:
-        page.write("""<!doctype html><html lang="en"><meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Mix audition</title><style>
-body{margin:2rem auto;padding:0 1rem;max-width:60rem;font:1rem system-ui;color-scheme:light dark}
-video{display:block;width:100%;margin:1rem 0;background:#000}
-label,button{margin-inline-end:1rem} select,button{font:inherit}
-</style><h1>Mix audition</h1>""")
-        page.write(f'<video controls muted playsinline preload="metadata" src="{html.escape(picture)}"></video>\n')
-        page.write('<button id="enable">Enable audio and play</button><label>Mix <select>')
+        page.write(
+            f'<!doctype html><html lang="en" data-kc-theme="{sys_id}" data-kc-mode="{pol}"{solid_attr}>'
+            '<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">'
+            f"<title>Mix audition</title><style>\n{build_all_states_css()}\n{_AUDITION_CSS}\n</style></head>"
+            '<body class="kc-weave"><div class="kc-darkroom-plate" aria-hidden="true"></div>'
+            '<div class="kc-film-grain" aria-hidden="true"></div><main class="kc-audition-shell">'
+            '<div class="kc-bezel kc-topbar-bezel"><header class="kc-topbar kc-film kc-film-d3 kc-collar">'
+            f'<div class="kc-brand"><div class="kc-crest-well kc-film-d1">{crest}</div>'
+            f'<h1>KINOCUT · Mix audition</h1><span class="kc-badge">{html.escape(loop_badge)}</span></div>'
+            f"{inspector}</header></div>"
+            '<div class="kc-stage-wrap"><div class="kc-bezel"><section class="kc-stage-card kc-film kc-film-d2">'
+            f'<div class="kc-video-well"><video controls muted playsinline preload="metadata" src="{html.escape(picture)}"></video></div>'
+            "</section></div></div>"
+            '<div class="kc-bezel"><section class="kc-console-card kc-film kc-film-d3">'
+            f"{_build_track_console_html(entries)}"
+            '<div class="kc-controls"><button id="enable" type="button">Enable audio and play</button>'
+            "<label>Mix <select>"
+        )
         for entry in entries:
             page.write(f"<option>{html.escape(entry['display_label'])}</option>")
         page.write(
-            '</select></label><label><input id="loop" type="checkbox"> Loop span</label>\n'
-            '<p id="status" role="status"></p>\n'
+            '</select></label><label><input id="loop" type="checkbox"> Loop</label></div>'
+            '<p id="status" role="status">Standby — enable audio.</p></section></div></main>'
+            '<footer class="kc-bottom-rail kc-film kc-film-d3" aria-label="Audition telemetry">'
+            '<div class="kc-rail-group"><span id="railLed" class="kc-led" aria-hidden="true"></span>'
+            f'<span id="railFormula" class="kc-rail-strong">{html.escape(spec.chemistry_formula)}</span>'
+            f'<span>·</span><span>Active <strong id="railMix" class="kc-rail-strong">{first_mix}</strong></span></div>'
+            f'<div class="kc-rail-group"><span>Density <strong id="railDensity" class="kc-rail-strong">{round(pres * 100)}%</strong></span>'
+            f"<span>·</span><span>{html.escape(loop_badge)}</span></div></footer>"
+            f'<script id="loop-range" type="application/json">{json.dumps(loop)}</script>\n'
         )
-        page.write(f'<script id="loop-range" type="application/json">{json.dumps(loop)}</script>\n')
         for track in tracks:
             _write_encoded_track(page, track)
-        page.write(f"<script>{_PLAYER}</script></html>\n")
+        page.write(f"<script>{player_js}</script></body></html>\n")
 
 
 _IMAGE_FORMATS = frozenset({"image2", "image2pipe", "ico", "mjpeg", "webp", "gif", "apng", "fits"})

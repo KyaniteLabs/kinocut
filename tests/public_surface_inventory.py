@@ -59,6 +59,7 @@ EXPECTED_CLI_COMMANDS = {
     "generate-subtitles",
     "templates",
     "template",
+    "theme",
     "hyperframes-render",
     "hyperframes-compositions",
     "hyperframes-preview",

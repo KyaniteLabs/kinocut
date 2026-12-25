@@ -9,13 +9,14 @@ embedded as a ``data:`` URI, and so is the muted preview player. A ``<button dat
 from __future__ import annotations
 
 import base64
-import hashlib
 import html
 import os
 import tempfile
 from typing import Any
 
 from .errors import MCPVideoError
+from .film_chemistry_themes import build_compact_card_style, get_lab_crest_svg, resolve_active_theme
+from .hashing import file_sha256 as _sha256_file
 from .validation_errors import exception_kind, rejected_value
 
 MAX_SEND_TEXT = 500
@@ -31,30 +32,33 @@ MAX_PREVIEW_BITRATE = 400_000
 # A poster darker than this mean luma (0-255) reads as a black frame.
 MIN_POSTER_LUMA = 24
 
-_STYLE = """
-body{margin:0;padding:12px;font-family:system-ui,sans-serif;color:var(--foreground,#111);background:transparent}
-.card{background:var(--card,#fff);border:1px solid var(--border,#ddd);border-radius:10px;padding:14px;max-width:960px}
-h1{font-size:16px;margin:0 0 10px}
-dl{display:grid;grid-template-columns:max-content 1fr;gap:2px 12px;font-size:13px;margin:0 0 10px}
-dt{color:var(--muted-foreground,#666)}
-dd{margin:0}
-video{display:block;width:100%;height:auto;background:#000;border-radius:6px;margin:0 0 8px}
-img{display:block;width:100%;height:auto;border:1px solid var(--border,#ddd);border-radius:6px;margin:0 0 8px}
-.actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:6px}
-.send-status{font-size:12px;color:var(--muted-foreground,#666);margin-top:6px;min-height:1em}
-button{font:inherit;font-size:13px;padding:6px 12px;border-radius:6px;cursor:pointer;
-color:var(--accent,#2563eb);background:transparent;border:1px solid var(--accent,#2563eb)}
-button:disabled{opacity:.6;cursor:default}
-dd,h1{overflow-wrap:anywhere}
-@media (max-width:480px){
-body{padding:8px}
-.card{padding:12px}
-dl{grid-template-columns:1fr;gap:0}
-dt{font-size:12px;margin-top:6px}
-.actions{flex-direction:column}
-button{width:100%;min-height:44px;font-size:15px}
-}
-""".strip()
+_CARD_OPTICS_CSS = (
+    "\n:root[data-kc-theme='silver-halide']{--c1:#78c2e430;--c2:#b8dced24}"
+    ":root[data-kc-theme='ecn2-bath']{--c1:#48cad02e;--c2:#705cda26}"
+    ":root[data-kc-theme='safelight-fixer']{--c1:#e638542e;--c2:#48b2c424}"
+    ".kc-card-plate{position:fixed;inset:0;z-index:0;pointer-events:none;background:radial-gradient(ellipse 74% 52% at 16% 12%,var(--c1),transparent 62%),radial-gradient(ellipse 64% 48% at 86% 80%,var(--c2),transparent 60%),var(--kc-card)}"
+    ".kc-card-bezel{position:relative;z-index:1;max-width:968px;margin:auto;padding:3px;border-radius:calc(var(--kc-radius) + 3px);box-shadow:0 12px 30px color-mix(in srgb,var(--kc-fg) 14%,transparent),inset 0 0 0 1px var(--kc-line)}"
+    ".kc-card-bezel>.card{--cc:var(--card,var(--kc-card));max-width:none;margin:0;padding:10px;background:color-mix(in srgb,var(--cc) 66%,transparent);backdrop-filter:blur(22px) saturate(172%);-webkit-backdrop-filter:blur(22px) saturate(172%);box-shadow:inset 0 1px 0 color-mix(in srgb,var(--kc-fg) 12%,transparent)}"
+    "@media (prefers-color-scheme:light){.kc-card-bezel>.card{background:color-mix(in srgb,var(--cc) 86%,transparent)}}"
+    ".kc-card-head{display:flex;align-items:center;gap:8px;margin:0 0 8px;padding-bottom:6px;border-bottom:1px solid var(--kc-line)}"
+    ".kc-crest-well{width:28px;height:28px;flex:0 0 28px;display:grid;place-items:center;border-radius:var(--kc-rsm);color:var(--kc-accent);box-shadow:inset 0 0 0 1px var(--kc-line)}"
+    ".kc-card-titlebox{min-width:0;flex:1}.kc-eyebrow{font:600 9px/1.1 ui-monospace,monospace;letter-spacing:.12em;text-transform:uppercase;color:var(--kc-dim);margin:0 0 1px}.kc-card-head h1{margin:0;font-size:14px}"
+    ".kc-media-well{border-radius:var(--kc-rsm);overflow:hidden;margin:0 0 8px;background:#040609}.kc-media-well video,.kc-media-well img{margin:0;border:0}"
+    "dl{gap:4px;margin:0 0 8px}@media (min-width:481px){dl{grid-template-columns:repeat(auto-fit,minmax(108px,1fr))}}"
+    "dl>div{padding:4px 7px;border-radius:var(--kc-rsm);background:color-mix(in srgb,var(--cc) 44%,transparent);box-shadow:inset 0 0 0 1px var(--kc-line)}"
+    "dt{font:600 9px/1.1 ui-monospace,monospace;text-transform:uppercase}dd{font:600 11px/1.25 ui-monospace,monospace;font-variant-numeric:tabular-nums}"
+    "button{min-height:38px;padding:6px 12px;font-weight:600;background:color-mix(in srgb,var(--cc) 48%,transparent);color:var(--foreground,var(--kc-fg));border:1px solid var(--kc-line)}"
+    "button:first-child{border-color:var(--kc-accent);background:color-mix(in srgb,var(--kc-accent) 18%,transparent)}"
+    "@media (prefers-reduced-transparency:reduce){.kc-card-plate,.kc-card-bezel>.card{background:Canvas;backdrop-filter:none}}"
+    "@media (forced-colors:active){.kc-card-plate{display:none}.kc-card-bezel{box-shadow:none;padding:0}}\n"
+)
+
+
+def _card_style_sheet() -> str:
+    return build_compact_card_style() + _CARD_OPTICS_CSS
+
+
+_STYLE = _card_style_sheet()
 
 
 def _esc(value: object) -> str:
@@ -92,9 +96,12 @@ def render_review_card(
     hidden ``data-hermes-send`` text, so a screenshot of the card shows no
     local directory names.
     """
+    resolved = resolve_active_theme()
+    spec = resolved["spec"]
+    crest_svg = get_lab_crest_svg(resolved["system"], 20)
     parts = [
         "<!doctype html>",
-        '<html lang="en"><head><meta charset="utf-8">',
+        f'<html lang="en" data-kc-theme="{resolved["system"]}" data-kc-mode="{resolved["resolved_polarity"]}"><head><meta charset="utf-8">',
         '<meta name="viewport" content="width=device-width,initial-scale=1">',
     ]
     if input_sha256:
@@ -103,21 +110,29 @@ def render_review_card(
     parts.extend(
         [
             f"<title>{_esc(title)}</title>",
-            f"<style>{_STYLE}</style></head><body>",
+            f"<style>{_card_style_sheet()}</style></head><body>",
+            '<div class="kc-card-plate" aria-hidden="true"></div>',
+            '<div class="kc-card-bezel">',
             f"<div{card_attrs}>",
-            f"<h1>{_esc(title)}</h1>",
+            '<div class="kc-card-head">',
+            f'<div class="kc-crest-well">{crest_svg}</div>',
+            '<div class="kc-card-titlebox">',
+            f'<p class="kc-eyebrow">KINOCUT // {_esc(spec.code)} {_esc(spec.short_label.upper())} REVIEW CARD</p>',
+            f"<h1>{_esc(title)}</h1></div></div>",
         ]
     )
     if video:
         poster_attr = f' poster="data:image/jpeg;base64,{base64.b64encode(poster).decode("ascii")}"' if poster else ""
         parts.append(
+            '<div class="kc-media-well">'
             f'<video src="data:video/mp4;base64,{base64.b64encode(video).decode("ascii")}"{poster_attr}'
             f' muted autoplay loop playsinline controls aria-label="Preview of {_esc(title)}"></video>'
+            "</div>"
         )
     if facts:
         parts.append("<dl>")
         for key, value in facts.items():
-            parts.append(f"<dt>{_esc(key)}</dt><dd>{_esc(value)}</dd>")
+            parts.append(f"<div><dt>{_esc(key)}</dt><dd>{_esc(value)}</dd></div>")
         parts.append("</dl>")
     for alt, data, mime in images:
         if mime not in _ALLOWED_MIME:
@@ -127,7 +142,7 @@ def render_review_card(
                 code="invalid_parameter",
             )
         encoded = base64.b64encode(data).decode("ascii")
-        parts.append(f'<img src="data:{mime};base64,{encoded}" alt="{_esc(alt)}">')
+        parts.append(f'<div class="kc-media-well"><img src="data:{mime};base64,{encoded}" alt="{_esc(alt)}"></div>')
     if actions:
         parts.append('<div class="actions">')
         for label, send in actions:
@@ -137,7 +152,7 @@ def render_review_card(
         parts.append("</div>")
         parts.append('<div class="send-status" role="status" aria-live="polite"></div>')
         parts.append(_INTENT_ACK_SCRIPT)
-    parts.append("</div></body></html>")
+    parts.append("</div></div></body></html>")
     return "\n".join(parts) + "\n"
 
 
@@ -216,15 +231,6 @@ def _poster_bytes(frames: list[str], *, preencoded_jpeg: bool = False) -> bytes 
     return _jpeg(best[1], POSTER_WIDTH, 6)
 
 
-def _sha256_file(path: str) -> str:
-    """Compute hex SHA-256 of ``path`` in bounded chunks."""
-    digest = hashlib.sha256()
-    with open(path, "rb") as fh:
-        while chunk := fh.read(65536):
-            digest.update(chunk)
-    return digest.hexdigest()
-
-
 def _coerce_probe_info(input_path: str, probe_info: Any) -> Any:
     """Reuse already-available render metadata when complete, avoiding a redundant ffprobe."""
     from .models import VideoInfo
@@ -291,6 +297,9 @@ def _single_frame_command(input_path: str, output_path: str) -> list[str]:
     ]
 
 
+_SEEK_SAMPLING_MAX_FRAMES = 16
+
+
 def _sheet_and_frames_command(
     input_path: str,
     duration: float,
@@ -303,18 +312,33 @@ def _sheet_and_frames_command(
     tile_w = min(480, max(160, (MAX_IMAGE_WIDTH // cols) & ~1))
     tile_h = max(90, int(tile_w * 9 / 16) & ~1)
     interval = duration / (frame_count + 1)
-    fps_expr = f"{1.0 / interval:.6f}"
-    filter_complex = (
-        f"[0:v]fps={fps_expr},split=2[for_sheet][for_frames];"
+    sheet_tail = (
         f"[for_sheet]scale={tile_w}:{tile_h}:force_original_aspect_ratio=decrease,"
         f"pad={tile_w}:{tile_h}:(ow-iw)/2:(oh-ih)/2,tile={cols}x{rows},format=yuvj420p[sheet];"
         f"[for_frames]scale=w='min({POSTER_WIDTH},iw)':h=-2,format=yuvj420p[poster_frames]"
     )
+    if frame_count <= _SEEK_SAMPLING_MAX_FRAMES:
+        inputs: list[str] = []
+        trims: list[str] = []
+        labels: list[str] = []
+        for idx in range(frame_count):
+            inputs.extend(["-ss", f"{interval * (idx + 1):.3f}", "-i", input_path])
+            trims.append(f"[{idx}:v]trim=end_frame=1,setpts=PTS-STARTPTS[f{idx}]")
+            labels.append(f"[f{idx}]")
+        filter_complex = (
+            ";".join(trims)
+            + f";{''.join(labels)}concat=n={frame_count}:v=1:a=0,split=2[for_sheet][for_frames];"
+            + sheet_tail
+        )
+        prefix = inputs
+        frame_mode = ["-fps_mode", "passthrough"]
+    else:
+        fps_expr = f"{1.0 / interval:.6f}"
+        filter_complex = f"[0:v]fps={fps_expr},split=2[for_sheet][for_frames];" + sheet_tail
+        prefix = ["-ss", f"{interval:.3f}", "-i", input_path]
+        frame_mode = []
     return [
-        "-ss",
-        f"{interval:.3f}",
-        "-i",
-        input_path,
+        *prefix,
         "-filter_complex",
         filter_complex,
         "-map",
@@ -327,6 +351,7 @@ def _sheet_and_frames_command(
         sheet_path,
         "-map",
         "[poster_frames]",
+        *frame_mode,
         "-frames:v",
         str(frame_count),
         "-q:v",

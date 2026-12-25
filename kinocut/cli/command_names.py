@@ -132,6 +132,7 @@ COMMAND_NAMES = frozenset(
         "subtitles",
         "template",
         "templates",
+        "theme",
         "thumbnail",
         "timeline-edit-plan",
         "transition-glitch",

@@ -646,4 +646,4 @@ def test_variant_flags_do_not_add_cli_commands():
 
     actions = build_parser()._actions
     commands = next(action.choices for action in actions if isinstance(action, argparse._SubParsersAction))
-    assert len(commands) == 179  # Current development-tip CLI surface.
+    assert len(commands) == 180  # Current development-tip CLI surface.

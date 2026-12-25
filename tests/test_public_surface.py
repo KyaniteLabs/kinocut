@@ -123,7 +123,7 @@ def test_cli_registers_all_public_commands():
     actions = build_parser()._actions
     commands = next(action.choices for action in actions if isinstance(action, argparse._SubParsersAction))
     assert set(commands) == EXPECTED_CLI_COMMANDS
-    assert len(EXPECTED_CLI_COMMANDS) == 179
+    assert len(EXPECTED_CLI_COMMANDS) == 180
 
 
 def test_agent_cookbook_dry_run():
