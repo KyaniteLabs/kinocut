@@ -11,38 +11,90 @@ This project follows a simple release-note style:
 
 ## Unreleased
 
+## 2.5.0 - 2026-12-25 (release candidate; not published)
+
+Kinocut ships the darkroom Film-Chemistry translucent UI system across Hermes Desktop Studio, Chrome
+Companion, the human/blinded A/B review surface, inline review cards, offline audio audition pages, and
+`kino theme`, alongside durable reversible frame-indexed voice-editing sessions and the Forgejo-to-GitHub
+port batch.
+
+### Agent-facing release summary
+
+- **What agents can do now:** Run `kino theme <status|list|set|mode|solid|css>` to pick between three
+  offline photochemical design systems (`silver-halide`, `ecn2-bath`, `safelight-fixer`) across tuned
+  Light/Dark polarities and opaque `.kc-solid` mode; install Kinocut directly from repo-local Claude Code
+  and Codex marketplaces (`.claude-plugin/marketplace.json`, `.agents/plugins/marketplace.json`, #932);
+  and compile reversible frame-indexed removal edits through `kinocut.conversation` (#931).
+- **What got safer:** Every Film-Chemistry state enforces worst-case stacked-alpha contrast floors
+  (`text >= 11.15:1`, `muted >= 8.96:1`, `dim >= 7.18:1`), zero external URLs, `forced-colors` and
+  `prefers-reduced-motion` resets, and `0o600` atomic theme persistence under `crush_home()/theme.json`;
+  `kino doctor` now flags newer PyPI releases while honoring `--offline` and `KINOCUT_OFFLINE=1` (#934).
+- **Compat note:** CLI command count moves from 179 to **180** (`theme` added); MCP tool count stays
+  **210** (`all`) / **18** (default). Compatibility shim `mcp-video` advances to `1.6.28` pinning
+  `kinocut==2.5.0`.
+
 ### Added
 
+- **Darkroom Film-Chemistry v1 UI theme system and `kino theme` CLI.** Added
+  `kinocut/film_chemistry_themes.py`, `docs/DESIGN-SYSTEM.md`, `kino theme`
+  (`status`, `list`, `set`, `mode`, `solid`, `css`, `--json`), and `tests/test_film_chemistry_themes.py`.
+  Three photochemical systems (`01 silver-halide`, `02 ecn2-bath`, `03 safelight-fixer`) × two polarities
+  (6 verified states) plus `.kc-solid` opaque mode rolled out to Hermes Desktop Studio
+  (`plugins/kinocut/desktop/plugin.js`, host `--ui-*` tokens only), Chrome MV3 Companion
+  (`extensions/chrome/`), `kinocut/multipliers/review_ui.py` (single + blinded A/B),
+  `kinocut/review_card.py` (`< 4 KB` compact CSS preserving the 480 KB preview cap), and
+  `kinocut/audio_sync/audition.py`.
+- **Claude Code and Codex repo marketplaces.** Ported Forgejo #464: added
+  `.claude-plugin/marketplace.json`, `.agents/plugins/marketplace.json`, and
+  `scripts/sync-host-manifests.mjs`. (#932)
+- **Release update check in `kino doctor`.** Ported Forgejo #468: warns when PyPI serves a newer Kinocut
+  release; skips network checks under `--offline` or `KINOCUT_OFFLINE=1`. (#934)
 - **Voice-editing conversation kernel (V02 of the KLH-278 epic): durable, reversible, frame-indexed removal
   sessions.** `kinocut.conversation` (controller, context, `time_ranges` D1 rule, compiler) and
   `kinocut.contracts.conversation` (contract version 1: `TurnEnvelope`, `EditProposal`, `SessionSnapshot`,
   `CommandReceipt`, `Clarification`) turn typed proposals into journalled commands; `kinocut.projectstore.conversation`
   is the append-only command journal with payload dedup, `stale_revision` / `superseded_epoch` / `command_id_reuse`
   rejections, exactly-once crash reconciliation, stable cut ids and labels, and undo/redo as forward revisions
-  (`projectstore.edit_projects.redo`). No public CLI/MCP tool changed.
+  (`projectstore.edit_projects.redo`). No public CLI/MCP tool changed. (#931)
 - **Frame-indexed `silence_cut` descriptors (`ranges_frames` + `frame_rate` + `frame_count`).** The kernel normaliser
   accepts the integer form beside the legacy float `keep_segments` form (legacy operation ids are unchanged) and lowers
   it to one internal `frame_cut` workflow step. Nothing is coerced: a float, bool or numeric string for any frame, rate
   term or count is refused with the typed `invalid_record`, never truncated into the id of the integer plan it
-  resembles.
+  resembles. (#931)
 
 ### Changed
 
+- **Performance, DSP, and CLI routing consolidation.** Vectorized audio/onset DSP kernels
+  (`kinocut/audio_sync/onsets.py`, `kinocut/audio_engine/`, `kinocut_sound/mix/_wav.py`) with stdlib
+  fallbacks; added NumPy pixel-energy reframe (`kinocut/engine_resize.py`), stat-keyed `outputs.jsonl`
+  ledger caching (`kinocut/publication/_ledger.py`), multi-input `-ss` contact-sheet seeking
+  (`kinocut/review_card.py`), and shared `file_sha256` / `_model_dump` helpers; switched all 180 CLI
+  commands to lazy single-parser/single-handler dispatch with deferred `rich` imports; and added
+  `O(limit)` reverse-chunk tailing plus hardlink rejection in `kinocut/request_log.py`.
+- **Grouped, scannable `kino --help` output.** Ported Forgejo #462: replaces the 179-command brace list
+  with task-grouped sections and close-match typo suggestions. (#933)
 - **Hermes Desktop safe-zone guide shows both vertical caption lines.** The 9:16 guide keeps its caption
   band (66 to 78 % of the picture height) and adds the bottom line the safe-area check enforces (92 %, the
   profile's 8 % margin). Kinocut draws a vertical caption's ink bottom at 90 %, between the two, by design:
   the band is a conservative keep-out whose source is unrecorded, and its overlap with a platform's own
   interface has never been measured. A test pins all three numbers and their order (78 < 90 < 92). No
   exported video changes. (#929)
+- **Post-`v2.4.0` documentation and maintenance.** Completed `v2.4.0` post-publish cutover (#926), added
+  Kyanite Labs contribution terms (#918), linked the fixed-price setup page (#902), pinned 210 tools for
+  `all` in both docs with a registry test (#927), refreshed competitive landscape docs (#928), documented
+  the local loopback OpenAI-compatible vision QC route (#936), bumped `actions/upload-pages-artifact` to
+  5.0.1 (#930), moved duplicate PR guard to `pull_request` (#935), and tightened thread-leak assertions (#937).
 
 ### Fixed
 
+- **Pin sweep reads version statements.** Updated `sweep_install_pins.py` so fleet-upgrade and Smithery
+  configs advance cleanly during cutovers. (#924)
 - **Two-clip joins no longer start video one frame late on the frame-indexed path.** The stream-copy concat used by
   `trim + merge` carried the first clip's audio priming into the video timestamps (first video pts 0.020996 s, 361
   decoded frames for a 360-frame cut). The internal `engine_edit.frame_cut` keeps the listed half-open source frame
   ranges in one decode pass through the concat filter, re-stamped from zero; on the V01 1080p24 oracle fixture the cuts
   [53,77) and [54,78) decode to exactly 360 frames with ids 0..52,77..383 / 0..53,78..383 and audio onset within one
-  frame. The legacy float path keeps its previous behaviour.
+  frame. The legacy float path keeps its previous behaviour. (#931)
 
 
 ## 2.4.0 - 2026-12-12
