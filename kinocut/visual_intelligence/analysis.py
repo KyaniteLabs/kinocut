@@ -212,13 +212,31 @@ _GRID_ROWS = 9
 
 
 def _frame_border_median(frame: bytes, width: int, height: int) -> int:
+    if height <= 0 or width <= 0:
+        return 0
+    total = width * height
+    if len(frame) >= total:
+        try:
+            import numpy as np  # type: ignore[import-not-found]
+        except ImportError:
+            np = None
+        if np is not None:
+            grid = np.frombuffer(frame, dtype=np.uint8, count=total).reshape((height, width))
+            parts = [grid[0]]
+            if height > 1:
+                parts.append(grid[height - 1])
+            if height > 2:
+                parts.append(grid[1 : height - 1, 0])
+                if width > 1:
+                    parts.append(grid[1 : height - 1, width - 1])
+            border_arr = np.sort(np.concatenate(parts))
+            return int(border_arr[border_arr.size // 2])
     border: list[int] = []
-    if height > 0 and width > 0:
-        border.extend(frame[:width])
-        border.extend(frame[(height - 1) * width : height * width])
-        for y in range(1, height - 1):
-            border.append(frame[y * width])
-            border.append(frame[y * width + width - 1])
+    border.extend(frame[:width])
+    border.extend(frame[(height - 1) * width : height * width])
+    for y in range(1, height - 1):
+        border.append(frame[y * width])
+        border.append(frame[y * width + width - 1])
     if not border:
         return 0
     border.sort()
@@ -229,31 +247,101 @@ def _frame_mad_and_shift(prev: bytes, curr: bytes, width: int, height: int) -> t
     total = width * height
     if total <= 0 or len(prev) < total or len(curr) < total:
         return 0.0, 0.0, 0.0
-    mad_sum = 0
-    left_diff = 0
-    right_diff = 0
-    top_diff = 0
-    bottom_diff = 0
     half_x = width // 2
     half_y = height // 2
-    for y in range(height):
-        row_off = y * width
-        for x in range(width):
-            diff = abs(curr[row_off + x] - prev[row_off + x])
-            mad_sum += diff
-            if x < half_x:
-                left_diff += diff
-            else:
-                right_diff += diff
-            if y < half_y:
-                top_diff += diff
-            else:
-                bottom_diff += diff
+    try:
+        import numpy as np  # type: ignore[import-not-found]
+    except ImportError:
+        np = None
+    if np is not None:
+        p = np.frombuffer(prev, dtype=np.uint8, count=total).reshape((height, width)).astype(np.int32)
+        c = np.frombuffer(curr, dtype=np.uint8, count=total).reshape((height, width)).astype(np.int32)
+        diff = np.abs(c - p)
+        mad_sum = int(diff.sum())
+        left_diff = int(diff[:, :half_x].sum())
+        right_diff = mad_sum - left_diff
+        top_diff = int(diff[:half_y, :].sum())
+        bottom_diff = mad_sum - top_diff
+    else:
+        mad_sum = 0
+        left_diff = 0
+        right_diff = 0
+        top_diff = 0
+        bottom_diff = 0
+        for y in range(height):
+            row_off = y * width
+            for x in range(width):
+                diff_px = abs(curr[row_off + x] - prev[row_off + x])
+                mad_sum += diff_px
+                if x < half_x:
+                    left_diff += diff_px
+                else:
+                    right_diff += diff_px
+                if y < half_y:
+                    top_diff += diff_px
+                else:
+                    bottom_diff += diff_px
     mad = mad_sum / total
     norm = max(1.0, float(mad_sum))
     dx = max(-1.0, min(1.0, (right_diff - left_diff) / norm))
     dy = max(-1.0, min(1.0, (bottom_diff - top_diff) / norm))
     return mad, dx, dy
+
+
+def _grid_cell_avg_scores(
+    curr: bytes,
+    neighbor: bytes | None,
+    width: int,
+    height: int,
+    bg_luma: int,
+    use_motion: bool,
+) -> list[float]:
+    num_cells = _GRID_COLS * _GRID_ROWS
+    if width <= 0 or height <= 0:
+        return [0.0] * num_cells
+    try:
+        import numpy as np  # type: ignore[import-not-found]
+    except ImportError:
+        np = None
+    if np is not None:
+        total = width * height
+        c = np.frombuffer(curr, dtype=np.uint8, count=total).reshape((height, width)).astype(np.float64)
+        left = np.concatenate((c[:, :1], c[:, :-1]), axis=1)
+        up = np.concatenate((c[:1, :], c[:-1, :]), axis=0)
+        edge = np.abs(c - left) + np.abs(c - up)
+        fg = np.abs(c - float(bg_luma))
+        if use_motion and neighbor is not None:
+            n = np.frombuffer(neighbor, dtype=np.uint8, count=total).reshape((height, width)).astype(np.float64)
+            score = 0.55 * np.abs(c - n) + 0.30 * edge + 0.15 * fg
+        else:
+            score = 0.60 * edge + 0.40 * fg
+        gy_idx = np.minimum(_GRID_ROWS - 1, (np.arange(height) * _GRID_ROWS) // height)
+        gx_idx = np.minimum(_GRID_COLS - 1, (np.arange(width) * _GRID_COLS) // width)
+        cell_idx = (gy_idx[:, None] * _GRID_COLS + gx_idx[None, :]).ravel()
+        sums = np.bincount(cell_idx, weights=score.ravel(), minlength=num_cells)
+        counts = np.bincount(cell_idx, minlength=num_cells)
+        return [float(sums[i] / counts[i]) if counts[i] > 0 else 0.0 for i in range(num_cells)]
+
+    cell_scores = [0.0] * num_cells
+    cell_counts = [0] * num_cells
+    for y in range(height):
+        gy = min(_GRID_ROWS - 1, (y * _GRID_ROWS) // height)
+        row_off = y * width
+        prev_row_off = max(0, y - 1) * width
+        for x in range(width):
+            gx = min(_GRID_COLS - 1, (x * _GRID_COLS) // width)
+            idx = row_off + x
+            val = curr[idx]
+            edge_px = abs(val - curr[row_off + max(0, x - 1)]) + abs(val - curr[prev_row_off + x])
+            fg_px = abs(val - bg_luma)
+            if use_motion and neighbor is not None:
+                px_score = 0.55 * abs(val - neighbor[idx]) + 0.30 * edge_px + 0.15 * fg_px
+            else:
+                px_score = 0.60 * edge_px + 0.40 * fg_px
+            cell_idx_py = gy * _GRID_COLS + gx
+            cell_scores[cell_idx_py] += px_score
+            cell_counts[cell_idx_py] += 1
+    return [cell_scores[i] / cell_counts[i] if cell_counts[i] > 0 else 0.0 for i in range(num_cells)]
 
 
 def _detect_subject_box_ffmpeg(
@@ -267,33 +355,7 @@ def _detect_subject_box_ffmpeg(
     """Detect the dominant moving/salient region from downscaled luma frames."""
     bg_luma = _frame_border_median(curr, width, height)
     use_motion = neighbor is not None and not is_cut and len(neighbor) == len(curr)
-    cell_scores = [0.0] * (_GRID_COLS * _GRID_ROWS)
-    cell_counts = [0] * (_GRID_COLS * _GRID_ROWS)
-
-    for y in range(height):
-        gy = min(_GRID_ROWS - 1, (y * _GRID_ROWS) // height)
-        row_off = y * width
-        prev_row_off = max(0, y - 1) * width
-        for x in range(width):
-            gx = min(_GRID_COLS - 1, (x * _GRID_COLS) // width)
-            idx = row_off + x
-            val = curr[idx]
-            gx_left = curr[row_off + max(0, x - 1)]
-            gy_up = curr[prev_row_off + x]
-            edge = abs(val - gx_left) + abs(val - gy_up)
-            fg = abs(val - bg_luma)
-            if use_motion and neighbor is not None:
-                motion = abs(val - neighbor[idx])
-                score = 0.55 * motion + 0.30 * edge + 0.15 * fg
-            else:
-                score = 0.60 * edge + 0.40 * fg
-            cell_idx = gy * _GRID_COLS + gx
-            cell_scores[cell_idx] += score
-            cell_counts[cell_idx] += 1
-
-    avg_scores = [
-        cell_scores[i] / cell_counts[i] if cell_counts[i] > 0 else 0.0 for i in range(_GRID_COLS * _GRID_ROWS)
-    ]
+    avg_scores = _grid_cell_avg_scores(curr, neighbor, width, height, bg_luma, use_motion)
     peak = max(avg_scores, default=0.0)
     if peak < 3.0:
         return NormalizedBox(x=0.35, y=0.2, width=0.30, height=0.55), 0.35

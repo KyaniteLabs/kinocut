@@ -18,9 +18,9 @@ const DEFAULT_HALATION = 0.55;
 const VALID_MODES = new Set(["light", "dark", "auto"]);
 
 const FILM_SYSTEMS = [
-  { id: "silver-halide", code: "01", shortLabel: "Platinum", title: "Platinum & Selenium", formula: "AgBr · Gelatin-Silver · Na₂SeO₃", defaultPolarity: "light", swatches: { light: ["#164e63", "#6b93a6", "#f2f5f8"], dark: ["#b8dced", "#3b5668", "#070a0e"] } },
-  { id: "ecn2-bath", code: "02", shortLabel: "Vision3", title: "ECN-2 Vision3", formula: "500T · Dichroic · Champagne / Cyan", defaultPolarity: "light", swatches: { light: ["#154f57", "#9a8248", "#f5f6f4"], dark: ["#e5cfa0", "#5ec8c8", "#07090e"] } },
-  { id: "safelight-fixer", code: "03", shortLabel: "Safelight", title: "Safelight Fixer", formula: "650nm Ortho · Thiosulfate Quartz", defaultPolarity: "dark", swatches: { light: ["#991b32", "#266c7a", "#f5f5f7"], dark: ["#e6485e", "#5ab4c4", "#06070a"] } },
+  { id: "silver-halide", code: "01", shortLabel: "Halide", title: "Platinum & Selenium", formula: "AgBr · Gelatin-Silver · Na₂SeO₃", defaultPolarity: "light", swatches: { light: ["#25394a", "#9e9383", "#f3efe7"], dark: ["#d8dde8", "#5a606c", "#090a0d"] } },
+  { id: "ecn2-bath", code: "02", shortLabel: "ECN-2", title: "ECN-2 Vision3", formula: "500T · Remjet · Amber / Cyan", defaultPolarity: "light", swatches: { light: ["#14525c", "#b08c46", "#f4f1ea"], dark: ["#e6c786", "#4dc4ca", "#07090d"] } },
+  { id: "safelight-fixer", code: "03", shortLabel: "Safelight", title: "650nm Laser Ruby", formula: "650nm Ortho · Deep Oxblood Ruby", defaultPolarity: "dark", swatches: { light: ["#8f162c", "#c28e96", "#f4f0ee"], dark: ["#ff5774", "#9c1a34", "#0a0507"] } },
 ];
 const SYSTEM_BY_ID = Object.fromEntries(FILM_SYSTEMS.map((s) => [s.id, s]));
 
@@ -152,7 +152,7 @@ function applyFilmTheme(patch = {}) {
   $("btn-theme-solid")?.setAttribute("aria-pressed", String(themeState.solid));
   const sState = $("kc-solid-state"); if (sState) sState.textContent = themeState.solid ? "On" : "Off";
 
-  for (const [k, v] of [["system", sys.id], ["polarity", themeState.polarity], ["mode", mode], ["solid", String(themeState.solid)], ["presence", themeState.presence.toFixed(2)], ["halation", themeState.halation.toFixed(2)]]) {
+  for (const [k, v] of [["system", sys.id], ["pref", themeState.polarity], ["mode", mode], ["solid", String(themeState.solid)], ["presence", themeState.presence.toFixed(2)], ["halation", themeState.halation.toFixed(2)]]) {
     writeLocal(`kinocut.theme.${k}`, v);
   }
 }
@@ -172,7 +172,7 @@ function persistFilmTheme() {
 function bindBathInspector() {
   buildSystemCards();
   const sSys = readLocal("kinocut.theme.system");
-  const sPref = readLocal("kinocut.theme.polarity") || readLocal("kinocut.theme.mode");
+  const sPref = readLocal("kinocut.theme.pref") || readLocal("kinocut.theme.polarity") || readLocal("kinocut.theme.mode");
   const sPres = readLocal("kinocut.theme.presence");
   const sHala = readLocal("kinocut.theme.halation");
   applyFilmTheme({

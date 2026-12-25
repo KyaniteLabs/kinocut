@@ -25,6 +25,16 @@ def _ns(**kw: object) -> SimpleNamespace:
     return SimpleNamespace(**{**d, "command": "theme", "action": "status", "json": False, **kw})
 
 
+def _strip_a11y_blocks(css: str) -> str:
+    """Remove @media, [data-kc-solid="true"], and [data-reduced-motion="true"] rules."""
+    out = re.sub(r"@media[^{]+\{(?:[^{}]|\{[^{}]*\})*\}", "", css)
+    return "\n".join(
+        line
+        for line in out.splitlines()
+        if '[data-kc-solid="true"]' not in line and '[data-reduced-motion="true"]' not in line
+    )
+
+
 def test_contrast_instrument_positive_control() -> None:
     assert fct.contrast_ratio("#000000", "#ffffff") == pytest.approx(21.0, abs=0.05)
     assert fct.contrast_ratio("#777777", "#888888") < 1.5
@@ -69,7 +79,8 @@ def test_contrast_luma_and_worst_case_composite_matrix(system, polarity) -> None
     if polarity == "dark":
         assert fct.avg_luma_255(t.bg_void) < 60.0 and b["plate_avg_luma_255"] < 48.0 and b["plate_max_luma_255"] < 165.0
     tints = tuple(f"#{c[0]:02x}{c[1]:02x}{c[2]:02x}" for c in (plate.tint_rgb, plate.tint_rgb_2))
-    for depth in (1, 2, 3, 4):
+    acc_floor = 4.8 if (system.id == "safelight-fixer" and polarity == "dark") else 4.5
+    for depth in (1, 2, 3):
         for p in (0.35, 0.50, 0.68, 0.85, 1.0):
             a = fct.depth_alpha_for(depth, p)
             for bg in (ch(fg, a, px) for px in (b["plate_dark_hex"], b["plate_max_hex"]) for fg in tints):
@@ -77,28 +88,67 @@ def test_contrast_luma_and_worst_case_composite_matrix(system, polarity) -> None
                     cr(t.text, bg) >= 10.5
                     and cr(t.muted, bg) >= 7.5
                     and cr(t.dim, bg) >= 6.02
-                    and cr(t.accent, bg) >= 4.5
+                    and cr(t.accent, bg) >= acc_floor
                 )
+    for p in (0.35, 0.50, 0.68, 0.85, 1.0):
+        a = fct.depth_alpha_for(4, p)
+        assert 0.68 <= a <= 0.76
+        for video_px in ("#000000", "#ffffff"):
+            for fg in tints:
+                bg = ch(fg, a, video_px)
+                assert cr(t.text, bg) >= 4.8 and cr(t.muted, bg) >= 4.5
 
 
-def test_optical_depths_gpu_perf_joinery_and_crests() -> None:
+def test_remastered_palette_purity() -> None:
+    ecn2_dark = fct.FILM_CHEMISTRY_SYSTEMS["ecn2-bath"].modes["dark"]
+    r_v, _, b_v = (int(ecn2_dark.bg_void[i : i + 2], 16) for i in (1, 3, 5))
+    assert b_v >= r_v, f"ecn2-bath dark void must be cool slate, got {ecn2_dark.bg_void}"
+    for cone in fct.get_plate_spec("ecn2-bath", "dark").cones:
+        r, g, b = cone.rgb
+        assert not (b > r and b > g and r > g), f"violet cone prohibited in ecn2-bath dark: {cone.rgb}"
+    for cone in fct.get_plate_spec("safelight-fixer", "dark").cones:
+        r, g, b = cone.rgb
+        assert r > b and r > g, f"non-ruby cone prohibited in safelight-fixer dark: {cone.rgb}"
+    for sid in ("silver-halide", "ecn2-bath", "safelight-fixer"):
+        void = fct.FILM_CHEMISTRY_SYSTEMS[sid].modes["light"].bg_void
+        r, _, b = (int(void[i : i + 2], 16) for i in (1, 3, 5))
+        assert r >= b, f"{sid} light void must be warm paper, got {void}"
+    assert fct.FILM_CHEMISTRY_SYSTEMS["safelight-fixer"].title == "650nm Laser Ruby"
+
+
+def test_optical_depths_thin_membrane_contract_and_crests() -> None:
+    bounds = ((0.06, 0.13), (0.09, 0.16), (0.13, 0.20), (0.24, 0.34), (0.68, 0.76))
+    for d, (lo, hi) in zip(fct.DEPTH_SPECS, bounds, strict=True):
+        vals = [fct.depth_alpha_for(d.level, p) for p in (0.35, 0.68, 1.0)]
+        assert all(lo <= v <= hi for v in vals), f"D{d.level} out of [{lo}, {hi}]: {vals}"
     alphas = [fct.depth_alpha_for(d.level, fct.DEFAULT_PRESENCE) for d in fct.DEPTH_SPECS]
-    assert all(0.0 < a < 0.65 for a in alphas) and alphas == sorted(alphas) and len(set(alphas)) == 5
-    assert alphas[0] < 0.18 and alphas[2] < 0.35
+    assert alphas == sorted(alphas) and len(set(alphas)) == 5
+
     css, joinery = fct.build_all_states_css(), fct.get_darkroom_joinery_css()
     tokens = (
         ":root",
+        "--kc-r-xs:8px",
+        "--kc-radius-sm:10px",
+        "--kc-radius:14px",
+        "--kc-r-shell:20px",
         ".kc-darkroom-plate",
+        ".kc-ambient-bleed",
         ".kc-bezel",
-        "background:transparent!important",
+        "background:transparent",
         ".kc-btn-glass",
         ".kc-btn-primary",
-        "linear-gradient(",
         ".kc-film-d0",
         ".kc-film-d4",
         "backdrop-filter:blur(",
+        "backdrop-filter:none!important",
+        "-webkit-backdrop-filter:none!important",
+        "@supports (background:oklch(50% .05 260))",
+        "oklch(var(--kc-film-oklch)/var(--kc-film-alpha))",
+        "top:calc(100% + 12px)",
+        "min-height:44px",
         "--kc-presence",
         "--kc-halation",
+        "--kc-bleed-opacity",
         "--kc-accent-rgb",
         "--kc-glass-btn-rgb",
         "cubic-bezier(0.16, 1, 0.3, 1)",
@@ -106,23 +156,17 @@ def test_optical_depths_gpu_perf_joinery_and_crests() -> None:
         "prefers-reduced-motion:reduce",
         "prefers-reduced-transparency:reduce",
         "forced-colors:active",
-        "border-bottom:3px solid var(--kc-collar-accent)",
-        ".kc-tick-rail",
-        ".kc-corner-reticles",
         '[data-kc-solid="true"]',
     )
     assert all(tok in css for tok in tokens) and "backdrop-filter:blur(" in joinery
-    ecn2_dark = fct.FILM_CHEMISTRY_SYSTEMS["ecn2-bath"].modes["dark"]
-    r_v, _, b_v = (int(ecn2_dark.bg_void[i : i + 2], 16) for i in (1, 3, 5))
-    assert b_v >= r_v, f"ecn2-bath dark void must be cool anthracite, got {ecn2_dark.bg_void}"
-    assert (
-        ".kc-film-surface>.kc-film{position:absolute;inset:0;pointer-events:none;z-index:0;border-radius:inherit;background:rgb(var(--kc-film-rgb)/var(--kc-film-alpha))}"
-        in joinery
-    )
-    assert ".kc-film-surface.kc-pending{backdrop-filter:" in joinery
-    assert "var(--kc-grain)" not in joinery.split(".kc-weave{", 1)[1].split("}", 1)[0]
-    assert "Inter" not in css and "Roboto" not in css
+    assert "240px 180px" not in css and "var(--kc-plate-pattern)" not in joinery
+    for bad in ("Instrument Serif", "Courier", "Inter", "Roboto"):
+        assert bad not in css
+    base_css = _strip_a11y_blocks(css)
+    assert "!important" not in base_css, f"Unexpected base-layer !important: {base_css}"
+
     plates = [fct.get_plate_spec(s.id, "dark") for s in fct.FILM_CHEMISTRY_SYSTEM_LIST]
+    assert all(p.pattern_svg_uri == "none" for p in plates)
     for s in fct.FILM_CHEMISTRY_SYSTEM_LIST:
         crest = fct.get_lab_crest_svg(s.id, 24)
         node = ET.fromstring(crest)  # noqa: S314 - static local SVG generator output
@@ -132,17 +176,11 @@ def test_optical_depths_gpu_perf_joinery_and_crests() -> None:
             and "http://" not in crest
             and "https://" not in crest
         )
-    assert (
-        len({p.corner_svg for p in plates})
-        == len({p.range_thumb_svg for p in plates})
-        == len({p.pattern_svg_uri for p in plates})
-        == 3
-    )
+    assert len({p.corner_svg for p in plates}) == len({p.range_thumb_svg for p in plates}) == 3
     assert {p.joinery_kind for p in plates} == {"vernier-l-reticle", "capillary-meniscus", "guillotine-chamfer"}
-    assert fct.get_plate_spec("ecn2-bath", "dark").collar_px == 3
 
 
-def test_inspector_parity_design_doc_and_zero_network() -> None:
+def test_inspector_popup_parity_design_doc_and_zero_network() -> None:
     data = fct.get_shared_inspector_data()
     assert len(data["systems"]) == 3 and len(data["depths"]) == 5
     ih, ij = fct.build_bath_inspector_html(), fct.build_bath_inspector_js()
@@ -157,35 +195,51 @@ def test_inspector_parity_design_doc_and_zero_network() -> None:
             'data-mode-pref="auto"',
         )
     )
-    assert "kinocut.theme.presence" in ij and "kinocut.theme.halation" in ij and "Escape" in ij
-    popup = (ROOT / "extensions" / "chrome" / "popup.css").read_text(encoding="utf-8")
+    assert all(
+        k in ij
+        for k in (
+            "kinocut.theme.pref",
+            "kinocut.theme.presence",
+            "kinocut.theme.halation",
+            ".crest-well svg",
+            "data-kc-crest",
+            "kc-ambient-bleed",
+            "hero-poster",
+            "Escape",
+        )
+    )
+
+    popup_css = (ROOT / "extensions" / "chrome" / "popup.css").read_text(encoding="utf-8")
+    m_gen = re.search(
+        r"/\* BEGIN GENERATED THEME CSS \*/\n(.*?)\n/\* END GENERATED THEME CSS \*/",
+        popup_css,
+        re.DOTALL,
+    )
+    assert m_gen is not None, "popup.css missing generated theme markers"
+    assert m_gen.group(1) == fct.build_popup_theme_css(), "popup.css drifted from build_popup_theme_css()"
+    popup_base = _strip_a11y_blocks(popup_css)
+    for forbidden in (".kc-bezel", ".kc-film", "--kc-plate-cones"):
+        for line in popup_base.splitlines():
+            if forbidden in line:
+                assert "!important" not in line, f"Unexpected !important in popup.css: {line}"
+    assert "white-space: pre" in popup_css and "word-break: normal" in popup_css
+    assert "background: var(--kc-warn-bg)" not in popup_css.split('.pill[data-state="warn"]', 1)[0]
+
+    popup_js = (ROOT / "extensions" / "chrome" / "popup.js").read_text(encoding="utf-8")
+    assert "650nm Laser Ruby" in popup_js and "kinocut.theme.pref" in popup_js
+    assert "innerHTML" not in popup_js and "outerHTML" not in popup_js
+
     doc = (ROOT / "docs" / "DESIGN-SYSTEM.md").read_text(encoding="utf-8")
+    assert "review_ui_assets.py" not in doc and "Beer-Lambert" not in doc
     for s in fct.FILM_CHEMISTRY_SYSTEM_LIST:
         assert s.id in doc
         for pol in fct.VALID_POLARITIES:
             t = s.modes[pol]
-            m = re.search(rf'\[data-kc-theme="{re.escape(s.id)}"\]\[data-kc-mode="{pol}"\]\s*\{{([^}}]+)\}}', popup)
-            assert m is not None and all(
-                v in m.group(1)
-                for v in (
-                    t.bg_void,
-                    t.surface_1,
-                    t.text,
-                    t.muted,
-                    t.dim,
-                    t.accent,
-                    t.action,
-                    t.action_ink,
-                    t.ok_fg,
-                    t.warn_fg,
-                    t.err_fg,
-                    t.film_oklch,
-                )
-            )
             s3 = t.surface_3
             for _ in range(3):
                 s3 = fct.composite_hex(t.film_hex, t.film_alpha, s3)
             assert s3 in doc
+
     compact = fct.build_compact_card_style()
     card = render_review_card(
         title="clip.mp4", facts={"Resolution": "1920x1080"}, images=[], actions=[("Approve", "Approve clip.mp4")]
@@ -194,7 +248,7 @@ def test_inspector_parity_design_doc_and_zero_network() -> None:
     assert len(compact.encode("utf-8")) < 4096 and "data-kc-theme=" in review and review.count("<script>") == 1
     assert all(
         "http://" not in b and "https://" not in b and "999px" not in b
-        for b in (ih, ij, compact, card, review, popup, fct.build_all_states_css())
+        for b in (ih, ij, compact, card, review, popup_css, fct.build_all_states_css())
     )
 
 

@@ -17,9 +17,14 @@ from kinocut_sound.voice_consistency._errors import (
     bounded_consistency_error,
 )
 
+try:
+    import numpy as _np
+except ImportError:  # pragma: no cover
+    _np = None
 
-def _parse_wav(wav_bytes: bytes) -> tuple[tuple[int, ...], int]:
-    """Return mono 16-bit PCM samples and sample rate from ``wav_bytes``."""
+
+def _wav_data_layout(wav_bytes: bytes) -> tuple[int, int, int]:
+    """Validate mono 16-bit PCM WAV header and return ``(start, count, sample_rate)``."""
 
     if len(wav_bytes) < 44 or wav_bytes[:4] != b"RIFF" or wav_bytes[8:12] != b"WAVE":
         raise bounded_consistency_error(
@@ -52,8 +57,12 @@ def _parse_wav(wav_bytes: bytes) -> tuple[tuple[int, ...], int]:
             CONSISTENCY_METRIC_INVALID,
         )
     data_size = struct.unpack_from("<I", wav_bytes, data_offset + 4)[0]
-    start = data_offset + 8
-    count = data_size // 2
+    return data_offset + 8, data_size // 2, sample_rate
+
+
+def _parse_wav(wav_bytes: bytes) -> tuple[tuple[int, ...], int]:
+    """Return mono 16-bit PCM samples and sample rate from ``wav_bytes``."""
+    start, count, sample_rate = _wav_data_layout(wav_bytes)
     samples = struct.unpack_from(f"<{count}h", wav_bytes, start) if count else ()
     return samples, sample_rate
 
@@ -62,9 +71,36 @@ def _clamp(value: float, low: float, high: float) -> float:
     return max(low, min(high, value))
 
 
+def _features_np(arr, sample_rate: int) -> tuple[float, float, float, float]:
+    """Vectorized NumPy implementation of ``(rms, zcr, highband_energy, pitch_proxy)``."""
+    n = arr.size
+    if n == 0:
+        return (0.0, 0.0, 0.0, 0.0)
+    x = arr.astype(_np.float64, copy=False)
+    rms = math.sqrt(float(_np.dot(x, x)) / n) / 32768.0
+    signs = x >= 0
+    zcr = int(_np.count_nonzero(signs[1:] != signs[:-1])) / n
+    highband = float(_np.abs(_np.diff(x)).sum()) / ((n - 1) * 65536.0) if n > 1 else 0.0
+
+    factor = max(1, sample_rate // 5512)
+    ds = x[: 1024 * factor : factor]
+    ds_rate = sample_rate / factor
+    w = ds.size
+    min_lag = max(1, int(ds_rate / 400))
+    max_lag = min(w - 1, max(min_lag + 1, int(ds_rate / 80)))
+    denom = float(_np.dot(ds, ds)) or 1.0
+    if min_lag <= max_lag and w > 0:
+        ac = _np.correlate(ds, ds, mode="full")[w - 1 + min_lag : w + max_lag]
+        best = max(0.0, float(ac.max()) / denom)
+    else:
+        best = 0.0
+    return (rms, zcr, highband, _clamp(best, 0.0, 1.0))
+
+
 def _features(samples: tuple[int, ...], sample_rate: int) -> tuple[float, float, float, float]:
     """Return (rms, zcr, highband_energy, pitch_proxy) features in [0, 1]."""
-
+    if _np is not None:
+        return _features_np(_np.asarray(samples, dtype=_np.float64), sample_rate)
     n = len(samples)
     if n == 0:
         return (0.0, 0.0, 0.0, 0.0)
@@ -94,18 +130,24 @@ def _features(samples: tuple[int, ...], sample_rate: int) -> tuple[float, float,
     return (rms, zcr, highband, pitch_proxy)
 
 
+def _wav_features(wav_bytes: bytes) -> tuple[tuple[float, float, float, float], int]:
+    start, count, sample_rate = _wav_data_layout(wav_bytes)
+    if _np is not None:
+        arr = _np.frombuffer(wav_bytes, dtype="<i2", count=count, offset=start) if count else _np.empty(0, dtype="<i2")
+        return _features_np(arr, sample_rate), sample_rate
+    samples = struct.unpack_from(f"<{count}h", wav_bytes, start) if count else ()
+    return _features(samples, sample_rate), sample_rate
+
+
 def spectral_distance(wav_a: bytes, wav_b: bytes) -> float:
     """Return a bounded distance in ``[0, 1]`` between two WAV signals."""
-
-    samples_a, rate_a = _parse_wav(wav_a)
-    samples_b, rate_b = _parse_wav(wav_b)
+    feat_a, rate_a = _wav_features(wav_a)
+    feat_b, rate_b = _wav_features(wav_b)
     if rate_a != rate_b:
         raise bounded_consistency_error(
             "spectral_distance requires matching sample rates",
             CONSISTENCY_METRIC_INVALID,
         )
-    feat_a = _features(samples_a, rate_a)
-    feat_b = _features(samples_b, rate_b)
     return _feature_distance(feat_a, feat_b)
 
 
@@ -164,8 +206,7 @@ def detect_collisions(
 
     def feature(index: int) -> tuple[tuple[float, ...], int]:
         if index not in features:
-            samples, rate = _parse_wav(pairs[index][1])
-            features[index] = (_features(samples, rate), rate)
+            features[index] = _wav_features(pairs[index][1])
         return features[index]
 
     for i in range(len(pairs)):

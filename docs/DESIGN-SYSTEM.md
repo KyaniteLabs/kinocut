@@ -1,90 +1,81 @@
-# Kinocut Design System — Darkroom Film Chemistry v3 (Resonant-Field Cinema Glass)
+# Kinocut Design System — Darkroom Film Chemistry v4 (Thin-Membrane Cinema Glass)
 
-Kinocut's visual surfaces share one zero-network photochemical cinema-glass language uniting Resonant Field's crystalline 5-depth translucent optical volume engine (`D0..D4`) with anodized Leica / VisionOS smoked-glass controls.
+Kinocut's visual surfaces share one zero-network photochemical cinema-glass language built around a linear 5-depth thin-membrane translucent stack (`D0..D4`) over an organic full-viewport gradient field and live low-resolution `<canvas>` video-bleed backlight.
 
-Every UI surface — Hermes Desktop Studio (`plugins/kinocut/desktop/plugin.js`), Chrome MV3 Companion (`extensions/chrome/`), the human review surface and blinded A/B comparator (`kinocut/multipliers/review_ui.py` + `kinocut/multipliers/review_ui_assets.py`), Hermes inline review cards (`kinocut/review_card.py`), offline audio audition pages (`kinocut/audio_sync/audition.py`), and `kino theme` — draws from `kinocut/film_chemistry_themes.py` and `kinocut/film_chemistry_palettes.py`.
+Every UI surface — Chrome MV3 Companion (`extensions/chrome/`), the human review surface and blinded A/B comparator (`kinocut/multipliers/review_ui.py`), Hermes inline review cards (`kinocut/review_card.py`), offline audio audition pages (`kinocut/audio_sync/audition.py`), and `kino theme` — draws from `kinocut/film_chemistry_themes.py` and `kinocut/film_chemistry_palettes.py`. Hermes Desktop Studio (`plugins/kinocut/desktop/plugin.js`) maps strictly onto host `--ui-*` CSS variables.
 
-## Zero-Brown Cinema Glass Principle
+## Shared Optical & Typography Contract
 
-v3 eliminates all muddy brown, pumpkin-orange, tan, beige oatmeal, plum-brown, and bubblegum-pink brick fills. Dark voids use cool obsidian/anthracite bases (`#070a0e`, `#07090e`, `#06070a`); light voids use museum platinum-alabaster, cool-ivory porcelain, and architectural quartz-white (`#f2f5f8`, `#f5f6f4`, `#f5f5f7`). Primary actions use machined smoked-glass buttons (`.kc-btn-glass`, `.kc-btn-primary`) with crisp `1px` specular top highlights and filament accent rims — never solid brick fills.
+- **Single CSS Authority**: `kinocut.film_chemistry_themes.build_all_states_css()` emits every palette variable, plate light-field gradient, `D0..D4` thin-membrane rule, accessibility override, concentric radius token, and font token. `build_popup_theme_css()` embeds the identical block directly into `extensions/chrome/popup.css`.
+- **Concentric Radius Tokens**: `--kc-r-xs: 8px`, `--kc-radius-sm: 10px`, `--kc-radius: 14px`, `--kc-r-card: 14px`, `--kc-r-shell: 20px`.
+- **Two-Font Stack**:
+  - `--kc-font-display` & `--kc-font-body`: `'Geist', 'Space Grotesk', 'SF Pro Display', -apple-system, BlinkMacSystemFont, sans-serif`
+  - `--kc-font-mono`: `'JetBrains Mono', 'SF Mono', ui-monospace, monospace`
+- **Full-Viewport Smooth Light Field**: `.kc-darkroom-plate` renders smooth full-viewport gradients (`background-image: var(--kc-plate-cones); background-repeat: no-repeat; background-size: 100% 100%`) with no repeating tile grid. Ornamental `.kc-corner-reticles::before` and `.kc-tick-rail` rules are suppressed (`display: none` / `height: 0`).
+- **Auto Video-Bleed Backlight**: `build_bath_inspector_js()` mounts `<canvas class="kc-ambient-bleed" width="64" height="36" aria-hidden="true">` inside `.kc-darkroom-plate` (`filter: blur(110px) saturate(150%)`, `--kc-bleed-opacity: 0.34` dark / `0.22` light). It samples the active `<video>` (or `img.hero-poster` fallback) on `loadeddata`, `seeked`, and `timeupdate` throttled to `250ms` (~4 Hz) inside `try/catch` for tainted-canvas safety. It performs a single static draw under `prefers-reduced-motion: reduce` and hides under `[data-kc-solid="true"]`, `prefers-reduced-transparency: reduce`, and `forced-colors: active`.
+- **OKLCH Film Tint**: `.kc-film-surface > .kc-film` applies `oklch(var(--kc-film-oklch) / var(--kc-film-alpha))` inside `@supports (background: oklch(50% .05 260))` with an sRGB `rgb(...)` fallback.
 
 ## Three Photochemical Systems × Two Polarities (6 Verified States)
 
-| Code | System ID | Title & Formula | Default Polarity | Radii (Panel / Control) | Light Angle | Offline Font Trio | Joinery System, `LabCrest` & Optical Pattern |
-| --- | --- | --- | --- | --- | --- | --- | --- |
-| `01` | `silver-halide` | **Platinum & Selenium** — `AgBr · Gelatin-Silver · Na₂SeO₃` | `light` | `8px / 6px` | `132deg` | `Instrument Serif` / `Geist` / `JetBrains Mono` | `vernier-l-reticle` (`2px` collar) — corner L-registration marks, 35mm sprocket perforations & optical prism grid, ice-platinum specular `#b8dced` / deep teal `#164e63` |
-| `02` | `ecn2-bath` | **ECN-2 Vision3** — `500T · Dichroic · Champagne / Cyan` | `light` | `10px / 6px` | `154deg` | `Bricolage Grotesque` / `Geist` / `JetBrains Mono` | `capillary-meniscus` (`3px` collar) — curved meniscus tray corners, dichroic interference waves, cool anthracite `#07090e` + pale 18k champagne `#e5cfa0` + cinema cyan `#5ec8c8` + twilight violet `#9b86d4` (**zero brown**) |
-| `03` | `safelight-fixer` | **650nm Laser Ruby** — `650nm Ortho · Thiosulfate Quartz` | `dark` | `4px / 3px` | `124deg` | `Space Grotesk` / `Geist` / `JetBrains Mono` | `guillotine-chamfer` (`2px` collar) — 45° chamfered corners with ruby pins, millimeter keykode footage `.kc-tick-rail`, anodized pitch-obsidian `#06070a` + 650nm jewel laser ruby `#e6485e` + hypo-quartz ice-teal `#5ab4c4` |
+| Code | System ID | Title & Formula | Default Polarity | Dark Void / Accent | Light Void / Accent | Joinery & `LabCrest` |
+| --- | --- | --- | --- | --- | --- | --- |
+| `01` | `silver-halide` | **Platinum & Selenium** — `AgBr · Gelatin-Silver · Na₂SeO₃` | `light` | `#090a0d` / `#d8dde8` (neutral selenium charcoal, no navy bias) | `#f3efe7` / `#25394a` (warm gelatin-silver baryta paper) | `vernier-l-reticle` (`2px` collar metadata) |
+| `02` | `ecn2-bath` | **ECN-2 Vision3** — `500T · Remjet · Amber / Cyan` | `light` | `#07090d` / `#e6c786` (carbon-remjet slate, tungsten-amber + cinema cyan `#4dc4ca` cones only) | `#f4f1ea` / `#14525c` (warm archival cinema stock, amber + cyan cones) | `capillary-meniscus` (`3px` collar metadata) |
+| `03` | `safelight-fixer` | **650nm Laser Ruby** — `650nm Ortho · Deep Oxblood Ruby` | `dark` | `#0a0507` / `#ff5774` (deep oxblood-obsidian, pure ruby/garnet cones only) | `#f4f0ee` / `#8f162c` (warm cotton rag, deep oxblood-crimson) | `guillotine-chamfer` (`2px` collar metadata) |
 
-Each system ships a bespoke inline `LabCrest` SVG medallion (`get_lab_crest_svg(system_id, size)`), a unique corner-reticle SVG set (`--kc-corner-svg`), a unique range-slider thumb SVG (`--kc-range-thumb-svg`), diagonal anamorphic flare ribbons (`linear-gradient` + `radial-gradient` cones in `.kc-darkroom-plate`), and a repeating zero-network optical plate overlay (`--kc-plate-pattern`).
+Each system provides an inline `LabCrest` SVG (`get_lab_crest_svg(system_id, size)`), a unique corner SVG URI token, a unique range-slider thumb SVG (`--kc-range-thumb-svg`), and 3-swatch chips in both light and dark modes. `build_bath_inspector_js()` keeps `#kcTriggerCrest`, `.crest-well svg`, and `[data-kc-crest]` synchronized on theme switch.
 
-## 5-Depth Resonant-Field Optical Stack (`D0..D4`) & Continuous Knobs
+## 5-Depth Thin-Membrane Optical Stack (`D0..D4`)
 
-Translucent panes sit inside a **transparent** `3px` refractive `.kc-bezel` rim (`background: transparent !important;`) directly above the luminous `.kc-darkroom-plate` caustic world (`z-index: 0`) and `.kc-film-grain` noise film (`z-index: 1`). Each depth tier shifts subtly between `--kc-depth-tint-rgb` and `--kc-depth-tint-rgb-2` for harmonic multi-voice refraction. Every pane alpha is driven continuously by `--kc-presence` (**Emulsion Density**, range `0.35–1.0`, default `0.68`):
+Translucent panes sit inside a transparent `3px` `.kc-bezel` rim (`background: transparent`) above `.kc-darkroom-plate` (`z-index: 0`) and `.kc-film-grain` (`z-index: 1`). Pane alpha scales linearly with `--kc-presence` (**Emulsion Density**, `0.35–1.0`, default `0.68`):
 
 `alpha(level, presence) = clamp(base_min + span * presence, 0, 1)`
 
-| Tier | Class / Attr | Role | `base_min` | `span` | `blur_px` | `saturate_pct` | Alpha (`p=0.35`) | Default Alpha (`p=0.68`) | Max Alpha (`p=1.00`) |
+| Tier | Class / Attr | Role | `base_min` | `span` | `blur_px` | `saturate_pct` | Alpha (`p=0.35`) | Default (`p=0.68`) | Max (`p=1.00`) |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| `D0` | `.kc-film-d0` / `[data-kc-depth="0"]` | Atmosphere & micro-readouts | `0.06` | `0.14` | `6px` | `150%` | `0.1090` | `0.1552` | `0.2000` |
-| `D1` | `.kc-film-d1` / `[data-kc-depth="1"]` | Sunken darkwell (gate frame, drawers, tiles) | `0.10` | `0.16` | `10px` | `155%` | `0.1560` | `0.2088` | `0.2600` |
-| `D2` | `.kc-film-d2` / `[data-kc-depth="2"]` | Tray / primary workbench cards | `0.14` | `0.24` | `18px` | `170%` | `0.2240` | `0.3032` | `0.3800` |
-| `D3` | `.kc-film-d3` / `[data-kc-depth="3"]` | Splicer / floating HUD bar & trigger | `0.20` | `0.26` | `24px` | `180%` | `0.2910` | `0.3768` | `0.4600` |
-| `D4` | `.kc-film-d4` / `[data-kc-depth="4"]` | Floating Bath Inspector popover | `0.38` | `0.28` | `32px` | `185%` | `0.4780` | `0.5704` | `0.6600` |
+| `D0` | `.kc-film-d0` / `[data-kc-depth="0"]` | Outer shell / atmosphere | `0.06` | `0.07` | `4px` | `140%` | `0.0845` | `0.1076` | `0.1300` |
+| `D1` | `.kc-film-d1` / `[data-kc-depth="1"]` | Columns & sunken wells | `0.09` | `0.07` | `6px` | `145%` | `0.1145` | `0.1376` | `0.1600` |
+| `D2` | `.kc-film-d2` / `[data-kc-depth="2"]` | Primary cards & panels | `0.13` | `0.07` | `8px` | `150%` | `0.1545` | `0.1776` | `0.2000` |
+| `D3` | `.kc-film-d3` / `[data-kc-depth="3"]` | Floating video transport dock & trigger | `0.24` | `0.10` | `14px` | `165%` | `0.2750` | `0.3080` | `0.3400` |
+| `D4` | `.kc-film-d4` / `[data-kc-depth="4"]` | Floating Bath Inspector popover (dark & light) | `0.72` | `0.04` | `28px` | `175%` | `0.7340` | `0.7472` | `0.7600` |
 
-- **`--kc-presence`** (`0.35–1.0`, default `0.68`): scales translucent pane opacity across all 5 optical tiers while guaranteeing WCAG contrast floors across the entire range.
-- **`--kc-halation`** (`0.0–1.0`, default `0.55`): scales specular ferrotype `.kc-sheen` intensity (`opacity: calc(var(--kc-halation) * var(--kc-sheen-strength) * 2.4)`).
-- **Single-pass `backdrop-filter`**: `.kc-film-surface > .kc-film` carries zero nested `backdrop-filter`; refraction runs once per pane.
+- **`D4` Popover Positioning**: `.kc-inspector-popover` anchors at `top: calc(100% + 12px)` so its border never touches the header border.
+- **`--kc-halation`** (`0.0–1.0`, default `0.55`): scales specular `.kc-sheen` opacity (`calc(var(--kc-halation) * var(--kc-sheen-strength) * 2.0)`).
+- **Single-pass `backdrop-filter`**: `.kc-film-surface > .kc-film` carries no nested `backdrop-filter`.
 
-## Darkroom Plate Luminance Budgets & Worst-Case Composite Contrast Matrix
+## Plate Luminance Bounds & Verified Worst-Case Contrast Matrix
 
-Darkroom plate bounds are computed deterministically from radial/linear cone compositions + SVG tint alphas (`compute_plate_bounds`). Dark polarity plates enforce `plate_avg_luma_255 < 48.0` and `plate_max_luma_255 < 165.0`.
+Computed directly from `kinocut.film_chemistry_themes` and verified in CI (`tests/test_film_chemistry_themes.py`) across:
+1. Static tokens (`bg_void`, `bg_shell`, `bg_deep`, `surface_1..3`, `slab_1..3`, and 3× stacked `.kc-film`).
+2. `D1..D3` optical composites: `3 systems × 2 polarities × D1..D3 × 5 presence stops (0.35, 0.50, 0.68, 0.85, 1.0) × (plate_dark_hex, plate_max_hex) × (tint1, tint2)`.
+3. `D4` floating Bath Inspector over pure `#000000` and pure `#ffffff` video frames at all 5 presence stops in both light and dark modes.
 
-All contrast floors are verified in CI (`tests/test_film_chemistry_themes.py`) against:
-1. All static tokens (`void`, `shell`, `deep`, `surface1..3`, `slab1..3`, and 3× stacked `.kc-film`).
-2. The full optical composite matrix: `3 systems × 2 polarities × D1..D4 × 5 presence stops (0.35, 0.50, 0.68, 0.85, 1.0) × (dark_px, max_px) × (tint1, tint2)` plus `solid=True`.
+| System | Polarity | Plate Base | Avg / Max / Dark Luma (`/255`) | Min `text` (`D1..D3`) | Min `muted` (`D1..D3`) | Min `dim` (`D1..D3`) | Min `accent` (`D1..D3`) | `D4` over `#000000` (`text` / `muted`) | `D4` over `#ffffff` (`text` / `muted`) | Min `action` | Min `sem` | 3× `.kc-film` (`surface3`) |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| `silver-halide` | `light` | `#f3efe7` | `239.27 / 246.20 / 228.48` | `13.03:1` | `9.70:1` | `6.75:1` | `8.31:1` | `7.98 / 5.94` | `15.89 / 11.82` | `8.42:1` | `8.79:1` | `#ddd7ca` |
+| `silver-halide` | `dark` | `#090a0d` | `20.08 / 43.86 / 10.00` | `13.13:1` | `9.72:1` | `6.94:1` | `10.70:1` | `17.62 / 13.04` | `7.29 / 5.39` | `11.59:1` | `8.23:1` | `#1e222c` |
+| `ecn2-bath` | `light` | `#f4f1ea` | `239.56 / 246.92 / 227.10` | `13.16:1` | `10.06:1` | `6.92:1` | `6.18:1` | `8.07 / 6.17` | `16.13 / 12.34` | `5.76:1` | `8.67:1` | `#ded8c9` |
+| `ecn2-bath` | `dark` | `#07090d` | `23.23 / 55.75 / 8.86` | `11.41:1` | `8.37:1` | `6.53:1` | `7.63:1` | `18.05 / 13.25` | `7.53 / 5.52` | `11.46:1` | `8.22:1` | `#1a2332` |
+| `safelight-fixer` | `light` | `#f4f0ee` | `240.13 / 246.49 / 226.19` | `13.02:1` | `10.14:1` | `7.21:1` | `6.25:1` | `8.20 / 6.39` | `16.24 / 12.65` | `6.63:1` | `8.33:1` | `#dfd4d2` |
+| `safelight-fixer` | `dark` | `#0a0507` | `12.60 / 27.08 / 6.21` | `13.23:1` | `9.67:1` | `7.39:1` | `4.83:1` | `18.01 / 13.16` | `7.77 / 5.68` | `14.17:1` | `7.48:1` | `#2a1218` |
 
-| System | Polarity | Plate Base | Avg / Max / Dark Luma (`/255`) | Min `text` | Min `muted` | Min `dim` | Min `accent` | Min `action` | Min `sem` | 3× Stacked `.kc-film` (`surface3`) |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| `silver-halide` | `light` | `#f2f5f8` | `243.15 / 250.65 / 208.26` | `13.11:1` | `9.09:1` | `6.13:1` | `6.26:1` | `6.56:1` | `8.51:1` | `#d9e3ea` |
-| `silver-halide` | `dark` | `#070a0e` | `19.52 / 56.92 / 9.65` | `11.43:1` | `8.44:1` | `6.15:1` | `8.57:1` | `11.40:1` | `8.52:1` | `#172633` |
-| `ecn2-bath` | `light` | `#f5f6f4` | `241.57 / 249.78 / 210.80` | `13.35:1` | `9.36:1` | `6.31:1` | `6.42:1` | `6.46:1` | `7.88:1` | `#d7deda` |
-| `ecn2-bath` | `dark` | `#07090e` | `19.80 / 57.52 / 8.94` | `11.56:1` | `8.46:1` | `6.05:1` | `8.20:1` | `11.96:1` | `8.52:1` | `#182332` |
-| `safelight-fixer` | `light` | `#f5f5f7` | `241.43 / 248.57 / 206.88` | `13.24:1` | `9.78:1` | `6.80:1` | `5.54:1` | `6.10:1` | `8.38:1` | `#dcd8de` |
-| `safelight-fixer` | `dark` | `#06070a` | `11.14 / 24.47 / 7.00` | `14.89:1` | `10.82:1` | `7.72:1` | `4.55:1` | `14.48:1` | `7.93:1` | `#1b1820` |
+> Note on `safelight-fixer:dark` luminance: Rec.709 weights pure red at `0.2126`, so deep ruby cones peaking at `#5b0816` (`R=91/255`) report `12.60 / 27.08 / 6.21` while visibly glowing crimson-oxblood and keeping `#ff5774` (`H=350°`) at `4.83:1` worst-case on `D1..D3` (`6.39:1` on `surface_1`).
 
 ### Floors Enforced in CI
 
-- `text >= 10.5:1`, `muted >= 7.5:1`, `dim >= 6.02:1`
-- `action_ink` on `action`/`action_hi`, `accent`, `ok`, `warn`, `err` `>= 4.5:1`
-- Dark `bg_void` luminance `< 60 / 255`; dark `.kc-darkroom-plate` avg luminance `< 48 / 255`, max luminance `< 165 / 255`
+- Static & `D1..D3`: `text >= 10.5:1`, `muted >= 7.5:1`, `dim >= 6.02:1`, `accent >= 4.5:1`, `action >= 4.5:1`, `ok/warn/err >= 4.5:1`
+- `D4` over `#000000` and `#ffffff`: `text >= 4.8:1`, `muted >= 4.5:1` in both dark and light modes
+- Dark `bg_void` luma `< 60 / 255`; dark plate avg luma `< 48 / 255`, max luma `< 165 / 255`
 
-### Positive-Control Contrast Proof
+## Accessibility, State & Constraints
 
-`test_contrast_instrument_positive_control` verifies the contrast/compositing instrument separates known passing and failing pairs before trusting the matrix:
-
-- `#000000` on `#ffffff` → `21.00:1` (pass)
-- `#777777` on `#888888` → `1.26:1` (fail)
-- `#ccadb8` on washed composite `(#ffffff @ 0.60 over #110d0f = #a09e9f)` → `1.30:1` (fail)
-- `#f6eff2` on deep composite `(#3d1620 @ 0.18 over #110d0f = #190f12)` → `16.58:1` (pass)
-
-## Bath Inspector, Motion & Material Laws
-
-1. **Transparent Machined Outer Rim (`.kc-bezel`)**: Primary panels sit inside a transparent `3px` refractive outer rim (`background: transparent !important;`) with subtle outer hairline shadow (`0 0 0 1px rgb(255 255 255 / 0.08)` dark / `0 0 0 1px rgb(15 23 42 / 0.08)` light), allowing the caustic plate to shine unobstructed behind every `.kc-film` core with `1px` specular meniscus piping.
-2. **Smoked-Glass Controls (`.kc-btn-glass`, `.kc-btn-primary`)**: Buttons use translucent smoked glass (`rgb(255 255 255 / 0.08)` dark, `rgb(15 23 42 / 0.06)` light), `backdrop-filter: blur(12px) saturate(155%)`, specular top edge highlight, and `1px` `--kc-accent` filament rims on active/primary states (collapsing to solid `--kc-surface-2` / `--kc-action` in `[data-kc-solid="true"]`).
-3. **Darkroom Bath Inspector (`B` / `Esc`)**: Reusable trigger + floating `D4` popover (`build_bath_inspector_html` / `build_bath_inspector_js`) switches system (`01`/`02`/`03`), polarity (`Light`/`Dark`/`Auto`), **Emulsion Density** (`--kc-presence`), **Halation Sheen** (`--kc-halation`), and **Solid Readability** across review UI, audio audition, and Chrome Companion.
-4. **Live-Only Emission (`.kc-led.is-live`, `.kc-emission`)**: Only live runtime state (active timeline, playing audio channel, active A/B slot) emits a glow (`6px` status LED dot or slot emission). Static chrome never glows.
-5. **Composed Cold-Load Standby**: On `file://` or missing `timeline.json` (HTTP 404 / fetch error prior to first load), `review.html` renders the **35mm Academy Gate** SVG reticle and standby telemetry cards — never raw `"Failed to load timeline: TypeError: Failed to fetch"`.
-6. **No Pill Buttons / Zero Network**: Buttons, badges, and chips use `var(--kc-radius-sm)` (never `999px`). All fonts, patterns, crests, and noise grain are local or inline percent-encoded SVG (`data:image/svg+xml`). Zero `http://` or `https://` URLs appear in any generated HTML/CSS/SVG/JS output.
-7. **Card Budget**: `kinocut/review_card.py` layers compact darkroom optics CSS over `build_compact_card_style()` (`< 4 KB` base, `< 5.5 KB` total) to preserve inline MP4 preview bitrate inside `MAX_CARD_BYTES = 480 * 1024`.
-8. **Accessibility & Solid Overrides**:
-   - `[data-kc-solid="true"]` / `.kc-solid` strips backlight cones, grain, blur, sheen, and emission glows for crisp opaque reading.
-   - `@media (prefers-reduced-transparency: reduce)` collapses translucent layers to opaque `Canvas` / `CanvasText`.
-   - `@media (prefers-reduced-motion: reduce)` and `[data-reduced-motion="true"]` disable transitions and animations (`--kc-ease-out: cubic-bezier(0.16, 1, 0.3, 1)`, `--kc-ease-spring: cubic-bezier(0.32, 0.72, 0, 1)`).
-   - `@media (forced-colors: active)` resets surfaces and controls to system high-contrast colors.
-   - All interactive controls meet `>=44px` minimum touch target height and reflow cleanly down to `320px` width without horizontal overflow.
-9. **Host-Token Rule for Hermes Desktop**: `plugins/kinocut/desktop/plugin.js` carries zero hardcoded color literals and maps strictly onto host `--ui-*` CSS variables.
-10. **Preference Precedence**: `forced-colors` > explicit call / URL query (`?theme=&mode=&solid=&presence=&halation=`) > environment (`KINOCUT_THEME`, `KINOCUT_THEME_MODE`, `KINOCUT_THEME_SOLID`, `KINOCUT_THEME_PRESENCE`, `KINOCUT_THEME_HALATION`) > persisted config (`localStorage` / `chrome.storage.local` / `crush_home()/theme.json`) > OS `prefers-color-scheme` (`auto`) > authored default (`safelight-fixer`, `auto`, `solid=false`, `presence=0.68`, `halation=0.55`).
+- **Solid & Reduced-Transparency Modes**: `[data-kc-solid="true"]`, `@media (prefers-reduced-transparency: reduce)`, and `@media (forced-colors: active)` hide `.kc-ambient-bleed`, `.kc-film-grain`, `.kc-sheen`, `.kc-emission`, and `.kc-film-surface > .kc-film`, and apply `backdrop-filter: none !important; -webkit-backdrop-filter: none !important` with high-contrast opaque fills.
+- **Reduced Motion**: `@media (prefers-reduced-motion: reduce)` and `[data-reduced-motion="true"]` disable transitions/animations and limit `.kc-ambient-bleed` to a static single draw.
+- **Touch Targets**: `.kc-btn-glass`, `.kc-btn-primary`, `.kc-inspector-trigger`, `.kc-seg-btn`, `.kc-system-card`, and Chrome popup `.btn` / `.bath-trigger` enforce `min-height: 44px`.
+- **Zero-Network / No Pill CTAs**: Inline percent-encoded SVGs only (`data:image/svg+xml`); zero `http://`/`https://` URLs and zero `999px` radii in generated CSS/HTML/JS/SVG.
+- **Card Budget**: `build_compact_card_style()` outputs `2803` bytes (`< 4096` byte budget).
+- **Popup Layout (`extensions/chrome/`)**: Fixed `400×600` flex-column shell (`overflow: hidden`) with a scrollable `.main` region and non-overlapping footer `.status-rail`, custom SVG chevron on `select.input`, and non-wrapping `.setup-cmd` (`white-space: pre; overflow-x: auto`).
+- **Canonical Storage Keys**: `localStorage` keys are `kinocut.theme.system`, `kinocut.theme.pref`, `kinocut.theme.mode`, `kinocut.theme.solid`, `kinocut.theme.presence`, and `kinocut.theme.halation` (both `build_bath_inspector_js()` and `extensions/chrome/popup.js` read/write `kinocut.theme.pref`).
 
 ## CLI
 

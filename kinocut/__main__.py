@@ -11,7 +11,8 @@ import sys
 from collections.abc import Callable
 from typing import Any
 
-from .cli.parser import COMMAND_TO_PARSER_MODULE, build_fast_parser, build_parser
+from .cli.command_names import COMMAND_TO_PARSER_MODULE
+from .cli.parser import build_fast_parser, build_parser, build_root_parser
 
 logger = logging.getLogger(__name__)
 
@@ -454,6 +455,32 @@ def _rewrite_namespaced_argv(argv: list[str]) -> list[str]:
     return argv
 
 
+def _try_fast_root_help(argv: list[str]) -> bool:
+    """Handle pure top-level ``-h``/``--help`` without importing all 23 parser modules."""
+    has_help = False
+    i = 0
+    n = len(argv)
+    while i < n:
+        arg = argv[i]
+        if arg in {"-h", "--help"}:
+            has_help = True
+            i += 1
+        elif arg in _BOOLEAN_GLOBALS:
+            i += 1
+        elif arg in _VALUE_GLOBALS:
+            if i + 1 >= n:
+                return False
+            i += 2
+        elif arg.startswith("--format=") or arg.startswith("--log-file="):
+            i += 1
+        else:
+            return False
+    if not has_help:
+        return False
+    build_root_parser().parse_args(argv)
+    return True
+
+
 def _try_fast_version(argv: list[str]) -> bool:
     """Handle pure ``--version`` invocations without loading subparsers or rich."""
     has_version = False
@@ -613,6 +640,8 @@ def main() -> None:
     _force_utf8_stdio()
     raw_argv = sys.argv[1:]
     if _try_fast_version(raw_argv):
+        return
+    if _try_fast_root_help(raw_argv):
         return
     rewritten = _rewrite_namespaced_argv(raw_argv)
     command = _extract_command(rewritten)

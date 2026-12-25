@@ -232,25 +232,9 @@ def _envelope(pcm: array, low: int, high: int, rate: int, hop: int) -> list[floa
             if isinstance(pcm, array)
             else _np.asarray(pcm, dtype=_np.float64)
         )
-        try:
-            from scipy import signal
-
-            b1, m1, e1, a11, a12 = _biquad_coeffs(rate, low, highpass=True)
-            b2, m2, e2, a21, a22 = _biquad_coeffs(rate, high, highpass=False)
-            sos = _np.array(
-                [
-                    [b1, m1, e1, 1.0, a11, a12],
-                    [b2, m2, e2, 1.0, a21, a22],
-                    [b1, m1, e1, 1.0, a11, a12],
-                    [b2, m2, e2, 1.0, a21, a22],
-                ],
-                dtype=_np.float64,
-            )
-            filtered = signal.sosfilt(sos, x)
-        except ImportError:
-            filtered = x
-            for _ in range(2):
-                filtered = _biquad_np(_biquad_np(filtered, rate, low, highpass=True), rate, high)
+        filtered = x
+        for _ in range(2):
+            filtered = _biquad_np(_biquad_np(filtered, rate, low, highpass=True), rate, high)
         n = filtered.size
         full = n // hop
         levels = _np.sqrt((filtered[: full * hop].reshape(full, hop) ** 2).mean(axis=1)).tolist() if full else []

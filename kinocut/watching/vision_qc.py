@@ -10,10 +10,12 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any
 
-from kinocut.ffmpeg_helpers import _run_ffmpeg, _validate_input_path
+from kinocut.ffmpeg_helpers import _run_ffmpeg as _DEFAULT_RUN_FFMPEG, _validate_input_path
 from kinocut.defaults import DEFAULT_VISION_MAX_FRAME_WIDTH, DEFAULT_VISION_SAMPLE_TIMES
 from kinocut.errors import MCPVideoError
 from kinocut.limits import MAX_VIDEO_DURATION, MAX_VISION_KEYFRAME_BYTES, MAX_VISION_SAMPLE_FRAMES
+
+_run_ffmpeg = _DEFAULT_RUN_FFMPEG
 
 logger = logging.getLogger(__name__)
 
@@ -41,44 +43,68 @@ def _vlm_package_installed() -> bool:
         return False
 
 
+def _build_batch_keyframe_args(path: str, targets: list[tuple[float, Path]], scale_filter: str) -> list[str]:
+    args: list[str] = []
+    for t, _ in targets:
+        args.extend(["-ss", f"{float(t):.3f}", "-i", path])
+    for idx, (_, out) in enumerate(targets):
+        args.extend(["-map", f"{idx}:v:0", "-frames:v", "1", "-vf", scale_filter, "-q:v", "5", str(out)])
+    return args
+
+
+def _record_keyframe(t: float, out: Path, tmp: Path) -> dict[str, Any]:
+    if out.is_file() and 0 < out.stat().st_size <= MAX_VISION_KEYFRAME_BYTES:
+        return {
+            "time": float(t),
+            "path": str(out.resolve()),
+            "artifact_directory": str(tmp.resolve()),
+            "bytes": out.stat().st_size,
+        }
+    out.unlink(missing_ok=True)
+    return {"time": float(t), "path": None, "error": "empty_or_oversized_frame"}
+
+
 def _sample_keyframes(path: str, times: list[float]) -> list[dict[str, Any]]:
     """Extract structural keyframe JPEGs when FFmpeg is available."""
     samples: list[dict[str, Any]] = []
     tmp = Path(tempfile.mkdtemp(prefix="kinocut_vision_"))
+    scale_filter = (
+        f"scale={DEFAULT_VISION_MAX_FRAME_WIDTH}:{DEFAULT_VISION_MAX_FRAME_WIDTH}:force_original_aspect_ratio=decrease"
+    )
+    targets = [(float(t), tmp / f"kf_{i:02d}.jpg") for i, t in enumerate(times)]
     try:
-        for i, t in enumerate(times):
-            out = tmp / f"kf_{i:02d}.jpg"
+        # Batch multiple timestamps into one multi-input FFmpeg call on the real runner.
+        if len(targets) > 1 and _run_ffmpeg is _DEFAULT_RUN_FFMPEG:
+            try:
+                _run_ffmpeg(_build_batch_keyframe_args(path, targets, scale_filter))
+            except Exception as exc:
+                logger.warning(
+                    "Batched vision keyframe extraction failed (%s); falling back per frame", type(exc).__name__
+                )
+        for t, out in targets:
+            if out.is_file():
+                samples.append(_record_keyframe(t, out, tmp))
+                continue
             try:
                 _run_ffmpeg(
                     [
                         "-ss",
-                        f"{float(t):.3f}",
+                        f"{t:.3f}",
                         "-i",
                         path,
                         "-frames:v",
                         "1",
                         "-vf",
-                        f"scale={DEFAULT_VISION_MAX_FRAME_WIDTH}:{DEFAULT_VISION_MAX_FRAME_WIDTH}:force_original_aspect_ratio=decrease",
+                        scale_filter,
                         "-q:v",
                         "5",
                         str(out),
                     ]
                 )
-                if out.is_file() and 0 < out.stat().st_size <= MAX_VISION_KEYFRAME_BYTES:
-                    samples.append(
-                        {
-                            "time": float(t),
-                            "path": str(out.resolve()),
-                            "artifact_directory": str(tmp.resolve()),
-                            "bytes": out.stat().st_size,
-                        }
-                    )
-                else:
-                    samples.append({"time": float(t), "path": None, "error": "empty_or_oversized_frame"})
-                    out.unlink(missing_ok=True)
+                samples.append(_record_keyframe(t, out, tmp))
             except Exception as exc:
                 logger.warning("Vision keyframe extraction failed: %s", type(exc).__name__)
-                samples.append({"time": float(t), "path": None, "error": type(exc).__name__})
+                samples.append({"time": t, "path": None, "error": type(exc).__name__})
     except Exception as exc:
         logger.warning("Vision keyframe sampling incomplete: %s", type(exc).__name__)
     if not any(sample.get("path") for sample in samples):

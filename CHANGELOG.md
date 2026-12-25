@@ -25,25 +25,29 @@ port batch.
   Light/Dark polarities and opaque `.kc-solid` mode; install Kinocut directly from repo-local Claude Code
   and Codex marketplaces (`.claude-plugin/marketplace.json`, `.agents/plugins/marketplace.json`, #932);
   and compile reversible frame-indexed removal edits through `kinocut.conversation` (#931).
-- **What got safer:** Every Film-Chemistry state enforces worst-case stacked-alpha contrast floors
-  (`text >= 11.15:1`, `muted >= 8.96:1`, `dim >= 7.18:1`), zero external URLs, `forced-colors` and
-  `prefers-reduced-motion` resets, and `0o600` atomic theme persistence under `crush_home()/theme.json`;
-  `kino doctor` now flags newer PyPI releases while honoring `--offline` and `KINOCUT_OFFLINE=1` (#934).
+- **What got safer:** Every Film-Chemistry state enforces worst-case optical contrast floors across
+  `D1..D3` plate hotspots (`text >= 10.5:1`, `muted >= 7.5:1`, `dim >= 6.02:1`, `accent >= 4.5:1`;
+  `safelight-fixer:dark >= 4.83:1`) and `D4` Bath Inspector over both `#000000` and `#ffffff` video frames
+  (`text >= 7.29:1`, `muted >= 5.39:1`), zero external URLs, `forced-colors` /
+  `prefers-reduced-transparency` / `prefers-reduced-motion` resets, and `0o600` atomic theme persistence
+  under `crush_home()/theme.json`; `kino doctor` now flags newer PyPI releases while honoring `--offline`
+  and `KINOCUT_OFFLINE=1` (#934).
 - **Compat note:** CLI command count moves from 179 to **180** (`theme` added); MCP tool count stays
   **210** (`all`) / **18** (default). Compatibility shim `mcp-video` advances to `1.6.28` pinning
   `kinocut==2.5.0`.
 
 ### Added
 
-- **Darkroom Film-Chemistry v1 UI theme system and `kino theme` CLI.** Added
-  `kinocut/film_chemistry_themes.py`, `docs/DESIGN-SYSTEM.md`, `kino theme`
-  (`status`, `list`, `set`, `mode`, `solid`, `css`, `--json`), and `tests/test_film_chemistry_themes.py`.
-  Three photochemical systems (`01 silver-halide`, `02 ecn2-bath`, `03 safelight-fixer`) × two polarities
-  (6 verified states) plus `.kc-solid` opaque mode rolled out to Hermes Desktop Studio
-  (`plugins/kinocut/desktop/plugin.js`, host `--ui-*` tokens only), Chrome MV3 Companion
-  (`extensions/chrome/`), `kinocut/multipliers/review_ui.py` (single + blinded A/B),
-  `kinocut/review_card.py` (`< 4 KB` compact CSS preserving the 480 KB preview cap), and
-  `kinocut/audio_sync/audition.py`.
+- **Darkroom Film-Chemistry v2 UI theme system and `kino theme` CLI.** Thin-membrane optical glass
+  (`D0..D4`) plus live low-resolution `<canvas>` video-bleed backlight (`.kc-ambient-bleed`), backed by
+  `kinocut/film_chemistry_palettes.py`, `kinocut/film_chemistry_themes.py`, `docs/DESIGN-SYSTEM.md`,
+  `kino theme` (`status`, `list`, `set`, `mode`, `solid`, `css`, `--json`), and
+  `tests/test_film_chemistry_themes.py`. Three photochemical systems (`01 silver-halide`,
+  `02 ecn2-bath`, `03 safelight-fixer` / **650nm Laser Ruby**) × two polarities (6 verified states) plus
+  `.kc-solid` opaque mode rolled out to Hermes Desktop Studio (`plugins/kinocut/desktop/plugin.js`, host
+  `--ui-*` tokens only), Chrome MV3 Companion (`extensions/chrome/`),
+  `kinocut/multipliers/review_ui.py` (single + blinded A/B split-wipe), `kinocut/review_card.py`
+  (`< 4 KB` compact CSS preserving the 480 KB preview cap), and `kinocut/audio_sync/audition.py`.
 - **Claude Code and Codex repo marketplaces.** Ported Forgejo #464: added
   `.claude-plugin/marketplace.json`, `.agents/plugins/marketplace.json`, and
   `scripts/sync-host-manifests.mjs`. (#932)
@@ -70,7 +74,19 @@ port batch.
   ledger caching (`kinocut/publication/_ledger.py`), multi-input `-ss` contact-sheet seeking
   (`kinocut/review_card.py`), and shared `file_sha256` / `_model_dump` helpers; switched all 180 CLI
   commands to lazy single-parser/single-handler dispatch with deferred `rich` imports; and added
-  `O(limit)` reverse-chunk tailing plus hardlink rejection in `kinocut/request_log.py`.
+  `O(limit)` reverse-chunk tailing plus hardlink rejection in `kinocut/request_log.py`. Verified median
+  hot-path timings (`benchmarks/v25_hotpaths_results.json`, 5 iterations, Python 3.14.6):
+  - `visual_intelligence.analysis._frame_mad_and_shift`: `0.8798 ms -> 0.0175 ms` (`50.27x`, `-98.01%`)
+  - `audio_sync.onsets._envelope` (cold first-call): `323.4371 ms -> 1.8601 ms` (`173.88x`, `-99.42%`)
+  - `audio_sync.onsets._envelope` (warm): `15.0158 ms -> 0.8186 ms` (`18.34x`, `-94.55%`)
+  - `kinocut_sound.mix.layer_ducking.duck_pcm_in_place`: `27.1966 ms -> 0.6545 ms` (`41.55x`, `-97.59%`)
+  - `kinocut_sound.mix.layers.fill_layer`: `44.1233 ms -> 0.0759 ms` (`581.33x`, `-99.83%`)
+  - `kinocut_sound.voice_consistency.distinctiveness`: `7.8755 ms -> 0.3311 ms` (`23.79x`, `-95.8%`)
+  - `audio_sync.phase_stack`: `7.3511 ms -> 0.8941 ms` (`8.22x`, `-87.84%`)
+  - `engine_resize._axis_energies`: `7.491 ms -> 0.1242 ms` (`60.31x`, `-98.34%`)
+  - `publication._ledger._entries/owns`: `2.4011 ms -> 0.0176 ms` (`136.43x`, `-99.27%`)
+  - `request_log._tail_records` (opt-in diagnostic log, `KINOCUT_REQUEST_LOG`): `7.8612 ms -> 0.049 ms` (`160.43x`, `-99.38%`)
+  - Cold CLI median: `--version` `43.9717 -> 43.3338 ms` (`1.01x`), `--help` `47.475 -> 45.9271 ms` (`1.03x`), `info --help` `46.3735 -> 47.7671 ms` (`0.97x`), `trim --help` `51.3469 -> 48.9023 ms` (`1.05x`).
 - **Grouped, scannable `kino --help` output.** Ported Forgejo #462: replaces the 179-command brace list
   with task-grouped sections and close-match typo suggestions. (#933)
 - **Hermes Desktop safe-zone guide shows both vertical caption lines.** The 9:16 guide keeps its caption
@@ -87,6 +103,11 @@ port batch.
 
 ### Fixed
 
+- **Thread-identity leak assertions (integrated PR #938).** Replaced `.ident` integer snapshots with
+  live `Thread` object snapshots (`set(threading.enumerate())`) across `tests/test_bounded_process.py`,
+  `tests/test_ffmpeg_progress.py`, `tests/test_process_guardian.py`, and
+  `tests/test_quality_signal_reader.py`, preventing OS thread-ID recycling and `_limbo` `ident=None`
+  collisions.
 - **Pin sweep reads version statements.** Updated `sweep_install_pins.py` so fleet-upgrade and Smithery
   configs advance cleanly during cutovers. (#924)
 - **Two-clip joins no longer start video one frame late on the frame-indexed path.** The stream-copy concat used by

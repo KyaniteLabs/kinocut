@@ -278,5 +278,7 @@ def test_audition_html_embeds_compact_mp4_and_falls_back_to_wav(tmp_path, monkey
         track_a.read_bytes(),
         track_b.read_bytes(),
     ]
-    # Compact AAC/M4A HTML should be dramatically smaller than inline WAV HTML (>5x smaller on 3s mono).
-    assert compact_html.stat().st_size * 5 < fallback_html.stat().st_size
+    # Verify >5x AAC audio payload compression independently of the static UI shell,
+    # and >3x total standalone HTML size reduction on 3s mono fixtures.
+    assert sum(len(p) for p in payloads) * 5 < sum(len(p) for p in fallback_payloads)
+    assert compact_html.stat().st_size * 3 < fallback_html.stat().st_size

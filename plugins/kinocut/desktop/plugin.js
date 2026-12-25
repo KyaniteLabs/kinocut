@@ -858,32 +858,16 @@ const FLASH_MS = 5000
 const TICK_INTERVAL_MS = 10_000
 const PANE_ID = 'kinocut-renders'
 
-// The desktop plugin loads as a single module with no relative asset imports.
-// This 24px copy of ../icon.png keeps the mark available offline.
-const KINOCUT_MARK = 'data:image/png;base64,' + [
-  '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'
-].join('')
+const PANE_STYLE_ID = 'kinocut-studio-styles'
+
+function ensureKinocutStyles() {
+  if (typeof document === 'undefined' || !document.head || typeof document.getElementById !== 'function') return
+  if (document.getElementById(PANE_STYLE_ID)) return
+  const el = document.createElement('style')
+  el.id = PANE_STYLE_ID
+  el.textContent = PANE_STYLE
+  document.head.appendChild(el)
+}
 
 function formatOutputSize(bytes) {
   if (bytes === null || bytes === undefined) return ''
@@ -1018,47 +1002,56 @@ function useStore(store) {
 }
 
 const PANE_STYLE = `
-.kinocut-pane,.kinocut-media-card-wrap{--kc-radius:8px;--kc-radius-sm:5px;--kc-alpha:34%;--kc-blur:22px;--kc-blur-active:26px;--kc-tint:8%;--kc-sat:175%;--kc-collar-w:1px;--kc-reticle-op:.36;--kc-tick-op:.32}
-[data-kc-theme='silver-halide']{--kc-radius:8px;--kc-radius-sm:5px;--kc-collar-w:1px;--kc-reticle-op:.54;--kc-tick-op:.30}
-[data-kc-theme='ecn2-bath']{--kc-radius:10px;--kc-radius-sm:6px;--kc-collar-w:2px;--kc-reticle-op:.40;--kc-tick-op:.34}
-[data-kc-theme='safelight-fixer']{--kc-radius:5px;--kc-radius-sm:3px;--kc-collar-w:1px;--kc-reticle-op:.46;--kc-tick-op:.62}
-[data-kc-density='translucent']{--kc-alpha:22%;--kc-blur:18px;--kc-blur-active:22px;--kc-tint:5%;--kc-sat:165%}
-[data-kc-density='balanced']{--kc-alpha:34%;--kc-blur:22px;--kc-blur-active:26px;--kc-tint:8%;--kc-sat:175%}
-[data-kc-density='dense']{--kc-alpha:52%;--kc-blur:26px;--kc-blur-active:30px;--kc-tint:13%;--kc-sat:185%}
-.kinocut-bezel{position:relative;padding:3px;border-radius:calc(var(--kc-radius) + 3px);border:1px solid color-mix(in srgb,var(--ui-text-primary) 14%,transparent);background:transparent;box-shadow:inset 0 1px 0 color-mix(in srgb,var(--ui-text-primary) 16%,transparent),0 14px 36px color-mix(in srgb,var(--ui-bg-primary,var(--ui-bg-card)) 36%,transparent)}
-.kinocut-pane .kinocut-result,.kinocut-bezel-core,.kinocut-media-card{position:relative;isolation:isolate;overflow:hidden;border:1px solid color-mix(in srgb,var(--ui-accent-secondary,var(--ui-stroke-secondary)) 22%,transparent);border-bottom-width:var(--kc-collar-w);border-bottom-color:color-mix(in srgb,var(--ui-accent-secondary,currentColor) 44%,transparent);border-radius:var(--kc-radius);background:color-mix(in srgb,var(--ui-bg-card) var(--kc-alpha),transparent);box-shadow:inset 0 1px 0 color-mix(in srgb,var(--ui-text-primary) 22%,transparent),inset 0 -1px 0 color-mix(in srgb,var(--ui-stroke-secondary) 48%,transparent);padding:10px 12px}
-.kinocut-media-card{padding:6px 8px}
-.kinocut-pane[data-kc-theme='ecn2-bath'] .kinocut-result,.kinocut-pane[data-kc-theme='ecn2-bath'] .kinocut-header-core,.kinocut-media-card-wrap[data-kc-theme='ecn2-bath'] .kinocut-media-card{border-bottom:2px solid color-mix(in srgb,var(--ui-accent-secondary,currentColor) 56%,transparent);box-shadow:inset 0 1px 0 color-mix(in srgb,var(--ui-text-primary) 22%,transparent),inset 0 -2px 0 color-mix(in srgb,var(--ui-accent-secondary,currentColor) 22%,transparent)}
-.kinocut-pane .kinocut-result::before,.kinocut-bezel-core::before,.kinocut-media-card::before{content:'';position:absolute;inset:0;z-index:0;pointer-events:none;border-radius:inherit;background:radial-gradient(ellipse 64% 32% at 18% 0%,color-mix(in srgb,var(--ui-text-primary) 12%,transparent),transparent 72%),color-mix(in srgb,var(--ui-accent-secondary,Highlight) var(--kc-tint),transparent);backdrop-filter:blur(var(--kc-blur)) saturate(var(--kc-sat));-webkit-backdrop-filter:blur(var(--kc-blur)) saturate(var(--kc-sat))}
-.kinocut-pane .kinocut-result[data-kc-active='true']::before{backdrop-filter:blur(var(--kc-blur-active)) saturate(185%);-webkit-backdrop-filter:blur(var(--kc-blur-active)) saturate(185%);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--ui-accent-secondary,Highlight) 42%,transparent)}
-.kinocut-pane .kinocut-result>:not(.kinocut-reticles),.kinocut-bezel-core>:not(.kinocut-reticles),.kinocut-media-card>:not(.kinocut-reticles){position:relative;z-index:2}
-.kinocut-pane .kinocut-result>.kinocut-reticles,.kinocut-bezel-core>.kinocut-reticles,.kinocut-media-card>.kinocut-reticles,.kinocut-reticles{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:0;color:var(--ui-accent-secondary,currentColor);opacity:var(--kc-reticle-op)}
-.kinocut-media-stage{position:relative;margin-inline:-2px;border-radius:var(--kc-radius-sm);overflow:hidden;border:1px solid color-mix(in srgb,var(--ui-text-primary) 10%,transparent)}
-.kinocut-crest{display:block;flex-shrink:0;color:var(--ui-accent-secondary,currentColor)}
-.kinocut-tick-rail{height:5px;width:100%;pointer-events:none;opacity:var(--kc-tick-op);background:repeating-linear-gradient(90deg,color-mix(in srgb,var(--ui-text-secondary) 44%,transparent) 0 1px,transparent 1px 6px) 0 100%/100% 3px no-repeat,repeating-linear-gradient(90deg,color-mix(in srgb,var(--ui-accent-secondary,currentColor) 78%,transparent) 0 1px,transparent 1px 24px) 0 100%/100% 5px no-repeat}
-.kinocut-live-led{display:inline-block;width:5px;height:5px;border-radius:999px;flex-shrink:0;background:color-mix(in srgb,var(--ui-text-secondary) 52%,transparent)}
-.kinocut-live-led[data-live='true']{background:var(--ui-accent-secondary,currentColor);box-shadow:0 0 6px color-mix(in srgb,var(--ui-accent-secondary,currentColor) 85%,transparent),0 0 12px color-mix(in srgb,var(--ui-accent-secondary,currentColor) 44%,transparent)}
-.kinocut-live-led[data-stale='true']{background:color-mix(in srgb,var(--ui-text-secondary) 70%,transparent);box-shadow:none}
-.kinocut-pane[data-kc-solid='true'] .kinocut-result::before,.kinocut-pane[data-kc-solid='true'] .kinocut-bezel-core::before,.kinocut-media-card-wrap[data-kc-solid='true'] .kinocut-media-card::before{display:none}
-.kinocut-pane[data-kc-solid='true'] .kinocut-bezel,.kinocut-pane[data-kc-solid='true'] .kinocut-result,.kinocut-pane[data-kc-solid='true'] .kinocut-bezel-core,.kinocut-media-card-wrap[data-kc-solid='true'] .kinocut-bezel,.kinocut-media-card-wrap[data-kc-solid='true'] .kinocut-media-card{background:var(--ui-bg-card);box-shadow:none}
-.kinocut-pane[data-kc-solid='true'] .kinocut-live-led[data-live='true']{box-shadow:none}
-.kinocut-pane .kinocut-controls-stack{display:flex;flex-direction:column;gap:5px}
-.kinocut-pane .kinocut-theme-bar{display:flex;flex-wrap:wrap;align-items:center;gap:4px}
-.kinocut-pane .kinocut-result:focus-visible,.kinocut-action:focus-visible{outline:2px solid var(--ui-accent-secondary,Highlight);outline-offset:2px}
-.kinocut-pane .kinocut-failed{color:color-mix(in srgb,var(--ui-red,var(--ui-text-primary)) 82%,var(--ui-text-primary))}
-.kinocut-action{font-size:.70rem;padding:2px 7px;border-radius:var(--kc-radius-sm);border:1px solid color-mix(in srgb,var(--ui-stroke-secondary) 76%,transparent);background:color-mix(in srgb,var(--ui-bg-card) 26%,transparent);color:var(--ui-text-secondary);backdrop-filter:blur(14px) saturate(160%);-webkit-backdrop-filter:blur(14px) saturate(160%);box-shadow:inset 0 1px 0 color-mix(in srgb,var(--ui-text-primary) 18%,transparent);cursor:pointer}
-.kinocut-action:hover:not(:disabled){border-color:color-mix(in srgb,var(--ui-accent-secondary,Highlight) 64%,transparent);color:var(--ui-text-primary)}
-.kinocut-action[data-active='true']{border-color:var(--ui-accent-secondary,Highlight);background:color-mix(in srgb,var(--ui-accent-secondary,Highlight) 18%,transparent);color:var(--ui-text-primary);box-shadow:inset 0 1px 0 color-mix(in srgb,var(--ui-text-primary) 24%,transparent)}
+.kinocut-pane,.kinocut-media-card-wrap{--kc-radius:8px;--kc-radius-sm:6px;--kc-alpha:24%;--kc-blur:18px;--kc-sat:165%;--kc-void:color-mix(in srgb,black 95%,midnightblue);--kc-surface:color-mix(in srgb,black 88%,darkslateblue);--kc-ink:whitesmoke;--kc-muted:silver;--kc-accent:color-mix(in srgb,crimson 82%,coral);--kc-line:color-mix(in srgb,white 13%,transparent);--kc-line-strong:color-mix(in srgb,var(--kc-accent) 42%,transparent);--kc-plate:radial-gradient(ellipse 72% 48% at 86% 12%,color-mix(in srgb,crimson 20%,transparent),transparent 62%),radial-gradient(ellipse 64% 46% at 14% 84%,color-mix(in srgb,cadetblue 16%,transparent),transparent 62%);--kc-spec:color-mix(in srgb,white 18%,transparent)}
+.kinocut-pane[data-kc-theme='silver-halide'],.kinocut-media-card-wrap[data-kc-theme='silver-halide']{--kc-radius:8px;--kc-radius-sm:6px;--kc-void:color-mix(in srgb,black 93%,steelblue);--kc-surface:color-mix(in srgb,black 84%,steelblue);--kc-ink:aliceblue;--kc-muted:lightsteelblue;--kc-accent:color-mix(in srgb,powderblue 78%,white);--kc-line:color-mix(in srgb,powderblue 18%,transparent);--kc-plate:radial-gradient(ellipse 76% 46% at 16% 14%,color-mix(in srgb,steelblue 26%,transparent),transparent 62%),radial-gradient(ellipse 64% 48% at 86% 80%,color-mix(in srgb,lightskyblue 16%,transparent),transparent 62%)}
+.kinocut-pane[data-kc-theme='silver-halide'][data-kc-mode='light'],.kinocut-media-card-wrap[data-kc-theme='silver-halide'][data-kc-mode='light']{--kc-void:color-mix(in srgb,white 94%,steelblue);--kc-surface:color-mix(in srgb,white 98%,aliceblue);--kc-ink:color-mix(in srgb,black 88%,midnightblue);--kc-muted:darkslategray;--kc-accent:color-mix(in srgb,teal 68%,midnightblue);--kc-line:color-mix(in srgb,darkslategray 18%,transparent);--kc-spec:color-mix(in srgb,white 82%,transparent);--kc-plate:radial-gradient(ellipse 74% 46% at 16% 14%,color-mix(in srgb,skyblue 28%,transparent),transparent 62%),radial-gradient(ellipse 64% 48% at 86% 82%,color-mix(in srgb,lightsteelblue 26%,transparent),transparent 60%)}
+.kinocut-pane[data-kc-theme='ecn2-bath'],.kinocut-media-card-wrap[data-kc-theme='ecn2-bath']{--kc-radius:10px;--kc-radius-sm:6px;--kc-void:color-mix(in srgb,black 92%,midnightblue);--kc-surface:color-mix(in srgb,black 84%,darkslateblue);--kc-ink:ghostwhite;--kc-muted:lightsteelblue;--kc-accent:color-mix(in srgb,palegoldenrod 72%,burlywood);--kc-line:color-mix(in srgb,palegoldenrod 18%,transparent);--kc-plate:radial-gradient(ellipse 72% 48% at 16% 14%,color-mix(in srgb,darkturquoise 20%,transparent),transparent 60%),radial-gradient(ellipse 64% 50% at 84% 76%,color-mix(in srgb,slateblue 22%,transparent),transparent 62%)}
+.kinocut-pane[data-kc-theme='ecn2-bath'][data-kc-mode='light'],.kinocut-media-card-wrap[data-kc-theme='ecn2-bath'][data-kc-mode='light']{--kc-void:color-mix(in srgb,white 95%,cadetblue);--kc-surface:color-mix(in srgb,white 98%,ivory);--kc-ink:color-mix(in srgb,black 88%,darkslategray);--kc-muted:darkslategray;--kc-accent:color-mix(in srgb,teal 76%,black);--kc-line:color-mix(in srgb,teal 18%,transparent);--kc-spec:color-mix(in srgb,white 82%,transparent);--kc-plate:radial-gradient(ellipse 70% 48% at 18% 16%,color-mix(in srgb,cadetblue 22%,transparent),transparent 62%),radial-gradient(ellipse 62% 44% at 84% 76%,color-mix(in srgb,thistle 26%,transparent),transparent 60%)}
+.kinocut-pane[data-kc-theme='safelight-fixer'],.kinocut-media-card-wrap[data-kc-theme='safelight-fixer']{--kc-radius:6px;--kc-radius-sm:4px;--kc-void:color-mix(in srgb,black 95%,midnightblue);--kc-surface:color-mix(in srgb,black 90%,darkslategray);--kc-ink:whitesmoke;--kc-muted:silver;--kc-accent:color-mix(in srgb,crimson 82%,coral);--kc-line:color-mix(in srgb,crimson 20%,transparent);--kc-plate:radial-gradient(ellipse 72% 48% at 86% 12%,color-mix(in srgb,crimson 22%,transparent),transparent 62%),radial-gradient(ellipse 64% 46% at 14% 84%,color-mix(in srgb,cadetblue 16%,transparent),transparent 62%)}
+.kinocut-pane[data-kc-theme='safelight-fixer'][data-kc-mode='light'],.kinocut-media-card-wrap[data-kc-theme='safelight-fixer'][data-kc-mode='light']{--kc-void:color-mix(in srgb,white 95%,lavender);--kc-surface:color-mix(in srgb,white 98%,snow);--kc-ink:color-mix(in srgb,black 90%,midnightblue);--kc-muted:dimgray;--kc-accent:color-mix(in srgb,crimson 72%,black);--kc-line:color-mix(in srgb,crimson 16%,transparent);--kc-spec:color-mix(in srgb,white 82%,transparent);--kc-plate:radial-gradient(ellipse 70% 48% at 86% 14%,color-mix(in srgb,rosybrown 18%,transparent),transparent 60%),radial-gradient(ellipse 62% 46% at 14% 82%,color-mix(in srgb,cadetblue 16%,transparent),transparent 62%)}
+.kinocut-pane[data-kc-density='translucent'],.kinocut-media-card-wrap[data-kc-density='translucent']{--kc-alpha:18%;--kc-blur:14px;--kc-sat:155%}
+.kinocut-pane[data-kc-density='balanced'],.kinocut-media-card-wrap[data-kc-density='balanced']{--kc-alpha:28%;--kc-blur:20px;--kc-sat:168%}
+.kinocut-pane[data-kc-density='dense'],.kinocut-media-card-wrap[data-kc-density='dense']{--kc-alpha:46%;--kc-blur:26px;--kc-sat:180%}
+.kinocut-pane{background-color:var(--kc-void);background-image:var(--kc-plate);color:var(--kc-ink);border-radius:var(--kc-radius)}
+.kinocut-bezel{position:relative;border-radius:var(--kc-radius)}
+.kinocut-pane .kinocut-result,.kinocut-bezel-core,.kinocut-media-card{position:relative;isolation:isolate;overflow:visible;border:1px solid var(--kc-line);border-radius:var(--kc-radius);background:color-mix(in srgb,var(--kc-surface) var(--kc-alpha),transparent);backdrop-filter:blur(var(--kc-blur)) saturate(var(--kc-sat));-webkit-backdrop-filter:blur(var(--kc-blur)) saturate(var(--kc-sat));box-shadow:inset 0 1px 0 var(--kc-spec),0 10px 28px color-mix(in srgb,black 24%,transparent);padding:10px 12px;color:var(--kc-ink)}
+.kinocut-media-card{padding:10px;background-color:color-mix(in srgb,var(--kc-void) 72%,transparent);background-image:var(--kc-plate)}
+.kinocut-card-body{display:flex;flex-direction:column;gap:8px;min-width:0}
+@media (min-width:680px){.kinocut-card-body{display:grid;grid-template-columns:minmax(0,1.78fr) minmax(220px,1fr);gap:12px;align-items:start}}
+.kinocut-media-stage{position:relative;display:flex;align-items:center;justify-content:center;border-radius:var(--kc-radius-sm);overflow:hidden;border:1px solid var(--kc-line);background:color-mix(in srgb,black 86%,var(--kc-void))}
+.kinocut-video-fit{position:relative;display:inline-flex;max-width:100%;max-height:520px;line-height:0}
+.kinocut-video-fit video{display:block;max-width:100%;max-height:520px;width:auto;height:auto;object-fit:contain}
+.kinocut-side-dock{display:flex;flex-direction:column;gap:10px;min-width:0;padding:10px;border-radius:var(--kc-radius-sm);border:1px solid var(--kc-line);background:color-mix(in srgb,var(--kc-surface) 32%,transparent)}
+.kinocut-facts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
+.kinocut-fact-chip{padding:4px 7px;border-radius:var(--kc-radius-sm);border:1px solid var(--kc-line);background:color-mix(in srgb,var(--kc-surface) 38%,transparent);font-size:11px;color:var(--kc-ink);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.kinocut-crest{display:block;flex-shrink:0;color:var(--kc-accent)}
+.kinocut-live-led{display:inline-block;width:6px;height:6px;border-radius:50%;flex-shrink:0;background:color-mix(in srgb,var(--kc-muted) 55%,transparent)}
+.kinocut-live-led[data-live='true']{background:var(--kc-accent);box-shadow:0 0 8px var(--kc-accent)}
+.kinocut-live-led[data-stale='true']{background:var(--kc-muted);box-shadow:none}
+.kinocut-pane[data-kc-solid='true'],.kinocut-media-card-wrap[data-kc-solid='true'] .kinocut-media-card{background-image:none;background-color:var(--kc-void)}
+.kinocut-pane[data-kc-solid='true'] .kinocut-result,.kinocut-pane[data-kc-solid='true'] .kinocut-bezel-core,.kinocut-media-card-wrap[data-kc-solid='true'] .kinocut-media-card{background:var(--kc-surface);backdrop-filter:none;-webkit-backdrop-filter:none;box-shadow:none}
+.kinocut-controls-stack{display:flex;flex-direction:column;gap:6px}
+.kinocut-theme-bar{display:flex;flex-wrap:wrap;align-items:center;gap:4px}
+.kinocut-pane .kinocut-result:focus-visible,.kinocut-action:focus-visible,.kinocut-more>summary:focus-visible{outline:2px solid var(--kc-accent);outline-offset:2px}
+.kinocut-failed{color:var(--kc-accent)}
+.kinocut-action{min-height:36px;font-size:.74rem;padding:4px 10px;border-radius:var(--kc-radius-sm);border:1px solid var(--kc-line);background:color-mix(in srgb,var(--kc-surface) 38%,transparent);color:var(--kc-muted);cursor:pointer;transition:border-color 140ms ease,color 140ms ease,background 140ms ease}
+.kinocut-action:hover:not(:disabled){border-color:var(--kc-accent);color:var(--kc-ink)}
+.kinocut-action[data-active='true']{border-color:var(--kc-accent);background:color-mix(in srgb,var(--kc-accent) 20%,transparent);color:var(--kc-ink);font-weight:600}
+.kinocut-primary-cta{min-height:42px;width:100%;font-size:.8rem;font-weight:600;border-color:var(--kc-accent);background:color-mix(in srgb,var(--kc-accent) 22%,transparent);color:var(--kc-ink)}
+.kinocut-primary-cta:hover:not(:disabled){background:color-mix(in srgb,var(--kc-accent) 32%,transparent)}
 .kinocut-action:disabled{opacity:.5;cursor:default}
+.kinocut-more{position:relative;display:inline-block}
+.kinocut-more>summary{list-style:none;display:inline-flex;align-items:center;min-height:36px;padding:4px 10px;border-radius:var(--kc-radius-sm);border:1px solid var(--kc-line);background:color-mix(in srgb,var(--kc-surface) 30%,transparent);color:var(--kc-muted);font-size:.74rem;cursor:pointer}
+.kinocut-more>summary::-webkit-details-marker{display:none}
+.kinocut-more-menu{position:absolute;right:0;bottom:calc(100% + 4px);z-index:20;display:flex;flex-direction:column;gap:4px;min-width:136px;padding:6px;border-radius:var(--kc-radius-sm);border:1px solid var(--kc-line);background:var(--kc-surface);box-shadow:0 10px 24px color-mix(in srgb,black 34%,transparent)}
 .kinocut-statusbar-chip{display:inline-flex;align-items:center;gap:5px;padding:1px 6px;border-radius:3px;border:0;background:transparent;font-size:.6875rem;color:var(--ui-text-primary);cursor:pointer}
-.kinocut-statusbar-chip[data-live='true']{color:var(--ui-text-primary)}
-.kinocut-pane .kinocut-progress{display:block;width:100%;height:6px;margin-block:5px 2px;appearance:none;border:1px solid color-mix(in srgb,var(--ui-stroke-secondary) 64%,transparent);border-radius:var(--kc-radius-sm);overflow:hidden;background:color-mix(in srgb,var(--ui-accent-secondary,Highlight) 14%,transparent)}
+.kinocut-pane .kinocut-progress{display:block;width:100%;height:6px;margin-block:5px 2px;appearance:none;border:1px solid var(--kc-line);border-radius:var(--kc-radius-sm);overflow:hidden;background:color-mix(in srgb,var(--kc-accent) 14%,transparent)}
 .kinocut-pane .kinocut-progress::-webkit-progress-bar{background:transparent}
-.kinocut-pane .kinocut-progress::-webkit-progress-value{background:var(--ui-accent-secondary,Highlight);border-radius:var(--kc-radius-sm)}
-.kinocut-pane .kinocut-progress::-moz-progress-bar{background:var(--ui-accent-secondary,Highlight);border-radius:var(--kc-radius-sm)}
-@media (prefers-reduced-transparency:reduce){.kinocut-pane .kinocut-result::before,.kinocut-bezel-core::before,.kinocut-media-card::before{display:none}.kinocut-pane .kinocut-result,.kinocut-bezel-core,.kinocut-media-card{background:var(--ui-bg-card)}}
+.kinocut-pane .kinocut-progress::-webkit-progress-value{background:var(--kc-accent);border-radius:var(--kc-radius-sm)}
+.kinocut-pane .kinocut-progress::-moz-progress-bar{background:var(--kc-accent);border-radius:var(--kc-radius-sm)}
+@media (prefers-reduced-transparency:reduce){.kinocut-pane,.kinocut-media-card{background-image:none}.kinocut-pane .kinocut-result,.kinocut-bezel-core,.kinocut-media-card{background:Canvas;color:CanvasText;backdrop-filter:none;-webkit-backdrop-filter:none}}
 @media (prefers-reduced-motion:reduce){.kinocut-pane *,.kinocut-media-card-wrap *{animation:none!important;transition:none!important}}
-@media (forced-colors:active){.kinocut-pane .kinocut-result::before,.kinocut-bezel-core::before,.kinocut-media-card::before{display:none}.kinocut-bezel,.kinocut-pane .kinocut-result,.kinocut-bezel-core,.kinocut-media-card{background:Canvas;color:CanvasText;border-color:CanvasText;box-shadow:none}.kinocut-live-led[data-live='true']{box-shadow:none}}
+@media (forced-colors:active){.kinocut-pane,.kinocut-media-card{background-image:none}.kinocut-bezel,.kinocut-pane .kinocut-result,.kinocut-bezel-core,.kinocut-media-card{background:Canvas;color:CanvasText;border-color:CanvasText;box-shadow:none}.kinocut-live-led[data-live='true']{box-shadow:none}}
 `
 
 function ProgressBar({ tool, percent }) {
@@ -1185,24 +1178,48 @@ function submitComposerPrompt(prompt, { sessionId = null, insertOnly = false, ct
 // An entry with `x1` is a line; `dash` is optional and defaults to the dashed stroke of the boxes.
 const SAFE_ZONE_RECTS = {
   '9:16': [
-    { x: 8, y: 12, width: 84, height: 66, stroke: 'var(--ui-text-primary)', opacity: 0.85, label: '9:16 safe' },
-    { x: 10, y: 66, width: 80, height: 12, stroke: 'var(--ui-accent-secondary, currentColor)', opacity: 0.9, label: 'caption band' },
-    { x1: 8, y1: 92, x2: 92, y2: 92, stroke: 'var(--ui-accent-secondary, currentColor)', opacity: 0.9, dash: '7 3', label: 'caption check line' }
+    { x: 8, y: 12, width: 84, height: 66, stroke: 'white', opacity: 0.4, label: '9:16 safe' },
+    { x: 10, y: 66, width: 80, height: 12, stroke: 'var(--kc-accent, currentColor)', opacity: 0.4, label: 'caption band' },
+    { x1: 8, y1: 92, x2: 92, y2: 92, stroke: 'var(--kc-accent, currentColor)', opacity: 0.4, dash: '6 3', label: 'caption check line' }
   ],
   '16:9': [
-    { x: 5, y: 5, width: 90, height: 90, stroke: 'var(--ui-text-primary)', opacity: 0.7, label: 'action safe' },
-    { x: 10, y: 10, width: 80, height: 80, stroke: 'var(--ui-accent-secondary, currentColor)', opacity: 0.85, label: 'title safe' }
+    { x: 5, y: 5, width: 90, height: 90, stroke: 'white', opacity: 0.4, label: 'action safe' },
+    { x: 10, y: 10, width: 80, height: 80, stroke: 'var(--kc-accent, currentColor)', opacity: 0.4, label: 'title safe' }
+  ],
+  '4:5': [
+    { x: 8, y: 8, width: 84, height: 84, stroke: 'white', opacity: 0.4, label: '4:5 safe' },
+    { x: 10, y: 72, width: 80, height: 14, stroke: 'var(--kc-accent, currentColor)', opacity: 0.4, label: 'caption band' }
   ],
   '1:1': [
-    { x: 8, y: 8, width: 84, height: 84, stroke: 'var(--ui-text-primary)', opacity: 0.8, label: '1:1 safe' },
-    { x: 10, y: 74, width: 80, height: 14, stroke: 'var(--ui-accent-secondary, currentColor)', opacity: 0.9, label: 'caption band' }
+    { x: 8, y: 8, width: 84, height: 84, stroke: 'white', opacity: 0.4, label: '1:1 safe' },
+    { x: 10, y: 74, width: 80, height: 14, stroke: 'var(--kc-accent, currentColor)', opacity: 0.4, label: 'caption band' }
   ]
 }
 
-function SafeZoneOverlay({ ratio }) {
+const GUIDE_ASPECTS = { '9:16': 9 / 16, '16:9': 16 / 9, '4:5': 4 / 5, '1:1': 1 }
+
+function guideFrameBox(targetRatio, videoAspect) {
+  const target = GUIDE_ASPECTS[targetRatio]
+  if (!target || !videoAspect || !Number.isFinite(videoAspect) || videoAspect <= 0) {
+    return { x: 0, y: 0, w: 100, h: 100 }
+  }
+  if (Math.abs(target - videoAspect) < 0.02) return { x: 0, y: 0, w: 100, h: 100 }
+  if (target < videoAspect) {
+    const w = (target / videoAspect) * 100
+    return { x: (100 - w) / 2, y: 0, w, h: 100 }
+  }
+  const h = (videoAspect / target) * 100
+  return { x: 0, y: (100 - h) / 2, w: 100, h }
+}
+
+function SafeZoneOverlay({ ratio, videoAspect }) {
   const guides = SAFE_ZONE_RECTS[ratio]
   if (!guides) return null
-  return jsx('svg', {
+  const box = guideFrameBox(ratio, videoAspect)
+  const mapX = v => box.x + (v / 100) * box.w
+  const mapY = v => box.y + (v / 100) * box.h
+  const hasCrop = box.x > 0.2 || box.y > 0.2
+  return jsxs('svg', {
     viewBox: '0 0 100 100',
     preserveAspectRatio: 'none',
     'aria-hidden': 'true',
@@ -1213,12 +1230,40 @@ function SafeZoneOverlay({ ratio }) {
       height: '100%',
       pointerEvents: 'none'
     },
-    children: guides.map((g, idx) => {
-      const stroke = { stroke: g.stroke, strokeOpacity: g.opacity, strokeWidth: 0.75, strokeDasharray: g.dash ?? '2.5 1.5' }
-      return typeof g.x1 === 'number'
-        ? jsx('line', { x1: g.x1, y1: g.y1, x2: g.x2, y2: g.y2, ...stroke }, `g-${idx}`)
-        : jsx('rect', { x: g.x, y: g.y, width: g.width, height: g.height, fill: 'none', ...stroke }, `g-${idx}`)
-    })
+    children: [
+      hasCrop
+        ? jsx('rect', {
+            x: box.x,
+            y: box.y,
+            width: box.w,
+            height: box.h,
+            fill: 'none',
+            stroke: 'var(--kc-accent, white)',
+            strokeOpacity: 0.4,
+            strokeWidth: 1,
+            vectorEffect: 'non-scaling-stroke'
+          }, 'crop-frame')
+        : null,
+      ...guides.map((g, idx) => {
+        const stroke = {
+          stroke: g.stroke,
+          strokeOpacity: 0.4,
+          strokeWidth: 1,
+          strokeDasharray: g.dash ?? '3 2',
+          vectorEffect: 'non-scaling-stroke'
+        }
+        return typeof g.x1 === 'number'
+          ? jsx('line', { x1: mapX(g.x1), y1: mapY(g.y1), x2: mapX(g.x2), y2: mapY(g.y2), ...stroke }, `g-${idx}`)
+          : jsx('rect', {
+              x: mapX(g.x),
+              y: mapY(g.y),
+              width: (g.width / 100) * box.w,
+              height: (g.height / 100) * box.h,
+              fill: 'none',
+              ...stroke
+            }, `g-${idx}`)
+      })
+    ]
   })
 }
 
@@ -1226,15 +1271,20 @@ function KinocutToolMediaCard({ file, toolName, result, sessionId, fallback, ctx
   const [url, setUrl] = useState(null)
   const [failed, setFailed] = useState(false)
   const [safeZone, setSafeZone] = useState('off')
+  const [videoAspect, setVideoAspect] = useState(null)
   const [actionAck, setActionAck] = useState(null)
   const [submitting, setSubmitting] = useState(false)
   const filmTheme = useFilmThemeState(filmThemeStore)
+  const resolvedMode = resolveFilmPolarity(filmTheme.polarity)
+
+  useEffect(() => { ensureKinocutStyles() }, [])
 
   useEffect(() => {
     if (!file || file.kind !== 'video' || typeof file.resolveUrl !== 'function') return
     let alive = true
     setUrl(null)
     setFailed(false)
+    setVideoAspect(null)
     Promise.resolve(file.resolveUrl())
       .then(resolved => {
         if (!alive) return
@@ -1262,7 +1312,7 @@ function KinocutToolMediaCard({ file, toolName, result, sessionId, fallback, ctx
     meta.codec,
     formatOutputSize(meta.sizeBytes),
     meta.audioLufs !== null ? `${meta.audioLufs.toFixed(1)} LUFS` : '',
-    meta.captionQa ? `captions: ${meta.captionQa}` : '',
+    meta.captionQa ? `Captions: ${meta.captionQa}` : '',
     meta.qcVerdict ? `QC: ${meta.qcVerdict}` : ''
   ].filter(Boolean)
 
@@ -1272,7 +1322,7 @@ function KinocutToolMediaCard({ file, toolName, result, sessionId, fallback, ctx
     setActionAck(`${kind}…`)
     submitComposerPrompt(prompt, { sessionId, insertOnly, ctx }).then(ok => {
       setSubmitting(false)
-      setActionAck(ok ? (insertOnly ? 'Inserted into composer' : 'Sent ✓') : 'Composer unavailable; copied')
+      setActionAck(ok ? (insertOnly ? 'Inserted into composer' : 'Sent') : 'Composer unavailable; copied')
     })
   }
 
@@ -1283,137 +1333,157 @@ function KinocutToolMediaCard({ file, toolName, result, sessionId, fallback, ctx
     `if it passes, run video_edit_ops (operation="video_export") to ${finalExportPath(file.path)}.`
   const qcPrompt = `Run video_qc_ops (operation="video_quality_check") on ${file.path} and report the verdict.`
   const recutPrompt = `Re-cut ${file.path}: `
-
   const fileActions = buildFileButtons({ ctx, saveFile: captureDownload, path: file.path, keyPrefix: 'media' })
+  const hasOverflow = fileActions.length > 0 || Boolean(onOpenStudio)
 
-  return jsxs('div', {
+  return jsx('div', {
     className: 'kinocut-media-card-wrap my-2 text-sm',
     'data-kinocut-tool': tool,
     'data-kc-theme': filmTheme.theme,
+    'data-kc-mode': resolvedMode,
     'data-kc-density': filmTheme.density,
     'data-kc-solid': filmTheme.solid ? 'true' : 'false',
-    children: [
-      jsx('style', { children: PANE_STYLE }),
-      jsx('div', {
-        className: 'kinocut-bezel',
-        children: jsxs('div', {
-          className: 'kinocut-media-card flex flex-col gap-1',
-          children: [
-            jsx(CornerReticles, { theme: filmTheme.theme }),
-            jsxs('div', {
-              className: 'flex flex-wrap items-center justify-between gap-1.5 px-0.5',
-              children: [
-                jsxs('div', {
-                  className: 'flex items-center gap-1.5 min-w-0',
-                  children: [
-                    jsx(LabCrest, { theme: filmTheme.theme, size: 15 }),
-                    jsx('span', { className: 'truncate text-xs font-medium', title: file.path, children: file.name || pathBasename(file.path) }),
-                    jsx('span', { className: 'font-mono text-xs text-(--ui-text-secondary)', children: tool })
-                  ]
-                }),
-                shaShort
-                  ? jsx('span', {
-                      className: 'font-mono text-xs text-(--ui-text-secondary)',
-                      title: meta.sha256,
-                      children: `sha256:${shaShort}`
-                    })
-                  : null
-              ]
-            }),
-            jsxs('div', {
-              className: 'kinocut-media-stage relative overflow-hidden bg-black',
-              style: { position: 'relative' },
-              children: [
-                url
-                  ? jsx('video', {
-                      controls: true,
-                      playsInline: true,
-                      preload: 'metadata',
-                      src: url,
-                      style: { display: 'block', width: '100%', maxHeight: '520px', objectFit: 'contain' }
+    children: jsx('div', {
+      className: 'kinocut-bezel',
+      children: jsxs('div', {
+        className: 'kinocut-media-card flex flex-col gap-2',
+        children: [
+          jsxs('div', {
+            className: 'flex flex-wrap items-center justify-between gap-2 px-0.5',
+            children: [
+              jsxs('div', {
+                className: 'flex items-center gap-2 min-w-0',
+                children: [
+                  jsx(LabCrest, { theme: filmTheme.theme, size: 16 }),
+                  jsx('span', { className: 'truncate text-xs font-semibold', title: file.path, children: file.name || pathBasename(file.path) }),
+                  jsx('span', { className: 'font-mono text-xs opacity-70', children: tool })
+                ]
+              }),
+              shaShort
+                ? jsx('span', { className: 'font-mono text-xs opacity-70', title: meta.sha256, children: `sha256:${shaShort}` })
+                : null
+            ]
+          }),
+          jsxs('div', {
+            className: 'kinocut-card-body',
+            children: [
+              jsx('div', {
+                className: 'kinocut-media-stage',
+                children: url
+                  ? jsxs('div', {
+                      className: 'kinocut-video-fit',
+                      children: [
+                        jsx('video', {
+                          controls: true,
+                          playsInline: true,
+                          preload: 'metadata',
+                          src: url,
+                          onLoadedMetadata: e => {
+                            const v = e && e.currentTarget
+                            if (v && v.videoWidth > 0 && v.videoHeight > 0) setVideoAspect(v.videoWidth / v.videoHeight)
+                          }
+                        }),
+                        jsx(SafeZoneOverlay, { ratio: safeZone, videoAspect })
+                      ]
                     })
                   : jsx('div', {
-                      className: 'flex h-48 items-center justify-center text-xs text-(--ui-text-secondary)',
-                      children: 'Loading video stream…'
-                    }),
-                jsx(SafeZoneOverlay, { ratio: safeZone })
-              ]
-            }),
-            jsxs('div', {
-              className: 'flex flex-wrap items-center justify-between gap-1 px-0.5',
-              children: [
-                facts.length > 0
-                  ? jsx('div', {
-                      className: 'flex flex-wrap gap-x-2.5 gap-y-0.5 font-mono text-xs text-(--ui-text-secondary)',
-                      style: { display: 'flex', flexWrap: 'wrap', gap: '4px 12px' },
-                      children: facts.map((item, idx) => jsx('span', { children: item }, `fact-${idx}`))
+                      className: 'flex h-48 w-full items-center justify-center text-xs opacity-70',
+                      children: 'Loading studio preview…'
                     })
-                  : jsx('span', {}),
-                jsxs('div', {
-                  className: 'flex flex-wrap items-center gap-1',
-                  children: [
-                    jsx('span', { className: 'text-xs text-(--ui-text-secondary)', children: 'Guide:' }),
-                    ...['off', '9:16', '16:9', '1:1'].map(ratio =>
+              }),
+              jsxs('div', {
+                className: 'kinocut-side-dock',
+                children: [
+                  facts.length > 0
+                    ? jsx('div', {
+                        className: 'kinocut-facts',
+                        children: facts.map((item, idx) => jsx('span', { className: 'kinocut-fact-chip font-mono', children: item }, `fact-${idx}`))
+                      })
+                    : null,
+                  jsxs('div', {
+                    className: 'flex flex-col gap-1',
+                    children: [
+                      jsx('span', { className: 'text-xs opacity-75', children: 'Safe-area guide' }),
+                      jsx('div', {
+                        className: 'kinocut-theme-bar',
+                        role: 'group',
+                        'aria-label': 'Safe-area guide ratio',
+                        children: ['off', '9:16', '16:9', '4:5', '1:1'].map(ratio =>
+                          jsx('button', {
+                            type: 'button',
+                            className: 'kinocut-action',
+                            'data-active': safeZone === ratio ? 'true' : 'false',
+                            onClick: () => setSafeZone(ratio),
+                            children: ratio === 'off' ? 'Off' : ratio
+                          }, `sz-${ratio}`)
+                        )
+                      })
+                    ]
+                  }),
+                  jsxs('div', {
+                    className: 'flex flex-col gap-1.5',
+                    children: [
                       jsx('button', {
                         type: 'button',
-                        className: 'kinocut-action',
-                        'data-active': safeZone === ratio ? 'true' : 'false',
-                        onClick: () => setSafeZone(ratio),
-                        children: ratio === 'off' ? 'Off' : ratio
-                      }, `sz-${ratio}`)
-                    )
-                  ]
-                })
-              ]
-            }),
-            jsxs('div', {
-              className: 'flex flex-wrap items-center gap-1 px-0.5',
-              children: [
-                jsx('button', {
-                  type: 'button',
-                  className: 'kinocut-action',
-                  'data-active': 'true',
-                  disabled: submitting,
-                  onClick: () => handleComposerAction('Approve & export', approvePrompt, false),
-                  children: 'Approve & export'
-                }, 'approve'),
-                jsx('button', {
-                  type: 'button',
-                  className: 'kinocut-action',
-                  disabled: submitting,
-                  onClick: () => handleComposerAction('Run QC', qcPrompt, false),
-                  children: 'Run QC'
-                }, 'qc'),
-                jsx('button', {
-                  type: 'button',
-                  className: 'kinocut-action',
-                  disabled: submitting,
-                  onClick: () => handleComposerAction('Re-cut', recutPrompt, true),
-                  children: 'Re-cut'
-                }, 'recut'),
-                ...fileActions,
-                onOpenStudio
-                  ? jsx('button', {
-                      type: 'button',
-                      className: 'kinocut-action',
-                      onClick: onOpenStudio,
-                      children: 'Studio'
-                    }, 'studio')
-                  : null,
-                actionAck
-                  ? jsx('span', {
-                      role: 'status',
-                      className: 'ml-1 text-xs text-(--ui-text-secondary)',
-                      children: actionAck
-                    }, 'ack')
-                  : null
-              ]
-            }),
-            jsx('div', { className: 'kinocut-tick-rail', 'aria-hidden': 'true' })
-          ]
-        })
+                        className: 'kinocut-action kinocut-primary-cta',
+                        'data-active': 'true',
+                        disabled: submitting,
+                        onClick: () => handleComposerAction('Approve & export', approvePrompt, false),
+                        children: 'Approve & export'
+                      }, 'approve'),
+                      jsxs('div', {
+                        className: 'flex flex-wrap items-center gap-1.5',
+                        children: [
+                          jsx('button', {
+                            type: 'button',
+                            className: 'kinocut-action',
+                            disabled: submitting,
+                            onClick: () => handleComposerAction('Run QC', qcPrompt, false),
+                            children: 'Run QC'
+                          }, 'qc'),
+                          jsx('button', {
+                            type: 'button',
+                            className: 'kinocut-action',
+                            disabled: submitting,
+                            onClick: () => handleComposerAction('Re-cut', recutPrompt, true),
+                            children: 'Re-cut'
+                          }, 'recut'),
+                          hasOverflow
+                            ? jsxs('details', {
+                                className: 'kinocut-more',
+                                children: [
+                                  jsx('summary', { children: 'More' }),
+                                  jsxs('div', {
+                                    className: 'kinocut-more-menu',
+                                    children: [
+                                      ...fileActions,
+                                      onOpenStudio
+                                        ? jsx('button', {
+                                            type: 'button',
+                                            className: 'kinocut-action',
+                                            onClick: onOpenStudio,
+                                            children: 'Open Studio'
+                                          }, 'studio')
+                                        : null
+                                    ]
+                                  })
+                                ]
+                              }, 'more')
+                            : null
+                        ]
+                      }),
+                      actionAck
+                        ? jsx('span', { role: 'status', className: 'text-xs opacity-75', children: actionAck }, 'ack')
+                        : null
+                    ]
+                  })
+                ]
+              })
+            ]
+          })
+        ]
       })
-    ]
+    })
   })
 }
 
@@ -1526,17 +1596,31 @@ const FILM_THEME_STORAGE_KEY = 'film-chemistry-theme-v1'
 const FILM_THEME_LOCAL_KEY = 'kinocut.desktop.film-theme-v2'
 const FILM_THEMES = [
   { id: 'silver-halide', code: '01', label: '01 Platinum', formula: 'AgBr · Gelatin-Silver' },
-  { id: 'ecn2-bath', code: '02', label: '02 Vision3', formula: '500T · Dichroic' },
-  { id: 'safelight-fixer', code: '03', label: '03 Safelight', formula: '650nm Ortho · Quartz' }
+  { id: 'ecn2-bath', code: '02', label: '02 Vision3', formula: '500T · Remjet' },
+  { id: 'safelight-fixer', code: '03', label: '03 Safelight', formula: '650nm Ortho · Ruby' }
 ]
 const DENSITY_PRESETS = [
   { id: 'translucent', label: 'Translucent' },
   { id: 'balanced', label: 'Balanced' },
   { id: 'dense', label: 'Dense' }
 ]
+const POLARITY_PRESETS = [
+  { id: 'dark', label: 'Dark' },
+  { id: 'light', label: 'Light' },
+  { id: 'auto', label: 'Auto' }
+]
 const VALID_FILM_THEME_IDS = new Set(FILM_THEMES.map(t => t.id))
 const VALID_DENSITY_IDS = new Set(DENSITY_PRESETS.map(d => d.id))
-const DEFAULT_FILM_PREF = { theme: 'safelight-fixer', density: 'balanced', solid: false }
+const VALID_POLARITY_IDS = new Set(POLARITY_PRESETS.map(p => p.id))
+const DEFAULT_FILM_PREF = { theme: 'safelight-fixer', polarity: 'dark', density: 'balanced', solid: false }
+
+function resolveFilmPolarity(pref) {
+  if (pref === 'dark' || pref === 'light') return pref
+  if (typeof window !== 'undefined' && typeof window.matchMedia === 'function') {
+    try { return window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light' } catch {}
+  }
+  return 'dark'
+}
 const CREST_SHAPES = {
   'silver-halide': [
     ['circle', { cx: 14, cy: 14, r: 11.5, stroke: 'currentColor', strokeOpacity: 0.48, strokeWidth: 1.2 }],
@@ -1560,20 +1644,15 @@ const CREST_SHAPES = {
     ['rect', { x: 19.3, y: 17.5, width: 2.2, height: 3, rx: 0.5, fill: 'currentColor', fillOpacity: 0.85 }]
   ]
 }
-const RETICLE_PATHS = {
-  'ecn2-bath': ['M1 12Q1 1 12 1', 'M99 12Q99 1 88 1', 'M1 88Q1 99 12 99', 'M99 88Q99 99 88 99'],
-  'safelight-fixer': ['M1 12V6l5-5h6', 'M99 12V6l-5-5h-6', 'M1 88v6l5 5h6', 'M99 88v6l-5 5h-6'],
-  'silver-halide': ['M1 13V1h12M4 1v3M1 4h3', 'M99 13V1H87M96 1v3M99 4h-3', 'M1 87v12h12M4 99v-3M1 96h3', 'M99 87v12H87M96 99v-3M99 96h-3']
-}
-
 const normalizeFilmPref = (raw, fb = DEFAULT_FILM_PREF) => (!raw || typeof raw !== 'object' ? fb : {
   theme: VALID_FILM_THEME_IDS.has(raw.theme) ? raw.theme : fb.theme,
+  polarity: VALID_POLARITY_IDS.has(raw.polarity) ? raw.polarity : fb.polarity,
   density: VALID_DENSITY_IDS.has(raw.density) ? raw.density : fb.density,
   solid: typeof raw.solid === 'boolean' ? raw.solid : fb.solid
 })
 const readFilmLocalPref = () => { try { return typeof localStorage !== 'undefined' ? JSON.parse(localStorage.getItem(FILM_THEME_LOCAL_KEY) || 'null') : null } catch { return null } }
 const writeFilmLocalPref = pref => { try { if (typeof localStorage !== 'undefined') localStorage.setItem(FILM_THEME_LOCAL_KEY, JSON.stringify(pref)) } catch {} }
-const sameFilmPref = (a, b) => a.theme === b.theme && a.density === b.density && a.solid === b.solid
+const sameFilmPref = (a, b) => a.theme === b.theme && a.polarity === b.polarity && a.density === b.density && a.solid === b.solid
 
 function createFilmThemeStore(ctx) {
   let pref = normalizeFilmPref(readFilmLocalPref(), DEFAULT_FILM_PREF)
@@ -1622,19 +1701,11 @@ function LabCrest({ theme, size = 20 }) {
   )
 }
 
-function CornerReticles({ theme }) {
-  const strokeWidth = theme === 'silver-halide' ? 1.25 : 1.05
-  const paths = RETICLE_PATHS[theme] || RETICLE_PATHS['silver-halide']
-  return React.createElement(
-    'svg',
-    { className: 'kinocut-reticles', viewBox: '0 0 100 100', preserveAspectRatio: 'none', width: '100%', height: '100%', fill: 'none', 'aria-hidden': 'true' },
-    ...paths.map((d, key) => React.createElement('path', { key, d, stroke: 'currentColor', strokeWidth, vectorEffect: 'non-scaling-stroke' }))
-  )
-}
-
 function RendersPane({ store, ctx, saveFile, filmThemeStore }) {
   const { renders } = useStore(store)
   const filmTheme = useFilmThemeState(filmThemeStore)
+  const resolvedMode = resolveFilmPolarity(filmTheme.polarity)
+  useEffect(() => { ensureKinocutStyles() }, [])
   const setFilmTheme = patch => filmThemeStore && filmThemeStore.update(patch)
   const activeMeta = FILM_THEMES.find(t => t.id === filmTheme.theme) || FILM_THEMES[2]
   const active = Object.values(renders.active)
@@ -1645,27 +1716,28 @@ function RendersPane({ store, ctx, saveFile, filmThemeStore }) {
       className: 'kinocut-bezel',
       children: jsxs('div', {
         className: 'kinocut-result flex flex-col gap-1', 'data-kc-active': String(isActive), tabIndex,
-        children: [jsx(CornerReticles, { theme: filmTheme.theme }, 'reticles'), ...children]
+        children
       })
     }, key)
   const themeBtn = (label, activeOn, onClick, key) => jsx('button', {
     type: 'button', className: 'kinocut-action', 'data-active': String(activeOn), 'aria-pressed': activeOn, onClick, children: label
   }, key)
-  const heading = text => jsx('h3', { className: 'font-mono text-xs uppercase tracking-wider text-(--ui-text-secondary)', children: text })
+  const heading = text => jsx('h3', { className: 'text-xs font-medium opacity-75', children: text })
   const done = renders.recent.filter(r => r.kind === 'render')
   const lookups = renders.recent.filter(r => r.kind === 'activity')
 
   return jsxs('div', {
     className: 'kinocut-pane flex h-full flex-col gap-3 overflow-auto p-3 text-sm',
-    'data-kc-theme': filmTheme.theme, 'data-kc-density': filmTheme.density, 'data-kc-solid': String(filmTheme.solid),
+    'data-kc-theme': filmTheme.theme,
+    'data-kc-mode': resolvedMode,
+    'data-kc-density': filmTheme.density,
+    'data-kc-solid': String(filmTheme.solid),
     children: [
-      jsx('style', { children: PANE_STYLE }),
       jsx('div', {
         className: 'kinocut-bezel',
         children: jsxs('header', {
           className: 'kinocut-bezel-core kinocut-header-core flex flex-col gap-2',
           children: [
-            jsx(CornerReticles, { theme: filmTheme.theme }),
             jsxs('div', {
               className: 'flex flex-wrap items-center justify-between gap-2',
               children: [
@@ -1679,16 +1751,21 @@ function RendersPane({ store, ctx, saveFile, filmThemeStore }) {
                         jsxs('div', {
                           className: 'flex items-center gap-1.5',
                           children: [
-                            jsx('h2', { className: 'text-sm font-semibold tracking-wide', children: 'KINOCUT STUDIO' }),
+                            jsx('h2', { className: 'text-sm font-semibold tracking-tight', children: 'Kinocut Studio' }),
                             jsx('span', { className: 'kinocut-live-led', 'data-live': String(hasLiveRun), title: hasLiveRun ? 'Active render running' : 'Idle', 'aria-hidden': 'true' })
                           ]
                         }),
-                        jsx('span', { className: 'font-mono text-xs text-(--ui-text-secondary)', children: activeMeta.formula })
+                        jsx('span', { className: 'font-mono text-xs opacity-70', children: activeMeta.formula })
                       ]
                     })
                   ]
                 }),
-                jsx('img', { src: KINOCUT_MARK, alt: '', width: 16, height: 16 })
+                jsx('div', {
+                  className: 'kinocut-theme-bar',
+                  role: 'group',
+                  'aria-label': 'Color polarity',
+                  children: POLARITY_PRESETS.map(p => themeBtn(p.label, filmTheme.polarity === p.id, () => setFilmTheme({ polarity: p.id }), `pol-${p.id}`))
+                })
               ]
             }),
             jsxs('div', {
@@ -1697,13 +1774,12 @@ function RendersPane({ store, ctx, saveFile, filmThemeStore }) {
                 jsx('div', { className: 'kinocut-theme-bar', role: 'group', 'aria-label': 'Film chemistry bath system', children: FILM_THEMES.map(t => themeBtn(t.label, filmTheme.theme === t.id, () => setFilmTheme({ theme: t.id }), t.id)) }),
                 jsx('div', { className: 'kinocut-theme-bar', role: 'group', 'aria-label': 'Emulsion density and readability', children: [...DENSITY_PRESETS.map(d => themeBtn(d.label, filmTheme.density === d.id, () => setFilmTheme({ density: d.id }), d.id)), themeBtn('Solid', filmTheme.solid, () => setFilmTheme({ solid: !filmTheme.solid }), 'solid')] })
               ]
-            }),
-            jsx('div', { className: 'kinocut-tick-rail', 'aria-hidden': 'true' })
+            })
           ]
         })
       }),
       active.length === 0 && done.length === 0 && lookups.length === 0 &&
-        row('empty-state', [jsx('p', { className: 'text-(--ui-text-secondary)', children: 'Start a Kinocut edit in chat to see its progress here.' }, 'p')], 0, false),
+        row('empty-state', [jsx('p', { className: 'opacity-75', children: 'Start a Kinocut edit in chat to see its progress here.' }, 'p')], 0, false),
       ...active.map(a => {
         const eta = effectiveRemainingMs(a, now)
         return row(a.key || a.tool_id, [
@@ -1726,8 +1802,7 @@ function RendersPane({ store, ctx, saveFile, filmThemeStore }) {
             ]
           }, 'h'),
           jsx(ProgressBar, { tool: a.tool, percent: a.stale ? null : a.percent }, 'p'),
-          a.message ? jsx('div', { className: 'break-words text-(--ui-text-secondary)', children: a.message }, 'm') : null,
-          jsx('div', { className: 'kinocut-tick-rail', 'aria-hidden': 'true' }, 'rail')
+          a.message ? jsx('div', { className: 'break-words opacity-75', children: a.message }, 'm') : null
         ], 0, !a.stale)
       }),
       done.length > 0 && heading('Renders'),
@@ -1781,6 +1856,7 @@ export default {
   name: 'Kinocut',
   defaultEnabled: false,
   register(ctx) {
+    ensureKinocutStyles()
     const store = createStore(ctx)
     const filmThemeStore = createFilmThemeStore(ctx)
     const saveFile = captureGatewayFileDownload ? captureGatewayFileDownload() : null

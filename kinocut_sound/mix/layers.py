@@ -2,6 +2,7 @@
 
 from array import array
 from dataclasses import dataclass
+import sys
 
 from kinocut_sound.limits import MAX_AMBIENT_EXTRA_REPEATS
 from kinocut_sound.mix._errors import MIX_INPUT_INVALID, MIX_OVER_LIMIT, mix_error
@@ -10,6 +11,11 @@ from kinocut_sound.mix.pcm_ops import _clamp_pcm16, _overlay, _overlay_scaled, _
 from kinocut_sound.mix.layer_ducking import duck_layer_in_place, _checked_contract
 from kinocut_sound.validation import PCM_MIX_CHANNEL_COUNTS
 from kinocut_sound.world.layers import AmbientLayer, LayerStack
+
+try:
+    import numpy as _np
+except ImportError:  # pragma: no cover
+    _np = None
 
 
 @dataclass(frozen=True)
@@ -47,11 +53,70 @@ def fill_plan(source_frames, target_frames, mode, crossfade_frames):
     }
 
 
+def _fill_layer_np(
+    samples: array,
+    channels: int,
+    source_frames: int,
+    target_frames: int,
+    plan: dict,
+    crossfade_frames: int | None,
+) -> array:
+    src = _np.frombuffer(samples, dtype="<i2").reshape(source_frames, channels)
+    copies = plan["copies"]
+    step = plan["step_frames"]
+    if copies == 1 or step is None or crossfade_frames is None:
+        out = _np.zeros((target_frames, channels), dtype="<i2")
+        copy_len = min(source_frames, target_frames)
+        out[:copy_len] = src[:copy_len]
+    elif step >= crossfade_frames:
+        alpha = (_np.arange(1, crossfade_frames + 1, dtype=_np.float64) / crossfade_frames)[:, None]
+        seam = _np.clip(
+            _np.rint(
+                src[step:].astype(_np.float64) * (1.0 - alpha) + src[:crossfade_frames].astype(_np.float64) * alpha
+            ),
+            -32768,
+            32767,
+        ).astype("<i2")
+        if crossfade_frames:
+            seam[-1] = src[crossfade_frames - 1]
+        tile = _np.concatenate((seam, src[crossfade_frames:step]), axis=0) if crossfade_frames < step else seam
+        parts = [src[:step], _np.tile(tile, (copies - 1, 1)), src[step:]]
+        out = _np.concatenate(parts, axis=0)[:target_frames]
+    else:
+        out = _np.zeros((target_frames, channels), dtype="<i2")
+        copy_len = min(source_frames, target_frames)
+        out[:copy_len] = src[:copy_len]
+        alpha = (_np.arange(1, crossfade_frames + 1, dtype=_np.float64) / crossfade_frames)[:, None]
+        for repeat in range(1, copies):
+            start = repeat * step
+            span = min(source_frames, target_frames - start)
+            fade_len = min(crossfade_frames, span)
+            if fade_len:
+                blended = _np.clip(
+                    _np.rint(
+                        out[start : start + fade_len].astype(_np.float64) * (1.0 - alpha[:fade_len])
+                        + src[:fade_len].astype(_np.float64) * alpha[:fade_len]
+                    ),
+                    -32768,
+                    32767,
+                ).astype("<i2")
+                if fade_len == crossfade_frames:
+                    blended[-1] = src[fade_len - 1]
+                out[start : start + fade_len] = blended
+            if span > fade_len:
+                out[start + fade_len : start + span] = src[fade_len:span]
+    canvas = array("h")
+    canvas.frombytes(out.tobytes())
+    return canvas
+
+
 def fill_layer(samples, channels, target_frames, mode, crossfade_frames):
     if type(channels) is not int or channels not in PCM_MIX_CHANNEL_COUNTS or len(samples) % channels:
         raise mix_error("layer PCM requires complete mono/stereo frames", MIX_INPUT_INVALID)
     source_frames = len(samples) // channels
     plan = fill_plan(source_frames, target_frames, mode, crossfade_frames)
+    if _np is not None and sys.byteorder == "little" and isinstance(samples, array) and samples.typecode == "h":
+        return _fill_layer_np(samples, channels, source_frames, target_frames, plan, crossfade_frames)
     canvas = array("h", [0]) * (target_frames * channels)
     count = min(len(samples), len(canvas))
     canvas[:count] = samples[:count]

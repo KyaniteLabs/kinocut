@@ -33,25 +33,58 @@ MAX_PREVIEW_BITRATE = 400_000
 MIN_POSTER_LUMA = 24
 
 _CARD_OPTICS_CSS = (
-    "\n:root[data-kc-theme='silver-halide']{--c1:#78c2e430;--c2:#b8dced24}"
-    ":root[data-kc-theme='ecn2-bath']{--c1:#48cad02e;--c2:#705cda26}"
-    ":root[data-kc-theme='safelight-fixer']{--c1:#e638542e;--c2:#48b2c424}"
-    ".kc-card-plate{position:fixed;inset:0;z-index:0;pointer-events:none;background:radial-gradient(ellipse 74% 52% at 16% 12%,var(--c1),transparent 62%),radial-gradient(ellipse 64% 48% at 86% 80%,var(--c2),transparent 60%),var(--kc-card)}"
-    ".kc-card-bezel{position:relative;z-index:1;max-width:968px;margin:auto;padding:3px;border-radius:calc(var(--kc-radius) + 3px);box-shadow:0 12px 30px color-mix(in srgb,var(--kc-fg) 14%,transparent),inset 0 0 0 1px var(--kc-line)}"
-    ".kc-card-bezel>.card{--cc:var(--card,var(--kc-card));max-width:none;margin:0;padding:10px;background:color-mix(in srgb,var(--cc) 66%,transparent);backdrop-filter:blur(22px) saturate(172%);-webkit-backdrop-filter:blur(22px) saturate(172%);box-shadow:inset 0 1px 0 color-mix(in srgb,var(--kc-fg) 12%,transparent)}"
-    "@media (prefers-color-scheme:light){.kc-card-bezel>.card{background:color-mix(in srgb,var(--cc) 86%,transparent)}}"
-    ".kc-card-head{display:flex;align-items:center;gap:8px;margin:0 0 8px;padding-bottom:6px;border-bottom:1px solid var(--kc-line)}"
+    "\n:root[data-kc-theme='silver-halide']{--kc-c1:rgba(98,176,214,.22);--kc-c2:rgba(164,206,228,.16);--kc-plate-bg:#070a0e}"
+    ":root[data-kc-theme='silver-halide'][data-kc-mode='light']{--kc-c1:rgba(112,184,214,.28);--kc-c2:rgba(182,214,230,.24);--kc-plate-bg:#f2f5f8}"
+    ":root[data-kc-theme='ecn2-bath']{--kc-c1:rgba(48,176,186,.22);--kc-c2:rgba(214,178,108,.18);--kc-plate-bg:#07090d}"
+    ":root[data-kc-theme='ecn2-bath'][data-kc-mode='light']{--kc-c1:rgba(96,188,194,.24);--kc-c2:rgba(212,178,112,.22);--kc-plate-bg:#f4f1ea}"
+    ":root[data-kc-theme='safelight-fixer']{--kc-c1:rgba(196,28,54,.26);--kc-c2:rgba(112,14,32,.22);--kc-plate-bg:#0a0507}"
+    ":root[data-kc-theme='safelight-fixer'][data-kc-mode='light']{--kc-c1:rgba(153,27,50,.11);--kc-c2:rgba(128,36,52,.08);--kc-plate-bg:#f4f0ee}"
+    ".kc-card-plate{position:fixed;inset:0;z-index:0;pointer-events:none;background:radial-gradient(ellipse 76% 54% at 14% 12%,var(--kc-c1),transparent 62%),radial-gradient(ellipse 68% 50% at 86% 82%,var(--kc-c2),transparent 62%),var(--kc-plate-bg,var(--kc-card))}"
+    ".kc-card-bezel{position:relative;z-index:1;max-width:960px;margin:0 auto;padding:0;border-radius:var(--kc-radius)}"
+    ".kc-card-bezel>.card{--cc:var(--card,var(--kc-card));max-width:none;margin:0;padding:12px 14px;border:1px solid var(--kc-line);border-radius:var(--kc-radius);background:color-mix(in srgb,var(--cc) 56%,transparent);backdrop-filter:blur(20px) saturate(168%);-webkit-backdrop-filter:blur(20px) saturate(168%);box-shadow:inset 0 1px 0 color-mix(in srgb,var(--kc-fg) 14%,transparent),0 14px 34px color-mix(in srgb,#000 32%,transparent)}"
+    "[data-kc-mode='light'] .kc-card-bezel>.card{background:color-mix(in srgb,var(--cc) 80%,transparent);box-shadow:inset 0 1px 0 color-mix(in srgb,#fff 75%,transparent),0 10px 26px color-mix(in srgb,#000 10%,transparent)}"
+    ".kc-card-head{display:flex;align-items:center;gap:10px;margin:0 0 10px;padding-bottom:8px;border-bottom:1px solid var(--kc-line)}"
     ".kc-crest-well{width:28px;height:28px;flex:0 0 28px;display:grid;place-items:center;border-radius:var(--kc-rsm);color:var(--kc-accent);box-shadow:inset 0 0 0 1px var(--kc-line)}"
-    ".kc-card-titlebox{min-width:0;flex:1}.kc-eyebrow{font:600 9px/1.1 ui-monospace,monospace;letter-spacing:.12em;text-transform:uppercase;color:var(--kc-dim);margin:0 0 1px}.kc-card-head h1{margin:0;font-size:14px}"
-    ".kc-media-well{border-radius:var(--kc-rsm);overflow:hidden;margin:0 0 8px;background:#040609}.kc-media-well video,.kc-media-well img{margin:0;border:0}"
-    "dl{gap:4px;margin:0 0 8px}@media (min-width:481px){dl{grid-template-columns:repeat(auto-fit,minmax(108px,1fr))}}"
-    "dl>div{padding:4px 7px;border-radius:var(--kc-rsm);background:color-mix(in srgb,var(--cc) 44%,transparent);box-shadow:inset 0 0 0 1px var(--kc-line)}"
-    "dt{font:600 9px/1.1 ui-monospace,monospace;text-transform:uppercase}dd{font:600 11px/1.25 ui-monospace,monospace;font-variant-numeric:tabular-nums}"
-    "button{min-height:38px;padding:6px 12px;font-weight:600;background:color-mix(in srgb,var(--cc) 48%,transparent);color:var(--foreground,var(--kc-fg));border:1px solid var(--kc-line)}"
-    "button:first-child{border-color:var(--kc-accent);background:color-mix(in srgb,var(--kc-accent) 18%,transparent)}"
-    "@media (prefers-reduced-transparency:reduce){.kc-card-plate,.kc-card-bezel>.card{background:Canvas;backdrop-filter:none}}"
-    "@media (forced-colors:active){.kc-card-plate{display:none}.kc-card-bezel{box-shadow:none;padding:0}}\n"
+    ".kc-card-titlebox{min-width:0;flex:1}.kc-eyebrow{font:500 11px/1.2 var(--kc-fb,system-ui,sans-serif);color:var(--kc-dim);margin:0 0 2px}.kc-card-head h1{margin:0;font:600 14px/1.2 var(--kc-fb,system-ui,sans-serif);letter-spacing:-.01em}"
+    ".kc-card-grid{display:flex;flex-direction:column;gap:8px;margin:0 0 8px}"
+    "@media (min-width:740px){.kc-card-grid.has-both{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.08fr);align-items:start;gap:10px}}"
+    ".kc-media-well{position:relative;border-radius:var(--kc-rsm);overflow:hidden;background:color-mix(in srgb,var(--cc) 28%,#06070a);box-shadow:inset 0 0 0 1px var(--kc-line)}"
+    ".kc-media-well video{display:block;width:100%;max-height:290px;object-fit:contain;margin:0;border:0;background:#06070a}"
+    ".kc-media-well img{display:block;width:100%;max-height:360px;object-fit:contain;margin:0;border:0}"
+    "video::-webkit-media-controls,video::-webkit-media-controls-enclosure{display:none!important;opacity:0;pointer-events:none}"
+    ".kc-vp-dock{position:absolute;left:8px;right:8px;bottom:8px;z-index:3;display:flex;align-items:center;gap:6px;padding:4px 6px;border-radius:var(--kc-rsm);background:color-mix(in srgb,var(--cc) 54%,transparent);backdrop-filter:blur(14px) saturate(160%);-webkit-backdrop-filter:blur(14px) saturate(160%);box-shadow:inset 0 1px 0 color-mix(in srgb,var(--kc-fg) 16%,transparent),0 0 0 1px var(--kc-line)}"
+    ".kc-vp-btn{min-height:32px;min-width:54px;padding:2px 8px;border:1px solid var(--kc-line);border-radius:var(--kc-rsm);background:color-mix(in srgb,var(--kc-accent) 16%,transparent);color:var(--kc-fg);font:500 11px/1 var(--kc-fb,system-ui,sans-serif);cursor:pointer}"
+    ".kc-vp-bar{flex:1;min-width:60px;height:4px;accent-color:var(--kc-accent);cursor:pointer}.kc-vp-time{font:500 11px/1 ui-monospace,monospace;font-variant-numeric:tabular-nums;color:var(--kc-fg);min-width:34px;text-align:right}"
+    "dl{display:grid;gap:5px;margin:8px 0 0;grid-template-columns:repeat(auto-fit,minmax(78px,1fr))}"
+    "dl>div{padding:5px 8px;border-radius:var(--kc-rsm);background:color-mix(in srgb,var(--cc) 38%,transparent);box-shadow:inset 0 0 0 1px var(--kc-line)}"
+    "dt{font:500 10px/1.15 var(--kc-fb,system-ui,sans-serif);color:var(--kc-dim);margin-bottom:2px}dd{font:500 11px/1.25 ui-monospace,monospace;font-variant-numeric:tabular-nums;color:var(--kc-fg)}"
+    ".actions{gap:6px;margin-top:8px}.actions button{min-height:40px;padding:6px 14px;font:500 13px/1.1 var(--kc-fb,system-ui,sans-serif);background:color-mix(in srgb,var(--cc) 42%,transparent);color:var(--foreground,var(--kc-fg));border:1px solid var(--kc-line);border-radius:var(--kc-rsm)}"
+    ".actions button:first-child{min-height:44px;font-weight:600;border-color:var(--kc-accent);background:color-mix(in srgb,var(--kc-accent) 20%,transparent)}"
+    "@media (prefers-reduced-transparency:reduce){.kc-card-plate,.kc-card-bezel>.card,.kc-vp-dock{background:Canvas;backdrop-filter:none;-webkit-backdrop-filter:none}}"
+    "@media (forced-colors:active){.kc-card-plate{display:none}.kc-card-bezel>.card{border-color:CanvasText;box-shadow:none}}\n"
 )
+
+_VP_SCRIPT = (
+    "<script>(function(){document.querySelectorAll('.kc-media-well').forEach(function(w){"
+    "var v=w.querySelector('video'),b=w.querySelector('.kc-vp-btn'),r=w.querySelector('.kc-vp-bar'),t=w.querySelector('.kc-vp-time');"
+    "if(!v||!b||!r)return;var fmt=function(s){s=isFinite(s)&&s>0?s:0;return Math.floor(s/60)+':'+String(Math.floor(s%60)).padStart(2,'0');};"
+    "var sync=function(){b.textContent=v.paused?'Play':'Pause';if(isFinite(v.duration)&&v.duration>0)r.value=String(v.currentTime/v.duration*100);if(t)t.textContent=fmt(v.currentTime);};"
+    "b.addEventListener('click',function(){v.paused?v.play():v.pause();});"
+    "r.addEventListener('input',function(){if(isFinite(v.duration))v.currentTime=v.duration*Number(r.value)/100;});"
+    "['play','pause','timeupdate','loadedmetadata'].forEach(function(ev){v.addEventListener(ev,sync);});sync();});})();</script>"
+)
+
+
+def _render_video_well(video: bytes, poster: bytes | None, title: str) -> str:
+    poster_attr = f' poster="data:image/jpeg;base64,{base64.b64encode(poster).decode("ascii")}"' if poster else ""
+    return (
+        '<div class="kc-media-well">'
+        f'<video src="data:video/mp4;base64,{base64.b64encode(video).decode("ascii")}"{poster_attr}'
+        f' muted autoplay loop playsinline controls aria-label="Preview of {_esc(title)}"></video>'
+        '<div class="kc-vp-dock"><button type="button" class="kc-vp-btn" aria-label="Play or pause preview">Pause</button>'
+        '<input type="range" class="kc-vp-bar" min="0" max="100" step="0.5" value="0" aria-label="Preview timeline">'
+        '<span class="kc-vp-time">0:00</span></div></div>'
+    )
 
 
 def _card_style_sheet() -> str:
@@ -90,15 +123,11 @@ def render_review_card(
     poster: bytes | None = None,
     input_sha256: str | None = None,
 ) -> str:
-    """Return one self-contained HTML document with no external URLs.
-
-    Visible text names the file by ``title`` only. The full path rides in the
-    hidden ``data-hermes-send`` text, so a screenshot of the card shows no
-    local directory names.
-    """
+    """Return one self-contained HTML document with no external URLs."""
     resolved = resolve_active_theme()
     spec = resolved["spec"]
-    crest_svg = get_lab_crest_svg(resolved["system"], 20)
+    crest_svg = get_lab_crest_svg(resolved["system"], 18)
+    card_attrs = f' class="card" data-input-sha256="{_esc(input_sha256)}"' if input_sha256 else ' class="card"'
     parts = [
         "<!doctype html>",
         f'<html lang="en" data-kc-theme="{resolved["system"]}" data-kc-mode="{resolved["resolved_polarity"]}"><head><meta charset="utf-8">',
@@ -106,52 +135,47 @@ def render_review_card(
     ]
     if input_sha256:
         parts.append(f'<meta name="kinocut-input-sha256" content="{_esc(input_sha256)}">')
-    card_attrs = f' class="card" data-input-sha256="{_esc(input_sha256)}"' if input_sha256 else ' class="card"'
     parts.extend(
         [
-            f"<title>{_esc(title)}</title>",
-            f"<style>{_card_style_sheet()}</style></head><body>",
-            '<div class="kc-card-plate" aria-hidden="true"></div>',
-            '<div class="kc-card-bezel">',
-            f"<div{card_attrs}>",
-            '<div class="kc-card-head">',
-            f'<div class="kc-crest-well">{crest_svg}</div>',
-            '<div class="kc-card-titlebox">',
-            f'<p class="kc-eyebrow">KINOCUT // {_esc(spec.code)} {_esc(spec.short_label.upper())} REVIEW CARD</p>',
+            f"<title>{_esc(title)}</title><style>{_card_style_sheet()}</style></head><body>",
+            '<div class="kc-card-plate" aria-hidden="true"></div><div class="kc-card-bezel">',
+            f'<div{card_attrs}><div class="kc-card-head"><div class="kc-crest-well">{crest_svg}</div>',
+            f'<div class="kc-card-titlebox"><p class="kc-eyebrow">Kinocut · {_esc(spec.code)} {_esc(spec.short_label)}</p>',
             f"<h1>{_esc(title)}</h1></div></div>",
         ]
     )
+    grid_cls = "kc-card-grid has-both" if (video and images) else "kc-card-grid"
+    parts.append(f'<div class="{grid_cls}"><div class="kc-card-left">')
     if video:
-        poster_attr = f' poster="data:image/jpeg;base64,{base64.b64encode(poster).decode("ascii")}"' if poster else ""
-        parts.append(
-            '<div class="kc-media-well">'
-            f'<video src="data:video/mp4;base64,{base64.b64encode(video).decode("ascii")}"{poster_attr}'
-            f' muted autoplay loop playsinline controls aria-label="Preview of {_esc(title)}"></video>'
-            "</div>"
-        )
+        parts.append(_render_video_well(video, poster, title))
     if facts:
-        parts.append("<dl>")
-        for key, value in facts.items():
-            parts.append(f"<div><dt>{_esc(key)}</dt><dd>{_esc(value)}</dd></div>")
-        parts.append("</dl>")
-    for alt, data, mime in images:
-        if mime not in _ALLOWED_MIME:
-            raise MCPVideoError(
-                f"Unsupported image type for review card: {rejected_value(mime)}",
-                error_type="validation_error",
-                code="invalid_parameter",
-            )
-        encoded = base64.b64encode(data).decode("ascii")
-        parts.append(f'<div class="kc-media-well"><img src="data:{mime};base64,{encoded}" alt="{_esc(alt)}"></div>')
-    if actions:
-        parts.append('<div class="actions">')
-        for label, send in actions:
-            parts.append(
-                f'<button type="button" data-hermes-send="{_esc(send[:MAX_SEND_TEXT])}">{_esc(label)}</button>'
-            )
+        parts.append(
+            "<dl>" + "".join(f"<div><dt>{_esc(k)}</dt><dd>{_esc(v)}</dd></div>" for k, v in facts.items()) + "</dl>"
+        )
+    parts.append("</div>")
+    if images:
+        parts.append('<div class="kc-card-right">')
+        for alt, data, mime in images:
+            if mime not in _ALLOWED_MIME:
+                raise MCPVideoError(
+                    f"Unsupported image type for review card: {rejected_value(mime)}",
+                    error_type="validation_error",
+                    code="invalid_parameter",
+                )
+            encoded = base64.b64encode(data).decode("ascii")
+            parts.append(f'<div class="kc-media-well"><img src="data:{mime};base64,{encoded}" alt="{_esc(alt)}"></div>')
         parts.append("</div>")
-        parts.append('<div class="send-status" role="status" aria-live="polite"></div>')
-        parts.append(_INTENT_ACK_SCRIPT)
+    parts.append("</div>")
+    if actions:
+        btns = "".join(
+            f'<button type="button" data-hermes-send="{_esc(s[:MAX_SEND_TEXT])}">{_esc(lbl)}</button>'
+            for lbl, s in actions
+        )
+        parts.append(
+            f'<div class="actions">{btns}</div><div class="send-status" role="status" aria-live="polite"></div>{_INTENT_ACK_SCRIPT}'
+        )
+    if video:
+        parts.append(_VP_SCRIPT)
     parts.append("</div></div></body></html>")
     return "\n".join(parts) + "\n"
 

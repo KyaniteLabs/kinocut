@@ -17,7 +17,9 @@ from collections.abc import Iterator
 
 from ..defaults import DEFAULT_NIMA_CANDIDATES, DEFAULT_NIMA_MIN_DURATION
 from ..errors import ProcessingError
-from ..ffmpeg_helpers import _get_video_duration, _run_ffmpeg, _validate_input_path
+from ..ffmpeg_helpers import _get_video_duration, _run_ffmpeg as _DEFAULT_RUN_FFMPEG, _validate_input_path
+
+_run_ffmpeg = _DEFAULT_RUN_FFMPEG
 
 logger = logging.getLogger(__name__)
 
@@ -86,6 +88,15 @@ def _select_best_with_nima(
     return frame_paths[best]
 
 
+def _build_batch_candidate_args(input_path: str, targets: list[tuple[float, str]]) -> list[str]:
+    args: list[str] = []
+    for ts, _ in targets:
+        args.extend(["-ss", str(ts), "-i", input_path])
+    for idx, (_, frame_path) in enumerate(targets):
+        args.extend(["-map", f"{idx}:v:0", "-frames:v", "1", "-q:v", "2", frame_path])
+    return args
+
+
 @contextlib.contextmanager
 def _extract_candidates(
     input_path: str,
@@ -105,8 +116,17 @@ def _extract_candidates(
 
     frame_paths: list[tuple[float, str]] = []
     with tempfile.TemporaryDirectory(prefix="nima_thumb_") as tmp_dir:
-        for i, ts in enumerate(timestamps):
-            frame_path = os.path.join(tmp_dir, f"candidate_{i:03d}{suffix}")
+        targets = [(ts, os.path.join(tmp_dir, f"candidate_{i:03d}{suffix}")) for i, ts in enumerate(timestamps)]
+        # Batch multiple timestamps into one multi-input FFmpeg call on the real runner.
+        if len(targets) > 1 and _run_ffmpeg is _DEFAULT_RUN_FFMPEG:
+            try:
+                _run_ffmpeg(_build_batch_candidate_args(input_path, targets))
+            except ProcessingError as exc:
+                logger.debug("Batched candidate extraction failed (%s); falling back per frame", exc)
+        for ts, frame_path in targets:
+            if os.path.isfile(frame_path):
+                frame_paths.append((ts, frame_path))
+                continue
             try:
                 # _run_ffmpeg sets timeout=DEFAULT_FFMPEG_TIMEOUT internally.
                 _run_ffmpeg(

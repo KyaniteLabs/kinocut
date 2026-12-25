@@ -176,28 +176,6 @@ def _weave_uri(sid: ThemeSystemId, stroke: str, op: float) -> str:
     )
 
 
-def _pattern_uri(sid: ThemeSystemId, pri: str, sec: str, op: float) -> str:
-    p, s = pri.lstrip("#"), sec.lstrip("#")
-    if sid == "silver-halide":
-        return _svg_uri(
-            f"%3Cdefs%3E%3Cpattern id='s' width='24' height='180' patternUnits='userSpaceOnUse'%3E%3Crect x='10' y='10' width='11' height='14' rx='2' stroke='%23{p}' stroke-opacity='{op}' stroke-width='.9'/%3E%3Crect x='10' y='124' width='11' height='14' rx='2' stroke='%23{p}' stroke-opacity='{op}' stroke-width='.9'/%3E%3C/pattern%3E%3ClinearGradient id='g'%3E%3Cstop offset='0' stop-color='%23{p}' stop-opacity='{round(op * 0.14, 3)}'/%3E%3Cstop offset='1' stop-color='%23{p}' stop-opacity='{round(op * 0.94, 3)}'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='240' height='180' fill='url(%23s)'/%3E%3Cpath d='M0 32H240M0 116H240M120 38V110M84 74H156' stroke='%23{p}' stroke-opacity='{round(op * 0.72, 3)}' stroke-width='.6'/%3E%3Ccircle cx='120' cy='74' r='16' stroke='%23{p}' stroke-opacity='{round(op * 0.65, 3)}' stroke-width='.6' stroke-dasharray='3 2'/%3E%3Crect x='12' y='152' width='174' height='14' fill='url(%23g)'/%3E",
-            240,
-            180,
-        )
-    if sid == "ecn2-bath":
-        return _svg_uri(
-            f"%3Cpath d='M0 36Q60 12 120 36T240 36M0 84Q60 58 120 84T240 84M0 132Q60 108 120 132T240 132' stroke='%23{p}' stroke-opacity='{op}' stroke-width='.85'/%3E%3Cpath d='M0 60Q60 88 120 60T240 60M0 108Q60 136 120 108T240 108' stroke='%23{s}' stroke-opacity='{round(op * 0.8, 3)}' stroke-width='.75'/%3E%3Ccircle cx='66' cy='72' r='26' stroke='%23{p}' stroke-opacity='{round(op * 0.65, 3)}' stroke-width='.7'/%3E%3Ccircle cx='66' cy='72' r='40' stroke='%23{s}' stroke-opacity='{round(op * 0.45, 3)}' stroke-width='.6' stroke-dasharray='4 3'/%3E%3Ccircle cx='186' cy='116' r='22' stroke='%23{p}' stroke-opacity='{round(op * 0.55, 3)}' stroke-width='.65'/%3E",
-            240,
-            180,
-        )
-    ticks = "".join(f"M{i * 12} 170V{158 if i % 4 == 0 else 164}" for i in range(20))
-    return _svg_uri(
-        f"%3Cpath d='M-20 140L100 0M40 180L190 0M130 180L260 28' stroke='%23{p}' stroke-opacity='{round(op * 0.55, 3)}' stroke-width='1.1'/%3E%3Cpath d='M0 24H240M0 152H240' stroke='%23{s}' stroke-opacity='{round(op * 0.62, 3)}' stroke-width='.65' stroke-dasharray='6 3'/%3E%3Crect x='14' y='146' width='38' height='7' rx='1' stroke='%23{p}' stroke-opacity='{round(op * 0.72, 3)}' stroke-width='.6'/%3E%3Crect x='110' y='146' width='46' height='7' rx='1' stroke='%23{s}' stroke-opacity='{round(op * 0.58, 3)}' stroke-width='.6'/%3E%3Cpath d='{ticks}' stroke='%23{p}' stroke-opacity='{op}' stroke-width='.75'/%3E",
-        240,
-        180,
-    )
-
-
 def _corner_uri(sid: ThemeSystemId, col_hex: str, op: float, pin_hex: str = "") -> str:
     col, pin = col_hex.lstrip("#"), pin_hex.lstrip("#")
     paths = {
@@ -276,11 +254,7 @@ def _build_plate(sid: ThemeSystemId, pol: ThemePolarity, angle: int, r: dict[str
         if ec
         else (f"rgb({_rgb3(mid_r)}/0.16)" if dk else f"rgb({_rgb3(acc_r)}/0.14)")
     )
-    b_sh = (
-        "0 0 0 1px rgb(255 255 255/0.08),0 22px 58px rgb(0 0 0/0.44)"
-        if dk
-        else "0 0 0 1px rgb(15 23 42/0.08),0 16px 42px rgb(15 23 42/0.10)"
-    )
+    b_sh = "0 18px 46px rgb(0 0 0/0.34)" if dk else "0 12px 32px rgb(15 23 42/0.08)"
     sunk = f"inset 0 2px {7 if dk else 6}px rgb(0 0 0/{0.46 if dk else 0.12}),inset 0 -1px 0 rgb({_rgb3(hi_r)}/{0.16 if dk else 0.70})"
     pipe = f"linear-gradient({angle}deg,rgb({_rgb3(hi_r)}/{0.42 if dk else 0.82}) 0%,rgb({_rgb3(mid_r)}/{0.28 if dk else 0.34}) 48%,rgb({_rgb3(acc_r)}/{0.50 if dk else 0.40}) 100%)"
     return PlateSpec(
@@ -288,7 +262,7 @@ def _build_plate(sid: ThemeSystemId, pol: ThemePolarity, angle: int, r: dict[str
         tints[0],
         tints[1],
         cones,
-        _pattern_uri(sid, *pat),
+        "none",
         _corner_uri(sid, *cor),
         _thumb_uri(sid, *th),
         pipe,
@@ -299,7 +273,7 @@ def _build_plate(sid: ThemeSystemId, pol: ThemePolarity, angle: int, r: dict[str
         sunk,
         r["collar"],
         _rgb(pat[0]),
-        pat[2],
+        0.0,
         r["kind"],
     )
 
@@ -501,11 +475,20 @@ def compute_plate_bounds(system_id: ThemeSystemId, polarity: ThemePolarity) -> d
 
 def _invariant_decls(p: float = DEFAULT_PRESENCE, h: float = DEFAULT_HALATION) -> str:
     depths = "".join(f"--kc-d{d.level}-min:{d.base_min};--kc-d{d.level}-span:{d.span};" for d in DEPTH_SPECS)
-    return f"--kc-presence:{p};--kc-halation:{h};--kc-grain:{GRAIN_SVG_URI};--kc-font-body:{_pal.FONT_BODY};--kc-font-mono:{_pal.FONT_MONO};--kc-film-blur:{_pal.FILM_BLUR_PX}px;--kc-film-blur-pending:{_pal.FILM_BLUR_PENDING_PX}px;--kc-ease-out:{_pal.EASE_OUT};--kc-ease-spring:{_pal.EASE_SPRING};{depths}"
+    radii = (
+        f"--kc-r-xs:{_pal.R_XS_PX}px;--kc-radius-sm:{_pal.R_SM_PX}px;"
+        f"--kc-radius:{_pal.R_CARD_PX}px;--kc-r-card:{_pal.R_CARD_PX}px;--kc-r-shell:{_pal.R_SHELL_PX}px;"
+    )
+    return (
+        f"--kc-presence:{p};--kc-halation:{h};--kc-grain:{GRAIN_SVG_URI};"
+        f"--kc-font-display:{_pal.FONT_DISPLAY};--kc-font-body:{_pal.FONT_BODY};--kc-font-mono:{_pal.FONT_MONO};"
+        f"{radii}--kc-film-blur:{_pal.FILM_BLUR_PX}px;--kc-film-blur-pending:{_pal.FILM_BLUR_PENDING_PX}px;"
+        f"--kc-ease-out:{_pal.EASE_OUT};--kc-ease-spring:{_pal.EASE_SPRING};{depths}"
+    )
 
 
 def _system_decls(s: FilmChemistrySystem) -> str:
-    return f"--kc-font-display:{s.font_display};--kc-radius:{s.radius_panel_px}px;--kc-r-card:{s.radius_panel_px}px;--kc-radius-sm:{s.radius_control_px}px;--kc-light-angle:{s.light_angle_deg}deg;--kc-collar-px:{_PLATE_SPECS[(s.id, 'dark')].collar_px}px;"
+    return f"--kc-light-angle:{s.light_angle_deg}deg;--kc-collar-px:{_PLATE_SPECS[(s.id, 'dark')].collar_px}px;"
 
 
 def get_plate_token_declarations(
@@ -526,8 +509,9 @@ def get_plate_token_declarations(
 
 def _polarity_decls(sp: FilmChemistrySystem, t: FilmChemistryTokens, pol: ThemePolarity) -> str:
     glass_btn = "255 255 255" if pol == "dark" else "15 23 42"
+    bleed_op = "0.34" if pol == "dark" else "0.22"
     return (
-        f"color-scheme:{pol};--kc-bg-void:{t.bg_void};--kc-bg-shell:{t.bg_shell};--kc-bg-deep:{t.bg_deep};"
+        f"color-scheme:{pol};--kc-bleed-opacity:{bleed_op};--kc-bg-void:{t.bg_void};--kc-bg-shell:{t.bg_shell};--kc-bg-deep:{t.bg_deep};"
         f"--kc-surface-1:{t.surface_1};--kc-surface-2:{t.surface_2};--kc-surface-3:{t.surface_3};"
         f"--kc-slab-1:linear-gradient(180deg,{t.slab_1[0]},{t.slab_1[1]});--kc-slab-2:linear-gradient(180deg,{t.slab_2[0]},{t.slab_2[1]});--kc-slab-3:linear-gradient(180deg,{t.slab_3[0]},{t.slab_3[1]});"
         f"--kc-film-rgb:{_rgb3(_rgb(t.film_hex))};--kc-film-alpha:{t.film_alpha};--kc-film-oklch:{t.film_oklch};"
@@ -562,6 +546,12 @@ def build_all_states_css() -> str:
             for pol in VALID_POLARITIES
         )
     return "\n".join([*blocks, _pal.OPTICAL_CSS])
+
+
+@cache
+def build_popup_theme_css() -> str:
+    """Single-source generated theme CSS block embedded in extensions/chrome/popup.css."""
+    return build_all_states_css()
 
 
 def _compact_vars(sp: FilmChemistrySystem, t: FilmChemistryTokens) -> str:
@@ -716,6 +706,7 @@ __all__ = [
     "build_bath_inspector_js",
     "build_compact_card_style",
     "build_film_chemistry_root_css",
+    "build_popup_theme_css",
     "build_review_theme_bootstrap_js",
     "composite_hex",
     "compute_plate_bounds",

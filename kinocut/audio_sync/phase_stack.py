@@ -13,11 +13,29 @@ from ..errors import MCPVideoError
 from ..publication import atomic_output, open_staged_writer
 from .onsets import _biquad, _read_mono
 
+try:
+    import numpy as _np
+except ImportError:  # pragma: no cover
+    _np = None
+
 _LOW_BAND_TAIL_S = 0.05
 
 
 def detect_sample_onset(samples: Sequence[float]) -> int | None:
     """Return the first sample at or above -60 dB relative to the layer peak, or None for silence."""
+    if _np is not None:
+        if len(samples) == 0:
+            return None
+        arr = (
+            _np.frombuffer(samples, dtype=samples.typecode)
+            if isinstance(samples, array)
+            else _np.asarray(samples, dtype=_np.float64)
+        )
+        mags = _np.abs(arr)
+        peak = float(mags.max())
+        threshold = max(peak * 0.001, 1e-7)
+        hits = _np.flatnonzero(mags >= threshold)
+        return int(hits[0]) if hits.size else None
     peak = max((abs(sample) for sample in samples), default=0.0)
     threshold = max(peak * 0.001, 1e-7)
     return next((index for index, sample in enumerate(samples) if abs(sample) >= threshold), None)
@@ -42,7 +60,12 @@ def _mix_layers(layers, rate: int, check_polarity: bool):
         if check_polarity:
             padded = aligned + array("f", [0.0]) * (analysis_length - len(aligned))
             low = _biquad(_biquad(padded, rate, 250), rate, 250)
-            inverted = math.fsum(prior * sample for prior, sample in zip(low_sum, low, strict=True)) < 0
+            if _np is not None and sys.byteorder == "little":
+                prev_arr = _np.frombuffer(low_sum, dtype=_np.float64)
+                low_arr = _np.frombuffer(low, dtype=_np.float32)
+                inverted = float(_np.dot(prev_arr, low_arr.astype(_np.float64))) < 0.0
+            else:
+                inverted = math.fsum(prior * sample for prior, sample in zip(low_sum, low, strict=True)) < 0
             _accumulate(low_sum, low, -1 if inverted else 1)
         _accumulate(mixed, aligned, -1 if inverted else 1)
         decisions.append(
@@ -53,6 +76,22 @@ def _mix_layers(layers, rate: int, check_polarity: bool):
 
 def _accumulate(target: array, samples: array, polarity: int) -> None:
     overlap = min(len(samples), len(target))
+    if _np is not None and sys.byteorder == "little" and target.typecode == "d" and samples.typecode in ("f", "d"):
+        src_dtype = _np.float32 if samples.typecode == "f" else _np.float64
+        src = _np.frombuffer(samples, dtype=src_dtype)
+        if overlap:
+            dst = _np.frombuffer(target, dtype=_np.float64, count=overlap)
+            if polarity < 0:
+                dst -= src[:overlap]
+            else:
+                dst += src[:overlap]
+            del dst
+        if len(samples) > overlap:
+            tail = src[overlap:].astype(_np.float64)
+            if polarity < 0:
+                tail = -tail
+            target.frombytes(tail.tobytes())
+        return
     for index in range(overlap):
         target[index] += polarity * samples[index]
     target.extend(polarity * samples[index] for index in range(overlap, len(samples)))
@@ -63,6 +102,15 @@ def _write_wav(path: Path, samples: array, rate: int, gain: float, ceiling: floa
         stream.setparams((1, 2, rate, len(samples), "NONE", "not compressed"))
         max_positive = min(32767, math.floor(32768 * ceiling))
         max_negative = math.floor(32768 * ceiling)
+        if _np is not None and samples.typecode == "d" and sys.byteorder == "little":
+            arr = _np.frombuffer(samples, dtype=_np.float64)
+            scale = gain * 32768.0
+            for start in range(0, arr.size, 32768):
+                chunk = _np.clip(_np.rint(arr[start : start + 32768] * scale), -max_negative, max_positive).astype(
+                    "<i2"
+                )
+                stream.writeframesraw(chunk.tobytes())
+            return
         for start in range(0, len(samples), 32768):
             pcm = array(
                 "h",
