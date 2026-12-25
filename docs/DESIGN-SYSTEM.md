@@ -10,9 +10,9 @@ Every UI surface — Chrome MV3 Companion (`extensions/chrome/`), the human revi
 - **Concentric Radius Tokens**: `--kc-r-xs: 8px`, `--kc-radius-sm: 10px`, `--kc-radius: 14px`, `--kc-r-card: 14px`, `--kc-r-shell: 20px`.
 - **Two-Font Stack**:
   - `--kc-font-display` & `--kc-font-body`: `'Geist', 'Space Grotesk', 'SF Pro Display', -apple-system, BlinkMacSystemFont, sans-serif`
-  - `--kc-font-mono`: `'JetBrains Mono', 'SF Mono', ui-monospace, monospace`
+  - `--kc-font-mono`: `'JetBrains Mono', 'Menlo', 'SF Mono', 'Monaco', 'Cascadia Mono', 'Consolas', monospace` (regular `400`, timecode/hashes/readouts only)
 - **Full-Viewport Smooth Light Field**: `.kc-darkroom-plate` renders smooth full-viewport gradients (`background-image: var(--kc-plate-cones); background-repeat: no-repeat; background-size: 100% 100%`) with no repeating tile grid. Ornamental `.kc-corner-reticles::before` and `.kc-tick-rail` rules are suppressed (`display: none` / `height: 0`).
-- **Auto Video-Bleed Backlight**: `build_bath_inspector_js()` mounts `<canvas class="kc-ambient-bleed" width="64" height="36" aria-hidden="true">` inside `.kc-darkroom-plate` (`filter: blur(110px) saturate(150%)`, `--kc-bleed-opacity: 0.34` dark / `0.22` light). It samples the active `<video>` (or `img.hero-poster` fallback) on `loadeddata`, `seeked`, and `timeupdate` throttled to `250ms` (~4 Hz) inside `try/catch` for tainted-canvas safety. It performs a single static draw under `prefers-reduced-motion: reduce` and hides under `[data-kc-solid="true"]`, `prefers-reduced-transparency: reduce`, and `forced-colors: active`.
+- **Auto Video-Bleed Backlight**: `build_bath_inspector_js()` mounts `<canvas class="kc-ambient-bleed" width="64" height="36" aria-hidden="true">` inside `.kc-darkroom-plate` (`filter: blur(84px) saturate(185%) brightness(1.22)`, `--kc-bleed-opacity: 0.56` dark / `0.34` light). It samples the active `<video>` (or `img.hero-poster` fallback) on `loadeddata`, `seeked`, and `timeupdate` throttled to `250ms` (~4 Hz) inside `try/catch` for tainted-canvas safety. It performs a single static draw under `prefers-reduced-motion: reduce` and hides under `[data-kc-solid="true"]`, `prefers-reduced-transparency: reduce`, and `forced-colors: active`.
 - **OKLCH Film Tint**: `.kc-film-surface > .kc-film` applies `oklch(var(--kc-film-oklch) / var(--kc-film-alpha))` inside `@supports (background: oklch(50% .05 260))` with an sRGB `rgb(...)` fallback.
 
 ## Three Photochemical Systems × Two Polarities (6 Verified States)
@@ -37,7 +37,7 @@ Translucent panes sit inside a transparent `3px` `.kc-bezel` rim (`background: t
 | `D1` | `.kc-film-d1` / `[data-kc-depth="1"]` | Columns & sunken wells | `0.09` | `0.07` | `6px` | `145%` | `0.1145` | `0.1376` | `0.1600` |
 | `D2` | `.kc-film-d2` / `[data-kc-depth="2"]` | Primary cards & panels | `0.13` | `0.07` | `8px` | `150%` | `0.1545` | `0.1776` | `0.2000` |
 | `D3` | `.kc-film-d3` / `[data-kc-depth="3"]` | Floating video transport dock & trigger | `0.24` | `0.10` | `14px` | `165%` | `0.2750` | `0.3080` | `0.3400` |
-| `D4` | `.kc-film-d4` / `[data-kc-depth="4"]` | Floating Bath Inspector popover (dark & light) | `0.72` | `0.04` | `28px` | `175%` | `0.7340` | `0.7472` | `0.7600` |
+| `D4` | `.kc-film-d4` / `[data-kc-depth="4"]` | Floating Bath Inspector popover (dark & light) | `0.78` | `0.04` | `18px` | `175%` | `0.7940` | `0.8072` | `0.8200` |
 
 - **`D4` Popover Positioning**: `.kc-inspector-popover` anchors at `top: calc(100% + 12px)` so its border never touches the header border.
 - **`--kc-halation`** (`0.0–1.0`, default `0.55`): scales specular `.kc-sheen` opacity (`calc(var(--kc-halation) * var(--kc-sheen-strength) * 2.0)`).
@@ -50,21 +50,22 @@ Computed directly from `kinocut.film_chemistry_themes` and verified in CI (`test
 2. `D1..D3` optical composites: `3 systems × 2 polarities × D1..D3 × 5 presence stops (0.35, 0.50, 0.68, 0.85, 1.0) × (plate_dark_hex, plate_max_hex) × (tint1, tint2)`.
 3. `D4` floating Bath Inspector over pure `#000000` and pure `#ffffff` video frames at all 5 presence stops in both light and dark modes.
 
-| System | Polarity | Plate Base | Avg / Max / Dark Luma (`/255`) | Min `text` (`D1..D3`) | Min `muted` (`D1..D3`) | Min `dim` (`D1..D3`) | Min `accent` (`D1..D3`) | `D4` over `#000000` (`text` / `muted`) | `D4` over `#ffffff` (`text` / `muted`) | Min `action` | Min `sem` | 3× `.kc-film` (`surface3`) |
+| System | Polarity | Plate Base | Avg / Max / Dark Luma (`/255`) | Min `text` (`D1..D3`) | Min `muted` (`D1..D3`) | Min `dim` (`D1..D3`) | Min `accent` (`D1..D3`) | `D4` over `#000000` (`text` / `muted` / `dim`) | `D4` over `#ffffff` (`text` / `muted` / `dim`) | Min `action` | Min `sem` | 3× `.kc-film` (`surface3`) |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| `silver-halide` | `light` | `#f3efe7` | `239.27 / 246.20 / 228.48` | `13.03:1` | `9.70:1` | `6.75:1` | `8.31:1` | `7.98 / 5.94` | `15.89 / 11.82` | `8.42:1` | `8.79:1` | `#ddd7ca` |
-| `silver-halide` | `dark` | `#090a0d` | `20.08 / 43.86 / 10.00` | `13.13:1` | `9.72:1` | `6.94:1` | `10.70:1` | `17.62 / 13.04` | `7.29 / 5.39` | `11.59:1` | `8.23:1` | `#1e222c` |
-| `ecn2-bath` | `light` | `#f4f1ea` | `239.56 / 246.92 / 227.10` | `13.16:1` | `10.06:1` | `6.92:1` | `6.18:1` | `8.07 / 6.17` | `16.13 / 12.34` | `5.76:1` | `8.67:1` | `#ded8c9` |
-| `ecn2-bath` | `dark` | `#07090d` | `23.23 / 55.75 / 8.86` | `11.41:1` | `8.37:1` | `6.53:1` | `7.63:1` | `18.05 / 13.25` | `7.53 / 5.52` | `11.46:1` | `8.22:1` | `#1a2332` |
-| `safelight-fixer` | `light` | `#f4f0ee` | `240.13 / 246.49 / 226.19` | `13.02:1` | `10.14:1` | `7.21:1` | `6.25:1` | `8.20 / 6.39` | `16.24 / 12.65` | `6.63:1` | `8.33:1` | `#dfd4d2` |
-| `safelight-fixer` | `dark` | `#0a0507` | `12.60 / 27.08 / 6.21` | `13.23:1` | `9.67:1` | `7.39:1` | `4.83:1` | `18.01 / 13.16` | `7.77 / 5.68` | `14.17:1` | `7.48:1` | `#2a1218` |
+| `silver-halide` | `light` | `#f3efe7` | `239.27 / 246.20 / 228.48` | `13.03:1` | `9.70:1` | `6.75:1` | `8.31:1` | `9.34 / 6.95 / 4.84` | `15.60 / 11.60 / 8.08` | `8.42:1` | `8.93:1` | `#ddd7ca` |
+| `silver-halide` | `dark` | `#090a0d` | `20.08 / 43.86 / 10.00` | `13.13:1` | `9.72:1` | `6.94:1` | `10.70:1` | `17.53 / 12.97 / 9.26` | `9.19 / 6.80 / 4.85` | `11.59:1` | `8.23:1` | `#1e222c` |
+| `ecn2-bath` | `light` | `#f4f1ea` | `239.56 / 246.92 / 227.10` | `13.16:1` | `10.06:1` | `6.92:1` | `6.18:1` | `9.44 / 7.22 / 4.97` | `15.85 / 12.12 / 8.34` | `5.76:1` | `8.42:1` | `#ded8c9` |
+| `ecn2-bath` | `dark` | `#07090d` | `23.23 / 55.75 / 8.86` | `11.41:1` | `8.37:1` | `6.53:1` | `7.63:1` | `17.94 / 13.17 / 10.27` | `9.52 / 6.98 / 5.44` | `11.46:1` | `8.22:1` | `#1a2332` |
+| `safelight-fixer` | `light` | `#f4f0ee` | `240.13 / 246.49 / 226.19` | `13.02:1` | `10.14:1` | `7.21:1` | `6.25:1` | `9.53 / 7.42 / 5.28` | `16.00 / 12.46 / 8.86` | `6.63:1` | `8.33:1` | `#dfd4d2` |
+| `safelight-fixer` | `dark` | `#0a0507` | `12.60 / 27.08 / 6.21` | `13.23:1` | `9.67:1` | `7.39:1` | `4.83:1` | `17.91 / 13.09 / 10.00` | `9.82 / 7.18 / 5.49` | `14.17:1` | `7.48:1` | `#2a1218` |
 
 > Note on `safelight-fixer:dark` luminance: Rec.709 weights pure red at `0.2126`, so deep ruby cones peaking at `#5b0816` (`R=91/255`) report `12.60 / 27.08 / 6.21` while visibly glowing crimson-oxblood and keeping `#ff5774` (`H=350°`) at `4.83:1` worst-case on `D1..D3` (`6.39:1` on `surface_1`).
 
 ### Floors Enforced in CI
 
 - Static & `D1..D3`: `text >= 10.5:1`, `muted >= 7.5:1`, `dim >= 6.02:1`, `accent >= 4.5:1`, `action >= 4.5:1`, `ok/warn/err >= 4.5:1`
-- `D4` over `#000000` and `#ffffff`: `text >= 4.8:1`, `muted >= 4.5:1` in both dark and light modes
+- `D4` over `#000000` and `#ffffff`: `text >= 4.8:1`, `muted >= 4.5:1`, `dim >= 4.5:1` in both dark and light modes
+- Floating video-scrim transport dock (`alpha >= 0.78`) over `#000000` and `#ffffff`: `text >= 4.5:1` in both dark and light modes
 - Dark `bg_void` luma `< 60 / 255`; dark plate avg luma `< 48 / 255`, max luma `< 165 / 255`
 
 ## Accessibility, State & Constraints

@@ -201,12 +201,11 @@ def _corner_uri(sid: ThemeSystemId, col_hex: str, op: float, pin_hex: str = "") 
 
 def _thumb_uri(sid: ThemeSystemId, bg_hex: str, st_hex: str, acc_hex: str = "") -> str:
     bg, st, acc = bg_hex.lstrip("#"), st_hex.lstrip("#"), acc_hex.lstrip("#")
-    inners = {
-        "silver-halide": f"%3Ccircle cx='11' cy='11' r='6.5' fill='%23{bg}' stroke='%23{st}' stroke-width='1.4'/%3E%3Cpath d='M11 2.5v3M11 16.5v3M2.5 11h3M16.5 11h3' stroke='%23{st}'/%3E%3Ccircle cx='11' cy='11' r='2' fill='%23{acc}'/%3E",
-        "ecn2-bath": f"%3Crect x='5' y='3' width='12' height='16' rx='2' fill='%23{bg}' stroke='%23{st}' stroke-width='1.3'/%3E%3Cpath d='M7 11h8' stroke='%23{acc}' stroke-width='2' stroke-linecap='round'/%3E",
-        "safelight-fixer": f"%3Cpath d='M6 3h10l3 3v10l-3 3H6l-3-3V6z' fill='%23{bg}' stroke='%23{st}' stroke-width='1.3'/%3E%3Cpath d='M11 6v10M8 11h6' stroke='%23{st}' stroke-width='1.1'/%3E",
-    }
-    return _svg_uri(inners[sid], 22, 22, vb="0 0 22 22")
+    body = (
+        f"%3Ccircle cx='11' cy='11' r='7' fill='%23{bg}' stroke='%23{st}' stroke-width='1.5'/%3E"
+        f"%3Ccircle cx='11' cy='11' r='2.4' fill='%23{acc}'/%3E"
+    )
+    return _svg_uri(body, 22, 22, vb="0 0 22 22")
 
 
 def _build_tokens(sid: ThemeSystemId, pol: ThemePolarity, r: dict[str, Any]) -> FilmChemistryTokens:
@@ -509,7 +508,7 @@ def get_plate_token_declarations(
 
 def _polarity_decls(sp: FilmChemistrySystem, t: FilmChemistryTokens, pol: ThemePolarity) -> str:
     glass_btn = "255 255 255" if pol == "dark" else "15 23 42"
-    bleed_op = "0.34" if pol == "dark" else "0.22"
+    bleed_op = "0.56" if pol == "dark" else "0.34"
     return (
         f"color-scheme:{pol};--kc-bleed-opacity:{bleed_op};--kc-bg-void:{t.bg_void};--kc-bg-shell:{t.bg_shell};--kc-bg-deep:{t.bg_deep};"
         f"--kc-surface-1:{t.surface_1};--kc-surface-2:{t.surface_2};--kc-surface-3:{t.surface_3};"

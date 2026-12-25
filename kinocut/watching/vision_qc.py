@@ -82,7 +82,7 @@ def _sample_keyframes(path: str, times: list[float]) -> list[dict[str, Any]]:
                     "Batched vision keyframe extraction failed (%s); falling back per frame", type(exc).__name__
                 )
         for t, out in targets:
-            if out.is_file():
+            if out.is_file() and out.stat().st_size > 0:
                 samples.append(_record_keyframe(t, out, tmp))
                 continue
             try:

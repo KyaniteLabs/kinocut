@@ -92,11 +92,13 @@ def test_contrast_luma_and_worst_case_composite_matrix(system, polarity) -> None
                 )
     for p in (0.35, 0.50, 0.68, 0.85, 1.0):
         a = fct.depth_alpha_for(4, p)
-        assert 0.68 <= a <= 0.76
+        assert 0.78 <= a <= 0.82
         for video_px in ("#000000", "#ffffff"):
             for fg in tints:
                 bg = ch(fg, a, video_px)
-                assert cr(t.text, bg) >= 4.8 and cr(t.muted, bg) >= 4.5
+                assert cr(t.text, bg) >= 4.8 and cr(t.muted, bg) >= 4.5 and cr(t.dim, bg) >= 4.5
+                scrim_bg = ch(fg, 0.78, video_px)
+                assert cr(t.text, scrim_bg) >= 4.5
 
 
 def test_remastered_palette_purity() -> None:
@@ -117,7 +119,7 @@ def test_remastered_palette_purity() -> None:
 
 
 def test_optical_depths_thin_membrane_contract_and_crests() -> None:
-    bounds = ((0.06, 0.13), (0.09, 0.16), (0.13, 0.20), (0.24, 0.34), (0.68, 0.76))
+    bounds = ((0.06, 0.13), (0.09, 0.16), (0.13, 0.20), (0.24, 0.34), (0.78, 0.82))
     for d, (lo, hi) in zip(fct.DEPTH_SPECS, bounds, strict=True):
         vals = [fct.depth_alpha_for(d.level, p) for p in (0.35, 0.68, 1.0)]
         assert all(lo <= v <= hi for v in vals), f"D{d.level} out of [{lo}, {hi}]: {vals}"
@@ -142,6 +144,7 @@ def test_optical_depths_thin_membrane_contract_and_crests() -> None:
         "backdrop-filter:blur(",
         "backdrop-filter:none!important",
         "-webkit-backdrop-filter:none!important",
+        ".kc-film-d0,.kc-film-d1,.kc-film-d2,.kc-film-d3,.kc-film-d4",
         "@supports (background:oklch(50% .05 260))",
         "oklch(var(--kc-film-oklch)/var(--kc-film-alpha))",
         "top:calc(100% + 12px)",
@@ -320,11 +323,12 @@ def _assert_no_consumer_theme_overrides(surface_name: str, css: str, generated_b
     for token in ("--kc-plate-cones", "--kc-d0-min", "--kc-d1-min", "--kc-d2-min", "--kc-d3-min", "--kc-d4-min"):
         assert token not in stripped, f"{surface_name} overrides {token} outside generated theme CSS"
     base = _strip_a11y_blocks(stripped)
-    for line in base.splitlines():
-        if "!important" not in line:
+    for sel, decls in re.findall(r"([^{}]+)\{([^{}]+)\}", base):
+        if "!important" not in decls:
             continue
-        allowed = (".hidden{display:none!important}", "video::-webkit-media-controls")
-        assert any(tok in line for tok in allowed), f"{surface_name} has disallowed base !important: {line}"
+        sel_clean = sel.strip()
+        allowed = (sel_clean == ".hidden", "video::-webkit-media-controls" in sel_clean)
+        assert any(allowed), f"{surface_name} has disallowed base !important in {sel_clean!r}: {decls}"
 
 
 def test_shipped_html_css_cascade_and_no_consumer_overrides(tmp_path: Path) -> None:

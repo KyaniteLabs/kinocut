@@ -124,7 +124,7 @@ def _extract_candidates(
             except ProcessingError as exc:
                 logger.debug("Batched candidate extraction failed (%s); falling back per frame", exc)
         for ts, frame_path in targets:
-            if os.path.isfile(frame_path):
+            if os.path.isfile(frame_path) and os.path.getsize(frame_path) > 0:
                 frame_paths.append((ts, frame_path))
                 continue
             try:
@@ -145,7 +145,7 @@ def _extract_candidates(
             except ProcessingError as exc:
                 logger.debug("Failed to extract candidate at %.2fs: %s", ts, exc)
                 continue
-            if os.path.isfile(frame_path):
+            if os.path.isfile(frame_path) and os.path.getsize(frame_path) > 0:
                 frame_paths.append((ts, frame_path))
         yield frame_paths
 

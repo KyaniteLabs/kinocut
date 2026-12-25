@@ -357,9 +357,12 @@ def _normalize_images(images: list[str], tmpdir: str) -> list[str]:
         if len(chunk) > 1:
             try:
                 _normalize_image_batch(chunk, img_format)
-                continue
+                if all(os.path.isfile(p) and os.path.getsize(p) > 0 for _, _, p in chunk):
+                    continue
             except MCPVideoError:
                 pass
         for _, img, norm_path in chunk:
+            if os.path.isfile(norm_path) and os.path.getsize(norm_path) > 0:
+                continue
             _normalize_single_image(img, norm_path, img_format)
     return [norm_path for _, _, norm_path in entries]

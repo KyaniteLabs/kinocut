@@ -25,8 +25,27 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
+
+def _resolve_baseline_root() -> Path:
+    override = os.environ.get("KINOCUT_BASELINE_ROOT")
+    if override:
+        return Path(override).resolve()
+    try:
+        out = subprocess.check_output(
+            ["git", "worktree", "list", "--porcelain"],
+            cwd=str(WORKTREE_ROOT),
+            text=True,
+        )
+        for line in out.splitlines():
+            if line.startswith("worktree "):
+                return Path(line.split(" ", 1)[1].strip()).resolve()
+    except (OSError, subprocess.CalledProcessError):
+        pass
+    return WORKTREE_ROOT
+
+
 WORKTREE_ROOT = Path(__file__).resolve().parents[1]
-MASTER_ROOT = Path("/Users/simongonzalezdecruz/workspaces/kinocut")
+MASTER_ROOT = _resolve_baseline_root()
 RESULTS_PATH = Path(__file__).resolve().parent / "v25_hotpaths_results.json"
 ITERATIONS = 5
 
@@ -284,7 +303,14 @@ def _cold_import_server_ms(root: Path) -> float:
     env = {**os.environ, "PYTHONPATH": str(root)}
     times = []
     for _ in range(ITERATIONS):
-        proc = subprocess.run([sys.executable, "-c", body], env=env, capture_output=True, text=True, check=True)
+        proc = subprocess.run(
+            [sys.executable, "-c", body],
+            cwd=str(root),
+            env=env,
+            capture_output=True,
+            text=True,
+            check=True,
+        )
         times.append(float(proc.stdout.strip()))
     return round(statistics.median(times), 4)
 
@@ -296,6 +322,7 @@ def _bench_cli_subprocess(root: Path, argv: list[str]) -> float:
         t0 = time.perf_counter()
         proc = subprocess.run(
             [sys.executable, "-m", "kinocut", *argv],
+            cwd=str(root),
             env=env,
             capture_output=True,
             text=True,
@@ -509,8 +536,8 @@ def main() -> None:
                 label,
                 before_cli,
                 after_cli,
-                baseline_root=str(MASTER_ROOT),
-                worktree_root=str(WORKTREE_ROOT),
+                baseline_root="<baseline>",
+                worktree_root="<worktree>",
             )
         )
     cli_results.append(
@@ -518,8 +545,8 @@ def main() -> None:
             "import kinocut.server (cold)",
             _cold_import_server_ms(MASTER_ROOT),
             _cold_import_server_ms(WORKTREE_ROOT),
-            baseline_root=str(MASTER_ROOT),
-            worktree_root=str(WORKTREE_ROOT),
+            baseline_root="<baseline>",
+            worktree_root="<worktree>",
         )
     )
 
@@ -528,9 +555,9 @@ def main() -> None:
         "iterations": ITERATIONS,
         "statistic": "median",
         "python": sys.version.split()[0],
-        "kinocut_file": str(Path(kinocut.__file__).resolve()),
-        "worktree_root": str(WORKTREE_ROOT),
-        "master_root": str(MASTER_ROOT),
+        "kinocut_file": "<worktree>/kinocut/__init__.py",
+        "worktree_root": "<worktree>",
+        "master_root": "<baseline>",
         "hotpaths": results,
         "cold_cli": cli_results,
     }

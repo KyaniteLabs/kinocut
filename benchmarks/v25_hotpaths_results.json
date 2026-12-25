@@ -3,88 +3,88 @@
   "iterations": 5,
   "statistic": "median",
   "python": "3.14.6",
-  "kinocut_file": "/Users/simongonzalezdecruz/workspaces/kinocut-worktrees/film-chemistry-ui/kinocut/__init__.py",
-  "worktree_root": "/Users/simongonzalezdecruz/workspaces/kinocut-worktrees/film-chemistry-ui",
-  "master_root": "/Users/simongonzalezdecruz/workspaces/kinocut",
+  "kinocut_file": "<worktree>/kinocut/__init__.py",
+  "worktree_root": "<worktree>",
+  "master_root": "<baseline>",
   "hotpaths": [
     {
       "name": "visual_intelligence.analysis._frame_mad_and_shift",
-      "before_ms": 0.8788,
-      "after_ms": 0.0173,
-      "speedup": 50.8,
-      "delta_pct": -98.03,
+      "before_ms": 0.8622,
+      "after_ms": 0.016,
+      "speedup": 53.89,
+      "delta_pct": -98.14,
       "fixture": "160x90 uint8 gray frame pair"
     },
     {
       "name": "audio_sync.onsets._envelope (cold first-call)",
-      "before_ms": 333.331,
-      "after_ms": 1.7785,
-      "speedup": 187.42,
-      "delta_pct": -99.47,
+      "before_ms": 304.4358,
+      "after_ms": 1.6714,
+      "speedup": 182.14,
+      "delta_pct": -99.45,
       "fixture": "1s @ 48kHz mono f32, subprocess cold first-call"
     },
     {
       "name": "audio_sync.onsets._envelope (warm)",
-      "before_ms": 12.9611,
-      "after_ms": 0.6953,
-      "speedup": 18.64,
-      "delta_pct": -94.64,
+      "before_ms": 12.517,
+      "after_ms": 0.6756,
+      "speedup": 18.53,
+      "delta_pct": -94.6,
       "fixture": "1s @ 48kHz mono f32, snare band 180-2000Hz"
     },
     {
       "name": "kinocut_sound.mix.layer_ducking.duck_pcm_in_place",
-      "before_ms": 27.1948,
-      "after_ms": 0.594,
-      "speedup": 45.78,
-      "delta_pct": -97.82,
+      "before_ms": 24.7078,
+      "after_ms": 0.5797,
+      "speedup": 42.62,
+      "delta_pct": -97.65,
       "fixture": "1s stereo @ 48kHz PCM16, alternating active/quiet"
     },
     {
       "name": "kinocut_sound.mix.layers.fill_layer",
-      "before_ms": 45.5143,
-      "after_ms": 0.0775,
-      "speedup": 587.28,
-      "delta_pct": -99.83,
+      "before_ms": 40.2565,
+      "after_ms": 0.0836,
+      "speedup": 481.54,
+      "delta_pct": -99.79,
       "fixture": "0.2s -> 4.0s stereo loop @ 48kHz, 480f crossfade"
     },
     {
       "name": "kinocut_sound.voice_consistency.distinctiveness",
-      "before_ms": 8.1812,
-      "after_ms": 0.3935,
-      "speedup": 20.79,
-      "delta_pct": -95.19,
+      "before_ms": 7.0837,
+      "after_ms": 0.2829,
+      "speedup": 25.04,
+      "delta_pct": -96.01,
       "fixture": "two 1s @ 22.05kHz mono PCM16 WAVs"
     },
     {
       "name": "audio_sync.phase_stack",
-      "before_ms": 7.392,
-      "after_ms": 0.8337,
-      "speedup": 8.87,
-      "delta_pct": -88.72,
+      "before_ms": 6.5368,
+      "after_ms": 0.8268,
+      "speedup": 7.91,
+      "delta_pct": -87.35,
       "fixture": "1s @ 48kHz accumulate + PCM16 WAV emit"
     },
     {
       "name": "engine_resize._axis_energies",
-      "before_ms": 7.7645,
-      "after_ms": 0.112,
-      "speedup": 69.33,
-      "delta_pct": -98.56,
+      "before_ms": 6.8178,
+      "after_ms": 0.099,
+      "speedup": 68.87,
+      "delta_pct": -98.55,
       "fixture": "8 frames of 96x54 uint8 gray"
     },
     {
       "name": "publication._ledger._entries/owns",
-      "before_ms": 2.0598,
-      "after_ms": 0.0158,
-      "speedup": 130.37,
-      "delta_pct": -99.23,
+      "before_ms": 1.974,
+      "after_ms": 0.0161,
+      "speedup": 122.61,
+      "delta_pct": -99.18,
       "fixture": "2000-entry outputs.jsonl (warm stat-cache)"
     },
     {
       "name": "request_log._tail_records",
-      "before_ms": 8.087,
-      "after_ms": 0.0486,
-      "speedup": 166.4,
-      "delta_pct": -99.4,
+      "before_ms": 7.3829,
+      "after_ms": 0.0487,
+      "speedup": 151.6,
+      "delta_pct": -99.34,
       "fixture": "10000-line JSONL, tail limit=25",
       "scope": "opt-in diagnostic log (KINOCUT_REQUEST_LOG)"
     }
@@ -92,48 +92,48 @@
   "cold_cli": [
     {
       "name": "cli --version",
-      "before_ms": 43.5897,
-      "after_ms": 46.6873,
-      "speedup": 0.93,
-      "delta_pct": 7.11,
-      "baseline_root": "/Users/simongonzalezdecruz/workspaces/kinocut",
-      "worktree_root": "/Users/simongonzalezdecruz/workspaces/kinocut-worktrees/film-chemistry-ui"
+      "before_ms": 67.1004,
+      "after_ms": 40.076,
+      "speedup": 1.67,
+      "delta_pct": -40.27,
+      "baseline_root": "<baseline>",
+      "worktree_root": "<worktree>"
     },
     {
       "name": "cli --help",
-      "before_ms": 44.709,
-      "after_ms": 43.814,
-      "speedup": 1.02,
-      "delta_pct": -2.0,
-      "baseline_root": "/Users/simongonzalezdecruz/workspaces/kinocut",
-      "worktree_root": "/Users/simongonzalezdecruz/workspaces/kinocut-worktrees/film-chemistry-ui"
+      "before_ms": 63.7629,
+      "after_ms": 41.9864,
+      "speedup": 1.52,
+      "delta_pct": -34.15,
+      "baseline_root": "<baseline>",
+      "worktree_root": "<worktree>"
     },
     {
       "name": "cli info --help",
-      "before_ms": 47.191,
-      "after_ms": 47.107,
-      "speedup": 1.0,
-      "delta_pct": -0.18,
-      "baseline_root": "/Users/simongonzalezdecruz/workspaces/kinocut",
-      "worktree_root": "/Users/simongonzalezdecruz/workspaces/kinocut-worktrees/film-chemistry-ui"
+      "before_ms": 68.212,
+      "after_ms": 43.4676,
+      "speedup": 1.57,
+      "delta_pct": -36.28,
+      "baseline_root": "<baseline>",
+      "worktree_root": "<worktree>"
     },
     {
       "name": "cli trim --help",
-      "before_ms": 47.3439,
-      "after_ms": 45.1812,
-      "speedup": 1.05,
-      "delta_pct": -4.57,
-      "baseline_root": "/Users/simongonzalezdecruz/workspaces/kinocut",
-      "worktree_root": "/Users/simongonzalezdecruz/workspaces/kinocut-worktrees/film-chemistry-ui"
+      "before_ms": 63.8209,
+      "after_ms": 44.0135,
+      "speedup": 1.45,
+      "delta_pct": -31.04,
+      "baseline_root": "<baseline>",
+      "worktree_root": "<worktree>"
     },
     {
       "name": "import kinocut.server (cold)",
-      "before_ms": 244.1195,
-      "after_ms": 245.9897,
-      "speedup": 0.99,
-      "delta_pct": 0.77,
-      "baseline_root": "/Users/simongonzalezdecruz/workspaces/kinocut",
-      "worktree_root": "/Users/simongonzalezdecruz/workspaces/kinocut-worktrees/film-chemistry-ui"
+      "before_ms": 245.8111,
+      "after_ms": 255.8924,
+      "speedup": 0.96,
+      "delta_pct": 4.1,
+      "baseline_root": "<baseline>",
+      "worktree_root": "<worktree>"
     }
   ]
 }

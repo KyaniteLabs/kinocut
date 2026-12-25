@@ -28,7 +28,7 @@ port batch.
 - **What got safer:** Every Film-Chemistry state enforces worst-case optical contrast floors across
   `D1..D3` plate hotspots (`text >= 10.5:1`, `muted >= 7.5:1`, `dim >= 6.02:1`, `accent >= 4.5:1`;
   `safelight-fixer:dark >= 4.83:1`) and `D4` Bath Inspector over both `#000000` and `#ffffff` video frames
-  (`text >= 7.29:1`, `muted >= 5.39:1`), zero external URLs, `forced-colors` /
+  (`text >= 9.19:1`, `muted >= 6.80:1`, `dim >= 4.84:1`), zero external URLs, `forced-colors` /
   `prefers-reduced-transparency` / `prefers-reduced-motion` resets, and `0o600` atomic theme persistence
   under `crush_home()/theme.json`; `kino doctor` now flags newer PyPI releases while honoring `--offline`
   and `KINOCUT_OFFLINE=1` (#934).
@@ -45,7 +45,7 @@ port batch.
   `tests/test_film_chemistry_themes.py`. Three photochemical systems (`01 silver-halide`,
   `02 ecn2-bath`, `03 safelight-fixer` / **650nm Laser Ruby**) × two polarities (6 verified states) plus
   `.kc-solid` opaque mode rolled out to Hermes Desktop Studio (`plugins/kinocut/desktop/plugin.js`, host
-  `--ui-*` tokens only), Chrome MV3 Companion (`extensions/chrome/`),
+  `--ui-*` tokens and named-color `color-mix()` film tokens), Chrome MV3 Companion (`extensions/chrome/`),
   `kinocut/multipliers/review_ui.py` (single + blinded A/B split-wipe), `kinocut/review_card.py`
   (`< 4 KB` compact CSS preserving the 480 KB preview cap), and `kinocut/audio_sync/audition.py`.
 - **Claude Code and Codex repo marketplaces.** Ported Forgejo #464: added
