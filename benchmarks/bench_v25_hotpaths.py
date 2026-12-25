@@ -279,6 +279,16 @@ def _cold_onsets_ms(*, use_scipy: bool) -> float:
     return round(statistics.median(times), 4)
 
 
+def _cold_import_server_ms(root: Path) -> float:
+    body = "import time\nt0 = time.perf_counter()\nimport kinocut.server\nprint((time.perf_counter()-t0)*1000.0)\n"
+    env = {**os.environ, "PYTHONPATH": str(root)}
+    times = []
+    for _ in range(ITERATIONS):
+        proc = subprocess.run([sys.executable, "-c", body], env=env, capture_output=True, text=True, check=True)
+        times.append(float(proc.stdout.strip()))
+    return round(statistics.median(times), 4)
+
+
 def _bench_cli_subprocess(root: Path, argv: list[str]) -> float:
     env = {**os.environ, "PYTHONPATH": str(root)}
     times = []
@@ -488,7 +498,7 @@ def main() -> None:
             )
         )
 
-    # 10. Cold CLI subprocesses: master vs worktree
+    # 10. Cold CLI subprocesses & cold MCP server import: master vs worktree
     cli_results: list[dict[str, Any]] = []
     for argv in (["--version"], ["--help"], ["info", "--help"], ["trim", "--help"]):
         label = f"cli {' '.join(argv)}"
@@ -503,6 +513,15 @@ def main() -> None:
                 worktree_root=str(WORKTREE_ROOT),
             )
         )
+    cli_results.append(
+        _entry(
+            "import kinocut.server (cold)",
+            _cold_import_server_ms(MASTER_ROOT),
+            _cold_import_server_ms(WORKTREE_ROOT),
+            baseline_root=str(MASTER_ROOT),
+            worktree_root=str(WORKTREE_ROOT),
+        )
+    )
 
     payload = {
         "schema_version": 1,

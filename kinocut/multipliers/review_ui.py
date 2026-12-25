@@ -109,7 +109,7 @@ pre{margin:0;padding:.7rem .85rem;max-height:220px;overflow:auto;background:rgb(
 .ab-layout-toggle{display:inline-flex;gap:.25rem;padding:2px;border-radius:var(--kc-radius-sm);box-shadow:inset 0 0 0 1px var(--kc-line)}
 .ab-layout-toggle button{min-height:36px;padding:.24rem .68rem;border:0;background:transparent;box-shadow:none;font-size:.76rem}.ab-layout-toggle button.active{background:rgba(var(--kc-accent-rgb),.20);color:var(--kc-text)}
 .ab-stage-wrap{margin-top:.6rem}
-.ab-stage{position:relative;width:100%;max-height:min(54vh,480px);aspect-ratio:16/9;margin:0 auto;border-radius:var(--kc-radius);overflow:hidden;background:rgb(var(--kc-depth-tint-rgb-2)/.24);box-shadow:inset 0 1px 0 var(--kc-meniscus-top),0 0 0 1px var(--kc-line);user-select:none;--wipe-pct:50%}
+.ab-stage{position:relative;width:min(100%,calc(480px * var(--kc-media-aspect,1.7778)));max-height:min(54vh,480px);aspect-ratio:var(--kc-media-aspect,16/9);margin:0 auto;border-radius:var(--kc-radius);overflow:hidden;background:rgb(var(--kc-depth-tint-rgb-2)/.24);box-shadow:inset 0 1px 0 var(--kc-meniscus-top),0 0 0 1px var(--kc-line);user-select:none;--wipe-pct:50%}
 .ab-stage .panel{position:absolute;inset:0;padding:0;margin:0;border-radius:0;background:transparent;min-width:0}
 .ab-stage .panel video{display:block;width:100%;height:100%;object-fit:contain;background:transparent;border-radius:0}
 .ab-stage #panelB{clip-path:inset(0 0 0 var(--wipe-pct,50%))}
@@ -118,7 +118,7 @@ pre{margin:0;padding:.7rem .85rem;max-height:220px;overflow:auto;background:rgb(
 .wipe-knob{position:relative;width:30px;height:44px;border-radius:var(--kc-radius-sm);display:flex;align-items:center;justify-content:center;font:600 .78rem/1 var(--kc-font-mono);color:var(--kc-text);background:rgb(var(--kc-depth-tint-rgb)/.55);backdrop-filter:blur(18px) saturate(175%);-webkit-backdrop-filter:blur(18px) saturate(175%);box-shadow:inset 0 1px 0 var(--kc-meniscus-top),0 0 0 1px var(--kc-accent),0 6px 20px rgb(0 0 0/.35)}
 .ab-corner-tag{position:absolute;top:.7rem;z-index:5;padding:.24rem .58rem;border-radius:var(--kc-radius-sm);font:500 .74rem/1.1 var(--kc-font-body);color:var(--kc-text);background:rgb(var(--kc-depth-tint-rgb)/.46);backdrop-filter:blur(14px) saturate(160%);-webkit-backdrop-filter:blur(14px) saturate(160%);box-shadow:inset 0 1px 0 var(--kc-meniscus-top),0 0 0 1px var(--kc-line);pointer-events:none}
 .ab-corner-tag.tag-a{left:.7rem}.ab-corner-tag.tag-b{right:.7rem}
-.ab-stage.is-side{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.65rem;aspect-ratio:auto;max-height:none;background:transparent;box-shadow:none;overflow:visible}
+.ab-stage.is-side{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.65rem;width:100%;aspect-ratio:auto;max-height:none;background:transparent;box-shadow:none;overflow:visible}
 .ab-stage.is-side .panel{position:relative;inset:auto;padding:.55rem;border-radius:var(--kc-radius);box-shadow:inset 0 1px 0 var(--kc-meniscus-top),0 0 0 1px var(--kc-line);background:rgb(var(--kc-depth-tint-rgb)/.20)}
 .ab-stage.is-side #panelB{clip-path:none}.ab-stage.is-side .panel video{aspect-ratio:16/9;max-height:min(54vh,480px);border-radius:var(--kc-radius-sm)}
 .ab-stage.is-side .wipe-divider{display:none}.ab-stage.is-side .ab-corner-tag{position:static;display:inline-flex;margin-bottom:.4rem}
@@ -168,7 +168,11 @@ function enterStandby() {
 }
 function fitAspect(container, video) {
   if (!container || !video || !container.style) return;
-  if (video.videoWidth > 0 && video.videoHeight > 0) container.style.aspectRatio = video.videoWidth + ' / ' + video.videoHeight;
+  if (video.videoWidth > 0 && video.videoHeight > 0) {
+    const ratio = (video.videoWidth / video.videoHeight).toFixed(4);
+    container.style.aspectRatio = video.videoWidth + ' / ' + video.videoHeight;
+    if (typeof container.style.setProperty === 'function') container.style.setProperty('--kc-media-aspect', ratio);
+  }
 }
 const timelineUrl = safeFilename(params.get('timeline')) || __DEFAULT_TIMELINE__;
 const mediaUrl = safeFilename(params.get('media'));

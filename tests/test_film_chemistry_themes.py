@@ -307,3 +307,49 @@ def test_theme_cli_persistence_env_and_rejection(tmp_path: Path, monkeypatch: py
             assert exc.value.code == 1
     finally:
         _resolve_override.cache_clear()
+
+
+def _extract_inline_styles(html_doc: str) -> str:
+    return "\n".join(re.findall(r"<style[^>]*>(.*?)</style>", html_doc, re.S))
+
+
+def _assert_no_consumer_theme_overrides(surface_name: str, css: str, generated_blocks: tuple[str, ...]) -> None:
+    stripped = css
+    for gen in generated_blocks:
+        stripped = stripped.replace(gen, "")
+    for token in ("--kc-plate-cones", "--kc-d0-min", "--kc-d1-min", "--kc-d2-min", "--kc-d3-min", "--kc-d4-min"):
+        assert token not in stripped, f"{surface_name} overrides {token} outside generated theme CSS"
+    base = _strip_a11y_blocks(stripped)
+    for line in base.splitlines():
+        if "!important" not in line:
+            continue
+        allowed = (".hidden{display:none!important}", "video::-webkit-media-controls")
+        assert any(tok in line for tok in allowed), f"{surface_name} has disallowed base !important: {line}"
+
+
+def test_shipped_html_css_cascade_and_no_consumer_overrides(tmp_path: Path) -> None:
+    from kinocut.audio_sync import audition
+
+    review_html = _render_review_html(timeline_name="timeline.json", session_name=None).decode("utf-8")
+    card_html = render_review_card(
+        title="clip.mp4",
+        facts={"Resolution": "1280x720", "FPS": "24"},
+        images=[],
+        actions=[("Approve", "Approve clip.mp4")],
+    )
+    popup_css = (ROOT / "extensions" / "chrome" / "popup.css").read_text(encoding="utf-8")
+    aud_html_path = tmp_path / "audition.html"
+    audition._write_page(
+        aud_html_path,
+        "picture.mp4",
+        [{"display_label": "Mix A", "measured_lufs": -16.0, "measured_rms_dbfs": -18.0}],
+        [],
+        [None, None],
+    )
+    aud_html = aud_html_path.read_text(encoding="utf-8")
+    generated = (fct.build_all_states_css(), fct.build_popup_theme_css(), fct.build_compact_card_style())
+
+    _assert_no_consumer_theme_overrides("review_ui", _extract_inline_styles(review_html), generated)
+    _assert_no_consumer_theme_overrides("audition", _extract_inline_styles(aud_html), generated)
+    _assert_no_consumer_theme_overrides("review_card", _extract_inline_styles(card_html), generated)
+    _assert_no_consumer_theme_overrides("popup.css", popup_css, generated)

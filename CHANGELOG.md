@@ -76,17 +76,17 @@ port batch.
   commands to lazy single-parser/single-handler dispatch with deferred `rich` imports; and added
   `O(limit)` reverse-chunk tailing plus hardlink rejection in `kinocut/request_log.py`. Verified median
   hot-path timings (`benchmarks/v25_hotpaths_results.json`, 5 iterations, Python 3.14.6):
-  - `visual_intelligence.analysis._frame_mad_and_shift`: `0.8798 ms -> 0.0175 ms` (`50.27x`, `-98.01%`)
-  - `audio_sync.onsets._envelope` (cold first-call): `323.4371 ms -> 1.8601 ms` (`173.88x`, `-99.42%`)
-  - `audio_sync.onsets._envelope` (warm): `15.0158 ms -> 0.8186 ms` (`18.34x`, `-94.55%`)
-  - `kinocut_sound.mix.layer_ducking.duck_pcm_in_place`: `27.1966 ms -> 0.6545 ms` (`41.55x`, `-97.59%`)
-  - `kinocut_sound.mix.layers.fill_layer`: `44.1233 ms -> 0.0759 ms` (`581.33x`, `-99.83%`)
-  - `kinocut_sound.voice_consistency.distinctiveness`: `7.8755 ms -> 0.3311 ms` (`23.79x`, `-95.8%`)
-  - `audio_sync.phase_stack`: `7.3511 ms -> 0.8941 ms` (`8.22x`, `-87.84%`)
-  - `engine_resize._axis_energies`: `7.491 ms -> 0.1242 ms` (`60.31x`, `-98.34%`)
-  - `publication._ledger._entries/owns`: `2.4011 ms -> 0.0176 ms` (`136.43x`, `-99.27%`)
-  - `request_log._tail_records` (opt-in diagnostic log, `KINOCUT_REQUEST_LOG`): `7.8612 ms -> 0.049 ms` (`160.43x`, `-99.38%`)
-  - Cold CLI median: `--version` `43.9717 -> 43.3338 ms` (`1.01x`), `--help` `47.475 -> 45.9271 ms` (`1.03x`), `info --help` `46.3735 -> 47.7671 ms` (`0.97x`), `trim --help` `51.3469 -> 48.9023 ms` (`1.05x`).
+  - `visual_intelligence.analysis._frame_mad_and_shift`: `0.879 ms -> 0.017 ms` (`50.8x`, `-98.07%`)
+  - `audio_sync.onsets._envelope` (cold first-call): `333.331 ms -> 1.778 ms` (`187.42x`, `-99.47%`)
+  - `audio_sync.onsets._envelope` (warm): `12.961 ms -> 0.695 ms` (`18.64x`, `-94.64%`)
+  - `kinocut_sound.mix.layer_ducking.duck_pcm_in_place`: `27.195 ms -> 0.594 ms` (`45.78x`, `-97.82%`)
+  - `kinocut_sound.mix.layers.fill_layer`: `45.514 ms -> 0.077 ms` (`587.28x`, `-99.83%`)
+  - `kinocut_sound.voice_consistency.distinctiveness`: `8.181 ms -> 0.394 ms` (`20.79x`, `-95.18%`)
+  - `audio_sync.phase_stack`: `7.392 ms -> 0.834 ms` (`8.87x`, `-88.72%`)
+  - `engine_resize._axis_energies`: `7.764 ms -> 0.112 ms` (`69.33x`, `-98.56%`)
+  - `publication._ledger._entries/owns`: `2.060 ms -> 0.016 ms` (`130.37x`, `-99.22%`)
+  - `request_log._tail_records` (opt-in diagnostic log, `KINOCUT_REQUEST_LOG`): `8.087 ms -> 0.049 ms` (`166.4x`, `-99.39%`)
+  - Cold CLI & MCP import median: `--version` `43.590 -> 46.687 ms` (`0.93x`), `--help` `44.709 -> 43.814 ms` (`1.02x`), `info --help` `47.191 -> 47.107 ms` (`1.0x`), `trim --help` `47.344 -> 45.181 ms` (`1.05x`), `import kinocut.server` (cold) `244.119 -> 245.990 ms` (`0.99x`).
 - **Grouped, scannable `kino --help` output.** Ported Forgejo #462: replaces the 179-command brace list
   with task-grouped sections and close-match typo suggestions. (#933)
 - **Hermes Desktop safe-zone guide shows both vertical caption lines.** The 9:16 guide keeps its caption

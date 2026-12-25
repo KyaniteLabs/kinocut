@@ -9,82 +9,82 @@
   "hotpaths": [
     {
       "name": "visual_intelligence.analysis._frame_mad_and_shift",
-      "before_ms": 0.8798,
-      "after_ms": 0.0175,
-      "speedup": 50.27,
-      "delta_pct": -98.01,
+      "before_ms": 0.8788,
+      "after_ms": 0.0173,
+      "speedup": 50.8,
+      "delta_pct": -98.03,
       "fixture": "160x90 uint8 gray frame pair"
     },
     {
       "name": "audio_sync.onsets._envelope (cold first-call)",
-      "before_ms": 323.4371,
-      "after_ms": 1.8601,
-      "speedup": 173.88,
-      "delta_pct": -99.42,
+      "before_ms": 333.331,
+      "after_ms": 1.7785,
+      "speedup": 187.42,
+      "delta_pct": -99.47,
       "fixture": "1s @ 48kHz mono f32, subprocess cold first-call"
     },
     {
       "name": "audio_sync.onsets._envelope (warm)",
-      "before_ms": 15.0158,
-      "after_ms": 0.8186,
-      "speedup": 18.34,
-      "delta_pct": -94.55,
+      "before_ms": 12.9611,
+      "after_ms": 0.6953,
+      "speedup": 18.64,
+      "delta_pct": -94.64,
       "fixture": "1s @ 48kHz mono f32, snare band 180-2000Hz"
     },
     {
       "name": "kinocut_sound.mix.layer_ducking.duck_pcm_in_place",
-      "before_ms": 27.1966,
-      "after_ms": 0.6545,
-      "speedup": 41.55,
-      "delta_pct": -97.59,
+      "before_ms": 27.1948,
+      "after_ms": 0.594,
+      "speedup": 45.78,
+      "delta_pct": -97.82,
       "fixture": "1s stereo @ 48kHz PCM16, alternating active/quiet"
     },
     {
       "name": "kinocut_sound.mix.layers.fill_layer",
-      "before_ms": 44.1233,
-      "after_ms": 0.0759,
-      "speedup": 581.33,
+      "before_ms": 45.5143,
+      "after_ms": 0.0775,
+      "speedup": 587.28,
       "delta_pct": -99.83,
       "fixture": "0.2s -> 4.0s stereo loop @ 48kHz, 480f crossfade"
     },
     {
       "name": "kinocut_sound.voice_consistency.distinctiveness",
-      "before_ms": 7.8755,
-      "after_ms": 0.3311,
-      "speedup": 23.79,
-      "delta_pct": -95.8,
+      "before_ms": 8.1812,
+      "after_ms": 0.3935,
+      "speedup": 20.79,
+      "delta_pct": -95.19,
       "fixture": "two 1s @ 22.05kHz mono PCM16 WAVs"
     },
     {
       "name": "audio_sync.phase_stack",
-      "before_ms": 7.3511,
-      "after_ms": 0.8941,
-      "speedup": 8.22,
-      "delta_pct": -87.84,
+      "before_ms": 7.392,
+      "after_ms": 0.8337,
+      "speedup": 8.87,
+      "delta_pct": -88.72,
       "fixture": "1s @ 48kHz accumulate + PCM16 WAV emit"
     },
     {
       "name": "engine_resize._axis_energies",
-      "before_ms": 7.491,
-      "after_ms": 0.1242,
-      "speedup": 60.31,
-      "delta_pct": -98.34,
+      "before_ms": 7.7645,
+      "after_ms": 0.112,
+      "speedup": 69.33,
+      "delta_pct": -98.56,
       "fixture": "8 frames of 96x54 uint8 gray"
     },
     {
       "name": "publication._ledger._entries/owns",
-      "before_ms": 2.4011,
-      "after_ms": 0.0176,
-      "speedup": 136.43,
-      "delta_pct": -99.27,
+      "before_ms": 2.0598,
+      "after_ms": 0.0158,
+      "speedup": 130.37,
+      "delta_pct": -99.23,
       "fixture": "2000-entry outputs.jsonl (warm stat-cache)"
     },
     {
       "name": "request_log._tail_records",
-      "before_ms": 7.8612,
-      "after_ms": 0.049,
-      "speedup": 160.43,
-      "delta_pct": -99.38,
+      "before_ms": 8.087,
+      "after_ms": 0.0486,
+      "speedup": 166.4,
+      "delta_pct": -99.4,
       "fixture": "10000-line JSONL, tail limit=25",
       "scope": "opt-in diagnostic log (KINOCUT_REQUEST_LOG)"
     }
@@ -92,37 +92,46 @@
   "cold_cli": [
     {
       "name": "cli --version",
-      "before_ms": 43.9717,
-      "after_ms": 43.3338,
-      "speedup": 1.01,
-      "delta_pct": -1.45,
+      "before_ms": 43.5897,
+      "after_ms": 46.6873,
+      "speedup": 0.93,
+      "delta_pct": 7.11,
       "baseline_root": "/Users/simongonzalezdecruz/workspaces/kinocut",
       "worktree_root": "/Users/simongonzalezdecruz/workspaces/kinocut-worktrees/film-chemistry-ui"
     },
     {
       "name": "cli --help",
-      "before_ms": 47.475,
-      "after_ms": 45.9271,
-      "speedup": 1.03,
-      "delta_pct": -3.26,
+      "before_ms": 44.709,
+      "after_ms": 43.814,
+      "speedup": 1.02,
+      "delta_pct": -2.0,
       "baseline_root": "/Users/simongonzalezdecruz/workspaces/kinocut",
       "worktree_root": "/Users/simongonzalezdecruz/workspaces/kinocut-worktrees/film-chemistry-ui"
     },
     {
       "name": "cli info --help",
-      "before_ms": 46.3735,
-      "after_ms": 47.7671,
-      "speedup": 0.97,
-      "delta_pct": 3.01,
+      "before_ms": 47.191,
+      "after_ms": 47.107,
+      "speedup": 1.0,
+      "delta_pct": -0.18,
       "baseline_root": "/Users/simongonzalezdecruz/workspaces/kinocut",
       "worktree_root": "/Users/simongonzalezdecruz/workspaces/kinocut-worktrees/film-chemistry-ui"
     },
     {
       "name": "cli trim --help",
-      "before_ms": 51.3469,
-      "after_ms": 48.9023,
+      "before_ms": 47.3439,
+      "after_ms": 45.1812,
       "speedup": 1.05,
-      "delta_pct": -4.76,
+      "delta_pct": -4.57,
+      "baseline_root": "/Users/simongonzalezdecruz/workspaces/kinocut",
+      "worktree_root": "/Users/simongonzalezdecruz/workspaces/kinocut-worktrees/film-chemistry-ui"
+    },
+    {
+      "name": "import kinocut.server (cold)",
+      "before_ms": 244.1195,
+      "after_ms": 245.9897,
+      "speedup": 0.99,
+      "delta_pct": 0.77,
       "baseline_root": "/Users/simongonzalezdecruz/workspaces/kinocut",
       "worktree_root": "/Users/simongonzalezdecruz/workspaces/kinocut-worktrees/film-chemistry-ui"
     }

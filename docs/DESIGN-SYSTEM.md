@@ -2,7 +2,7 @@
 
 Kinocut's visual surfaces share one zero-network photochemical cinema-glass language built around a linear 5-depth thin-membrane translucent stack (`D0..D4`) over an organic full-viewport gradient field and live low-resolution `<canvas>` video-bleed backlight.
 
-Every UI surface — Chrome MV3 Companion (`extensions/chrome/`), the human review surface and blinded A/B comparator (`kinocut/multipliers/review_ui.py`), Hermes inline review cards (`kinocut/review_card.py`), offline audio audition pages (`kinocut/audio_sync/audition.py`), and `kino theme` — draws from `kinocut/film_chemistry_themes.py` and `kinocut/film_chemistry_palettes.py`. Hermes Desktop Studio (`plugins/kinocut/desktop/plugin.js`) maps strictly onto host `--ui-*` CSS variables.
+Every UI surface — Chrome MV3 Companion (`extensions/chrome/`), the human review surface and blinded A/B comparator (`kinocut/multipliers/review_ui.py`), Hermes inline review cards (`kinocut/review_card.py`), offline audio audition pages (`kinocut/audio_sync/audition.py`), and `kino theme` — draws from `kinocut/film_chemistry_themes.py` and `kinocut/film_chemistry_palettes.py` (modeled on Resonant System-2 thin-membrane optics: `resonant-project/DESIGN-SYSTEM-2.md`). Hermes Desktop Studio (`plugins/kinocut/desktop/plugin.js`) maps strictly onto host `--ui-*` CSS variables and pure CSS `color-mix()` named-color film tokens.
 
 ## Shared Optical & Typography Contract
 
@@ -71,7 +71,7 @@ Computed directly from `kinocut.film_chemistry_themes` and verified in CI (`test
 
 - **Solid & Reduced-Transparency Modes**: `[data-kc-solid="true"]`, `@media (prefers-reduced-transparency: reduce)`, and `@media (forced-colors: active)` hide `.kc-ambient-bleed`, `.kc-film-grain`, `.kc-sheen`, `.kc-emission`, and `.kc-film-surface > .kc-film`, and apply `backdrop-filter: none !important; -webkit-backdrop-filter: none !important` with high-contrast opaque fills.
 - **Reduced Motion**: `@media (prefers-reduced-motion: reduce)` and `[data-reduced-motion="true"]` disable transitions/animations and limit `.kc-ambient-bleed` to a static single draw.
-- **Touch Targets**: `.kc-btn-glass`, `.kc-btn-primary`, `.kc-inspector-trigger`, `.kc-seg-btn`, `.kc-system-card`, and Chrome popup `.btn` / `.bath-trigger` enforce `min-height: 44px`.
+- **Touch Targets**: `.kc-btn-glass`, `.kc-btn-primary`, `.kc-inspector-trigger`, `.kc-seg-btn`, and `.kc-system-card` enforce `min-height: 44px`; fixed `400×600` Chrome MV3 popup tray buttons use compact `min-height: 36px` (`38px` inspector trigger, `24px` ghost actions) so all four cards fit without clipping above the footer rail.
 - **Zero-Network / No Pill CTAs**: Inline percent-encoded SVGs only (`data:image/svg+xml`); zero `http://`/`https://` URLs and zero `999px` radii in generated CSS/HTML/JS/SVG.
 - **Card Budget**: `build_compact_card_style()` outputs `2803` bytes (`< 4096` byte budget).
 - **Popup Layout (`extensions/chrome/`)**: Fixed `400×600` flex-column shell (`overflow: hidden`) with a scrollable `.main` region and non-overlapping footer `.status-rail`, custom SVG chevron on `select.input`, and non-wrapping `.setup-cmd` (`white-space: pre; overflow-x: auto`).

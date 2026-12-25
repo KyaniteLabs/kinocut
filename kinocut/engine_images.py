@@ -318,41 +318,48 @@ def _hard_link(source: str, target: str) -> bool:
     return True
 
 
+def _normalize_single_image(img: str, norm_path: str, img_format: str) -> None:
+    fmt_args = ["-c:v", "png"] if img_format == "png" else ["-q:v", "2"]
+    _run_ffmpeg(
+        [
+            "-y",
+            "-i",
+            img,
+            "-vf",
+            "scale=trunc(iw/2)*2:trunc(ih/2)*2",
+            *fmt_args,
+            *_SINGLE_IMAGE_OUTPUT_ARGS,
+            norm_path,
+        ]
+    )
+
+
+def _normalize_image_batch(chunk: list[tuple[int, str, str]], img_format: str) -> None:
+    args: list[str] = ["-y"]
+    filters: list[str] = []
+    maps: list[str] = []
+    fmt_args = ["-c:v", "png"] if img_format == "png" else ["-q:v", "2"]
+    for local_i, (_, img, norm_path) in enumerate(chunk):
+        args.extend(["-i", img])
+        filters.append(f"[{local_i}:v]scale=trunc(iw/2)*2:trunc(ih/2)*2[v{local_i}]")
+        maps.extend(["-map", f"[v{local_i}]", *fmt_args, *_SINGLE_IMAGE_OUTPUT_ARGS, norm_path])
+    _run_ffmpeg([*args, "-filter_complex", ";".join(filters), *maps])
+
+
 def _normalize_images(images: list[str], tmpdir: str) -> list[str]:
     has_png = any(img.lower().endswith(".png") for img in images)
     img_format = "png" if has_png else "jpg"
     ext = f".{img_format}"
-
-    normalized: list[str] = []
-    for i, img in enumerate(images):
-        norm_path = os.path.join(tmpdir, f"frame_{i:08d}{ext}")
-        if img_format == "png":
-            _run_ffmpeg(
-                [
-                    "-y",
-                    "-i",
-                    img,
-                    "-vf",
-                    "scale=trunc(iw/2)*2:trunc(ih/2)*2",
-                    "-c:v",
-                    "png",
-                    *_SINGLE_IMAGE_OUTPUT_ARGS,
-                    norm_path,
-                ]
-            )
-        else:
-            _run_ffmpeg(
-                [
-                    "-y",
-                    "-i",
-                    img,
-                    "-vf",
-                    "scale=trunc(iw/2)*2:trunc(ih/2)*2",
-                    "-q:v",
-                    "2",
-                    *_SINGLE_IMAGE_OUTPUT_ARGS,
-                    norm_path,
-                ]
-            )
-        normalized.append(norm_path)
-    return normalized
+    entries = [(i, img, os.path.join(tmpdir, f"frame_{i:08d}{ext}")) for i, img in enumerate(images)]
+    batch_size = 32
+    for start in range(0, len(entries), batch_size):
+        chunk = entries[start : start + batch_size]
+        if len(chunk) > 1:
+            try:
+                _normalize_image_batch(chunk, img_format)
+                continue
+            except MCPVideoError:
+                pass
+        for _, img, norm_path in chunk:
+            _normalize_single_image(img, norm_path, img_format)
+    return [norm_path for _, _, norm_path in entries]
