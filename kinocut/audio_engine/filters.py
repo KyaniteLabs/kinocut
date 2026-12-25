@@ -34,15 +34,56 @@ def _require_cutoff(cutoff: Any, sample_rate: int) -> float:
     return value
 
 
+def _one_pole_scan(u: np.ndarray, pole: float, block: int = 256) -> np.ndarray:
+    """Exact 1-pole recurrence ``y[i] = pole * y[i-1] + u[i]`` via block scan."""
+    n = u.size
+    if n == 0:
+        return u.copy()
+    k = (n + block - 1) // block
+    pad = k * block - n
+    up = np.pad(u, (0, pad)) if pad else u
+    U = up.reshape(k, block)
+    idx = np.arange(block)
+    diff = idx[None, :] - idx[:, None]
+    H = np.where(diff >= 0, pole ** np.maximum(diff, 0), 0.0)
+    Y = U @ H
+    if k > 1:
+        s = Y[:, -1].copy()
+        ap = pole**block
+        step = 1
+        while step < k:
+            s[step:] += ap * s[:-step].copy()
+            ap *= ap
+            step <<= 1
+        pows = pole ** np.arange(1, block + 1, dtype=np.float64)
+        Y[1:] += s[:-1, None] * pows[None, :]
+    return Y.ravel()[:n]
+
+
 def _one_pole_lowpass(samples: np.ndarray, cutoff: float, sample_rate: int) -> np.ndarray:
+    x = np.asarray(samples, dtype=np.float64)
+    if x.size == 0:
+        return x.copy()
     rc = 1.0 / (2.0 * math.pi * cutoff)
     dt = 1.0 / sample_rate
     alpha = dt / (rc + dt)
-    result = np.zeros_like(samples)
-    result[0] = samples[0]
-    for i in range(1, len(samples)):
-        result[i] = result[i - 1] + alpha * (samples[i] - result[i - 1])
-    return result
+    u = alpha * x
+    u[0] = x[0]
+    return _one_pole_scan(u, 1.0 - alpha)
+
+
+def _one_pole_highpass(samples: np.ndarray, cutoff: float, sample_rate: int) -> np.ndarray:
+    x = np.asarray(samples, dtype=np.float64)
+    if x.size == 0:
+        return x.copy()
+    rc = 1.0 / (2.0 * math.pi * cutoff)
+    dt = 1.0 / sample_rate
+    alpha = rc / (rc + dt)
+    u = np.empty_like(x)
+    u[0] = x[0]
+    if x.size > 1:
+        u[1:] = alpha * np.diff(x)
+    return _one_pole_scan(u, alpha)
 
 
 def apply_lowpass(
@@ -70,14 +111,7 @@ def apply_highpass(
     try:
         from scipy import signal
     except ImportError:
-        rc = 1.0 / (2.0 * math.pi * cutoff)
-        dt = 1.0 / sample_rate
-        alpha = rc / (rc + dt)
-        result = np.zeros_like(samples)
-        result[0] = samples[0]
-        for i in range(1, len(samples)):
-            result[i] = alpha * (result[i - 1] + samples[i] - samples[i - 1])
-        return result
+        return _one_pole_highpass(samples, cutoff, sample_rate)
     sos = signal.butter(2, cutoff, btype="high", fs=sample_rate, output="sos")
     return signal.sosfiltfilt(sos, samples)
 

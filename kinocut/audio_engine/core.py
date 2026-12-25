@@ -8,15 +8,17 @@ is not available.
 from __future__ import annotations
 
 import math
-import wave
 
 from kinocut.errors import MCPVideoError
-from kinocut.ffmpeg_helpers import _atomic_output, _open_staged_writer
 from kinocut.validation_errors import rejected_value
 
-# ---------------------------------------------------------------------------
-# Optional numpy import with graceful fallback
-# ---------------------------------------------------------------------------
+from ._legacy_core import (
+    DEFAULT_CHANNELS,
+    DEFAULT_SAMPLE_RATE,
+    DEFAULT_SAMPLE_WIDTH,
+    write_wav,
+)
+
 try:
     import numpy as np
 
@@ -24,27 +26,17 @@ try:
 except ImportError:  # pragma: no cover
     _HAS_NUMPY = False
 
-# ---------------------------------------------------------------------------
-# Audio Constants
-# ---------------------------------------------------------------------------
-
-DEFAULT_SAMPLE_RATE = 44100
-DEFAULT_CHANNELS = 1
-DEFAULT_SAMPLE_WIDTH = 2  # 16-bit
-
-
-# ---------------------------------------------------------------------------
-# Fallback re-export if numpy unavailable
-# ---------------------------------------------------------------------------
 if not _HAS_NUMPY:
     from ._legacy_core import (  # type: ignore[no-redef]
-        apply_envelope,
-        apply_fade,
+        _float_to_pcm,
+        _pcm_to_float,
         apply_chorus,
         apply_compressor,
         apply_delay,
         apply_distortion,
+        apply_envelope,
         apply_eq,
+        apply_fade,
         apply_flanger,
         apply_highpass,
         apply_lowpass,
@@ -63,49 +55,10 @@ if not _HAS_NUMPY:
         generate_square,
         generate_supersaw,
         generate_triangle,
-        write_wav,
-        _float_to_pcm,
-        _pcm_to_float,
     )
-
-    __all__ = [
-        "_float_to_pcm",
-        "_pcm_to_float",
-        "apply_chorus",
-        "apply_compressor",
-        "apply_delay",
-        "apply_distortion",
-        "apply_envelope",
-        "apply_eq",
-        "apply_fade",
-        "apply_flanger",
-        "apply_highpass",
-        "apply_lowpass",
-        "apply_pan",
-        "apply_reverb",
-        "apply_tremolo",
-        "apply_vibrato",
-        "apply_width",
-        "generate_colored_noise",
-        "generate_fm",
-        "generate_noise",
-        "generate_pluck",
-        "generate_pulse",
-        "generate_sawtooth",
-        "generate_sine",
-        "generate_square",
-        "generate_supersaw",
-        "generate_triangle",
-        "write_wav",
-    ]
 else:
-    # =====================================================================
-    # NumPy-based Professional DSP
-    # =====================================================================
-
-    # Filters, delays, reverb and the tone tilt live in their own module; they
-    # are re-exported here so every existing ``core`` import keeps working.
     from .filters import (
+        _one_pole_scan,
         apply_delay,
         apply_highpass,
         apply_lowpass,
@@ -120,15 +73,17 @@ else:
     def _polyblep(t: np.ndarray, dt: float) -> np.ndarray:
         """Polynomial band-limited step (polyBLEP) for anti-aliasing."""
         result = np.zeros_like(t)
-        # Left side of discontinuity
         mask1 = (t < dt) & (t > -dt)
         x1 = t[mask1] / dt
         result[mask1] = x1 * x1 + x1 * 2.0 + 1.0
-        # Right side of discontinuity
         mask2 = (t < 1.0 + dt) & (t > 1.0 - dt)
         x2 = (t[mask2] - 1.0) / dt
         result[mask2] = -x2 * x2 + x2 * 2.0 - 1.0
         return result
+
+    def _phase(frequency: float, duration: float, sample_rate: int) -> tuple[np.ndarray, float]:
+        n = int(sample_rate * duration)
+        return (np.arange(n) * (frequency / sample_rate)) % 1.0, frequency / sample_rate
 
     def generate_sine(
         frequency: float,
@@ -138,8 +93,7 @@ else:
     ) -> bytes:
         """Generate a sine wave."""
         t = np.arange(int(sample_rate * duration)) / sample_rate
-        samples = amplitude * np.sin(2.0 * np.pi * frequency * t)
-        return _float_to_pcm(samples)
+        return _float_to_pcm(amplitude * np.sin(2.0 * np.pi * frequency * t))
 
     def generate_square(
         frequency: float,
@@ -148,15 +102,9 @@ else:
         amplitude: float = 0.5,
     ) -> bytes:
         """Generate a band-limited square wave using polyBLEP."""
-        n_samples = int(sample_rate * duration)
-        t = np.arange(n_samples) / sample_rate
-        phase = (t * frequency) % 1.0
-        dt = frequency / sample_rate
-        # Naive square
+        phase, dt = _phase(frequency, duration, sample_rate)
         samples = np.where(phase < 0.5, 1.0, -1.0).astype(np.float64)
-        # Apply polyBLEP at rising and falling edges
-        samples += _polyblep(phase, dt)
-        samples -= _polyblep((phase + 0.5) % 1.0, dt)
+        samples += _polyblep(phase, dt) - _polyblep((phase + 0.5) % 1.0, dt)
         return _float_to_pcm(samples * amplitude)
 
     def generate_pulse(
@@ -167,13 +115,9 @@ else:
         width: float = 0.25,
     ) -> bytes:
         """Generate a band-limited pulse wave using polyBLEP."""
-        n_samples = int(sample_rate * duration)
-        t = np.arange(n_samples) / sample_rate
-        phase = (t * frequency) % 1.0
-        dt = frequency / sample_rate
+        phase, dt = _phase(frequency, duration, sample_rate)
         samples = np.where(phase < width, 1.0, -1.0).astype(np.float64)
-        samples += _polyblep(phase, dt)
-        samples -= _polyblep((phase + width) % 1.0, dt)
+        samples += _polyblep(phase, dt) - _polyblep((phase + width) % 1.0, dt)
         return _float_to_pcm(samples * amplitude)
 
     def generate_sawtooth(
@@ -183,13 +127,8 @@ else:
         amplitude: float = 0.5,
     ) -> bytes:
         """Generate a band-limited sawtooth wave using polyBLEP."""
-        n_samples = int(sample_rate * duration)
-        t = np.arange(n_samples) / sample_rate
-        phase = (t * frequency) % 1.0
-        dt = frequency / sample_rate
-        samples = 2.0 * phase - 1.0
-        samples -= _polyblep(phase, dt)
-        return _float_to_pcm(samples * amplitude)
+        phase, dt = _phase(frequency, duration, sample_rate)
+        return _float_to_pcm((2.0 * phase - 1.0 - _polyblep(phase, dt)) * amplitude)
 
     def generate_triangle(
         frequency: float,
@@ -198,28 +137,24 @@ else:
         amplitude: float = 0.5,
     ) -> bytes:
         """Generate a band-limited triangle wave (integrated square)."""
-        n_samples = int(sample_rate * duration)
-        # Generate band-limited square then integrate
-        square_pcm = generate_square(frequency, duration, sample_rate, 1.0)
-        square_float = np.array(_pcm_to_float(square_pcm), dtype=np.float64)
-        # Leaky integration to avoid DC drift: y[i] = leak*y[i-1] + x[i]
+        square_float = np.asarray(
+            _pcm_to_float(generate_square(frequency, duration, sample_rate, 1.0)), dtype=np.float64
+        )
         leak = 0.995
-        triangle = np.zeros(n_samples, dtype=np.float64)
-        if n_samples > 0:
-            triangle[0] = square_float[0]
-            if n_samples > 1:
-                try:
-                    from scipy import signal
+        if square_float.size > 1:
+            try:
+                from scipy import signal
 
-                    triangle = signal.lfilter([1.0], [1.0, -leak], square_float)
-                except ImportError:
-                    for i in range(1, n_samples):
-                        triangle[i] = leak * triangle[i - 1] + square_float[i]
-        # Normalize and remove DC
-        triangle -= np.mean(triangle)
-        max_val = np.max(np.abs(triangle))
-        if max_val > 0:
-            triangle /= max_val
+                triangle = signal.lfilter([1.0], [1.0, -leak], square_float)
+            except ImportError:
+                triangle = _one_pole_scan(square_float, leak)
+        else:
+            triangle = square_float.copy()
+        if triangle.size > 0:
+            triangle -= np.mean(triangle)
+            max_val = float(np.max(np.abs(triangle)))
+            if max_val > 0:
+                triangle /= max_val
         return _float_to_pcm(triangle * amplitude)
 
     def generate_supersaw(
@@ -235,17 +170,14 @@ else:
         t = np.arange(n_samples) / sample_rate
         samples = np.zeros(n_samples, dtype=np.float64)
         for i in range(voices):
-            # Detune spread: center voice at 1.0, others +/-
             spread = (i - (voices - 1) / 2.0) / ((voices - 1) / 2.0) if voices > 1 else 0.0
             freq = frequency * (1.0 + spread * detune)
             phase = (t * freq) % 1.0
-            dt = freq / sample_rate
-            saw = 2.0 * phase - 1.0
-            saw -= _polyblep(phase, dt)
-            # Amplitude weighting: center louder
-            weight = 1.0 - abs(spread) * 0.3
-            samples += saw * weight
-        samples /= np.max(np.abs(samples)) if np.max(np.abs(samples)) > 0 else 1.0
+            saw = 2.0 * phase - 1.0 - _polyblep(phase, freq / sample_rate)
+            samples += saw * (1.0 - abs(spread) * 0.3)
+        max_val = float(np.max(np.abs(samples))) if samples.size else 0.0
+        if max_val > 0:
+            samples /= max_val
         return _float_to_pcm(samples * amplitude)
 
     def generate_colored_noise(
@@ -256,35 +188,32 @@ else:
     ) -> bytes:
         """Generate colored noise: white, pink, brown, blue."""
         n_samples = int(sample_rate * duration)
+        if n_samples == 0:
+            return b""
         white = np.random.uniform(-1.0, 1.0, n_samples)
-
-        if color == "white":
-            samples = white
-        elif color == "pink":
-            # Voss-McCartney algorithm approximation
-            samples = np.zeros(n_samples, dtype=np.float64)
-            num_rows = 16
-            rows = np.random.uniform(-1.0, 1.0, num_rows)
-            for i in range(n_samples):
-                samples[i] = sum(rows)
-                # Update random row
-                idx = int(np.random.randint(0, num_rows))
-                rows[idx] = np.random.uniform(-1.0, 1.0)
-            samples /= np.std(samples) if np.std(samples) > 0 else 1.0
+        if color == "pink":
+            spectrum = np.fft.rfft(white)
+            freqs = np.fft.rfftfreq(n_samples, 1.0 / sample_rate)
+            scale = np.ones_like(freqs)
+            scale[1:] = 1.0 / np.sqrt(freqs[1:])
+            scale[0] = 0.0
+            samples = np.fft.irfft(spectrum * scale, n=n_samples)
+            std = float(np.std(samples))
+            if std > 0:
+                samples /= std
         elif color == "brown":
-            # Brown noise = integrated white noise
             samples = np.cumsum(white)
             samples -= np.mean(samples)
-            max_val = np.max(np.abs(samples))
+            max_val = float(np.max(np.abs(samples)))
             if max_val > 0:
                 samples /= max_val
         elif color == "blue":
-            # Blue noise = differentiated white noise
             samples = np.diff(white, prepend=white[0])
-            samples /= np.max(np.abs(samples)) if np.max(np.abs(samples)) > 0 else 1.0
+            max_val = float(np.max(np.abs(samples)))
+            if max_val > 0:
+                samples /= max_val
         else:
             samples = white
-
         return _float_to_pcm(samples * amplitude)
 
     def generate_noise(
@@ -302,20 +231,28 @@ else:
         amplitude: float = 0.5,
         decay: float = 0.995,
     ) -> bytes:
-        """Karplus-Strong string synthesis."""
+        """Karplus-Strong string synthesis (block-vectorized over delay period)."""
         n_samples = int(sample_rate * duration)
-        delay_line_len = max(1, int(sample_rate / frequency))
-        delay_line = np.random.uniform(-1.0, 1.0, delay_line_len)
-        samples = np.zeros(n_samples, dtype=np.float64)
-        ptr = 0
-        for i in range(n_samples):
-            samples[i] = delay_line[ptr]
-            next_ptr = (ptr + 1) % delay_line_len
-            # Average with next sample (lowpass filter)
-            delay_line[ptr] = decay * 0.5 * (delay_line[ptr] + delay_line[next_ptr])
-            ptr = next_ptr
-        # Normalize
-        max_val = np.max(np.abs(samples))
+        if n_samples == 0:
+            return b""
+        delay_len = max(1, int(sample_rate / frequency))
+        buf = np.random.uniform(-1.0, 1.0, delay_len)
+        samples = np.empty(n_samples, dtype=np.float64)
+        coef = decay * 0.5
+        pos = 0
+        while pos < n_samples:
+            take = min(delay_len, n_samples - pos)
+            samples[pos : pos + take] = buf[:take]
+            pos += take
+            if pos >= n_samples:
+                break
+            if delay_len == 1:
+                buf[0] = coef * 2.0 * buf[0]
+            else:
+                new0 = coef * (buf[0] + buf[1])
+                buf[:-1] = coef * (buf[:-1] + buf[1:])
+                buf[-1] = coef * (buf[-1] + new0)
+        max_val = float(np.max(np.abs(samples)))
         if max_val > 0:
             samples /= max_val
         return _float_to_pcm(samples * amplitude)
@@ -329,16 +266,40 @@ else:
         index: float = 5.0,
     ) -> bytes:
         """2-operator FM synthesis."""
-        n_samples = int(sample_rate * duration)
-        t = np.arange(n_samples) / sample_rate
+        t = np.arange(int(sample_rate * duration)) / sample_rate
         carrier = 2.0 * np.pi * frequency * t
         modulator = index * np.sin(2.0 * np.pi * frequency * ratio * t)
-        samples = np.sin(carrier + modulator)
-        return _float_to_pcm(samples * amplitude)
+        return _float_to_pcm(np.sin(carrier + modulator) * amplitude)
 
     # -----------------------------------------------------------------------
     # Effects
     # -----------------------------------------------------------------------
+
+    def _modulated_delay(
+        buffer: np.ndarray,
+        n: int,
+        max_delay: int,
+        rate: float,
+        depth: float,
+        sample_rate: int,
+        angles: np.ndarray | None = None,
+        phase_offset: float = 0.0,
+        fallback: np.ndarray | None = None,
+    ) -> np.ndarray:
+        """Vectorized fractional delay-line lookup matching the scalar loop."""
+        if n == 0:
+            return np.zeros(0, dtype=np.float64)
+        if angles is None:
+            angles = (2.0 * math.pi * rate / sample_rate) * np.arange(n, dtype=np.float64)
+        lfo = depth * sample_rate * 0.5 * (1.0 + np.sin(angles + phase_offset))
+        k = np.floor(lfo).astype(np.intp)
+        frac = lfo - k
+        i0 = max_delay + np.arange(n, dtype=np.intp) - k
+        valid = (i0 >= 0) & (i0 < buffer.size - 1)
+        safe = np.clip(i0, 0, max(buffer.size - 2, 0))
+        interp = buffer[safe] * (1.0 - frac) + buffer[safe + 1] * frac
+        default = np.zeros(n, dtype=np.float64) if fallback is None else fallback
+        return np.where(valid, interp, default)
 
     def apply_envelope(
         samples: np.ndarray,
@@ -349,18 +310,12 @@ else:
         duration: float,
         sample_rate: int = DEFAULT_SAMPLE_RATE,
     ) -> np.ndarray:
-        """Apply ADSR envelope with exponential curves.
-
-        Attack ramps 0 -> 1, decay 1 -> sustain, sustain holds, and release
-        falls from sustain to exactly 0, so the clip does not end on a click.
-        When the three stages do not fit the clip they are shortened
-        proportionally instead of producing a negative-length stage.
-        """
+        """Apply ADSR envelope with exponential curves that reach 0 cleanly."""
+        del duration
         n = len(samples)
         if n == 0:
             return samples
         env = np.ones(n, dtype=np.float64)
-        # Leave room for at least one sustain sample so every stage has somewhere to land.
         budget = max(n - 1, 0)
         wanted = np.array([max(attack, 0.0), max(decay, 0.0), max(release, 0.0)]) * sample_rate
         stage_total = float(wanted.sum())
@@ -377,7 +332,6 @@ else:
         if s_end < n:
             k = np.arange(n - s_end)
             env[s_end:] = sustain * (np.exp(-5.0 * k / k[-1]) - np.exp(-5.0)) / (1.0 - np.exp(-5.0))
-
         return samples * env
 
     def apply_fade(
@@ -387,23 +341,21 @@ else:
         duration: float,
         sample_rate: int,
     ) -> np.ndarray:
-        """Apply fade in/out with exponential curves that reach 1 and 0 exactly.
-
-        Overlapping fades multiply instead of the later one overwriting the earlier.
-        """
+        """Apply fade in/out with exponential curves that reach 1 and 0 exactly."""
+        del duration
         n = len(samples)
         if n == 0:
             return samples
         envelope = np.ones(n, dtype=np.float64)
         fi_samp = min(max(int(fade_in * sample_rate), 0), n)
         fo_samp = min(max(int(fade_out * sample_rate), 0), n)
+        norm = 1.0 - math.exp(-5.0)
         if fi_samp > 0:
             k = np.arange(fi_samp)
-            envelope[:fi_samp] = (1.0 - np.exp(-5.0 * k / max(fi_samp - 1, 1))) / (1.0 - np.exp(-5.0))
+            envelope[:fi_samp] = (1.0 - np.exp(-5.0 * k / max(fi_samp - 1, 1))) / norm
         if fo_samp > 0:
             k = np.arange(fo_samp)
-            envelope[-fo_samp:] *= (np.exp(-5.0 * k / max(fo_samp - 1, 1)) - np.exp(-5.0)) / (1.0 - np.exp(-5.0))
-
+            envelope[-fo_samp:] *= (np.exp(-5.0 * k / max(fo_samp - 1, 1)) - math.exp(-5.0)) / norm
         return samples * envelope
 
     def apply_chorus(
@@ -416,24 +368,16 @@ else:
     ) -> np.ndarray:
         """Chorus effect using modulated delay lines."""
         n = len(samples)
-        wet = np.zeros(n, dtype=np.float64)
+        if n == 0:
+            return samples
         max_delay = int((depth + 0.005) * sample_rate)
         buffer = np.zeros(n + max_delay, dtype=np.float64)
         buffer[max_delay : max_delay + n] = samples
-
+        angles = (2.0 * math.pi * rate / sample_rate) * np.arange(n, dtype=np.float64)
+        wet = np.zeros(n, dtype=np.float64)
         for v in range(voices):
-            phase_offset = v * (2.0 * math.pi / voices)
-            for i in range(n):
-                lfo = (
-                    depth * sample_rate * 0.5 * (1.0 + math.sin(2.0 * math.pi * rate * i / sample_rate + phase_offset))
-                )
-                delay_idx = max_delay + i - int(lfo)
-                frac = lfo - int(lfo)
-                if 0 <= delay_idx < len(buffer) - 1:
-                    wet[i] += buffer[delay_idx] * (1.0 - frac) + buffer[delay_idx + 1] * frac
-
-        wet /= voices
-        return samples * (1.0 - mix) + wet * mix
+            wet += _modulated_delay(buffer, n, max_delay, rate, depth, sample_rate, angles, v * (math.tau / voices))
+        return samples * (1.0 - mix) + (wet / voices) * mix
 
     def apply_flanger(
         samples: np.ndarray,
@@ -444,23 +388,41 @@ else:
         sample_rate: int = DEFAULT_SAMPLE_RATE,
     ) -> np.ndarray:
         """Flanger effect using modulated delay with feedback."""
-        n = len(samples)
+        x = np.asarray(samples, dtype=np.float64)
+        n = x.size
+        if n == 0:
+            return x.copy()
         max_delay = int((depth + 0.002) * sample_rate)
-        buffer = np.zeros(n + max_delay * 2, dtype=np.float64)
-        output = np.zeros(n, dtype=np.float64)
-
-        for i in range(n):
-            lfo = depth * sample_rate * 0.5 * (1.0 + math.sin(2.0 * math.pi * rate * i / sample_rate))
-            delay_idx = max_delay + i - int(lfo)
-            frac = lfo - int(lfo)
-            if 0 <= delay_idx < len(buffer) - 1:
-                delayed = buffer[delay_idx] * (1.0 - frac) + buffer[delay_idx + 1] * frac
-            else:
-                delayed = 0.0
-            output[i] = samples[i] + delayed * mix
-            buffer[max_delay + i] = samples[i] + delayed * feedback
-
-        return output
+        buf_len = n + max_delay * 2
+        if feedback == 0.0:
+            buffer = np.zeros(buf_len, dtype=np.float64)
+            buffer[max_delay : max_delay + n] = x
+            return x + _modulated_delay(buffer, n, max_delay, rate, depth, sample_rate) * mix
+        idx = np.arange(n, dtype=np.intp)
+        lfo = depth * sample_rate * 0.5 * (1.0 + np.sin((math.tau * rate / sample_rate) * idx))
+        k = np.floor(lfo).astype(np.intp)
+        frac = lfo - k
+        omf = 1.0 - frac
+        i0 = max_delay + idx - k
+        buf = [0.0] * buf_len
+        out = [0.0] * n
+        in_bounds = bool(i0.min() >= 0 and i0.max() < buf_len - 1)
+        if in_bounds:
+            for pos, (s, ii, f, o) in enumerate(
+                zip(x.tolist(), i0.tolist(), frac.tolist(), omf.tolist(), strict=False)
+            ):
+                delayed = buf[ii] * o + buf[ii + 1] * f
+                out[pos] = s + delayed * mix
+                buf[max_delay + pos] = s + delayed * feedback
+        else:
+            limit = buf_len - 1
+            for pos, (s, ii, f, o) in enumerate(
+                zip(x.tolist(), i0.tolist(), frac.tolist(), omf.tolist(), strict=False)
+            ):
+                delayed = buf[ii] * o + buf[ii + 1] * f if 0 <= ii < limit else 0.0
+                out[pos] = s + delayed * mix
+                buf[max_delay + pos] = s + delayed * feedback
+        return np.asarray(out, dtype=np.float64)
 
     def apply_distortion(
         samples: np.ndarray,
@@ -469,16 +431,10 @@ else:
         type_: str = "soft",
         sample_rate: int = DEFAULT_SAMPLE_RATE,
     ) -> np.ndarray:
-        """Distortion: soft clip, tube, or bit-crush, followed by the ``tone`` tilt.
-
-        ``tone`` (0-1) sets the cutoff of a one-pole low-pass on the shaped
-        signal, from 500 Hz to 12 kHz; an unknown ``type_`` is an error rather
-        than a silent no-op.
-        """
+        """Distortion: soft clip, tube, or bit-crush, followed by the ``tone`` tilt."""
         if type_ == "soft":
             shaped = np.tanh(samples * (1.0 + drive * 10.0))
         elif type_ == "tube":
-            # Asymmetric tube distortion
             s = samples * (1.0 + drive * 5.0)
             shaped = np.where(s >= 0, np.tanh(s), np.tanh(s * 1.5) / 1.5)
         elif type_ == "bit":
@@ -502,39 +458,31 @@ else:
         makeup: float = 1.0,
         sample_rate: int = DEFAULT_SAMPLE_RATE,
     ) -> np.ndarray:
-        """RMS compressor with attack/release envelope.
-
-        The running RMS is a prefix sum (vectorised); only the one-pole
-        envelope follower stays a per-sample loop. Attack and release are
-        never shorter than one sample, so 0 no longer divides by zero.
-        """
+        """RMS compressor with attack/release envelope."""
         n = len(samples)
         if n == 0:
             return samples
-        # Attack/release of at least one sample (0 would raise ZeroDivisionError).
-        attack = max(float(attack), 1.0 / sample_rate)
-        release = max(float(release), 1.0 / sample_rate)
-        attack_coef = np.exp(-1.0 / (attack * sample_rate))
-        release_coef = np.exp(-1.0 / (release * sample_rate))
-        envelope = np.zeros(n, dtype=np.float64)
-        gain = np.ones(n, dtype=np.float64)
-
-        # RMS over a trailing 10 ms window via prefix sums
+        attack_coef = math.exp(-1.0 / (max(float(attack), 1.0 / sample_rate) * sample_rate))
+        release_coef = math.exp(-1.0 / (max(float(release), 1.0 / sample_rate) * sample_rate))
+        one_minus_a = 1.0 - attack_coef
+        one_minus_r = 1.0 - release_coef
         window = max(1, int(0.01 * sample_rate))
         idx = np.arange(n)
         start = np.maximum(0, idx - window)
         prefix = np.concatenate([[0.0], np.cumsum(np.asarray(samples, dtype=np.float64) ** 2)])
-        rms = np.sqrt((prefix[idx + 1] - prefix[start]) / (idx - start + 1))
-
+        rms_list = np.sqrt((prefix[idx + 1] - prefix[start]) / (idx - start + 1)).tolist()
+        env_list = [0.0] * n
         previous = 0.0
-        for i in range(n):
-            coefficient = attack_coef if rms[i] > previous else release_coef
-            envelope[i] = coefficient * previous + (1.0 - coefficient) * rms[i]
-            previous = envelope[i]
-            if envelope[i] > threshold:
-                db_reduction = (np.log10(envelope[i] / threshold) * 20.0) * (1.0 - 1.0 / ratio) / 20.0
-                gain[i] = 10.0 ** (-db_reduction)
-
+        for i, level in enumerate(rms_list):
+            if level > previous:
+                previous = attack_coef * previous + one_minus_a * level
+            else:
+                previous = release_coef * previous + one_minus_r * level
+            env_list[i] = previous
+        envelope = np.asarray(env_list, dtype=np.float64)
+        exponent = -(1.0 - 1.0 / ratio)
+        safe_env = np.where(envelope > threshold, envelope / threshold, 1.0)
+        gain = np.where(envelope > threshold, np.power(safe_env, exponent), 1.0)
         return samples * gain * makeup
 
     def apply_eq(
@@ -568,56 +516,32 @@ else:
             )
 
         result = samples.copy()
-        # Low shelf
         if low_gain != 0.0:
             sos = signal.butter(1, low_freq, btype="low", fs=sample_rate, output="sos")
-            low = signal.sosfiltfilt(sos, samples)
-            result += low * (10.0 ** (low_gain / 20.0) - 1.0)
-        # High shelf
+            result += signal.sosfiltfilt(sos, samples) * (10.0 ** (low_gain / 20.0) - 1.0)
         if high_gain != 0.0:
             sos = signal.butter(1, high_freq, btype="high", fs=sample_rate, output="sos")
-            high = signal.sosfiltfilt(sos, samples)
-            result += high * (10.0 ** (high_gain / 20.0) - 1.0)
-        # Mid peaking: iirpeak's second argument is Q, not octave bandwidth
+            result += signal.sosfiltfilt(sos, samples) * (10.0 ** (high_gain / 20.0) - 1.0)
         if mid_gain != 0.0:
             mid_freq = (low_freq * high_freq) ** 0.5
             octaves = np.log2(high_freq / low_freq)
             bandwidth_hz = mid_freq * (2.0 ** (octaves / 2.0) - 2.0 ** (-octaves / 2.0))
             b, a = signal.iirpeak(mid_freq, mid_freq / bandwidth_hz, fs=sample_rate)
-            mid = signal.filtfilt(b, a, samples)
-            result += mid * (10.0 ** (mid_gain / 20.0) - 1.0)
+            result += signal.filtfilt(b, a, samples) * (10.0 ** (mid_gain / 20.0) - 1.0)
         return result
 
-    def apply_pan(
-        samples: np.ndarray,
-        pan: float = 0.0,
-    ) -> np.ndarray:
-        """Convert mono to stereo with constant-power panning.
-
-        pan: -1 (full left) to 1 (full right), 0 = center.
-        """
+    def apply_pan(samples: np.ndarray, pan: float = 0.0) -> np.ndarray:
+        """Convert mono to stereo with constant-power panning."""
         angle = (pan + 1.0) * math.pi / 4.0
-        left = samples * math.cos(angle)
-        right = samples * math.sin(angle)
-        return np.stack([left, right], axis=1)
+        return np.stack([samples * math.cos(angle), samples * math.sin(angle)], axis=1)
 
-    def apply_width(
-        samples: np.ndarray,
-        width: float = 1.0,
-    ) -> np.ndarray:
-        """Mid-side stereo width control.
-
-        samples: 2D array shape (n, 2)
-        width: 0 = mono, 1 = original, >1 = wider
-        """
+    def apply_width(samples: np.ndarray, width: float = 1.0) -> np.ndarray:
+        """Mid-side stereo width control."""
         if samples.ndim != 2 or samples.shape[1] != 2:
             return samples
         mid = (samples[:, 0] + samples[:, 1]) * 0.5
-        side = (samples[:, 1] - samples[:, 0]) * 0.5
-        new_side = side * width
-        left = mid - new_side
-        right = mid + new_side
-        return np.stack([left, right], axis=1)
+        new_side = (samples[:, 1] - samples[:, 0]) * 0.5 * width
+        return np.stack([mid - new_side, mid + new_side], axis=1)
 
     def apply_tremolo(
         samples: np.ndarray,
@@ -627,8 +551,7 @@ else:
     ) -> np.ndarray:
         """Amplitude modulation (tremolo)."""
         t = np.arange(len(samples)) / sample_rate
-        lfo = 1.0 - depth + depth * np.sin(2.0 * math.pi * rate * t)
-        return samples * lfo
+        return samples * (1.0 - depth + depth * np.sin(2.0 * math.pi * rate * t))
 
     def apply_vibrato(
         samples: np.ndarray,
@@ -638,36 +561,21 @@ else:
     ) -> np.ndarray:
         """Pitch vibrato via modulated delay line."""
         n = len(samples)
+        if n == 0:
+            return samples
         max_delay = int((depth + 0.002) * sample_rate)
         buffer = np.zeros(n + max_delay * 2, dtype=np.float64)
         buffer[max_delay : max_delay + n] = samples
-        output = np.zeros(n, dtype=np.float64)
-
-        for i in range(n):
-            lfo = depth * sample_rate * 0.5 * (1.0 + math.sin(2.0 * math.pi * rate * i / sample_rate))
-            delay_idx = max_delay + i - int(lfo)
-            frac = lfo - int(lfo)
-            if 0 <= delay_idx < len(buffer) - 1:
-                output[i] = buffer[delay_idx] * (1.0 - frac) + buffer[delay_idx + 1] * frac
-            else:
-                output[i] = samples[i]
-
-        return output
+        return _modulated_delay(buffer, n, max_delay, rate, depth, sample_rate, fallback=samples)
 
     # -----------------------------------------------------------------------
     # Utility
     # -----------------------------------------------------------------------
 
     def _float_to_pcm(samples: np.ndarray) -> bytes:
-        """Convert float samples (-1 to 1) to 16-bit PCM bytes.
-
-        Rounds instead of truncating, and maps NaN/inf to silence/full scale
-        first so a NaN can never leak into the integer conversion.
-        """
+        """Convert float samples (-1 to 1) to 16-bit PCM bytes."""
         finite = np.nan_to_num(np.asarray(samples, dtype=np.float64), nan=0.0, posinf=1.0, neginf=-1.0)
-        clipped = np.clip(finite, -1.0, 1.0)
-        int16 = np.round(clipped * 32767.0).astype(np.int16)
-        return int16.tobytes()
+        return np.round(np.clip(finite, -1.0, 1.0) * 32767.0).astype("<i2").tobytes()
 
     def _pcm_to_float(
         pcm_bytes: bytes,
@@ -675,83 +583,57 @@ else:
         channels: int = DEFAULT_CHANNELS,
     ) -> list[float] | np.ndarray:
         """Convert PCM bytes to mono float samples."""
-        if sample_width == 2:
-            dtype = np.int16
-        elif sample_width == 1:
-            dtype = np.uint8
-        elif sample_width == 3:
+        if sample_width == 3:
             octets = np.frombuffer(pcm_bytes, dtype=np.uint8, count=len(pcm_bytes) // 3 * 3).reshape(-1, 3)
             high = octets[:, 2].view(np.int8).astype(np.int32)
             raw = ((high << 16) | (octets[:, 1].astype(np.int32) << 8) | octets[:, 0]).astype(np.float64)
-            raw = raw.reshape(-1, channels) if channels > 1 else raw
-            mono = raw.mean(axis=1) if channels > 1 else raw
+            mono = raw.reshape(-1, channels).mean(axis=1) if channels > 1 else raw
             return mono / 8388607.0
-        elif sample_width == 4:
-            dtype = np.int32
-        else:
+        dtypes = {1: np.uint8, 2: "<i2", 4: "<i4"}
+        if sample_width not in dtypes:
             raise MCPVideoError(
                 f"Unsupported PCM sample width: {sample_width}",
                 error_type="validation_error",
                 code="invalid_sample_width",
             )
-
-        raw = np.frombuffer(pcm_bytes, dtype=dtype).astype(np.float64)
+        raw = np.frombuffer(pcm_bytes, dtype=dtypes[sample_width]).astype(np.float64)
         if channels > 1:
-            raw = raw.reshape(-1, channels)
-            raw = raw.mean(axis=1)
-
+            raw = raw.reshape(-1, channels).mean(axis=1)
         if sample_width == 1:
             return (raw - 128.0) / 128.0
-        elif sample_width == 2:
-            return raw / 32767.0
-        else:
-            return raw / 2147483647.0
+        return raw / (32767.0 if sample_width == 2 else 2147483647.0)
 
-    def write_wav(
-        pcm_data: bytes,
-        output_path: str,
-        sample_rate: int = DEFAULT_SAMPLE_RATE,
-        channels: int = DEFAULT_CHANNELS,
-    ) -> str:
-        """Write PCM data to a WAV file."""
-        with (
-            _atomic_output(output_path) as staged,
-            _open_staged_writer(staged) as stream,
-            wave.open(stream, "wb") as wav_file,
-        ):
-            wav_file.setnchannels(channels)
-            wav_file.setsampwidth(DEFAULT_SAMPLE_WIDTH)
-            wav_file.setframerate(sample_rate)
-            wav_file.writeframes(pcm_data)
-        return output_path
 
-    __all__ = [
-        "_float_to_pcm",
-        "_pcm_to_float",
-        "apply_chorus",
-        "apply_compressor",
-        "apply_delay",
-        "apply_distortion",
-        "apply_envelope",
-        "apply_eq",
-        "apply_fade",
-        "apply_flanger",
-        "apply_highpass",
-        "apply_lowpass",
-        "apply_pan",
-        "apply_reverb",
-        "apply_tremolo",
-        "apply_vibrato",
-        "apply_width",
-        "generate_colored_noise",
-        "generate_fm",
-        "generate_noise",
-        "generate_pluck",
-        "generate_pulse",
-        "generate_sawtooth",
-        "generate_sine",
-        "generate_square",
-        "generate_supersaw",
-        "generate_triangle",
-        "write_wav",
-    ]
+__all__ = [
+    "DEFAULT_CHANNELS",
+    "DEFAULT_SAMPLE_RATE",
+    "DEFAULT_SAMPLE_WIDTH",
+    "_float_to_pcm",
+    "_pcm_to_float",
+    "apply_chorus",
+    "apply_compressor",
+    "apply_delay",
+    "apply_distortion",
+    "apply_envelope",
+    "apply_eq",
+    "apply_fade",
+    "apply_flanger",
+    "apply_highpass",
+    "apply_lowpass",
+    "apply_pan",
+    "apply_reverb",
+    "apply_tremolo",
+    "apply_vibrato",
+    "apply_width",
+    "generate_colored_noise",
+    "generate_fm",
+    "generate_noise",
+    "generate_pluck",
+    "generate_pulse",
+    "generate_sawtooth",
+    "generate_sine",
+    "generate_square",
+    "generate_supersaw",
+    "generate_triangle",
+    "write_wav",
+]

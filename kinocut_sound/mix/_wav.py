@@ -11,6 +11,11 @@ from kinocut_sound.mix._errors import MIX_INPUT_INVALID, mix_error
 from kinocut_sound.defaults import DEFAULT_MIX_SAMPLE_RATE_HZ, DEFAULT_MIX_CHANNEL_COUNT
 from kinocut_sound.validation import PCM_MIX_CHANNEL_COUNTS
 
+try:
+    import numpy as _np
+except ImportError:  # pragma: no cover
+    _np = None
+
 DEFAULT_SAMPLE_RATE_HZ = DEFAULT_MIX_SAMPLE_RATE_HZ
 
 
@@ -27,12 +32,16 @@ def synthesize_tone(
     if duration_seconds <= 0 or sample_rate_hz <= 0:
         raise mix_error("duration and sample rate must be positive", MIX_INPUT_INVALID)
     n = max(1, round(duration_seconds * sample_rate_hz))
-    pcm = array("h")
     phase0 = (seed % 1000) * 0.001
-    for i in range(n):
-        t = i / sample_rate_hz
-        sample = amplitude * math.sin(2.0 * math.pi * frequency_hz * t + phase0)
-        pcm.append(int(max(-1.0, min(1.0, sample)) * 32767.0))
+    if _np is not None:
+        t = _np.arange(n, dtype=_np.float64) / sample_rate_hz
+        samples = amplitude * _np.sin(math.tau * frequency_hz * t + phase0)
+        pcm_bytes = (_np.clip(samples, -1.0, 1.0) * 32767.0).astype("<i2").tobytes()
+        return wav_from_pcm(pcm_bytes, sample_rate_hz=sample_rate_hz)
+    w = math.tau * frequency_hz / sample_rate_hz
+    pcm = array("h", (int(max(-1.0, min(1.0, amplitude * math.sin(w * i + phase0))) * 32767.0) for i in range(n)))
+    if sys.byteorder != "little":  # pragma: no cover - big-endian hosts
+        pcm.byteswap()
     return wav_from_pcm(pcm.tobytes(), sample_rate_hz=sample_rate_hz)
 
 

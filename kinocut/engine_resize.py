@@ -153,6 +153,41 @@ def _best_axis_window(scores: list[float], window: int) -> int:
     return best_idx
 
 
+def _axis_energies(frames: list[bytes], w: int, h: int) -> tuple[list[float], list[float]]:
+    """Compute per-column and per-row edge/motion energy with optional NumPy acceleration."""
+    try:
+        import numpy as np
+    except ImportError:
+        np = None
+    if np is not None:
+        arr = np.frombuffer(b"".join(frames), dtype=np.uint8).reshape(len(frames), h, w).astype(np.int32)
+        energy = np.zeros_like(arr)
+        energy[:, :, 1:] += np.abs(arr[:, :, 1:] - arr[:, :, :-1])
+        energy[:, 1:, :] += np.abs(arr[:, 1:, :] - arr[:, :-1, :])
+        if len(frames) > 1:
+            energy[1:] += 2 * np.abs(arr[1:] - arr[:-1])
+        return (
+            energy.sum(axis=(0, 1), dtype=np.int64).astype(float).tolist(),
+            energy.sum(axis=(0, 2), dtype=np.int64).astype(float).tolist(),
+        )
+    col_energy = [0.0] * w
+    row_energy = [0.0] * h
+    for idx, frame in enumerate(frames):
+        prev = frames[idx - 1] if idx > 0 else None
+        for y in range(h):
+            row_off = y * w
+            for x in range(w):
+                px = frame[row_off + x]
+                edge = abs(px - frame[row_off + x - 1]) if x > 0 else 0
+                if y > 0:
+                    edge += abs(px - frame[row_off - w + x])
+                motion = abs(px - prev[row_off + x]) * 2 if prev is not None else 0
+                val = float(edge + motion)
+                col_energy[x] += val
+                row_energy[y] += val
+    return col_energy, row_energy
+
+
 def _estimate_reframe_focus(
     input_path: str,
     duration: float,
@@ -176,21 +211,7 @@ def _estimate_reframe_focus(
         return default_x, default_y
 
     w, h = _REFRAME_SAMPLE_W, _REFRAME_SAMPLE_H
-    col_energy = [0.0] * w
-    row_energy = [0.0] * h
-    for idx, frame in enumerate(frames):
-        prev = frames[idx - 1] if idx > 0 else None
-        for y in range(h):
-            row_off = y * w
-            for x in range(w):
-                px = frame[row_off + x]
-                edge = abs(px - frame[row_off + x - 1]) if x > 0 else 0
-                if y > 0:
-                    edge += abs(px - frame[row_off - w + x])
-                motion = abs(px - prev[row_off + x]) * 2 if prev is not None else 0
-                val = float(edge + motion)
-                col_energy[x] += val
-                row_energy[y] += val
+    col_energy, row_energy = _axis_energies(frames, w, h)
 
     if crop_w < src_w:
         win_w = max(1, min(w, round(w * crop_w / src_w)))
