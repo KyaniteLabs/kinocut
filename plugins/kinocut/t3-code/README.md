@@ -24,6 +24,15 @@ Use the read-only `video_doctor` tool to confirm the connection and check host
 readiness. It does not need a media file. Its optional capability checks may
 report missing dependencies even when MCP is working.
 
+## Edit-Bay cinema-glass GUI & theme parity
+
+HTML review cards (`video_review_card`), projection-gate / blinded A/B review
+pages (`write_review_surface` / `write_blinded_review_surface`, sharing
+`kinocut-fonts.css`), and audio audition pages (`build_ab_audition`) honor the
+active Edit-Bay cinema-glass theme (`silver-halide`, `ecn2-bath`,
+`safelight-fixer`, or `omarchy` live follow). Configure it on the T3 host with
+`uvx --from kinocut==2.4.0 kino theme set <system>`.
+
 ## Status
 
 - **Prepared:** Local plugin files and version-pinned MCP wiring in this checkout.

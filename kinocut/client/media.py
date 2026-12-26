@@ -4,38 +4,6 @@ from __future__ import annotations
 
 from typing import Any
 
-from ..engine import (
-    add_audio as _add_audio,
-    add_text as _add_text,
-    apply_filter as _apply_filter,
-    compare_quality as _compare_quality,
-    composite_layers as _composite_layers,
-    convert as _convert,
-    create_from_images as _create_from_images,
-    crop as _crop,
-    detect_scenes as _detect_scenes,
-    edit_timeline as _edit_timeline,
-    export_frames as _export_frames,
-    export_video as _export_video,
-    extract_audio as _extract_audio,
-    fade as _fade,
-    generate_subtitles as _generate_subtitles,
-    hls_segment as _hls_segment,
-    merge as _merge,
-    normalize_audio as _normalize_audio,
-    overlay_video as _overlay_video,
-    preview as _preview,
-    read_metadata as _read_metadata,
-    resize as _resize,
-    rotate as _rotate,
-    split_screen as _split_screen,
-    stabilize as _stabilize,
-    subtitles as _subtitles,
-    speed as _speed,
-    trim as _trim,
-    watermark as _watermark,
-    write_metadata as _write_metadata,
-)
 from ..defaults import (
     DEFAULT_AUDIO_BED_DUCK_ATTACK_MS,
     DEFAULT_AUDIO_BED_DUCK_RATIO,
@@ -49,11 +17,8 @@ from ..defaults import (
     DEFAULT_LRA_TARGET,
     DEFAULT_QUALITY_GATE_SCORE,
 )
-from ..engine_audio_bed import audio_bed as _audio_bed
 from ..errors import MCPVideoError
-from ..validation import VALID_FORMATS
 from ..models import (
-    VALID_QUALITIES,
     EditResult,
     ImageSequenceResult,
     MetadataResult,
@@ -62,9 +27,7 @@ from ..models import (
     StoryboardResult,
     SubtitleResult,
     ThumbnailResult,
-    _validate_position,
 )
-
 
 from .masks import ClientMasksMixin
 
@@ -94,6 +57,8 @@ class ClientMediaMixin(ClientMasksMixin):
 
         Both values of ``accurate`` produce a frame-accurate re-encode.
         """
+        from ..engine_edit import trim as _trim
+
         return _trim(input, start=start, duration=duration, end=end, output_path=output, accurate=accurate)
 
     def merge(
@@ -115,6 +80,8 @@ class ClientMediaMixin(ClientMasksMixin):
         """
         if not clips:
             raise _validation_error("clips cannot be empty", code="empty_clips")
+        from ..engine_merge import merge as _merge
+
         return _merge(clips, output_path=output, transitions=transitions, transition_duration=transition_duration)
 
     def add_text(
@@ -135,6 +102,8 @@ class ClientMediaMixin(ClientMasksMixin):
         """Overlay text on a video."""
         if not text or not text.strip():
             raise _validation_error("Text cannot be empty")
+        from ..engine_text import add_text as _add_text
+
         return _add_text(
             video,
             text=text,
@@ -168,6 +137,8 @@ class ClientMediaMixin(ClientMasksMixin):
         duration so a shorter audio clip cannot eat the outro; see
         :func:`kinocut.engine_audio_ops.add_audio` for the full policy set.
         """
+        from ..engine_audio_ops import add_audio as _add_audio
+
         return _add_audio(
             video,
             audio_path=audio,
@@ -210,6 +181,8 @@ class ClientMediaMixin(ClientMasksMixin):
         internal ``duration_tolerance`` is not part of the public surface. See
         :func:`kinocut.engine_audio_bed.audio_bed` for the full policy.
         """
+        from ..engine_audio_bed import audio_bed as _audio_bed
+
         return _audio_bed(
             voice_source,
             music_path,
@@ -240,6 +213,8 @@ class ClientMediaMixin(ClientMasksMixin):
         """Resize a video or change aspect ratio."""
         _require_positive("width", width)
         _require_positive("height", height)
+        from ..engine_resize import resize as _resize
+
         return _resize(
             video,
             width=width,
@@ -272,8 +247,13 @@ class ClientMediaMixin(ClientMasksMixin):
         Raises:
             ValueError: If format or quality is invalid
         """
+        from ..models import VALID_QUALITIES
+        from ..validation import VALID_FORMATS
+
         self._validate_choice("format", format, VALID_FORMATS)
         self._validate_choice("quality", quality, VALID_QUALITIES)
+        from ..engine_convert import convert as _convert
+
         return _convert(
             video, format=format, quality=quality, output_path=output, two_pass=two_pass, target_bitrate=target_bitrate
         )
@@ -281,6 +261,8 @@ class ClientMediaMixin(ClientMasksMixin):
     def speed(self, video: str, factor: float = 1.0, output: str | None = None) -> EditResult:
         """Change playback speed."""
         _require_positive("factor", factor)
+        from ..engine_speed import speed as _speed
+
         return _speed(video, factor=factor, output_path=output)
 
     def thumbnail(self, video: str, timestamp: float | None = None, output: str | None = None) -> ThumbnailResult:
@@ -297,6 +279,8 @@ class ClientMediaMixin(ClientMasksMixin):
 
     def preview(self, video: str, output: str | None = None, scale_factor: int = 4) -> EditResult:
         """Generate a fast low-res preview."""
+        from ..engine_preview import preview as _preview
+
         return _preview(video, output_path=output, scale_factor=scale_factor)
 
     def storyboard(self, video: str, output_dir: str | None = None, frame_count: int = 8) -> StoryboardResult:
@@ -314,6 +298,8 @@ class ClientMediaMixin(ClientMasksMixin):
         format including authored ASS; omit it to preserve an authored ASS
         file's own styling/positioning.
         """
+        from ..engine_subtitles import subtitles as _subtitles
+
         return _subtitles(video, subtitle_path=subtitle_file, output_path=output, style=style)
 
     def watermark(
@@ -328,6 +314,9 @@ class ClientMediaMixin(ClientMasksMixin):
         preset: str | None = None,
     ) -> EditResult:
         """Add image watermark."""
+        from ..models import _validate_position
+        from ..engine_watermark import watermark as _watermark
+
         _validate_position(position)
         return _watermark(
             video,
@@ -355,6 +344,8 @@ class ClientMediaMixin(ClientMasksMixin):
         Provide either ``width`` + ``height`` or ``crop_percent`` (e.g. 50
         for a center 50% crop).  ``x`` and ``y`` default to center.
         """
+        from ..engine_crop import crop as _crop
+
         return _crop(video, width=width, height=height, x=x, y=y, output_path=output, crop_percent=crop_percent)
 
     def rotate(
@@ -366,6 +357,8 @@ class ClientMediaMixin(ClientMasksMixin):
         output: str | None = None,
     ) -> EditResult:
         """Rotate and/or flip a video."""
+        from ..engine_rotate import rotate as _rotate
+
         return _rotate(
             video, angle=angle, flip_horizontal=flip_horizontal, flip_vertical=flip_vertical, output_path=output
         )
@@ -380,6 +373,8 @@ class ClientMediaMixin(ClientMasksMixin):
         preset: str | None = None,
     ) -> EditResult:
         """Add fade in/out effect to a video."""
+        from ..engine_fade import fade as _fade
+
         return _fade(video, fade_in=fade_in, fade_out=fade_out, output_path=output, crf=crf, preset=preset)
 
     def export(
@@ -406,8 +401,13 @@ class ClientMediaMixin(ClientMasksMixin):
         Raises:
             ValueError: If quality is invalid
         """
+        from ..models import VALID_QUALITIES
+        from ..validation import VALID_FORMATS
+
         self._validate_choice("quality", quality, VALID_QUALITIES)
         self._validate_choice("format", format, VALID_FORMATS)
+        from ..engine_export import export_video as _export_video
+
         return _export_video(
             video,
             output_path=output,
@@ -429,10 +429,14 @@ class ClientMediaMixin(ClientMasksMixin):
                 "transition_duration": 0.5,
             })
         """
+        from ..engine_timeline import edit_timeline as _edit_timeline
+
         return _edit_timeline(timeline, output_path=output)
 
     def extract_audio(self, video: str, output: str | None = None, format: str = "mp3") -> EditResult:
         """Extract audio track from video."""
+        from ..engine_extract_audio import extract_audio as _extract_audio
+
         return EditResult(
             output_path=_extract_audio(video, output_path=output, format=format),
             operation="extract_audio",
@@ -449,10 +453,14 @@ class ClientMediaMixin(ClientMasksMixin):
         preset: str | None = None,
     ) -> EditResult:
         """Apply a visual filter to a video."""
+        from ..engine_filters import apply_filter as _apply_filter
+
         return _apply_filter(video, filter_type=filter_type, params=params, output_path=output, crf=crf, preset=preset)
 
     def blur(self, video: str, radius: int = 5, strength: int = 1, output: str | None = None) -> EditResult:
         """Apply blur effect to a video."""
+        from ..engine_filters import apply_filter as _apply_filter
+
         return _apply_filter(
             video, filter_type="blur", params={"radius": radius, "strength": strength}, output_path=output
         )
@@ -478,6 +486,8 @@ class ClientMediaMixin(ClientMasksMixin):
 
     def color_grade(self, video: str, preset: str = "warm", output: str | None = None) -> EditResult:
         """Apply a color grading preset to a video."""
+        from ..engine_filters import apply_filter as _apply_filter
+
         return _apply_filter(video, filter_type="color_preset", params={"preset": preset}, output_path=output)
 
     def normalize_audio(
@@ -494,6 +504,8 @@ class ClientMediaMixin(ClientMasksMixin):
         controls = {
             k: v for k, v in (("true_peak_dbtp", true_peak_dbtp), ("fade_seconds", fade_seconds)) if v is not None
         }
+        from ..engine_audio_normalize import normalize_audio as _normalize_audio
+
         return _normalize_audio(video, target_lufs=target_lufs, lra=lra, output_path=output, **controls)
 
     def overlay_video(
@@ -511,6 +523,9 @@ class ClientMediaMixin(ClientMasksMixin):
         preset: str | None = None,
     ) -> EditResult:
         """Picture-in-picture: overlay a video on top of another."""
+        from ..models import _validate_position
+        from ..engine_overlay import overlay_video as _overlay_video
+
         _validate_position(position)
         return _overlay_video(
             background_path=background,
@@ -530,12 +545,16 @@ class ClientMediaMixin(ClientMasksMixin):
         self, left: str, right: str, layout: str = "side-by-side", output: str | None = None
     ) -> EditResult:
         """Place two videos side by side or top/bottom."""
+        from ..engine_split_screen import split_screen as _split_screen
+
         return _split_screen(left_path=left, right_path=right, layout=layout, output_path=output)
 
     def detect_scenes(
         self, video: str, threshold: float = 0.3, min_scene_duration: float = 1.0
     ) -> SceneDetectionResult:
         """Detect scene changes in a video."""
+        from ..engine_detect_scenes import detect_scenes as _detect_scenes
+
         return _detect_scenes(video, threshold=threshold, min_scene_duration=min_scene_duration)
 
     def create_from_images(
@@ -562,22 +581,30 @@ class ClientMediaMixin(ClientMasksMixin):
         output = self._resolve_alias("output_path", output_path, "output", output)
         if not images and not list_file:
             raise _validation_error("images cannot be empty", code="empty_images")
+        from ..engine_images import create_from_images as _create_from_images
+
         return _create_from_images(images, output_path=output, fps=fps, list_file=list_file)
 
     def export_frames(
         self, video: str, output_dir: str | None = None, fps: float = 1.0, format: str = "jpg"
     ) -> ImageSequenceResult:
         """Export frames from a video as images."""
+        from ..engine_frames import export_frames as _export_frames
+
         return _export_frames(video, output_dir=output_dir, fps=fps, format=format)
 
     def generate_subtitles(
         self, video: str, entries: list[dict], burn: bool = False, output: str | None = None
     ) -> SubtitleResult:
         """Generate SRT subtitles from text entries and optionally burn into video."""
+        from ..engine_subtitle_generate import generate_subtitles as _generate_subtitles
+
         return _generate_subtitles(entries, video, burn=burn, output_path=output)
 
     def compare_quality(self, original: str, distorted: str, metrics: list[str] | None = None) -> QualityMetricsResult:
         """Compare video quality between original and processed versions."""
+        from ..engine_compare_quality import compare_quality as _compare_quality
+
         return _compare_quality(original, distorted, metrics=metrics)
 
     def repurpose_plan(
@@ -618,6 +645,8 @@ class ClientMediaMixin(ClientMasksMixin):
 
     def read_metadata(self, video: str) -> MetadataResult:
         """Read metadata tags from a video/audio file."""
+        from ..engine_metadata import read_metadata as _read_metadata
+
         return _read_metadata(video)
 
     def composite_layers(
@@ -634,14 +663,20 @@ class ClientMediaMixin(ClientMasksMixin):
         and effect-noise routes to named layer/mask/mask-edge streams.
         File sources and masks must resolve inside the spec's directory.
         """
+        from ..engine_composite_layers import composite_layers as _composite_layers
+
         return _composite_layers(spec, output_path=output, save_layer_plan=save_layer_plan, dry_run=dry_run)
 
     def write_metadata(self, video: str, metadata: dict[str, str], output: str | None = None) -> EditResult:
         """Write metadata tags to a video/audio file."""
+        from ..engine_metadata import write_metadata as _write_metadata
+
         return _write_metadata(video, metadata=metadata, output_path=output)
 
     def stabilize(self, video: str, smoothing: float = 15, zooming: float = 0, output: str | None = None) -> EditResult:
         """Stabilize a shaky video."""
+        from ..engine_stabilize import stabilize as _stabilize
+
         return _stabilize(video, smoothing=smoothing, zooming=zooming, output_path=output)
 
     def hls_segment(
@@ -656,8 +691,12 @@ class ClientMediaMixin(ClientMasksMixin):
         _require_positive(
             "segment_duration", segment_duration, f"segment_duration must be positive, got {segment_duration}"
         )
+        from ..models import VALID_QUALITIES
+
         for quality in qualities or []:
             self._validate_choice("qualities", quality, VALID_QUALITIES)
+        from ..engine_hls import hls_segment as _hls_segment
+
         return _hls_segment(
             video,
             output_dir=output_dir,

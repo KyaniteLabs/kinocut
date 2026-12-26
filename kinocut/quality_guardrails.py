@@ -5,16 +5,18 @@ Automated quality checks similar to code linting, but for video/visual output.
 
 from __future__ import annotations
 
+import contextlib
 import json
 import logging
 import math
 import subprocess
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
 
 from .engine_runtime_utils import _ffmpeg
 from .ffmpeg_helpers import _validate_input_path
-from .errors import MCPVideoError
+from .errors import MCPVideoError, ProcessingError
 from .defaults import (
     DEFAULT_QUALITY_GATE_SCORE,
     DEFAULT_QUALITY_MOTION_FILTER,
@@ -108,11 +110,11 @@ class VisualQualityGuardrails(QualityChecksMixin, QualitySourceMixin):
 
     def _detect_black_lead(self, video: str) -> tuple[float | None, str]:
         """Detect the clip's hard black opening, scanning once per source."""
-        window = getattr(self, "_black_lead_window", None)
-        if window is None:
-            window = BlackLeadWindow()
-            self._black_lead_window = window
-        return window.detect(video, max_analyze_seconds=self.max_analyze_seconds)
+        with self._cache_lock():
+            window = getattr(self, "_black_lead_window", None)
+            if window is None:
+                window = self._black_lead_window = BlackLeadWindow()
+            return window.detect(video, max_analyze_seconds=self.max_analyze_seconds)
 
     def _analysis_start(self, video: str) -> float:
         """Seconds to skip before the first picture frame; 0.0 when there is none.
@@ -168,25 +170,25 @@ class VisualQualityGuardrails(QualityChecksMixin, QualitySourceMixin):
         On failure, returns an empty dict so callers fall back gracefully.
         """
         cache_key = self._signalstats_cache_key(video)
-        if not hasattr(self, "_signalstats_cache"):
-            self._signalstats_cache = {}
-        elif cache_key is not None:
-            means = self._signalstats_cache.pop(cache_key, None)
-            if means is not None:
-                self._signalstats_cache[cache_key] = means  # refresh LRU order
+        with self._cache_lock():
+            if not hasattr(self, "_signalstats_cache"):
+                self._signalstats_cache = {}
+            elif cache_key is not None and (means := self._signalstats_cache.pop(cache_key, None)) is not None:
+                self._signalstats_cache[cache_key] = means
                 return means
-
         try:
-            cmd = self._frame_tags_command(video, "signalstats", self._SIGNALSTATS_ALL_TAGS)
-            reduction = read_signalstats(cmd)
+            reduction = read_signalstats(self._frame_tags_command(video, "signalstats", self._SIGNALSTATS_ALL_TAGS))
             means = reduction.means()
             if not means:
                 logger.warning("ffprobe batch signalstats returned no usable frames")
                 return {}
-            if means and cache_key is not None and self._signalstats_cache_key(video) == cache_key:
-                self._signalstats_cache[cache_key] = means
-                while len(self._signalstats_cache) > QUALITY_SIGNALSTATS_CACHE_MAX_ENTRIES:
-                    self._signalstats_cache.pop(next(iter(self._signalstats_cache)), None)
+            if cache_key is not None and self._signalstats_cache_key(video) == cache_key:
+                with self._cache_lock():
+                    if not hasattr(self, "_signalstats_cache"):
+                        self._signalstats_cache = {}
+                    self._signalstats_cache[cache_key] = means
+                    while len(self._signalstats_cache) > QUALITY_SIGNALSTATS_CACHE_MAX_ENTRIES:
+                        self._signalstats_cache.pop(next(iter(self._signalstats_cache)), None)
             return means
         except Exception as exc:
             logger.warning("ffprobe batch signalstats failed: %s", type(exc).__name__)
@@ -588,17 +590,26 @@ class VisualQualityGuardrails(QualityChecksMixin, QualitySourceMixin):
         )
 
     def run_all_checks(self, video: str) -> list[QualityReport]:
-        """Run all quality checks and return reports."""
-        checks = [
+        """Run all quality checks (independent passes concurrently) and return reports."""
+        with contextlib.suppress(ProcessingError):
+            self._quality_source_probe(video)
+        self._detect_black_lead(video)
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            f_stats = pool.submit(self._get_all_signalstats, video)
+            f_audio = pool.submit(self.check_audio_levels, video)
+            f_framing = pool.submit(self.check_framing, video)
+            f_motion = pool.submit(self.check_motion, video)
+            f_stats.result()
+            audio, framing, motion = f_audio.result(), f_framing.result(), f_motion.result()
+        return [
             self.check_brightness(video),
             self.check_contrast(video),
             self.check_saturation(video),
-            self.check_audio_levels(video),
+            audio,
             self.check_color_balance(video),
-            self.check_framing(video),
-            self.check_motion(video),
+            framing,
+            motion,
         ]
-        return checks
 
     # Warn about slideshows without hard-failing a deliberately calm shot.
     ADVISORY_CHECKS = ("temporal_motion",)

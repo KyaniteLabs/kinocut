@@ -79,6 +79,11 @@ own line.
 - **Onset alignment & mix audition (`kinocut.audio_sync`):** Use `kinocut.audio_sync` (Python surface; no new MCP tool) to detect kick/snare/hat onsets, align hits with `pocket_lock`, `both`, or `avoid_masking`, and export A/B audition proxies against one picture. Against a pinned 2.0.1 wheel where `kinocut.audio_sync` is absent, fall back to `video_mix_audio` (family `audio_ops`) with explicit timestamps and human listening review.
 - **TV preview (`kinocut.tv_preview`) fallback:** When `kinocut.tv_preview` is unavailable on a pinned 2.0.1 wheel or no paired Hermes Gadget TV exposes `ui.show_media`, fall back directly to `video_review_card` (family `video_edit_ops`, `profile:editor`) for inline human review before `video_release_checkpoint` and `video_export`.
 
+## Edit-Bay cinema-glass review GUI & `kino theme`
+
+- Use `video_review_card` (compact QC card), `write_review_surface` / `write_blinded_review_surface` (`review.html` with shared `kinocut-fonts.css` and Bay Inspector shortcut `B`), or `build_ab_audition` (`kinocut.audio_sync`) for zero-network human review across every MCP host.
+- Theme selection is shared via `kino theme` (`list`, `status`, `set`, `mode`, `solid`, `css`, `omarchy`), supporting `silver-halide`, `ecn2-bath`, `safelight-fixer`, and `omarchy` (live Arch/Hyprland follow with `ecn2-bath`/`dark` fallback).
+
 ## Vision review and network permission (1.16.5)
 
 Keep `KINOCUT_VISION_MODE=off` (the default). Prepare images with `video_thumbnail`

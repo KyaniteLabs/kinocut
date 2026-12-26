@@ -170,14 +170,19 @@ def _build_trim_prefix(
     return prefix, clip_seconds
 
 
-def _build_trim_encode_args(staged: str, *, stream_copy: bool) -> list[str]:
+def _build_trim_encode_args(staged: str, *, stream_copy: bool, input_path: str | None = None) -> list[str]:
     if stream_copy:
         return ["-map", "0:v?", "-map", "0:a?", "-map", "0:s?", "-c", "copy", *_movflags_args(staged), staged]
-    return _build_ffmpeg_cmd(
-        output_path=staged,
-        video_filter=r"pad=iw+mod(iw\,2):ih+mod(ih\,2)",
-        extra=["-map", "0:v?", "-map", "0:a?", "-pix_fmt", "yuv420p"],
-    )
+    from .encoder_contract import resolve_hdr_10bit_conversion
+
+    vf: str | None = r"pad=iw+mod(iw\,2):ih+mod(ih\,2)"
+    extra = ["-map", "0:v?", "-map", "0:a?", "-pix_fmt", "yuv420p"]
+    codec = "libx264"
+    if input_path:
+        vf, extra, codec_override = resolve_hdr_10bit_conversion((input_path,), codec, vf, extra)
+        if codec_override is not None:
+            codec = codec_override
+    return _build_ffmpeg_cmd(output_path=staged, video_codec=codec, video_filter=vf, extra=extra)
 
 
 def trim(
@@ -215,7 +220,7 @@ def trim(
     )
 
     def render(staged: str) -> None:
-        encode = _build_trim_encode_args(staged, stream_copy=stream_copy)
+        encode = _build_trim_encode_args(staged, stream_copy=stream_copy, input_path=input_path)
         try:
             if on_progress is None:
                 _run_ffmpeg(prefix + encode)

@@ -171,8 +171,74 @@ def _resolve_merge_infos(clips: list[str], infos: list | None) -> list:
     return [_fill_missing_duration(c, info) for c, info in zip(clips, raw_infos, strict=True)]
 
 
+def _stream_float(value: object) -> float | None:
+    if not isinstance(value, (int, float, str)) or isinstance(value, bool):
+        return None
+    try:
+        return float(value)
+    except ValueError:
+        return None
+
+
+def _concat_needs_restamp(clips: list[str], *, use_video_duration: bool) -> tuple[bool, bool]:
+    """Return ``(needs_restamp, has_audio)`` when clips carry non-zero start_time or AAC priming."""
+    from .ffmpeg_helpers import _run_ffprobe_json
+
+    if not clips or not all(os.path.isfile(clip) for clip in clips):
+        return False, False
+    needs_restamp = False
+    has_audio = False
+    aac_clips = 0
+    for clip in clips:
+        try:
+            data = _run_ffprobe_json(clip)
+        except MCPVideoError as exc:
+            if exc.code in {"process_ownership_unavailable", "process_cleanup_failed"}:
+                raise
+            return False, False
+        except Exception:
+            return False, False
+        streams = data.get("streams") if isinstance(data, dict) else None
+        if not isinstance(streams, list):
+            return False, False
+        fmt = data.get("format") if isinstance(data, dict) else None
+        if isinstance(fmt, dict):
+            fmt_start = _stream_float(fmt.get("start_time"))
+            if fmt_start is not None and abs(fmt_start) > 1e-4:
+                needs_restamp = True
+        video_dur: float | None = None
+        clip_audio: list[dict] = []
+        for stream in streams:
+            if not isinstance(stream, dict):
+                continue
+            stype = stream.get("codec_type")
+            if stype not in {"video", "audio"}:
+                continue
+            start_val = _stream_float(stream.get("start_time"))
+            if start_val is not None and abs(start_val) > 1e-4:
+                needs_restamp = True
+            if stype == "video" and video_dur is None:
+                video_dur = _stream_float(stream.get("duration"))
+            elif stype == "audio":
+                has_audio = True
+                clip_audio.append(stream)
+        if any(a_stream.get("codec_name") == "aac" for a_stream in clip_audio):
+            aac_clips += 1
+        if not use_video_duration and video_dur is not None:
+            for a_stream in clip_audio:
+                if a_stream.get("codec_name") == "aac":
+                    a_dur = _stream_float(a_stream.get("duration"))
+                    if a_dur is not None and abs(a_dur - video_dur) > 1e-4:
+                        needs_restamp = True
+    # FFmpeg's concat demuxer injects a 1024-sample AAC priming offset (~21.3 ms
+    # at 48 kHz) into MP4 edit lists even when each trimmed AAC input starts at 0.
+    if len(clips) >= 2 and aac_clips >= 2:
+        needs_restamp = True
+    return needs_restamp, has_audio
+
+
 def _concat_clips(clips: list[str], output: str, tmpdir: str, *, use_video_duration: bool = False) -> None:
-    """Concatenate clips using FFmpeg concat demuxer."""
+    """Concatenate clips using FFmpeg concat demuxer, re-stamping non-zero start_time."""
     concat_file = os.path.join(tmpdir, "concat.txt")
     with open(concat_file, "w") as f:
         for clip in clips:
@@ -182,6 +248,26 @@ def _concat_clips(clips: list[str], output: str, tmpdir: str, *, use_video_durat
                 vdur = _video_stream_duration(clip)
                 if vdur is not None:
                     f.write(f"duration {vdur:.6f}\n")
+    needs_restamp, has_audio = _concat_needs_restamp(clips, use_video_duration=use_video_duration)
+    if needs_restamp:
+        args = [
+            "-f",
+            "concat",
+            "-safe",
+            "0",
+            "-i",
+            concat_file,
+            "-vf",
+            "setpts=PTS-STARTPTS",
+        ]
+        if has_audio:
+            args.extend(["-af", "aresample=async=1:first_pts=0"])
+        args.extend(["-c:v", "libx264", "-preset", "veryfast", "-crf", str(DEFAULT_CRF), "-pix_fmt", "yuv420p"])
+        if has_audio:
+            args.extend(["-c:a", "aac", "-aac_tns", "0"])
+        args.extend([*_movflags_args(output), output])
+        _run_ffmpeg(args)
+        return
     _run_ffmpeg(["-f", "concat", "-safe", "0", "-i", concat_file, "-c", "copy", *_movflags_args(output), output])
 
 

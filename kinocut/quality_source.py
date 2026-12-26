@@ -1,25 +1,38 @@
 """Source metadata and explicit grayscale policy for quality measurements."""
 
 import logging
+import threading
 
 from .defaults import DEFAULT_QUALITY_GRAYSCALE_INPUT_FILTER, QUALITY_SIGNALSTATS_CACHE_MAX_ENTRIES
 from .errors import ProcessingError
 from .ffmpeg_helpers import _run_ffprobe_json
 
 logger = logging.getLogger(__name__)
+_LOCK_INIT_GUARD = threading.Lock()
 
 
 class QualitySourceMixin:
     """Reuse verified stream metadata while the measurement source is unchanged."""
 
+    def _cache_lock(self) -> threading.RLock:
+        lock = getattr(self, "_lock", None)
+        if lock is None:
+            with _LOCK_INIT_GUARD:
+                lock = getattr(self, "_lock", None)
+                if lock is None:
+                    lock = threading.RLock()
+                    self._lock = lock
+        return lock
+
     def _quality_source_probe(self, video: str) -> dict:
         key = self._signalstats_cache_key(video)
-        if not hasattr(self, "_quality_source_cache"):
-            self._quality_source_cache = {}
-        elif key is not None and key in self._quality_source_cache:
-            data = self._quality_source_cache.pop(key)
-            self._quality_source_cache[key] = data
-            return data
+        with self._cache_lock():
+            if not hasattr(self, "_quality_source_cache"):
+                self._quality_source_cache = {}
+            elif key is not None and key in self._quality_source_cache:
+                data = self._quality_source_cache.pop(key)
+                self._quality_source_cache[key] = data
+                return data
         data = _run_ffprobe_json(video)
         streams = data.get("streams") if isinstance(data, dict) else None
         if not isinstance(streams, list) or not streams or not all(isinstance(stream, dict) for stream in streams):
@@ -32,9 +45,12 @@ class QualitySourceMixin:
             ):
                 raise ProcessingError("ffprobe stream metadata", 1, "", reason="Source video pixel format unavailable")
         if key is not None and self._signalstats_cache_key(video) == key:
-            self._quality_source_cache[key] = data
-            while len(self._quality_source_cache) > QUALITY_SIGNALSTATS_CACHE_MAX_ENTRIES:
-                self._quality_source_cache.pop(next(iter(self._quality_source_cache)))
+            with self._cache_lock():
+                if not hasattr(self, "_quality_source_cache"):
+                    self._quality_source_cache = {}
+                self._quality_source_cache[key] = data
+                while len(self._quality_source_cache) > QUALITY_SIGNALSTATS_CACHE_MAX_ENTRIES:
+                    self._quality_source_cache.pop(next(iter(self._quality_source_cache)))
         return data
 
     def _quality_input_filter(self, video: str, tail: str) -> str:

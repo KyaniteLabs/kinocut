@@ -14,7 +14,17 @@ export const ALLOWED_ACTIONS = Object.freeze([
   "direct_plan",
   "direct_apply",
   "review_card",
+  "theme",
 ]);
+
+export const THEME_OPS = Object.freeze(["get", "set"]);
+export const THEME_SYSTEMS = Object.freeze([
+  "silver-halide",
+  "ecn2-bath",
+  "safelight-fixer",
+  "omarchy",
+]);
+export const THEME_POLARITIES = Object.freeze(["light", "dark", "auto"]);
 
 export const QUALITY_PROFILES = Object.freeze([
   "default",
@@ -36,6 +46,9 @@ export const MEDIA_EXTENSIONS = Object.freeze([
 
 const ALLOWED_ACTION_SET = new Set(ALLOWED_ACTIONS);
 const QUALITY_PROFILE_SET = new Set(QUALITY_PROFILES);
+const THEME_OP_SET = new Set(THEME_OPS);
+const THEME_SYSTEM_SET = new Set(THEME_SYSTEMS);
+const THEME_POLARITY_SET = new Set(THEME_POLARITIES);
 
 function requireNonEmptyString(value, fieldName) {
   if (typeof value !== "string" || value.trim().length === 0) {
@@ -159,6 +172,41 @@ export function buildNativeRequest(action, params = {}, options = {}) {
       }
       cleanParams.frame_count = params.frame_count;
     }
+  } else if (action === "theme") {
+    const op = params.op ?? "get";
+    if (typeof op !== "string" || !THEME_OP_SET.has(op)) {
+      throw new Error("op must be get or set.");
+    }
+    cleanParams = { op };
+    if (op === "set") {
+      if (params.system !== undefined && params.system !== null) {
+        if (typeof params.system !== "string" || !THEME_SYSTEM_SET.has(params.system)) {
+          throw new Error("system must be silver-halide, ecn2-bath, safelight-fixer, or omarchy.");
+        }
+        cleanParams.system = params.system;
+      }
+      if (params.polarity !== undefined && params.polarity !== null) {
+        if (typeof params.polarity !== "string" || !THEME_POLARITY_SET.has(params.polarity)) {
+          throw new Error("polarity must be light, dark, or auto.");
+        }
+        cleanParams.polarity = params.polarity;
+      }
+      if (params.solid !== undefined && params.solid !== null) {
+        cleanParams.solid = requireExplicitBoolean(params.solid, "solid", false);
+      }
+      if (params.presence !== undefined && params.presence !== null) {
+        if (typeof params.presence !== "number" || !Number.isFinite(params.presence) || params.presence < 0.35 || params.presence > 1.0) {
+          throw new Error("presence must be a number between 0.35 and 1.0.");
+        }
+        cleanParams.presence = params.presence;
+      }
+      if (params.halation !== undefined && params.halation !== null) {
+        if (typeof params.halation !== "number" || !Number.isFinite(params.halation) || params.halation < 0.0 || params.halation > 1.0) {
+          throw new Error("halation must be a number between 0.0 and 1.0.");
+        }
+        cleanParams.halation = params.halation;
+      }
+    }
   }
 
   const envelope = { action, params: cleanParams };
@@ -195,6 +243,8 @@ export function createInitialState() {
     lastAction: null,
     error: null,
     recentDownloads: [],
+    theme: null,
+    omarchy: null,
   };
 }
 
@@ -330,6 +380,21 @@ function reduceActionSuccess(state, action, payload) {
       reviewCard: payload,
       outputPath: outPath,
       inputSha256: sha,
+      error: null,
+    };
+  }
+
+  if (action === "theme") {
+    return {
+      ...state,
+      status:
+        state.status === "idle" ||
+        state.status === "connecting" ||
+        state.status === "running"
+          ? "ready"
+          : state.status,
+      theme: payload.theme && typeof payload.theme === "object" ? payload.theme : state.theme,
+      omarchy: payload.omarchy && typeof payload.omarchy === "object" ? payload.omarchy : null,
       error: null,
     };
   }

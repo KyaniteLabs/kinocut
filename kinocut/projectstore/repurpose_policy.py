@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import hashlib
 import logging
 from pathlib import Path, PurePosixPath
 from typing import Any
@@ -10,6 +9,7 @@ from typing import Any
 from kinocut.engine_repurpose import _release_checkpoint
 from kinocut.errors import MCPVideoError
 from kinocut.ffmpeg_helpers import _owns_operation_output
+from kinocut.hashing import prefixed_file_sha256
 from kinocut.workflow.planner import _hash_if_exists
 from kinocut.workflow.spec import load_spec, parse_spec
 from kinocut.workflow.status import ReleaseStatus, RunStatus
@@ -111,7 +111,7 @@ def _evaluate_release_policy(
     project: store.Project, job_id: str, receipt: dict[str, Any], spec_digest: str
 ) -> dict[str, Any]:
     spec_path = job_spec_path(project, job_id)
-    if "sha256:" + hashlib.sha256(spec_path.read_bytes()).hexdigest() != spec_digest:
+    if prefixed_file_sha256(spec_path) != spec_digest:
         raise _unavailable()
     spec = parse_spec(load_spec(spec_path))
     policy = spec.repurpose_release_policy
@@ -137,7 +137,7 @@ def _evaluate_release_policy(
         evidence["outputs"].append(item)
     if any(_hash_if_exists(path, {}) != digest for _, path, digest in bound + sources):
         raise _unavailable()
-    if "sha256:" + hashlib.sha256(spec_path.read_bytes()).hexdigest() != spec_digest:
+    if prefixed_file_sha256(spec_path) != spec_digest:
         raise _unavailable()
     if policy.include_release_checkpoint:
         evidence["status"] = ReleaseStatus.PASSED

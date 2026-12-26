@@ -4,13 +4,13 @@ from __future__ import annotations
 
 from typing import Any
 
-from .common import _with_spinner
+from ._dispatch import model_dict, run_with_output
 from .formatting import (
     _format_analyze_product,
     _format_extract_colors,
     _format_generate_palette,
 )
-from .runner import CommandRunner, _out
+from .runner import CommandRunner
 
 
 def _register_color_commands(runner: CommandRunner) -> None:
@@ -19,40 +19,46 @@ def _register_color_commands(runner: CommandRunner) -> None:
     def _extract_colors(a, j):
         from ..image_engine import extract_colors
 
-        r = _with_spinner("Extracting colors...", extract_colors, a.input, n_colors=a.n_colors)
-        _out(
-            r,
+        run_with_output(
+            "Extracting colors...",
+            extract_colors,
             j,
-            _format_extract_colors,
-            json_transform=lambda res: res.model_dump() if hasattr(res, "model_dump") else res,
+            a.input,
+            n_colors=a.n_colors,
+            formatter=_format_extract_colors,
+            json_transform=model_dict,
         )
-
-    runner.register("image-extract-colors", _extract_colors)
 
     def _generate_palette(a, j):
         from ..image_engine import generate_palette
 
-        r = _with_spinner("Generating palette...", generate_palette, a.input, harmony=a.harmony, n_colors=a.n_colors)
-        _out(
-            r,
+        run_with_output(
+            "Generating palette...",
+            generate_palette,
             j,
-            lambda res: _format_generate_palette(res, a.harmony),
-            json_transform=lambda res: res.model_dump() if hasattr(res, "model_dump") else res,
+            a.input,
+            harmony=a.harmony,
+            n_colors=a.n_colors,
+            formatter=lambda res: _format_generate_palette(res, a.harmony),
+            json_transform=model_dict,
         )
-
-    runner.register("image-generate-palette", _generate_palette)
 
     def _analyze_product(a, j):
         from ..image_engine import analyze_product
 
-        r = _with_spinner("Analyzing product...", analyze_product, a.input, use_ai=a.use_ai, n_colors=a.n_colors)
-        _out(
-            r,
+        run_with_output(
+            "Analyzing product...",
+            analyze_product,
             j,
-            _format_analyze_product,
-            json_transform=lambda res: res.model_dump() if hasattr(res, "model_dump") else res,
+            a.input,
+            use_ai=a.use_ai,
+            n_colors=a.n_colors,
+            formatter=_format_analyze_product,
+            json_transform=model_dict,
         )
 
+    runner.register("image-extract-colors", _extract_colors)
+    runner.register("image-generate-palette", _generate_palette)
     runner.register("image-analyze-product", _analyze_product)
 
 
@@ -62,47 +68,46 @@ def _register_still_commands(runner: CommandRunner) -> None:
     def _still_match(a, j):
         from ..still_plates import still_match
 
-        r = _with_spinner(
+        run_with_output(
             "Matching stills to hero...",
             still_match,
+            j,
             hero=a.hero,
             inputs=list(a.inputs),
             output_dir=a.output_dir,
+            formatter=lambda res: f"still-match ok → {res.get('output_dir')} ({len(res.get('outputs', []))} files)",
         )
-        _out(r, j, lambda res: f"still-match ok → {res.get('output_dir')} ({len(res.get('outputs', []))} files)")
-
-    runner.register("still-match", _still_match)
 
     def _still_grade(a, j):
         from ..still_plates import still_grade
 
-        r = _with_spinner(
+        run_with_output(
             "Grading stills...",
             still_grade,
+            j,
             inputs=list(a.inputs),
             output_dir=a.output_dir,
             hero=getattr(a, "hero", None),
             lut_path=getattr(a, "lut_path", None),
             signal_mode=bool(getattr(a, "signal_mode", False)),
+            formatter=lambda res: f"still-grade stages={res.get('stages')} → {res.get('output_dir')}",
         )
-        _out(r, j, lambda res: f"still-grade stages={res.get('stages')} → {res.get('output_dir')}")
-
-    runner.register("still-grade", _still_grade)
 
     def _still_gate(a, j):
         from ..still_plates import still_gate
 
-        r = _with_spinner(
+        run_with_output(
             "Gating still package...",
             still_gate,
+            j,
             inputs=list(a.inputs),
             output_dir=a.output_dir,
+            formatter=lambda res: f"still-gate {'PASS' if res.get('passed') else 'FAIL'} → {res.get('contact_sheet')}",
+            exit_on_fail=lambda res: not res.get("passed"),
         )
-        msg = f"still-gate {'PASS' if r.get('passed') else 'FAIL'} → {r.get('contact_sheet')}"
-        _out(r, j, lambda res: msg)
-        if not r.get("passed"):
-            raise SystemExit(1)
 
+    runner.register("still-match", _still_match)
+    runner.register("still-grade", _still_grade)
     runner.register("still-gate", _still_gate)
 
 
@@ -112,9 +117,10 @@ def _register_still_workflow_commands(runner: CommandRunner) -> None:
     def _image_edit(a, j):
         from ..still_plates import image_edit
 
-        r = _with_spinner(
+        run_with_output(
             "Editing still toward establish...",
             image_edit,
+            j,
             source=a.source,
             reference=a.reference,
             intent=a.intent,
@@ -122,17 +128,16 @@ def _register_still_workflow_commands(runner: CommandRunner) -> None:
             prefer=getattr(a, "prefer", "edit"),
             allow_paid_gen=bool(getattr(a, "allow_paid_gen", False)),
             dry_run=bool(getattr(a, "dry_run", False)),
+            formatter=lambda res: f"image-edit {res.get('status')} dry_run={res.get('dry_run')}",
         )
-        _out(r, j, lambda res: f"image-edit {res.get('status')} dry_run={res.get('dry_run')}")
-
-    runner.register("image-edit", _image_edit)
 
     def _still_package(a, j):
         from ..still_plates import still_package
 
-        r = _with_spinner(
+        run_with_output(
             "Running still package workflow...",
             still_package,
+            j,
             establish=a.establish,
             beats=list(a.beats),
             output_dir=a.output_dir,
@@ -140,11 +145,11 @@ def _register_still_workflow_commands(runner: CommandRunner) -> None:
             lut_path=getattr(a, "lut_path", None),
             signal_mode=bool(getattr(a, "signal_mode", False)),
             dry_run=bool(getattr(a, "dry_run", False)),
+            formatter=lambda res: f"still-package {res.get('status')} → {res.get('output_dir')}",
+            exit_on_fail=lambda res: not res.get("dry_run") and not res.get("passed", True),
         )
-        _out(r, j, lambda res: f"still-package {res.get('status')} → {res.get('output_dir')}")
-        if not r.get("dry_run") and not r.get("passed", True):
-            raise SystemExit(1)
 
+    runner.register("image-edit", _image_edit)
     runner.register("still-package", _still_package)
 
 

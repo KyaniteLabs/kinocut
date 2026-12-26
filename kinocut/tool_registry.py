@@ -398,6 +398,10 @@ def _with_user_language(name: str, description: str) -> str:
     return f"{description.rstrip()}\n\n{line}" if description.strip() else line
 
 
+def _truthy_env(name: str) -> bool:
+    return os.environ.get(name, "").strip().lower() in {"1", "true", "yes", "on"}
+
+
 class ToolSurface:
     """The selected MCP surface: mode, profiles, catalog and hidden registrations.
 
@@ -414,6 +418,8 @@ class ToolSurface:
         self.profiles: frozenset[str] = frozenset({"core"})
         self.catalog: dict[str, dict[str, Any]] = {}
         self.hidden: dict[str, Any] = {}
+        self._full_descriptions: dict[str, str | None] = {}
+        self._full_parameters: dict[str, dict[str, Any]] = {}
 
     def select(self, raw: str | None = None) -> None:
         """Load and expose the surface ``KINOCUT_TOOLS`` (or ``raw``) names."""
@@ -448,17 +454,22 @@ class ToolSurface:
         return {**_tool_manager()._tools, **self.hidden}
 
     def _sync(self) -> None:
+        from .tool_docstrings import compact_input_schema, compact_wire_description
+
         tools = _tool_manager()._tools
         for name, tool in tools.items():
-            properties = (tool.parameters or {}).get("properties") or {}
-            self.catalog[name] = {
-                "name": name,
-                "description": _with_user_language(name, tool.description or ""),
-                "required_params": list((tool.parameters or {}).get("required", [])),
-                # Parameter help lives in the schema (tool_docstrings.fold_args);
-                # discovery still searches it.
-                "parameter_text": " ".join(str(spec.get("description") or "") for spec in properties.values()),
-            }
+            if name not in self._full_descriptions:
+                self._full_descriptions[name] = tool.description
+            if name not in self.catalog:
+                properties = (tool.parameters or {}).get("properties") or {}
+                self.catalog[name] = {
+                    "name": name,
+                    "description": _with_user_language(name, self._full_descriptions[name] or ""),
+                    "required_params": list((tool.parameters or {}).get("required", [])),
+                    # Parameter help lives in the schema (tool_docstrings.fold_args);
+                    # discovery still searches it.
+                    "parameter_text": " ".join(str(spec.get("description") or "") for spec in properties.values()),
+                }
         allowed = _allowed_names(self.mode, self.profiles)
         for name in tuple(tools):
             if name not in allowed:
@@ -466,6 +477,17 @@ class ToolSurface:
         for name in tuple(self.hidden):
             if name in allowed:
                 tools[name] = self.hidden.pop(name)
+        verbose_docs = _truthy_env("KINOCUT_VERBOSE_TOOL_DOCS")
+        compact_schemas = _truthy_env("KINOCUT_COMPACT_SCHEMAS")
+        for name, tool in tools.items():
+            full_desc = self._full_descriptions.get(name, tool.description)
+            tool.description = full_desc if verbose_docs else compact_wire_description(full_desc)
+            if compact_schemas:
+                if name not in self._full_parameters:
+                    self._full_parameters[name] = tool.parameters
+                tool.parameters = compact_input_schema(self._full_parameters[name])
+            elif name in self._full_parameters:
+                tool.parameters = self._full_parameters[name]
 
 
 SURFACE = ToolSurface()

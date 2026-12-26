@@ -13,12 +13,7 @@ from pathlib import Path
 from typing import Any
 
 from ..errors import MCPVideoError
-from ..ffmpeg_helpers import (
-    _atomic_artifact,
-    _open_staged_writer,
-    _validate_artifact_location,
-    _validate_artifact_path,
-)
+from ..ffmpeg_helpers import _atomic_artifact, _open_staged_writer, _validate_artifact_location, _validate_artifact_path
 from ..film_chemistry_themes import (
     DEFAULT_FILM_CHEMISTRY_SYSTEM,
     DEFAULT_HALATION,
@@ -45,6 +40,7 @@ DEFECT_TAGS: tuple[str, ...] = (
     "visual_artifact",
 )
 STANDBY_PLACEHOLDER = "Waiting for timeline.json — serve this session over HTTP or drop a rendered cut."
+SHARED_FONTS_CSS_NAME = "kinocut-fonts.css"
 _SAFE_NAME_RE = re.compile(r"^[a-zA-Z0-9][a-zA-Z0-9._-]*$")
 
 _GATE_RETICLE_SVG = '<svg class="gate-reticle-svg" viewBox="0 0 740 400" fill="none" preserveAspectRatio="xMidYMid meet" aria-hidden="true"><path d="M18.5 42V10h32M689.5 10h32v32M18.5 358v32h32M689.5 390h32v-32" fill="none" stroke="currentColor" stroke-opacity=".62" stroke-width="1.5" stroke-linecap="square"/></svg>'
@@ -472,62 +468,33 @@ def _write_json_atomic(path: Path, payload: Any) -> None:
 
 def _build_body_html() -> str:
     rails = '<div class="film-rail rail-l" aria-hidden="true"><span class="rail-edge" data-kc-edge-code="true">BAY 02 · KYANITE BASALT ◆ 24FPS</span></div><div class="film-rail rail-r" aria-hidden="true"><span class="rail-edge">24 FPS · 35MM ◆ 24A</span></div>'
-    single = (
-        '<section id="singleSection" class="workbench" aria-label="Single-cut review workbench">'
+    return (
+        f'<section id="singleSection" class="workbench" aria-label="Single-cut review workbench">'
         f'<div class="hero-stage-wrap"><div class="kc-bezel hero-stage-bezel"><div id="gateFrame" class="gate-frame"><video id="player" playsinline></video>{rails}<div class="gate-optics" aria-hidden="true">{_GATE_RETICLE_SVG}<span class="gate-hud" id="gateHud">GATE 1.85:1 · 180° · FRM 0000 / 0000</span></div>'
-        f'<div class="gate-standby" aria-hidden="true">{_STANDBY_APERTURE_HTML}</div>'
-        '<div class="transport-dock kc-film kc-film-d3" aria-label="Transport deck">'
-        '<button id="playPause" type="button" class="primary icon-btn" title="Play or pause (Space)">Play</button>'
-        '<button id="backFrame" type="button" class="icon-btn" aria-label="Step back one frame" title="Previous frame (Left Arrow)">\u22121f</button>'
-        '<button id="forwardFrame" type="button" class="icon-btn" aria-label="Step forward one frame" title="Next frame (Right Arrow)">+1f</button>'
-        '<div class="scrub-wrap"><input id="singleScrub" class="kc-range" type="range" min="0" max="100" step="0.0417" value="0" aria-label="Timeline scrubber"/></div>'
-        '<span id="singleTimecode" class="tc-readout kc-film-d1">00:00:00:00</span>'
-        '<button id="muteBtn" type="button" class="icon-btn" aria-pressed="false" title="Mute or unmute (M)">Mute</button>'
-        '<button id="fsBtn" type="button" class="icon-btn" aria-label="Toggle fullscreen" title="Fullscreen (F)">Full</button>'
-        "</div></div></div></div>"
-        '<div class="cinema-deck kc-film kc-film-d3" aria-label="Gate telemetry, audio stems, and manifest">'
-        '<div class="deck-stats"><span class="stat-item"><span class="stat-label">State</span><span class="stat-value" id="gateStateVal">Standby</span></span>'
-        '<span class="stat-item"><span class="stat-label">Format</span><span class="stat-value stat-mono" id="resVal">—</span></span>'
-        '<span class="stat-item"><span class="stat-label">FPS</span><span class="stat-value stat-mono" id="fpsVal">24</span></span>'
-        '<span class="stat-item"><span class="stat-label">Duration</span><span class="stat-value stat-mono" id="durVal">—</span></span>'
-        '<span class="stat-item"><span class="stat-label">Audio</span><span class="stat-value" id="audioBusVal">Track 1</span></span></div>'
-        '<div class="stem-list">'
-        '<button id="track1" type="button" class="stem-btn active" aria-pressed="true" title="Switch to Track 1 (1)"><span>Track 1 · Program</span><span id="stem1" class="kc-led is-live" aria-hidden="true"></span></button>'
-        '<button id="track2" type="button" class="stem-btn" aria-pressed="false" title="Switch to Track 2 (2)"><span>Track 2 · Alternate</span><span id="stem2" class="kc-led" aria-hidden="true"></span></button></div>'
-        f'<details id="timeline" class="timeline-drawer"><summary>Manifest · <span id="manifestMeta" class="drawer-meta">Empty</span></summary><pre id="out">{STANDBY_PLACEHOLDER}</pre></details>'
-        "</div></section>"
+        f'<div class="gate-standby" aria-hidden="true">{_STANDBY_APERTURE_HTML}</div><div class="transport-dock kc-film kc-film-d3" aria-label="Transport deck">'
+        '<button id="playPause" type="button" class="primary icon-btn" title="Play or pause (Space)">Play</button><button id="backFrame" type="button" class="icon-btn" aria-label="Step back one frame" title="Previous frame (Left Arrow)">\u22121f</button><button id="forwardFrame" type="button" class="icon-btn" aria-label="Step forward one frame" title="Next frame (Right Arrow)">+1f</button>'
+        '<div class="scrub-wrap"><input id="singleScrub" class="kc-range" type="range" min="0" max="100" step="0.0417" value="0" aria-label="Timeline scrubber"/></div><span id="singleTimecode" class="tc-readout kc-film-d1">00:00:00:00</span><button id="muteBtn" type="button" class="icon-btn" aria-pressed="false" title="Mute or unmute (M)">Mute</button><button id="fsBtn" type="button" class="icon-btn" aria-label="Toggle fullscreen" title="Fullscreen (F)">Full</button></div></div></div></div>'
+        '<div class="cinema-deck kc-film kc-film-d3" aria-label="Gate telemetry, audio stems, and manifest"><div class="deck-stats"><span class="stat-item"><span class="stat-label">State</span><span class="stat-value" id="gateStateVal">Standby</span></span><span class="stat-item"><span class="stat-label">Format</span><span class="stat-value stat-mono" id="resVal">—</span></span><span class="stat-item"><span class="stat-label">FPS</span><span class="stat-value stat-mono" id="fpsVal">24</span></span><span class="stat-item"><span class="stat-label">Duration</span><span class="stat-value stat-mono" id="durVal">—</span></span><span class="stat-item"><span class="stat-label">Audio</span><span class="stat-value" id="audioBusVal">Track 1</span></span></div>'
+        '<div class="stem-list"><button id="track1" type="button" class="stem-btn active" aria-pressed="true" title="Switch to Track 1 (1)"><span>Track 1 · Program</span><span id="stem1" class="kc-led is-live" aria-hidden="true"></span></button><button id="track2" type="button" class="stem-btn" aria-pressed="false" title="Switch to Track 2 (2)"><span>Track 2 · Alternate</span><span id="stem2" class="kc-led" aria-hidden="true"></span></button></div>'
+        f'<details id="timeline" class="timeline-drawer"><summary>Manifest · <span id="manifestMeta" class="drawer-meta">Empty</span></summary><pre id="out">{STANDBY_PLACEHOLDER}</pre></details></div></section>\n'
+        '<section id="abSection" class="hidden" aria-label="Blinded A/B comparator"><div class="ab-toolbar kc-film kc-film-d3"><div class="rail-group"><label for="pairSelect" class="section-label">Pair</label><select id="pairSelect"></select></div><div class="ab-layout-toggle" role="group" aria-label="Comparator layout"><button id="abLayoutSplit" type="button" class="active">Split</button><button id="abLayoutSide" type="button">Side-by-side</button></div><span id="commitmentBadge" class="badge">Commitment pending</span></div>'
+        f'<div class="ab-stage-wrap"><div class="kc-bezel"><div id="abStage" class="ab-stage">{rails}<div class="gate-optics" aria-hidden="true">{_GATE_RETICLE_SVG}</div><span class="gate-hud ab-hud" id="abHud">GATE 1.85:1 · SPLIT · SYNC LOCKED</span><div class="panel" id="panelA"><span class="ab-corner-tag tag-a" id="labelA">Cut A</span><video id="playerA" playsinline></video></div><div class="panel" id="panelB"><span class="ab-corner-tag tag-b" id="labelB">Cut B</span><video id="playerB" playsinline></video></div><div id="wipeDivider" class="wipe-divider" role="slider" tabindex="0" aria-label="A/B split-wipe divider" aria-valuemin="0" aria-valuemax="100" aria-valuenow="50"><span class="wipe-knob" aria-hidden="true">↔</span></div>'
+        '<div class="ab-controls" aria-label="A/B transport"><button id="playPauseBtn" type="button" class="primary icon-btn" title="Play or pause (Space)">Play</button><button id="stepBackBtn" type="button" class="icon-btn" title="Previous frame (Left Arrow)">\u22121f</button><button id="stepFwdBtn" type="button" class="icon-btn" title="Next frame (Right Arrow)">+1f</button><div class="scrub-wrap"><input id="scrubBar" class="kc-range" type="range" min="0" max="100" step="0.01" value="0" aria-label="A/B synchronized scrubber"/></div><span id="timeLabel" class="tc-readout kc-film-d1">00:00:00:00</span><button id="audioABtn" type="button" class="active" title="Listen to Cut A (1)">Audio A</button><button id="audioBBtn" type="button" title="Listen to Cut B (2)">Audio B</button></div></div></div></div>'
+        '<div class="ab-bottom-grid"><div class="defects-panel kc-film kc-film-d2"><p class="section-label">Cut A notes</p><div id="defectsA" class="defects-box"></div></div><div class="defects-panel kc-film kc-film-d2"><p class="section-label">Cut B notes</p><div id="defectsB" class="defects-box"></div></div></div>'
+        '<div class="vote-bar kc-film kc-film-d3"><span class="verdict-lead"><em>Blinded verdict</em> · select preferred grade</span><button id="voteABtn" type="button" class="vote-choice prefer">Prefer Cut A</button><button id="voteTieBtn" type="button" class="vote-choice">Tie</button><button id="voteBBtn" type="button" class="vote-choice prefer">Prefer Cut B</button><span class="vote-sep" aria-hidden="true"></span><button id="exportVotesBtn" type="button" class="quiet">Export votes</button></div><details id="abVotesDrawer" class="ab-votes-drawer kc-film kc-film-d2 hidden"><summary>Committed votes</summary><pre id="abVotesOut">[]</pre></details></section>'
     )
-    ab = (
-        '<section id="abSection" class="hidden" aria-label="Blinded A/B comparator">'
-        '<div class="ab-toolbar kc-film kc-film-d3"><div class="rail-group"><label for="pairSelect" class="section-label">Pair</label><select id="pairSelect"></select></div>'
-        '<div class="ab-layout-toggle" role="group" aria-label="Comparator layout"><button id="abLayoutSplit" type="button" class="active">Split</button><button id="abLayoutSide" type="button">Side-by-side</button></div>'
-        '<span id="commitmentBadge" class="badge">Commitment pending</span></div>'
-        f'<div class="ab-stage-wrap"><div class="kc-bezel"><div id="abStage" class="ab-stage">{rails}<div class="gate-optics" aria-hidden="true">{_GATE_RETICLE_SVG}</div><span class="gate-hud ab-hud" id="abHud">GATE 1.85:1 · SPLIT · SYNC LOCKED</span>'
-        '<div class="panel" id="panelA"><span class="ab-corner-tag tag-a" id="labelA">Cut A</span><video id="playerA" playsinline></video></div>'
-        '<div class="panel" id="panelB"><span class="ab-corner-tag tag-b" id="labelB">Cut B</span><video id="playerB" playsinline></video></div>'
-        '<div id="wipeDivider" class="wipe-divider" role="slider" tabindex="0" aria-label="A/B split-wipe divider" aria-valuemin="0" aria-valuemax="100" aria-valuenow="50"><span class="wipe-knob" aria-hidden="true">↔</span></div>'
-        '<div class="ab-controls" aria-label="A/B transport">'
-        '<button id="playPauseBtn" type="button" class="primary icon-btn" title="Play or pause (Space)">Play</button>'
-        '<button id="stepBackBtn" type="button" class="icon-btn" title="Previous frame (Left Arrow)">\u22121f</button>'
-        '<button id="stepFwdBtn" type="button" class="icon-btn" title="Next frame (Right Arrow)">+1f</button>'
-        '<div class="scrub-wrap"><input id="scrubBar" class="kc-range" type="range" min="0" max="100" step="0.01" value="0" aria-label="A/B synchronized scrubber"/></div>'
-        '<span id="timeLabel" class="tc-readout kc-film-d1">00:00:00:00</span>'
-        '<button id="audioABtn" type="button" class="active" title="Listen to Cut A (1)">Audio A</button>'
-        '<button id="audioBBtn" type="button" title="Listen to Cut B (2)">Audio B</button></div></div></div></div>'
-        '<div class="ab-bottom-grid"><div class="defects-panel kc-film kc-film-d2"><p class="section-label">Cut A notes</p><div id="defectsA" class="defects-box"></div></div>'
-        '<div class="defects-panel kc-film kc-film-d2"><p class="section-label">Cut B notes</p><div id="defectsB" class="defects-box"></div></div></div>'
-        '<div class="vote-bar kc-film kc-film-d3"><span class="verdict-lead"><em>Blinded verdict</em> · select preferred grade</span>'
-        '<button id="voteABtn" type="button" class="vote-choice prefer">Prefer Cut A</button>'
-        '<button id="voteTieBtn" type="button" class="vote-choice">Tie</button>'
-        '<button id="voteBBtn" type="button" class="vote-choice prefer">Prefer Cut B</button>'
-        '<span class="vote-sep" aria-hidden="true"></span>'
-        '<button id="exportVotesBtn" type="button" class="quiet">Export votes</button></div>'
-        '<details id="abVotesDrawer" class="ab-votes-drawer kc-film kc-film-d2 hidden"><summary>Committed votes</summary><pre id="abVotesOut">[]</pre></details></section>'
-    )
-    return f"{single}\n{ab}"
 
 
-def _render_review_html(*, timeline_name: str, session_name: str | None) -> bytes:
+def _write_shared_fonts_css(root: Path) -> Path:
+    fonts_path, fonts_bytes = root / SHARED_FONTS_CSS_NAME, build_brand_fonts_css().encode("utf-8")
+    validated = _validate_artifact_path(str(fonts_path))
+    if not (fonts_path.is_file() and fonts_path.read_bytes() == fonts_bytes):
+        with _atomic_artifact(validated) as staged, _open_staged_writer(staged) as stream:
+            stream.write(fonts_bytes)
+    return fonts_path
+
+
+def _render_review_html(*, timeline_name: str, session_name: str | None, fonts_href: str | None = None) -> bytes:
     resolved = resolve_active_theme()
     sys_id = resolved["system"] if resolved["system"] in FILM_CHEMISTRY_SYSTEMS else DEFAULT_FILM_CHEMISTRY_SYSTEM
     pol = resolved["resolved_polarity"] if resolved["resolved_polarity"] in ("light", "dark") else "dark"
@@ -544,10 +511,15 @@ def _render_review_html(*, timeline_name: str, session_name: str | None) -> byte
         .replace("__DEFAULT_TIMELINE__", json.dumps(timeline_name))
         .replace("__DEFAULT_SESSION__", json.dumps(session_name) if session_name is not None else "null")
     )
+    style_head = (
+        f'<link rel="stylesheet" href="{fonts_href}"/>\n<style>\n{build_all_states_css()}\n{_SURFACE_CSS}\n</style>'
+        if fonts_href is not None
+        else f"<style>\n{build_brand_fonts_css()}\n{build_all_states_css()}\n{_SURFACE_CSS}\n</style>"
+    )
     doc = (
         f'<!doctype html>\n<html lang="en" data-kc-theme="{sys_id}" data-kc-mode="{pol}" data-kc-solid="{"true" if solid else "false"}">\n'
         '<head>\n<meta charset="utf-8"/>\n<meta name="viewport" content="width=device-width, initial-scale=1"/>\n'
-        f"<title>Kinocut review</title>\n<style>\n{build_brand_fonts_css()}\n{build_all_states_css()}\n{_SURFACE_CSS}\n</style>\n</head>\n"
+        f"<title>Kinocut review</title>\n{style_head}\n</head>\n"
         '<body class="kc-weave">\n<div class="kc-bay-playhead" aria-hidden="true"></div><div class="kc-darkroom-plate" aria-hidden="true"></div><div class="kc-film-grain" aria-hidden="true"></div>\n'
         '<main class="shell">\n<header class="topbar">'
         f'<div class="brand"><span class="bath-index" data-kc-index="true">{spec.code}</span><div class="crest-well kc-film-d1">{get_lab_crest_svg(sys_id, 20)}</div>'
@@ -572,12 +544,15 @@ def write_review_surface(output_dir: str, *, timeline_name: str = "timeline.json
         )
     _validate_artifact_location(str(root), "Review directory")
     html_path = root / "review.html"
-    payload = _render_review_html(timeline_name=timeline_name, session_name=None)
-    with _atomic_artifact(_validate_artifact_path(str(html_path))) as staged, _open_staged_writer(staged) as stream:
+    validated_html = _validate_artifact_path(str(html_path))
+    fonts_path = _write_shared_fonts_css(root)
+    payload = _render_review_html(timeline_name=timeline_name, session_name=None, fonts_href=SHARED_FONTS_CSS_NAME)
+    with _atomic_artifact(validated_html) as staged, _open_staged_writer(staged) as stream:
         stream.write(payload)
     return {
         "artifact_kind": "review_surface",
         "html_path": str(html_path.resolve()),
+        "fonts_path": str(fonts_path.resolve()),
         "timeline_filename": timeline_name,
         "hot_reload_ms": 2000,
         "notes": "Open review.html next to the timeline file; polls every 2s.",
@@ -605,16 +580,17 @@ def _build_blinded_pair_records(
             )
         base_src = _validate_safe_rel_path(pair.baseline_path, field_name="baseline_path")
         cand_src = _validate_safe_rel_path(pair.candidate_path, field_name="candidate_path")
-        if secrets.randbelow(2) == 0:
-            slot_a_src, slot_b_src, role_a, role_b = base_src, cand_src, "baseline", "candidate"
-        else:
-            slot_a_src, slot_b_src, role_a, role_b = cand_src, base_src, "candidate", "baseline"
-        commitment = _commitment_digest(salt, pair.pair_id, role_a, role_b)
+        a_src, b_src, r_a, r_b = (
+            (base_src, cand_src, "baseline", "candidate")
+            if secrets.randbelow(2) == 0
+            else (cand_src, base_src, "candidate", "baseline")
+        )
+        commitment = _commitment_digest(salt, pair.pair_id, r_a, r_b)
         public_pairs.append(
             {
                 "pair_id": pair.pair_id,
-                "slot_a_src": slot_a_src,
-                "slot_b_src": slot_b_src,
+                "slot_a_src": a_src,
+                "slot_b_src": b_src,
                 "fps": float(pair.fps),
                 "commitment_sha256": commitment,
                 "asset_id": pair.asset_id,
@@ -622,8 +598,8 @@ def _build_blinded_pair_records(
             }
         )
         assignments[pair.pair_id] = {
-            "A": role_a,
-            "B": role_b,
+            "A": r_a,
+            "B": r_b,
             "baseline_label": pair.baseline_label,
             "candidate_label": pair.candidate_label,
             "commitment_sha256": commitment,
@@ -664,13 +640,18 @@ def write_blinded_review_surface(
     _write_json_atomic(
         key_path, {"schema_version": 1, "session_id": session_id, "salt": salt, "assignments": assignments}
     )
-    payload = _render_review_html(timeline_name=timeline_name, session_name=session_name)
-    with _atomic_artifact(_validate_artifact_path(str(html_path))) as staged, _open_staged_writer(staged) as stream:
+    validated_html = _validate_artifact_path(str(html_path))
+    fonts_path = _write_shared_fonts_css(root)
+    payload = _render_review_html(
+        timeline_name=timeline_name, session_name=session_name, fonts_href=SHARED_FONTS_CSS_NAME
+    )
+    with _atomic_artifact(validated_html) as staged, _open_staged_writer(staged) as stream:
         stream.write(payload)
     return {
         "artifact_kind": "blinded_ab_review_surface",
         "session_id": session_id,
         "html_path": str(html_path.resolve()),
+        "fonts_path": str(fonts_path.resolve()),
         "session_path": str(session_path.resolve()),
         "key_path": str(key_path.resolve()),
         "pair_count": len(public_pairs),

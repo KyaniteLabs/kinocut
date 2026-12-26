@@ -26,7 +26,6 @@ from __future__ import annotations
 
 import math
 import re
-import struct
 import sys
 from array import array
 from collections.abc import Sequence
@@ -607,15 +606,30 @@ def extract_audio_energy_signals(
         if len(raw) < 2:
             return ()
         total_samples = len(raw) // 2
-        samples = struct.unpack(f"<{total_samples}h", raw[: total_samples * 2])
+        pcm_bytes = raw[: total_samples * 2]
         rms_values = []
-        for start_idx in range(0, total_samples, win_samples):
-            chunk = samples[start_idx : start_idx + win_samples]
-            if not chunk:
-                continue
-            rms = math.sqrt(sum(s * s for s in chunk) / len(chunk)) / 32768.0
-            ts = round((start_idx + len(chunk) / 2.0) / sample_rate, 3)
-            rms_values.append((ts, rms))
+        if _np is not None:
+            samples_np = _np.frombuffer(pcm_bytes, dtype="<i2")
+            for start_idx in range(0, total_samples, win_samples):
+                chunk_np = samples_np[start_idx : start_idx + win_samples]
+                if chunk_np.size == 0:
+                    continue
+                chunk_f = chunk_np.astype(_np.float64)
+                rms = math.sqrt(float((chunk_f * chunk_f).mean())) / 32768.0
+                ts = round((start_idx + chunk_np.size / 2.0) / sample_rate, 3)
+                rms_values.append((ts, rms))
+        else:
+            samples = array("h")
+            samples.frombytes(pcm_bytes)
+            if sys.byteorder != "little":
+                samples.byteswap()
+            for start_idx in range(0, total_samples, win_samples):
+                chunk = samples[start_idx : start_idx + win_samples]
+                if not chunk:
+                    continue
+                rms = math.sqrt(sum(s * s for s in chunk) / len(chunk)) / 32768.0
+                ts = round((start_idx + len(chunk) / 2.0) / sample_rate, 3)
+                rms_values.append((ts, rms))
     if not rms_values:
         return ()
     sorted_rms = sorted(val for _, val in rms_values)
