@@ -92,6 +92,97 @@ def _create_storyboard_grid(frame_paths: list[str], out_dir: str) -> str | None:
     return grid_path
 
 
+def _extract_storyboard_single_pass(
+    input_path: str,
+    interval: float,
+    frame_count: int,
+    pattern: str,
+    grid_out: str,
+    stage_dir: str,
+) -> bool:
+    """Attempt a single 2-output FFmpeg pass producing frames and grid together."""
+    cols = min(4, frame_count)
+    rows = (frame_count + cols - 1) // cols
+    filter_complex = (
+        f"[0:v]fps={1.0 / interval:.6f},trim=end_frame={frame_count},split=2[sf][sg];"
+        "[sg]scale=480:270:force_original_aspect_ratio=decrease,"
+        "pad=480:270:(ow-iw)/2:(oh-ih)/2,setsar=1,"
+        f"tile={cols}x{rows}:color=black[grid]"
+    )
+    try:
+        _run_ffmpeg(
+            [
+                "-ss",
+                f"{interval:.3f}",
+                "-i",
+                input_path,
+                "-filter_complex",
+                filter_complex,
+                "-map",
+                "[sf]",
+                "-vframes",
+                str(frame_count),
+                "-q:v",
+                "2",
+                pattern,
+                "-map",
+                "[grid]",
+                "-frames:v",
+                "1",
+                "-q:v",
+                "2",
+                grid_out,
+            ]
+        )
+    except ProcessingError:
+        for stale in Path(stage_dir).glob("sb_frame_*.jpg"):
+            stale.unlink(missing_ok=True)
+        Path(grid_out).unlink(missing_ok=True)
+        return False
+    return True
+
+
+def _extract_storyboard_frames(
+    input_path: str,
+    interval: float,
+    frame_count: int,
+    stage_dir: str,
+) -> tuple[list[Path], str | None]:
+    """Extract frames and (when possible) grid in one pass, falling back safely."""
+    pattern = os.path.join(stage_dir, "sb_frame_%03d.jpg")
+    grid_out = os.path.join(stage_dir, "storyboard_grid.jpg")
+    single_pass_ok = frame_count >= 2 and _extract_storyboard_single_pass(
+        input_path, interval, frame_count, pattern, grid_out, stage_dir
+    )
+    found_frames = sorted(Path(stage_dir).glob("sb_frame_*.jpg")) if single_pass_ok else []
+    if not single_pass_ok or not found_frames:
+        for stale in found_frames:
+            stale.unlink(missing_ok=True)
+        Path(grid_out).unlink(missing_ok=True)
+        _run_ffmpeg(
+            [
+                "-ss",
+                f"{interval:.3f}",
+                "-i",
+                input_path,
+                "-vf",
+                f"fps={1.0 / interval:.6f}",
+                "-vframes",
+                str(frame_count),
+                "-q:v",
+                "2",
+                "-y",
+                pattern,
+            ]
+        )
+        found_frames = sorted(Path(stage_dir).glob("sb_frame_*.jpg"))
+        single_pass_ok = False
+    reused_grid = (
+        grid_out if (single_pass_ok and len(found_frames) == frame_count and os.path.isfile(grid_out)) else None
+    )
+    return found_frames, reused_grid
+
+
 def storyboard(
     input_path: str,
     output_dir: str | None = None,
@@ -117,31 +208,12 @@ def storyboard(
     frame_paths: list[str] = []
     grid_path: str | None = None
     with tempfile.TemporaryDirectory(prefix="kinocut-storyboard-") as stage_dir:
-        pattern = os.path.join(stage_dir, "sb_frame_%03d.jpg")
-        _run_ffmpeg(
-            [
-                "-ss",
-                f"{interval:.3f}",
-                "-i",
-                input_path,
-                "-vf",
-                f"fps={1.0 / interval:.6f}",
-                "-vframes",
-                str(frame_count),
-                "-q:v",
-                "2",
-                "-y",
-                pattern,
-            ]
-        )
-
-        staged_frames: list[tuple[str, str]] = []
-        for i, tmp_frame in enumerate(sorted(Path(stage_dir).glob("sb_frame_*.jpg"))):
-            ts = interval * (i + 1)
-            final_name = f"frame_{i + 1:02d}_{ts:.1f}s.jpg"
-            staged_frames.append((str(tmp_frame), os.path.join(out_dir, final_name)))
-
-        staged_grid = _create_storyboard_grid([src for src, _ in staged_frames], stage_dir)
+        found_frames, reused_grid = _extract_storyboard_frames(input_path, interval, frame_count, stage_dir)
+        staged_frames = [
+            (str(tmp_frame), os.path.join(out_dir, f"frame_{i + 1:02d}_{interval * (i + 1):.1f}s.jpg"))
+            for i, tmp_frame in enumerate(found_frames)
+        ]
+        staged_grid = reused_grid or _create_storyboard_grid([src for src, _ in staged_frames], stage_dir)
         final_grid = os.path.join(out_dir, "storyboard_grid.jpg") if staged_grid else None
 
         # Pre-validate all final destinations before publishing anything.

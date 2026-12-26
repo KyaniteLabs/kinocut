@@ -7,10 +7,14 @@ single authoritative copy of each helper.
 from __future__ import annotations
 
 import contextlib
+import copy
 import math
 import os
 import re
+import stat as _stat
 import subprocess
+import threading
+from collections import OrderedDict
 from collections.abc import Callable, Sequence
 from typing import Any, BinaryIO
 
@@ -154,6 +158,9 @@ def _run_command(
     if is_ffmpeg and not staged and output != "-" and not output.startswith("pipe:") and os.path.isfile(output):
         _note_operation_write(output)
     return result
+
+
+_REAL_RUN_COMMAND = _run_command
 
 
 def _ambient_input_duration(args: list[str]) -> float | None:
@@ -336,8 +343,13 @@ def _video_codec_args(
     """Resolve video encoder contract (with fallback when available) and return FFmpeg flags."""
     if video_codec is None:
         return []
-    from .encoder_contract import default_fallback_for_encoder, resolve_encoder_with_fallback
-    from .engine_runtime_utils import _ffmpeg, _quality_args
+    from .encoder_contract import (
+        default_fallback_for_encoder,
+        encoder_quality_args,
+        resolve_encoder_with_fallback,
+        resolve_hw_video_selection,
+    )
+    from .engine_runtime_utils import _ffmpeg
     from .errors import FFmpegNotFoundError
 
     resolved_codec: str | None = video_codec
@@ -345,15 +357,20 @@ def _video_codec_args(
         try:
             _ffmpeg()
         except FFmpegNotFoundError:
+            resolved_codec = "libx264" if video_codec == "auto_hw" else video_codec
             if encoder_out is not None:
                 encoder_out.update(
-                    {"requested_encoder": video_codec, "actual_encoder": video_codec, "fallback_reason": None}
+                    {"requested_encoder": video_codec, "actual_encoder": resolved_codec, "fallback_reason": None}
                 )
         else:
-            default_fb, default_allow = default_fallback_for_encoder(video_codec)
-            fb = fallback_encoder if fallback_encoder is not None else default_fb
-            allow = allow_encoder_fallback if allow_encoder_fallback is not None else default_allow
-            selection = resolve_encoder_with_fallback(video_codec, fallback_encoder=fb, allow_fallback=allow)
+            hw_selection = resolve_hw_video_selection(video_codec)
+            if hw_selection is not None:
+                selection = hw_selection
+            else:
+                default_fb, default_allow = default_fallback_for_encoder(video_codec)
+                fb = fallback_encoder if fallback_encoder is not None else default_fb
+                allow = allow_encoder_fallback if allow_encoder_fallback is not None else default_allow
+                selection = resolve_encoder_with_fallback(video_codec, fallback_encoder=fb, allow_fallback=allow)
             resolved_codec = selection.actual_encoder
             if encoder_out is not None:
                 encoder_out.update(selection.to_metadata())
@@ -364,7 +381,7 @@ def _video_codec_args(
         return []
     args = ["-c:v", resolved_codec]
     if resolved_codec != "copy":
-        args.extend(_quality_args(crf=crf, preset=preset))
+        args.extend(encoder_quality_args(resolved_codec, crf=crf, preset=preset))
     return args
 
 
@@ -440,6 +457,11 @@ def _build_ffmpeg_cmd(
         fallback_encoder: Optional fallback video encoder override.
         encoder_out: Optional dict updated with resolved encoder contract metadata.
     """
+    from .encoder_contract import resolve_hdr_10bit_conversion
+
+    video_filter, resolved_extra, hdr_codec = resolve_hdr_10bit_conversion(inputs, video_codec, video_filter, extra)
+    if hdr_codec is not None:
+        video_codec = hdr_codec
     cmd: list[str] = [arg for inp in inputs for arg in ("-i", inp)]
     if video_filter is not None:
         cmd.extend(["-vf", video_filter])
@@ -459,7 +481,7 @@ def _build_ffmpeg_cmd(
         output_path=output_path,
         audio_codec=audio_codec,
         audio_bitrate=audio_bitrate,
-        extra=extra,
+        extra=resolved_extra or None,
         movflags=movflags,
     )
 
@@ -582,6 +604,53 @@ def _get_video_duration(video_path: str, *, pass_fds: tuple[int, ...] = ()) -> f
         ) from None
 
 
+_FFPROBE_JSON_CACHE_MAX_ENTRIES = 256
+_FFPROBE_JSON_CACHE_LOCK = threading.Lock()
+_FFPROBE_JSON_CACHE: OrderedDict[tuple[Any, ...], dict[str, Any]] = OrderedDict()
+
+
+def _clear_ffprobe_json_cache() -> None:
+    """Clear the process-local ffprobe JSON cache."""
+    with _FFPROBE_JSON_CACHE_LOCK:
+        _FFPROBE_JSON_CACHE.clear()
+
+
+def _ffprobe_cache_allowed() -> bool:
+    from . import bounded_process as _bp, engine_runtime_utils as _eru
+
+    return (
+        _run_command is _REAL_RUN_COMMAND
+        and _eru._ffprobe is _eru._REAL_FFPROBE_FN
+        and _bp.run_bounded is _eru._REAL_RUN_BOUNDED
+        and _bp.ProcessTree is _eru._REAL_PROCESS_TREE
+    )
+
+
+def _ffprobe_json_cache_key(path: str, count_frames: bool) -> tuple[Any, ...] | None:
+    if not path or "\x00" in path or not _ffprobe_cache_allowed():
+        return None
+    from . import engine_runtime_utils as _eru
+
+    try:
+        ffprobe_bin = _eru._ffprobe()
+        resolved = os.path.realpath(path)
+        st = os.stat(resolved)
+    except (MCPVideoError, OSError):
+        return None
+    if not _stat.S_ISREG(st.st_mode):
+        return None
+    return (
+        ffprobe_bin,
+        os.path.normcase(resolved),
+        st.st_dev,
+        st.st_ino,
+        st.st_size,
+        st.st_mtime_ns,
+        st.st_ctime_ns,
+        count_frames,
+    )
+
+
 def _run_ffprobe_json(
     path: str,
     *,
@@ -591,6 +660,14 @@ def _run_ffprobe_json(
 ) -> dict[str, Any]:
     """Run ffprobe returning full JSON (format + streams)."""
     import json as _json
+
+    cache_key = None if pass_fds else _ffprobe_json_cache_key(path, count_frames)
+    if cache_key is not None:
+        with _FFPROBE_JSON_CACHE_LOCK:
+            cached = _FFPROBE_JSON_CACHE.get(cache_key)
+            if cached is not None:
+                _FFPROBE_JSON_CACHE.move_to_end(cache_key)
+                return copy.deepcopy(cached)
 
     cmd = [
         "ffprobe",
@@ -611,11 +688,18 @@ def _run_ffprobe_json(
         else _run_command(cmd, timeout=effective_timeout)
     )
     try:
-        return _json.loads(result.stdout)
+        data = _json.loads(result.stdout)
     except _json.JSONDecodeError as e:
         raise ProcessingError(
             " ".join(cmd), result.returncode, "", reason=f"Invalid JSON from ffprobe: {exception_kind(e)}"
         ) from None
+    if cache_key is not None and isinstance(data, dict) and _ffprobe_json_cache_key(path, count_frames) == cache_key:
+        with _FFPROBE_JSON_CACHE_LOCK:
+            _FFPROBE_JSON_CACHE[cache_key] = copy.deepcopy(data)
+            _FFPROBE_JSON_CACHE.move_to_end(cache_key)
+            while len(_FFPROBE_JSON_CACHE) > _FFPROBE_JSON_CACHE_MAX_ENTRIES:
+                _FFPROBE_JSON_CACHE.popitem(last=False)
+    return data
 
 
 def _seconds_to_srt_time(seconds: float) -> str:

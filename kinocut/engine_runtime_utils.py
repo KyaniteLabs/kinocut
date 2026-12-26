@@ -3,17 +3,22 @@
 from __future__ import annotations
 
 import base64
+import json
 import logging
 import math
 import os
 import shutil
 import subprocess
 import tempfile
+import threading
 import time
 from collections.abc import Callable, Generator
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from contextvars import ContextVar
+from pathlib import Path
+from typing import Any
 
+from . import bounded_process as _bounded_process
 from .bounded_process import run_bounded
 from .errors import (
     FFmpegNotFoundError,
@@ -55,6 +60,121 @@ def _find_executable(name: str) -> str:
 
 _FFMPEG = _FFPROBE = ""
 _AVAILABLE_FILTERS: set[str] | None = None
+_FILTERS_DISK_CHECKED = False
+_CAPABILITY_CACHE_VERSION = 1
+_CAPABILITY_CACHE_LOCK = threading.Lock()
+_REAL_RUN_BOUNDED = run_bounded
+_REAL_PROCESS_TREE = _bounded_process.ProcessTree
+
+
+def _capability_cache_path() -> Path | None:
+    if os.environ.get("KINOCUT_DISABLE_CAPABILITY_CACHE") == "1":
+        return None
+    from .data_dirs import crush_home
+
+    return crush_home() / "ffmpeg_capabilities.json"
+
+
+def _ffmpeg_binary_fingerprint(ffmpeg_bin: str) -> str | None:
+    if not ffmpeg_bin or not os.path.isfile(ffmpeg_bin):
+        return None
+    try:
+        resolved = os.path.realpath(ffmpeg_bin)
+        st = os.stat(resolved)
+    except OSError:
+        return None
+    return f"{resolved}:{st.st_mtime_ns}:{st.st_size}"
+
+
+def _capability_disk_cache_allowed() -> bool:
+    return (
+        os.environ.get("KINOCUT_DISABLE_CAPABILITY_CACHE") != "1"
+        and run_bounded is _REAL_RUN_BOUNDED
+        and _bounded_process.ProcessTree is _REAL_PROCESS_TREE
+        and _ffmpeg is _REAL_FFMPEG_FN
+    )
+
+
+def _read_capability_store(path: Path) -> dict[str, Any]:
+    if path.is_symlink() or not path.is_file():
+        return {"version": _CAPABILITY_CACHE_VERSION, "entries": {}}
+    try:
+        raw = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError, UnicodeDecodeError):
+        return {"version": _CAPABILITY_CACHE_VERSION, "entries": {}}
+    if (
+        not isinstance(raw, dict)
+        or raw.get("version") != _CAPABILITY_CACHE_VERSION
+        or not isinstance(raw.get("entries"), dict)
+    ):
+        return {"version": _CAPABILITY_CACHE_VERSION, "entries": {}}
+    return raw
+
+
+def _load_capability_entry(fingerprint: str) -> dict[str, Any]:
+    path = _capability_cache_path()
+    if path is None or not fingerprint:
+        return {}
+    with _CAPABILITY_CACHE_LOCK:
+        entry = _read_capability_store(path)["entries"].get(fingerprint)
+        return dict(entry) if isinstance(entry, dict) else {}
+
+
+def _save_capability_entry(fingerprint: str, updates: dict[str, Any]) -> None:
+    path = _capability_cache_path()
+    if path is None or not fingerprint or path.is_symlink():
+        return
+    with _CAPABILITY_CACHE_LOCK:
+        if path.is_symlink():
+            return
+        store = _read_capability_store(path)
+        entries = store["entries"]
+        current = dict(entries[fingerprint]) if isinstance(entries.get(fingerprint), dict) else {}
+        for key, value in updates.items():
+            if key == "smoke" and isinstance(value, dict):
+                merged_smoke = dict(current["smoke"]) if isinstance(current.get("smoke"), dict) else {}
+                merged_smoke.update(value)
+                current["smoke"] = merged_smoke
+            else:
+                current[key] = value
+        entries[fingerprint] = current
+        tmp_path = ""
+        try:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            with tempfile.NamedTemporaryFile(
+                mode="w",
+                encoding="utf-8",
+                dir=str(path.parent),
+                prefix=".ffmpeg_capabilities.",
+                suffix=".tmp",
+                delete=False,
+            ) as tmp:
+                tmp_path = tmp.name
+                json.dump(store, tmp, sort_keys=True)
+                tmp.flush()
+            os.chmod(tmp_path, 0o600)
+            os.replace(tmp_path, path)
+            tmp_path = ""
+        except OSError:
+            logger.debug("Could not persist FFmpeg capability cache", exc_info=True)
+        finally:
+            if tmp_path:
+                with suppress(OSError):
+                    os.unlink(tmp_path)
+
+
+def _clear_runtime_capability_cache() -> None:
+    global _AVAILABLE_FILTERS, _FILTERS_DISK_CHECKED
+    _AVAILABLE_FILTERS = None
+    _FILTERS_DISK_CHECKED = False
+    path = _capability_cache_path()
+    if path is None or path.is_symlink():
+        return
+    with _CAPABILITY_CACHE_LOCK:
+        try:
+            path.unlink(missing_ok=True)
+        except OSError:
+            logger.debug("Could not remove FFmpeg capability cache", exc_info=True)
 
 
 def _ffmpeg() -> str:
@@ -71,13 +191,26 @@ def _ffprobe() -> str:
     return _FFPROBE
 
 
+_REAL_FFMPEG_FN = _ffmpeg
+_REAL_FFPROBE_FN = _ffprobe
+
+
 def _check_filter_available(name: str) -> bool:
     """Check if an FFmpeg filter is available."""
-    global _AVAILABLE_FILTERS
+    global _AVAILABLE_FILTERS, _FILTERS_DISK_CHECKED
     if _AVAILABLE_FILTERS is None:
+        ffmpeg_bin = _ffmpeg()
+        use_disk = _capability_disk_cache_allowed()
+        fingerprint = _ffmpeg_binary_fingerprint(ffmpeg_bin) if use_disk else None
+        if use_disk and fingerprint and not _FILTERS_DISK_CHECKED:
+            _FILTERS_DISK_CHECKED = True
+            cached = _load_capability_entry(fingerprint).get("filters")
+            if isinstance(cached, list) and cached and all(isinstance(item, str) for item in cached):
+                _AVAILABLE_FILTERS = set(cached)
+                return name in _AVAILABLE_FILTERS
         timeout = resolve_ffmpeg_timeout(default=10)
         try:
-            proc = run_bounded([_ffmpeg(), "-filters"], timeout=timeout)
+            proc = run_bounded([ffmpeg_bin, "-filters"], timeout=timeout)
         except subprocess.TimeoutExpired:
             raise ProcessingError(
                 "ffmpeg -filters", -1, "", reason=f"FFmpeg filter probe timed out after {timeout:g}s"
@@ -91,6 +224,9 @@ def _check_filter_available(name: str) -> bool:
                 parsed.add(parts[1])
         if parsed:
             _AVAILABLE_FILTERS = parsed
+            _FILTERS_DISK_CHECKED = True
+            if use_disk and fingerprint:
+                _save_capability_entry(fingerprint, {"filters": sorted(parsed)})
         return name in parsed
     return name in _AVAILABLE_FILTERS
 

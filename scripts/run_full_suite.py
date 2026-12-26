@@ -10,6 +10,7 @@ partitions the suite, so together the phases select exactly what
     python3 scripts/run_full_suite.py            # both phases, stop on first failure
     python3 scripts/run_full_suite.py --workers 6
     python3 scripts/run_full_suite.py -m 'not slow' --cov=kinocut --junitxml=results.xml
+    python3 scripts/run_full_suite.py --workers 4 --shard 1/2 -m 'not slow'
     python3 scripts/run_full_suite.py -- -k audio  # extra args go to both phases
 """
 
@@ -27,8 +28,39 @@ from tempfile import TemporaryDirectory
 DEFAULT_WORKERS = "auto"
 
 
-def _phases(workers: str, extra: list[str], marker: str = "") -> list[tuple[str, list[str]]]:
-    base = [sys.executable, "-m", "pytest", "tests/", "-x", "-q", "--tb=short", *extra]
+def _parse_shard(raw: str) -> tuple[int, int]:
+    parts = raw.split("/")
+    if len(parts) != 2 or not all(part.isdigit() for part in parts):
+        raise argparse.ArgumentTypeError("expected K/N with positive integers")
+    index, total = int(parts[0]), int(parts[1])
+    if index < 1 or total < 1 or index > total:
+        raise argparse.ArgumentTypeError("expected 1 <= K <= N")
+    return index, total
+
+
+def _select_shard_targets(shard: tuple[int, int] | None) -> list[str]:
+    if shard is None:
+        return ["tests/"]
+    index, total = shard
+    files = sorted(Path("tests").rglob("test_*.py"))
+    sized = sorted(((path.stat().st_size, path.as_posix()) for path in files), key=lambda item: (-item[0], item[1]))
+    bucket_sizes = [0] * total
+    buckets: list[list[str]] = [[] for _ in range(total)]
+    for size, rel_path in sized:
+        target = min(range(total), key=lambda idx: (bucket_sizes[idx], idx))
+        buckets[target].append(rel_path)
+        bucket_sizes[target] += size
+    return sorted(buckets[index - 1])
+
+
+def _phases(
+    workers: str,
+    extra: list[str],
+    marker: str = "",
+    targets: list[str] | None = None,
+) -> list[tuple[str, list[str]]]:
+    paths = targets if targets is not None else ["tests/"]
+    base = [sys.executable, "-m", "pytest", *paths, "-x", "-q", "--tb=short", *extra]
     prefix = f"({marker}) and " if marker else ""
     return [
         ("parallel", [*base, "-m", prefix + "not process_timing", "-n", workers, "--dist", "loadfile"]),
@@ -40,12 +72,22 @@ def _run(args: argparse.Namespace, directory: Path) -> int:
     total = time.monotonic()
     collected = False
     serial_collected = False
+    defer_cov = bool(args.shard and os.environ.get("KINOCUT_DEFER_COV_FAIL_UNDER") == "1")
+    targets = _select_shard_targets(args.shard)
+    if args.shard is not None:
+        index, count = args.shard
+        print(f"== shard {index}/{count}: {len(targets)} test files", flush=True)
+        if not targets:
+            print("== empty shard", flush=True)
+            return 0
     suites = ET.Element("testsuites")
-    for index, (name, cmd) in enumerate(_phases(args.workers, args.extra, args.marker)):
+    for index, (name, cmd) in enumerate(_phases(args.workers, args.extra, args.marker, targets)):
         if args.cov:
             cmd.extend(f"--cov={source}" if source else "--cov" for source in args.cov)
             if index == 0:
                 cmd.extend(["--cov-report=", "--cov-fail-under=0"])
+            elif defer_cov:
+                cmd.extend(["--cov-append", "--cov-report=", "--cov-fail-under=0"])
             else:
                 cmd.extend(["--cov-append", *(f"--cov-report={report}" for report in args.cov_report)])
         report = directory / f"{index}.xml"
@@ -66,7 +108,7 @@ def _run(args: argparse.Namespace, directory: Path) -> int:
     if not collected:
         print("== no tests collected in any phase", flush=True)
         return 5
-    if args.cov and not serial_collected:
+    if args.cov and not serial_collected and not defer_cov:
         # Only the serial phase carries --cov-report= (and so the config's
         # fail_under). When it collects nothing, the parallel phase's data was
         # never reported or enforced: do both here instead of skipping coverage.
@@ -95,6 +137,7 @@ def _enforce_coverage(args: argparse.Namespace) -> int:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--workers", default=os.environ.get("KINOCUT_TEST_WORKERS", DEFAULT_WORKERS))
+    parser.add_argument("--shard", type=_parse_shard, default=None, help="Run deterministic shard K/N (1-indexed)")
     parser.add_argument("-m", dest="marker", default="")
     parser.add_argument("--cov", action="append", nargs="?", const="")
     parser.add_argument("--cov-report", action="append", default=[])

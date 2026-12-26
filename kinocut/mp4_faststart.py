@@ -8,6 +8,11 @@ import struct
 from .errors import MCPVideoError
 from .limits import FASTSTART_COPY_CHUNK_BYTES, MAX_FASTSTART_MOOV_BYTES
 
+try:
+    import numpy as _np  # type: ignore[import-not-found]
+except ImportError:  # pragma: no cover
+    _np = None
+
 _CONTAINERS = {b"moov", b"trak", b"mdia", b"minf", b"stbl"}
 
 
@@ -58,6 +63,22 @@ def _table(kind: bytes, payload: bytes, delta: int, insertion: int, moov_start: 
     width = 4 if kind == b"stco" else 8
     if len(payload) != 8 + count * width:
         raise _invalid()
+    if count == 0:
+        return kind, payload
+    if _np is not None:
+        dtype = _np.dtype(">u4") if width == 4 else _np.dtype(">u8")
+        values = _np.frombuffer(payload, dtype=dtype, count=count, offset=8)
+        min_val = int(values.min())
+        max_val = int(values.max())
+        if min_val < insertion or max_val >= moov_start or delta < 0 or max_val + delta >= 1 << 64:
+            raise _invalid()
+        promoted = kind == b"stco" and max_val + delta >= 1 << 32
+        output_width = 8 if promoted else width
+        if 8 + count * output_width > MAX_FASTSTART_MOOV_BYTES:
+            raise _invalid()
+        out_dtype = _np.dtype(">u8") if output_width == 8 else dtype
+        shifted = _np.asarray(values.astype(_np.uint64) + _np.uint64(delta), dtype=out_dtype).tobytes()
+        return (b"co64" if promoted else kind), payload[:8] + shifted
     code = ">I" if width == 4 else ">Q"
     promoted = kind == b"stco" and any(
         struct.unpack_from(code, payload, 8 + index * width)[0] + delta >= 1 << 32 for index in range(count)

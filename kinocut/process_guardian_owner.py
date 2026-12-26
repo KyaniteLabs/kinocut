@@ -88,11 +88,16 @@ class Guardian:
                 self.error_write,
                 *([self.status_write] if self.retaining else []),
             )
+            from .process_guardian_native import get_native_guardian_executable
+
+            native_bin = get_native_guardian_executable()
+            launcher = (
+                [native_bin]
+                if native_bin is not None
+                else [sys.executable, "-I", "-S", str(Path(__file__).with_name("process_guardian.py"))]
+            )
             self.cmd = [
-                sys.executable,
-                "-I",
-                "-S",
-                str(Path(__file__).with_name("process_guardian.py")),
+                *launcher,
                 str(parent),
                 str(self.alive_read),
                 str(self.error_write),

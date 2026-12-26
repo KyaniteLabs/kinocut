@@ -12,7 +12,7 @@ from typing import Any, Literal
 
 from kinocut.engine_probe import probe
 from kinocut.errors import MCPVideoError, ValidationError
-from kinocut.ffmpeg_helpers import _run_ffmpeg_bytes, _validate_input_path
+from kinocut.ffmpeg_helpers import _run_ffmpeg_bytes, _run_ffmpeg_sink, _validate_input_path
 from kinocut.source_identity import stream_source_identity
 
 from .models import (
@@ -492,17 +492,16 @@ def _decode_gray_frames(
     return [raw[i * frame_bytes : (i + 1) * frame_bytes] for i in range(frame_count)]
 
 
-def _build_frame_evidence(
+def _build_single_frame_evidence(
     index: int,
-    frames_raw: list[bytes],
+    frame: bytes,
+    prev: bytes | None,
+    neighbor: bytes | None,
     aw: int,
     ah: int,
     ts: float,
     cv2_pair: Any,
 ) -> tuple[FrameEvidence, bool]:
-    frame = frames_raw[index]
-    prev = frames_raw[index - 1] if index > 0 else None
-    neighbor = prev if prev is not None else (frames_raw[1] if len(frames_raw) > 1 else None)
     mad, dx, dy = _frame_mad_and_shift(prev, frame, aw, ah) if prev is not None else (0.0, 0.0, 0.0)
     is_cut = index > 0 and mad >= _SHOT_CUT_MAD_THRESHOLD
 
@@ -541,6 +540,130 @@ def _build_frame_evidence(
     return evidence, is_cut
 
 
+def _build_frame_evidence(
+    index: int,
+    frames_raw: list[bytes],
+    aw: int,
+    ah: int,
+    ts: float,
+    cv2_pair: Any,
+) -> tuple[FrameEvidence, bool]:
+    frame = frames_raw[index]
+    prev = frames_raw[index - 1] if index > 0 else None
+    neighbor = prev if prev is not None else (frames_raw[1] if len(frames_raw) > 1 else None)
+    return _build_single_frame_evidence(index, frame, prev, neighbor, aw, ah, ts, cv2_pair)
+
+
+class _GrayFrameEvidenceSink:
+    """Two-frame sliding-window sink building FrameEvidence without buffering full video."""
+
+    def __init__(self, aw: int, ah: int, effective_fps: float, duration: float, cv2_pair: Any) -> None:
+        self._aw = aw
+        self._ah = ah
+        self._frame_bytes = aw * ah
+        self._effective_fps = effective_fps
+        self._duration = duration
+        self._cv2_pair = cv2_pair
+        self._buf = bytearray(self._frame_bytes)
+        self._mv = memoryview(self._buf)
+        self._filled = 0
+        self._pending_first: bytes | None = None
+        self._prev: bytes | None = None
+        self._index = 0
+        self.evidences: list[FrameEvidence] = []
+        self.shot_cuts: list[float] = []
+
+    def _emit(self, idx: int, frame: bytes, prev: bytes | None, neighbor: bytes | None) -> None:
+        ts = min(self._duration, round(idx / self._effective_fps, 4))
+        if idx > 0 and self.evidences and ts <= self.evidences[-1].timestamp_seconds:
+            ts = min(self._duration, round(self.evidences[-1].timestamp_seconds + 1e-3, 4))
+        evidence, is_cut = _build_single_frame_evidence(
+            idx, frame, prev, neighbor, self._aw, self._ah, ts, self._cv2_pair
+        )
+        if is_cut:
+            self.shot_cuts.append(ts)
+        self.evidences.append(evidence)
+
+    def _consume_frame(self, frame: bytes) -> None:
+        if self._index == 0 and self._pending_first is None:
+            self._pending_first = frame
+        elif self._pending_first is not None:
+            first = self._pending_first
+            self._pending_first = None
+            self._emit(0, first, None, frame)
+            self._emit(1, frame, first, first)
+            self._prev = frame
+            self._index = 2
+        else:
+            prev = self._prev
+            self._emit(self._index, frame, prev, prev)
+            self._prev = frame
+            self._index += 1
+
+    def write(self, chunk: memoryview | bytes) -> int:
+        view = memoryview(chunk)
+        total = len(view)
+        pos = 0
+        fb = self._frame_bytes
+        while pos < total:
+            take = min(fb - self._filled, total - pos)
+            self._mv[self._filled : self._filled + take] = view[pos : pos + take]
+            self._filled += take
+            pos += take
+            if self._filled == fb:
+                self._consume_frame(bytes(self._buf))
+                self._filled = 0
+        return total
+
+    def flush(self) -> None:
+        return None
+
+    def finish(self) -> tuple[list[FrameEvidence], list[float]]:
+        if self._pending_first is not None:
+            first = self._pending_first
+            self._pending_first = None
+            self._emit(0, first, None, None)
+            self._index = 1
+        if not self.evidences:
+            raise MCPVideoError(
+                "no video frames could be decoded for subject tracking",
+                error_type="processing_error",
+                code="no_video_frames",
+            )
+        return self.evidences, self.shot_cuts
+
+
+def _stream_frame_evidence(
+    source_path: str,
+    effective_fps: float,
+    aw: int,
+    ah: int,
+    target_count: int,
+    duration: float,
+    cv2_pair: Any,
+) -> tuple[list[FrameEvidence], list[float]]:
+    sink = _GrayFrameEvidenceSink(aw, ah, effective_fps, duration, cv2_pair)
+    _run_ffmpeg_sink(
+        [
+            "-v",
+            "error",
+            "-i",
+            source_path,
+            "-vf",
+            f"fps={effective_fps:.6f},scale={aw}:{ah}",
+            "-frames:v",
+            str(target_count),
+            "-f",
+            "rawvideo",
+            "-pix_fmt",
+            "gray",
+            "pipe:1",
+        ],
+        sink,
+    )
+    return sink.finish()
+
+
 def extract_local_frame_evidence(
     input_path: str,
     *,
@@ -572,18 +695,7 @@ def extract_local_frame_evidence(
     aw = 320 if chosen_backend == "opencv" else 160
     ah = max(2, round(aw * src_h / max(1, src_w)) // 2 * 2)
 
-    frames_raw = _decode_gray_frames(source_path, effective_fps, aw, ah, target_count)
-    evidences: list[FrameEvidence] = []
-    shot_cuts: list[float] = []
-
-    for index in range(len(frames_raw)):
-        ts = min(duration, round(index / effective_fps, 4))
-        if index > 0 and evidences and ts <= evidences[-1].timestamp_seconds:
-            ts = min(duration, round(evidences[-1].timestamp_seconds + 1e-3, 4))
-        evidence, is_cut = _build_frame_evidence(index, frames_raw, aw, ah, ts, cv2_pair)
-        if is_cut:
-            shot_cuts.append(ts)
-        evidences.append(evidence)
+    evidences, shot_cuts = _stream_frame_evidence(source_path, effective_fps, aw, ah, target_count, duration, cv2_pair)
 
     source_model = SourceVideo(
         sha256=identity.asset_id,
