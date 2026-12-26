@@ -160,6 +160,9 @@ def _run_command(
     return result
 
 
+_REAL_RUN_COMMAND = _run_command
+
+
 def _ambient_input_duration(args: list[str]) -> float | None:
     """Best-effort cached duration lookup for ambient MCP progress reporting."""
     from .engine_probe import probe
@@ -612,17 +615,32 @@ def _clear_ffprobe_json_cache() -> None:
         _FFPROBE_JSON_CACHE.clear()
 
 
+def _ffprobe_cache_allowed() -> bool:
+    from . import bounded_process as _bp, engine_runtime_utils as _eru
+
+    return (
+        _run_command is _REAL_RUN_COMMAND
+        and _eru._ffprobe is _eru._REAL_FFPROBE_FN
+        and _bp.run_bounded is _eru._REAL_RUN_BOUNDED
+        and _bp.ProcessTree is _eru._REAL_PROCESS_TREE
+    )
+
+
 def _ffprobe_json_cache_key(path: str, count_frames: bool) -> tuple[Any, ...] | None:
-    if not path or "\x00" in path:
+    if not path or "\x00" in path or not _ffprobe_cache_allowed():
         return None
+    from . import engine_runtime_utils as _eru
+
     try:
+        ffprobe_bin = _eru._ffprobe()
         resolved = os.path.realpath(path)
         st = os.stat(resolved)
-    except OSError:
+    except (MCPVideoError, OSError):
         return None
     if not _stat.S_ISREG(st.st_mode):
         return None
     return (
+        ffprobe_bin,
         os.path.normcase(resolved),
         st.st_dev,
         st.st_ino,

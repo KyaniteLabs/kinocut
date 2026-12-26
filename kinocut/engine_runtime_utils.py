@@ -91,6 +91,7 @@ def _capability_disk_cache_allowed() -> bool:
         os.environ.get("KINOCUT_DISABLE_CAPABILITY_CACHE") != "1"
         and run_bounded is _REAL_RUN_BOUNDED
         and _bounded_process.ProcessTree is _REAL_PROCESS_TREE
+        and _ffmpeg is _REAL_FFMPEG_FN
     )
 
 
@@ -188,6 +189,10 @@ def _ffprobe() -> str:
     if not _FFPROBE:
         _FFPROBE = _find_executable("ffprobe")
     return _FFPROBE
+
+
+_REAL_FFMPEG_FN = _ffmpeg
+_REAL_FFPROBE_FN = _ffprobe
 
 
 def _check_filter_available(name: str) -> bool:

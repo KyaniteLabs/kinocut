@@ -42,7 +42,7 @@ from .tool_families import (
     operation_side_effects,
     operation_verb,
 )
-from .tool_registry import TOOL_MODULE_BY_NAME, TOOL_REGISTRY, discovery_catalog, load_operation_tool
+from .tool_registry import SURFACE, TOOL_MODULE_BY_NAME, TOOL_REGISTRY, discovery_catalog, load_operation_tool
 
 
 # Worst-case-accurate for the mutating hints; open-world is decided per family
@@ -291,7 +291,7 @@ def describe_operation(
             "verb": operation_verb(operation),
             "description": str(catalog_row.get("description") or "").split("\n")[0].strip(),
             "required_params": list(catalog_row.get("required_params") or ()),
-            "inputSchema": dict(tool.parameters or {}),
+            "inputSchema": dict(SURFACE.full_parameters(operation) or tool.parameters or {}),
             "annotations": _declared_annotations().get(operation),
             "call": {
                 "tool": family,

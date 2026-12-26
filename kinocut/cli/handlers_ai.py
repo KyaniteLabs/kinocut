@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import Any
 
 from ._dispatch import output_path_payload, run_with_output
+from .common import _with_spinner as _with_spinner
 from .formatting import (
     _format_ai_color_grade,
     _format_ai_remove_silence,
@@ -14,7 +15,7 @@ from .formatting import (
     _format_ai_upscale,
     _format_video_analyze,
 )
-from .runner import CommandRunner
+from .runner import CommandRunner, _out as _out
 
 
 def _register_analysis_commands(runner: CommandRunner) -> None:

@@ -5,9 +5,9 @@ from __future__ import annotations
 from typing import Any
 
 from ._dispatch import run_path_panel, run_with_output
-from .common import _parse_json_arg
-from .formatting import _format_path_panel
-from .runner import CommandRunner
+from .common import _parse_json_arg, _with_spinner as _with_spinner
+from .formatting import _format_path_panel as _format_path_panel
+from .runner import CommandRunner, _out as _out
 
 
 def _register_synthesis_commands(runner: CommandRunner) -> None:

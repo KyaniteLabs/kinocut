@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import Any
 
 from ._dispatch import model_dict, output_path_payload, run_with_output
+from .common import _with_spinner as _with_spinner
 from .formatting import (
     _format_auto_chapters,
     _format_design_quality,
@@ -14,7 +15,7 @@ from .formatting import (
     _format_thumbnail_text,
     _format_video_info_detailed,
 )
-from .runner import CommandRunner, engine_cmd
+from .runner import CommandRunner, _out as _out, engine_cmd
 
 
 def _chapter_dict(chapter: Any) -> dict[str, Any]:

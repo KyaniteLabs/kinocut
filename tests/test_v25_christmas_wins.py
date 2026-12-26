@@ -222,3 +222,118 @@ def test_quality_check_and_storyboard_single_pass_real_clip() -> None:
         sb = c.storyboard(str(clip), output_dir=str(Path(td) / "sb"), frame_count=4)
         assert len(sb.frames) == 4
         assert sb.grid and Path(sb.grid).is_file()
+
+
+def test_cli_dispatch_honors_handler_module_monkeypatches(monkeypatch: pytest.MonkeyPatch) -> None:
+    from types import SimpleNamespace
+
+    from kinocut.cli import handlers_advanced, handlers_effects, handlers_hyperframes
+
+    seen: list[str] = []
+    monkeypatch.setattr("kinocut.hyperframes_engine.render", lambda *_a, **_k: {"success": True})
+    monkeypatch.setattr(
+        handlers_hyperframes,
+        "_with_spinner",
+        lambda label, fn, *a, **kw: seen.append(f"hf:{label}") or fn(*a, **kw),
+    )
+    hf_args = SimpleNamespace(
+        command="hyperframes-render",
+        project_path="proj",
+        output="out.mp4",
+        fps=None,
+        width=None,
+        height=None,
+        quality=None,
+        output_format="mp4",
+        workers=None,
+        crf=None,
+        video_bitrate=None,
+        docker=False,
+        hdr=False,
+        sdr=False,
+        gpu=False,
+        browser_gpu=False,
+        no_browser_gpu=False,
+        quiet=False,
+        strict=False,
+        strict_all=False,
+        max_concurrent_renders=None,
+        strict_variables=False,
+    )
+    assert handlers_hyperframes.handle_hyperframes_commands(hf_args, use_json=True) is True
+    assert seen == ["hf:Rendering proj..."]
+
+    monkeypatch.setattr("kinocut.quality_guardrails.quality_check", lambda *_a, **_k: {"all_passed": True})
+    monkeypatch.setattr(handlers_advanced, "_with_spinner", lambda _l, fn, *a, **kw: fn(*a, **kw))
+    monkeypatch.setattr(handlers_advanced, "_out", lambda res, *_a, **_kw: seen.append(f"adv:{res['all_passed']}"))
+    adv_args = SimpleNamespace(command="video-quality-check", input="a.mp4", fail_on_warning=True, profile="default")
+    assert handlers_advanced.handle_advanced_commands(adv_args, use_json=True) is True
+    assert seen[-1] == "adv:True"
+
+    monkeypatch.setattr(handlers_effects, "_with_spinner", lambda *_a, **_kw: "fx.mp4")
+    monkeypatch.setattr(handlers_effects, "_format_path_panel", lambda title, path: seen.append(f"fx:{title}:{path}"))
+    fx_args = SimpleNamespace(
+        command="effect-vignette", input="a.mp4", output="fx.mp4", intensity=0.5, radius=0.8, smoothness=0.5
+    )
+    assert handlers_effects.handle_effect_command(fx_args, use_json=False) is True
+    assert seen[-1] == "fx:Vignette applied:fx.mp4"
+
+
+def test_compact_wire_surface_preserves_catalog_invariant_search_and_describe(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import asyncio
+
+    from kinocut.server_app import mcp
+    from kinocut.server_tools_basic import search_tools
+    from kinocut.server_tools_families import describe_operation
+    from kinocut.tool_registry import SURFACE, configure_tool_surface, discovery_catalog
+
+    prev_mode = SURFACE.mode
+    try:
+        monkeypatch.delenv("KINOCUT_VERBOSE_TOOL_DOCS", raising=False)
+        monkeypatch.delenv("KINOCUT_COMPACT_SCHEMAS", raising=False)
+        configure_tool_surface("all")
+        tools = {tool.name: tool for tool in asyncio.run(mcp.list_tools())}
+        catalog = {row["name"]: row for row in discovery_catalog()}
+        assert catalog["audio_preset"]["description"] == (tools["audio_preset"].description or "")
+        hits = search_tools("ui-whoosh-up")
+        assert any(item["name"] == "audio_preset" for item in hits["tools"])
+
+        monkeypatch.setenv("KINOCUT_COMPACT_SCHEMAS", "1")
+        configure_tool_surface("all")
+        compact_tools = {tool.name: tool for tool in asyncio.run(mcp.list_tools())}
+        assert "description" not in compact_tools["video_trim"].inputSchema["properties"]["input_path"]
+        described = describe_operation("video_trim")
+        assert described["inputSchema"]["properties"]["input_path"].get("description")
+    finally:
+        monkeypatch.delenv("KINOCUT_COMPACT_SCHEMAS", raising=False)
+        configure_tool_surface(prev_mode)
+
+
+def test_ffprobe_json_cache_bypasses_when_run_command_monkeypatched(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from kinocut import ffmpeg_helpers
+
+    clip = tmp_path / "c.mp4"
+    _make_clip(clip, duration=0.5)
+    _clear_ffprobe_json_cache()
+    warm = _run_ffprobe_json(str(clip))
+    assert warm["streams"]
+
+    calls: list[list[str]] = []
+
+    def fake_run_command(cmd: list[str], **_kw: object) -> subprocess.CompletedProcess[str]:
+        calls.append(list(cmd))
+        return subprocess.CompletedProcess(
+            cmd,
+            0,
+            stdout=json.dumps({"format": {"duration": "9.99"}, "streams": []}),
+            stderr="",
+        )
+
+    monkeypatch.setattr(ffmpeg_helpers, "_run_command", fake_run_command)
+    bypassed = _run_ffprobe_json(str(clip))
+    assert len(calls) == 1
+    assert bypassed["format"]["duration"] == "9.99"

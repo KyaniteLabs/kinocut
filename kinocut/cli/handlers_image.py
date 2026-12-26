@@ -5,12 +5,13 @@ from __future__ import annotations
 from typing import Any
 
 from ._dispatch import model_dict, run_with_output
+from .common import _with_spinner as _with_spinner
 from .formatting import (
     _format_analyze_product,
     _format_extract_colors,
     _format_generate_palette,
 )
-from .runner import CommandRunner
+from .runner import CommandRunner, _out as _out
 
 
 def _register_color_commands(runner: CommandRunner) -> None:

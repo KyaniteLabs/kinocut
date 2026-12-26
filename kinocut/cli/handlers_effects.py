@@ -5,8 +5,9 @@ from __future__ import annotations
 from typing import Any
 
 from ._dispatch import run_path_panel
-from .common import _auto_output
-from .runner import CommandRunner
+from .common import _auto_output, _with_spinner as _with_spinner
+from .formatting import _format_path_panel as _format_path_panel
+from .runner import CommandRunner, _out as _out
 
 
 def _run_effect(

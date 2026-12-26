@@ -12,6 +12,7 @@ from typing import Any
 
 from .bounded_process import run_bounded
 from .engine_runtime_utils import (
+    _capability_disk_cache_allowed,
     _check_filter_available,
     _clear_runtime_capability_cache,
     _ffmpeg,
@@ -69,7 +70,7 @@ _HW_QP_ENCODERS = frozenset({"h264_vaapi", "h264_qsv", "h264_amf"})
 
 
 def _encoder_disk_cache_allowed() -> bool:
-    return os.environ.get("KINOCUT_DISABLE_CAPABILITY_CACHE") != "1" and run_bounded is _REAL_RUN_BOUNDED
+    return _capability_disk_cache_allowed() and run_bounded is _REAL_RUN_BOUNDED
 
 
 @dataclass(frozen=True)
