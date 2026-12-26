@@ -37,9 +37,9 @@ Translucent panes sit inside a transparent `3px` `.kc-bezel` rim (`background: t
 | `D1` | `.kc-film-d1` / `[data-kc-depth="1"]` | Columns & sunken wells | `0.09` | `0.07` | `6px` | `145%` | `0.1145` | `0.1376` | `0.1600` |
 | `D2` | `.kc-film-d2` / `[data-kc-depth="2"]` | Primary cards & panels | `0.13` | `0.07` | `8px` | `150%` | `0.1545` | `0.1776` | `0.2000` |
 | `D3` | `.kc-film-d3` / `[data-kc-depth="3"]` | Floating video transport dock & trigger | `0.24` | `0.10` | `14px` | `165%` | `0.2750` | `0.3080` | `0.3400` |
-| `D4` | `.kc-film-d4` / `[data-kc-depth="4"]` | Floating Bath Inspector popover (dark & light) | `0.78` | `0.04` | `18px` | `175%` | `0.7940` | `0.8072` | `0.8200` |
+| `D4` | `.kc-film-d4` / `[data-kc-depth="4"]` | Floating Bath Inspector popover (dark & light) | `0.62` | `0.06` | `12px` | `180%` | `0.6410` | `0.6608` | `0.6800` |
 
-- **`D4` Popover Positioning**: `.kc-inspector-popover` anchors at `top: calc(100% + 12px)` so its border never touches the header border.
+- **`D4` Popover Positioning**: `.kc-inspector-popover` anchors at `top: calc(100% + 16px)` so its border clears both the header and the hero stage top border, and maps `--kc-dim: var(--kc-muted)` so every label inside the translucent drawer clears `>= 4.64:1` over pure `#000000` and `#ffffff` video frames.
 - **`--kc-halation`** (`0.0–1.0`, default `0.55`): scales specular `.kc-sheen` opacity (`calc(var(--kc-halation) * var(--kc-sheen-strength) * 2.0)`).
 - **Single-pass `backdrop-filter`**: `.kc-film-surface > .kc-film` carries no nested `backdrop-filter`.
 
@@ -52,20 +52,20 @@ Computed directly from `kinocut.film_chemistry_themes` and verified in CI (`test
 
 | System | Polarity | Plate Base | Avg / Max / Dark Luma (`/255`) | Min `text` (`D1..D3`) | Min `muted` (`D1..D3`) | Min `dim` (`D1..D3`) | Min `accent` (`D1..D3`) | `D4` over `#000000` (`text` / `muted` / `dim`) | `D4` over `#ffffff` (`text` / `muted` / `dim`) | Min `action` | Min `sem` | 3× `.kc-film` (`surface3`) |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| `silver-halide` | `light` | `#f3efe7` | `239.27 / 246.20 / 228.48` | `13.03:1` | `9.70:1` | `6.75:1` | `8.31:1` | `9.34 / 6.95 / 4.84` | `15.60 / 11.60 / 8.08` | `8.42:1` | `8.93:1` | `#ddd7ca` |
-| `silver-halide` | `dark` | `#090a0d` | `20.08 / 43.86 / 10.00` | `13.13:1` | `9.72:1` | `6.94:1` | `10.70:1` | `17.53 / 12.97 / 9.26` | `9.19 / 6.80 / 4.85` | `11.59:1` | `8.23:1` | `#1e222c` |
-| `ecn2-bath` | `light` | `#f4f1ea` | `239.56 / 246.92 / 227.10` | `13.16:1` | `10.06:1` | `6.92:1` | `6.18:1` | `9.44 / 7.22 / 4.97` | `15.85 / 12.12 / 8.34` | `5.76:1` | `8.42:1` | `#ded8c9` |
-| `ecn2-bath` | `dark` | `#07090d` | `23.23 / 55.75 / 8.86` | `11.41:1` | `8.37:1` | `6.53:1` | `7.63:1` | `17.94 / 13.17 / 10.27` | `9.52 / 6.98 / 5.44` | `11.46:1` | `8.22:1` | `#1a2332` |
-| `safelight-fixer` | `light` | `#f4f0ee` | `240.13 / 246.49 / 226.19` | `13.02:1` | `10.14:1` | `7.21:1` | `6.25:1` | `9.53 / 7.42 / 5.28` | `16.00 / 12.46 / 8.86` | `6.63:1` | `8.33:1` | `#dfd4d2` |
-| `safelight-fixer` | `dark` | `#0a0507` | `12.60 / 27.08 / 6.21` | `13.23:1` | `9.67:1` | `7.39:1` | `4.83:1` | `17.91 / 13.09 / 10.00` | `9.82 / 7.18 / 5.49` | `14.17:1` | `7.48:1` | `#2a1218` |
+| `silver-halide` | `light` | `#f3efe7` | `239.27 / 246.20 / 228.48` | `14.77:1` | `12.36:1` | `7.65:1` | `9.42:1` | `6.11 / 5.12 / 5.12` | `16.16 / 13.53 / 13.53` | `8.42:1` | `8.93:1` | `#ddd7ca` |
+| `silver-halide` | `dark` | `#090a0d` | `20.08 / 43.86 / 10.00` | `13.13:1` | `11.78:1` | `6.94:1` | `10.70:1` | `17.74 / 15.91 / 15.91` | `5.17 / 4.64 / 4.64` | `11.59:1` | `8.23:1` | `#1e222c` |
+| `ecn2-bath` | `light` | `#f4f1ea` | `239.49 / 246.20 / 227.89` | `14.82:1` | `12.55:1` | `7.79:1` | `6.96:1` | `6.24 / 5.29 / 5.29` | `16.30 / 13.81 / 13.81` | `5.76:1` | `8.42:1` | `#ded8c9` |
+| `ecn2-bath` | `dark` | `#07090d` | `23.23 / 55.75 / 8.86` | `11.41:1` | `10.22:1` | `6.53:1` | `7.63:1` | `18.17 / 16.28 / 16.28` | `5.36 / 4.80 / 4.80` | `11.46:1` | `8.22:1` | `#1a2332` |
+| `safelight-fixer` | `light` | `#f4f0ee` | `240.13 / 246.49 / 226.19` | `14.71:1` | `12.60:1` | `8.15:1` | `7.06:1` | `6.30 / 5.39 / 5.39` | `16.52 / 14.15 / 14.15` | `6.63:1` | `8.33:1` | `#dfd4d2` |
+| `safelight-fixer` | `dark` | `#0a0507` | `12.60 / 27.08 / 6.21` | `13.23:1` | `11.79:1` | `7.39:1` | `4.83:1` | `18.11 / 16.14 / 16.14` | `5.45 / 4.86 / 4.86` | `14.17:1` | `7.48:1` | `#2a1218` |
 
 > Note on `safelight-fixer:dark` luminance: Rec.709 weights pure red at `0.2126`, so deep ruby cones peaking at `#5b0816` (`R=91/255`) report `12.60 / 27.08 / 6.21` while visibly glowing crimson-oxblood and keeping `#ff5774` (`H=350°`) at `4.83:1` worst-case on `D1..D3` (`6.39:1` on `surface_1`).
 
 ### Floors Enforced in CI
 
 - Static & `D1..D3`: `text >= 10.5:1`, `muted >= 7.5:1`, `dim >= 6.02:1`, `accent >= 4.5:1`, `action >= 4.5:1`, `ok/warn/err >= 4.5:1`
-- `D4` over `#000000` and `#ffffff`: `text >= 4.8:1`, `muted >= 4.5:1`, `dim >= 4.5:1` in both dark and light modes
-- Floating video-scrim transport dock (`alpha >= 0.78`) over `#000000` and `#ffffff`: `text >= 4.5:1` in both dark and light modes
+- `D4` over `#000000` and `#ffffff`: `text >= 4.8:1`, `muted >= 4.5:1` (with `--kc-dim: var(--kc-muted)` inside `.kc-film-d4`) in both dark and light modes
+- Floating video-scrim transport dock (`alpha >= 0.62`) over `#000000` and `#ffffff`: `text >= 4.5:1` in both dark and light modes
 - Dark `bg_void` luma `< 60 / 255`; dark plate avg luma `< 48 / 255`, max luma `< 165 / 255`
 
 ## Accessibility, State & Constraints

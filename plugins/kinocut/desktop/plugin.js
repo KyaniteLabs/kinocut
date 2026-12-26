@@ -1038,23 +1038,25 @@ const PANE_STYLE = `
 .kinocut-pane[data-kc-density='translucent'],.kinocut-media-card-wrap[data-kc-density='translucent']{--kc-alpha:10%;--kc-blur:6px;--kc-sat:145%}
 .kinocut-pane[data-kc-density='balanced'],.kinocut-media-card-wrap[data-kc-density='balanced']{--kc-alpha:16%;--kc-blur:10px;--kc-sat:155%}
 .kinocut-pane[data-kc-density='dense'],.kinocut-media-card-wrap[data-kc-density='dense']{--kc-alpha:28%;--kc-blur:16px;--kc-sat:165%}
-.kinocut-pane{background-color:var(--kc-void);background-image:var(--kc-plate);color:var(--kc-ink);border-radius:var(--kc-radius)}
+.kinocut-pane{background:transparent;color:var(--kc-ink);border-radius:var(--kc-radius)}
 .kinocut-bezel{position:relative;border-radius:var(--kc-radius)}
 .kinocut-pane .kinocut-result,.kinocut-bezel-core,.kinocut-media-card{position:relative;isolation:isolate;overflow:visible;border:1px solid var(--kc-line);border-radius:var(--kc-radius);background:color-mix(in srgb,var(--kc-surface) var(--kc-alpha),transparent);backdrop-filter:blur(var(--kc-blur)) saturate(var(--kc-sat));-webkit-backdrop-filter:blur(var(--kc-blur)) saturate(var(--kc-sat));box-shadow:inset 0 1px 0 var(--kc-spec),0 10px 28px color-mix(in srgb,black 24%,transparent);padding:10px 12px;color:var(--kc-ink)}
 .kinocut-media-card{padding:12px;background-color:color-mix(in srgb,var(--kc-void) 58%,transparent);background-image:var(--kc-plate)}
 .kinocut-card-body{display:flex;flex-direction:column;gap:10px;min-width:0}
 .kinocut-media-stage{position:relative;display:flex;align-items:center;justify-content:center;border-radius:var(--kc-radius-sm);overflow:hidden;border:1px solid var(--kc-line);background:color-mix(in srgb,black 86%,var(--kc-void));box-shadow:0 16px 40px color-mix(in srgb,black 34%,transparent)}
-.kinocut-video-fit{position:relative;display:flex;width:100%;max-width:100%;max-height:560px;line-height:0}
-.kinocut-video-fit video{display:block;width:100%;max-width:100%;max-height:560px;height:auto;object-fit:contain}
-.kinocut-vp-dock{position:absolute;left:12px;right:12px;bottom:12px;z-index:8;display:flex;align-items:center;gap:8px;padding:6px 9px;border-radius:var(--kc-radius-sm);border:1px solid var(--kc-line-strong);background:color-mix(in srgb,var(--kc-void) 82%,transparent);backdrop-filter:blur(16px) saturate(165%);-webkit-backdrop-filter:blur(16px) saturate(165%);box-shadow:inset 0 1px 0 var(--kc-spec),0 10px 28px color-mix(in srgb,black 38%,transparent);line-height:1}
+.kinocut-video-fit{position:relative;display:flex;width:100%;max-width:100%;max-height:600px;line-height:0}
+.kinocut-video-fit video{display:block;width:100%;max-width:100%;max-height:600px;height:auto;object-fit:contain}
+.kinocut-vp-dock{position:absolute;left:12px;right:12px;bottom:12px;z-index:8;display:flex;align-items:center;gap:8px;padding:6px 9px;border-radius:var(--kc-radius-sm);border:1px solid var(--kc-line-strong);background:color-mix(in srgb,var(--kc-void) 66%,transparent);backdrop-filter:blur(14px) saturate(180%);-webkit-backdrop-filter:blur(14px) saturate(180%);box-shadow:inset 0 1px 0 var(--kc-spec),0 10px 28px color-mix(in srgb,black 34%,transparent);line-height:1}
 .kinocut-vp-btn{min-height:32px;min-width:54px;padding:4px 10px;border-radius:var(--kc-radius-sm);border:1px solid var(--kc-line-strong);background:color-mix(in srgb,var(--kc-accent) 22%,transparent);color:var(--kc-ink);font-size:11px;font-weight:600;cursor:pointer}
 .kinocut-vp-btn:hover{background:color-mix(in srgb,var(--kc-accent) 34%,transparent)}
-.kinocut-vp-bar{flex:1;min-width:60px;height:4px;accent-color:var(--kc-accent);cursor:pointer}
+.kinocut-vp-bar{-webkit-appearance:none;appearance:none;flex:1;min-width:60px;height:4px;border-radius:2px;background:var(--kc-line-strong);cursor:pointer}
+.kinocut-vp-bar::-webkit-slider-thumb{-webkit-appearance:none;appearance:none;width:16px;height:16px;border-radius:50%;background:radial-gradient(circle,var(--kc-accent) 28%,var(--kc-void) 32%);border:1.5px solid var(--kc-accent);cursor:grab}
+.kinocut-vp-bar::-moz-range-thumb{width:16px;height:16px;border-radius:50%;background:radial-gradient(circle,var(--kc-accent) 28%,var(--kc-void) 32%);border:1.5px solid var(--kc-accent);cursor:grab}
 .kinocut-vp-time{font-family:'JetBrains Mono','Menlo','SF Mono','Consolas',monospace;font-weight:400;font-size:11px;font-variant-numeric:tabular-nums;color:var(--kc-ink);min-width:142px;text-align:right;white-space:nowrap}
 .kinocut-side-dock{display:flex;flex-direction:column;gap:9px;min-width:0;padding:10px 12px;border-radius:var(--kc-radius-sm);border:1px solid var(--kc-line);background:color-mix(in srgb,var(--kc-surface) 28%,transparent);backdrop-filter:blur(10px) saturate(150%);-webkit-backdrop-filter:blur(10px) saturate(150%);box-shadow:inset 0 1px 0 var(--kc-spec)}
 .kinocut-deck-bottom{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px}
 .kinocut-facts{display:flex;flex-wrap:wrap;gap:6px}
-.kinocut-fact-chip{padding:4px 8px;border-radius:var(--kc-radius-sm);border:1px solid var(--kc-line);background:color-mix(in srgb,var(--kc-surface) 38%,transparent);font-family:'JetBrains Mono','Menlo','SF Mono','Consolas',monospace;font-weight:400;font-size:11px;color:var(--kc-ink);white-space:nowrap}
+.kinocut-fact-chip{padding:4px 8px;border-radius:var(--kc-radius-sm);border:1px solid var(--kc-line);background:color-mix(in srgb,var(--kc-surface) 38%,transparent);font-family:var(--ui-font-sans,-apple-system,BlinkMacSystemFont,sans-serif);font-weight:500;font-variant-numeric:tabular-nums;font-size:11px;color:var(--kc-ink);white-space:nowrap}
 .kinocut-muted{color:var(--kc-muted)}
 .kinocut-pane .font-mono,.kinocut-media-card-wrap .font-mono{font-family:'JetBrains Mono','Menlo','SF Mono','Consolas',monospace;font-weight:400}
 .kinocut-crest{display:block;flex-shrink:0;color:var(--kc-accent)}
@@ -1062,7 +1064,7 @@ const PANE_STYLE = `
 .kinocut-live-led[data-live='true']{background:var(--kc-accent);box-shadow:0 0 8px var(--kc-accent)}
 .kinocut-live-led[data-stale='true']{background:var(--kc-muted);box-shadow:none}
 .kinocut-pane[data-kc-solid='true'],.kinocut-media-card-wrap[data-kc-solid='true'] .kinocut-media-card{background-image:none;background-color:var(--kc-void)}
-.kinocut-pane[data-kc-solid='true'] .kinocut-result,.kinocut-pane[data-kc-solid='true'] .kinocut-bezel-core,.kinocut-media-card-wrap[data-kc-solid='true'] .kinocut-media-card{background:var(--kc-surface);backdrop-filter:none;-webkit-backdrop-filter:none;box-shadow:none}
+.kinocut-pane[data-kc-solid='true'] .kinocut-result,.kinocut-pane[data-kc-solid='true'] .kinocut-bezel-core,.kinocut-media-card-wrap[data-kc-solid='true'] .kinocut-media-card,.kinocut-media-card-wrap[data-kc-solid='true'] .kinocut-vp-dock,.kinocut-media-card-wrap[data-kc-solid='true'] .kinocut-side-dock{background:var(--kc-surface);backdrop-filter:none;-webkit-backdrop-filter:none;box-shadow:none}
 .kinocut-controls-stack{display:flex;flex-direction:column;gap:6px}
 .kinocut-theme-bar{display:flex;flex-wrap:wrap;align-items:center;gap:4px}
 .kinocut-pane .kinocut-result:focus-visible,.kinocut-action:focus-visible,.kinocut-more>summary:focus-visible{outline:2px solid var(--kc-accent);outline-offset:2px}
@@ -1078,13 +1080,13 @@ const PANE_STYLE = `
 .kinocut-more>summary::-webkit-details-marker{display:none}
 .kinocut-more-menu{position:absolute;right:0;bottom:calc(100% + 4px);z-index:20;display:flex;flex-direction:column;gap:4px;min-width:136px;padding:6px;border-radius:var(--kc-radius-sm);border:1px solid var(--kc-line);background:var(--kc-surface);box-shadow:0 10px 24px color-mix(in srgb,black 34%,transparent)}
 .kinocut-statusbar-chip{display:inline-flex;align-items:center;gap:5px;padding:1px 6px;border-radius:3px;border:0;background:transparent;font-size:.6875rem;color:var(--ui-text-primary);cursor:pointer}
-.kinocut-pane .kinocut-progress{display:block;width:100%;height:6px;margin-block:5px 2px;appearance:none;border:1px solid var(--kc-line);border-radius:var(--kc-radius-sm);overflow:hidden;background:color-mix(in srgb,var(--kc-accent) 14%,transparent)}
-.kinocut-pane .kinocut-progress::-webkit-progress-bar{background:transparent}
+.kinocut-pane .kinocut-progress{display:block;width:100%;height:6px;margin-block:5px 2px;-webkit-appearance:none;appearance:none;border:1px solid var(--kc-line);border-radius:var(--kc-radius-sm);overflow:hidden;background:color-mix(in srgb,var(--kc-accent) 14%,transparent)}
+.kinocut-pane .kinocut-progress::-webkit-progress-bar{background:transparent;border-radius:var(--kc-radius-sm)}
 .kinocut-pane .kinocut-progress::-webkit-progress-value{background:var(--kc-accent);border-radius:var(--kc-radius-sm)}
 .kinocut-pane .kinocut-progress::-moz-progress-bar{background:var(--kc-accent);border-radius:var(--kc-radius-sm)}
-@media (prefers-reduced-transparency:reduce){.kinocut-pane,.kinocut-media-card{background-image:none}.kinocut-pane .kinocut-result,.kinocut-bezel-core,.kinocut-media-card,.kinocut-vp-dock,.kinocut-side-dock,.kinocut-action,.kinocut-vp-btn,.kinocut-more>summary{background:Canvas;color:CanvasText;backdrop-filter:none;-webkit-backdrop-filter:none}}
+@media (prefers-reduced-transparency:reduce){.kinocut-pane,.kinocut-media-card{background-image:none!important}.kinocut-pane .kinocut-result,.kinocut-bezel-core,.kinocut-media-card,.kinocut-vp-dock,.kinocut-side-dock,.kinocut-action,.kinocut-action[data-active='true'],.kinocut-vp-btn,.kinocut-more>summary{background:Canvas!important;color:CanvasText!important;backdrop-filter:none!important;-webkit-backdrop-filter:none!important}}
 @media (prefers-reduced-motion:reduce){.kinocut-pane *,.kinocut-media-card-wrap *{animation:none!important;transition:none!important}}
-@media (forced-colors:active){.kinocut-pane,.kinocut-media-card{background-image:none}.kinocut-bezel,.kinocut-pane .kinocut-result,.kinocut-bezel-core,.kinocut-media-card,.kinocut-vp-dock,.kinocut-side-dock,.kinocut-action,.kinocut-vp-btn,.kinocut-more>summary{background:Canvas;color:CanvasText;border-color:CanvasText;box-shadow:none;backdrop-filter:none;-webkit-backdrop-filter:none}.kinocut-live-led[data-live='true']{box-shadow:none}}
+@media (forced-colors:active){.kinocut-pane,.kinocut-media-card{background-image:none!important}.kinocut-bezel,.kinocut-pane .kinocut-result,.kinocut-bezel-core,.kinocut-media-card,.kinocut-vp-dock,.kinocut-side-dock{background:Canvas!important;color:CanvasText!important;border-color:CanvasText!important;box-shadow:none!important;backdrop-filter:none!important;-webkit-backdrop-filter:none!important}.kinocut-action,.kinocut-action[data-active='true'],.kinocut-vp-btn,.kinocut-more>summary{background:ButtonFace!important;color:ButtonText!important;border-color:ButtonText!important;box-shadow:none!important;backdrop-filter:none!important;-webkit-backdrop-filter:none!important}.kinocut-live-led[data-live='true']{box-shadow:none!important}}
 `
 
 function ProgressBar({ tool, percent }) {
@@ -1097,11 +1099,23 @@ function ProgressBar({ tool, percent }) {
       className: 'kinocut-progress'
     })
   }
-  return jsx('progress', {
+  const clamped = Math.max(0, Math.min(100, Number(percent)))
+  return jsx('div', {
+    role: 'progressbar',
     'aria-label': label,
-    max: 100,
-    value: percent,
-    className: 'kinocut-progress'
+    'aria-valuemin': 0,
+    'aria-valuemax': 100,
+    'aria-valuenow': clamped,
+    className: 'kinocut-progress',
+    children: jsx('div', {
+      style: {
+        width: `${clamped}%`,
+        height: '100%',
+        background: 'var(--kc-accent)',
+        borderRadius: 'inherit',
+        transition: 'width 180ms ease'
+      }
+    })
   })
 }
 
@@ -1268,10 +1282,16 @@ function SafeZoneOverlay({ ratio, videoAspect }) {
         ? jsxs('g', {
             children: [
               box.x > 0.2
-                ? jsx('rect', { x: 0, y: 0, width: box.x, height: 100, fill: 'color-mix(in srgb, black 46%, transparent)' }, 'matte-l')
+                ? jsx('rect', { x: 0, y: 0, width: box.x, height: 100, fill: 'color-mix(in srgb, black 68%, transparent)' }, 'matte-l')
                 : null,
               box.x > 0.2
-                ? jsx('rect', { x: box.x + box.w, y: 0, width: 100 - box.x - box.w, height: 100, fill: 'color-mix(in srgb, black 46%, transparent)' }, 'matte-r')
+                ? jsx('rect', { x: box.x + box.w, y: 0, width: 100 - box.x - box.w, height: 100, fill: 'color-mix(in srgb, black 68%, transparent)' }, 'matte-r')
+                : null,
+              box.y > 0.2
+                ? jsx('rect', { x: 0, y: 0, width: 100, height: box.y, fill: 'color-mix(in srgb, black 68%, transparent)' }, 'matte-t')
+                : null,
+              box.y > 0.2
+                ? jsx('rect', { x: 0, y: box.y + box.h, width: 100, height: 100 - box.y - box.h, fill: 'color-mix(in srgb, black 68%, transparent)' }, 'matte-b')
                 : null,
               jsx('rect', {
                 x: box.x,
@@ -1352,8 +1372,8 @@ function KinocutToolMediaCard({ file, toolName, result, sessionId, fallback, ctx
   const meta = extractQcMeta(result)
   const tool = shortToolName(toolName)
   const facts = [
-    formatMediaSeconds(meta.duration),
-    meta.resolution,
+    formatMediaClock(meta.duration, meta.fps || 24),
+    meta.resolution ? String(meta.resolution).replace(/x/i, '\u00d7') : '',
     meta.fps ? `${Number(meta.fps.toFixed(2))} fps` : '',
     meta.codec,
     formatOutputSize(meta.sizeBytes),
@@ -1638,7 +1658,8 @@ function RecentList({ items, row, ctx, saveFile }) {
             children: [
               jsx('span', { className: 'min-w-0 break-all font-medium', children: humanizeToolName(r.tool) }),
               jsx('span', {
-                className: 'whitespace-nowrap font-mono text-xs kinocut-muted',
+                className: 'whitespace-nowrap text-xs kinocut-muted',
+                style: { fontVariantNumeric: 'tabular-nums' },
                 children: [formatDuration(r.durationMs), formatOutputSize(r.sizeBytes)].filter(Boolean).join(' · ')
               })
             ]
@@ -1844,7 +1865,7 @@ function RendersPane({ store, ctx, saveFile, filmThemeStore }) {
   const lookups = renders.recent.filter(r => r.kind === 'activity')
 
   return jsxs('div', {
-    className: 'kinocut-pane flex h-full flex-col gap-3 overflow-auto p-3 text-sm',
+    className: 'kinocut-pane flex h-full flex-col gap-3 overflow-auto text-sm',
     'data-kc-theme': filmTheme.theme,
     'data-kc-mode': resolvedMode,
     'data-kc-density': filmTheme.density,
@@ -1868,11 +1889,11 @@ function RendersPane({ store, ctx, saveFile, filmThemeStore }) {
                         jsxs('div', {
                           className: 'flex items-center gap-1.5',
                           children: [
-                            jsx('h2', { className: 'text-sm font-semibold tracking-tight', children: 'Kinocut Studio' }),
-                            jsx('span', { className: 'kinocut-live-led', 'data-live': String(hasLiveRun), title: hasLiveRun ? 'Active render running' : 'Idle', 'aria-hidden': 'true' })
+                            jsx('span', { className: 'kinocut-live-led', 'data-live': String(hasLiveRun), title: hasLiveRun ? 'Active render running' : 'Idle', 'aria-hidden': 'true' }),
+                            jsx('h2', { className: 'text-sm font-semibold tracking-tight', children: 'Kinocut Studio' })
                           ]
                         }),
-                        jsx('span', { className: 'font-mono text-xs opacity-70', children: activeMeta.formula })
+                        jsx('span', { className: 'text-xs opacity-70', children: activeMeta.formula })
                       ]
                     })
                   ]
@@ -1910,7 +1931,7 @@ function RendersPane({ store, ctx, saveFile, filmThemeStore }) {
                   jsxs('span', {
                     children: [
                       a.stale ? `${humanizeToolName(a.tool)} has no recent updates` : `${humanizeToolName(a.tool)} is running`,
-                      a.percent === null || a.stale ? '.' : jsxs('span', { className: 'font-mono', children: [` at ${a.percent}%`, eta === null ? '.' : `, about ${formatDuration(eta)} left.`] })
+                      a.percent === null || a.stale ? '.' : jsxs('span', { className: 'font-mono', children: [` · ${a.percent}%`, eta === null ? '' : `, about ${formatDuration(eta)} left`] })
                     ]
                   })
                 ]

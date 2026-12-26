@@ -92,12 +92,12 @@ def test_contrast_luma_and_worst_case_composite_matrix(system, polarity) -> None
                 )
     for p in (0.35, 0.50, 0.68, 0.85, 1.0):
         a = fct.depth_alpha_for(4, p)
-        assert 0.78 <= a <= 0.82
+        assert 0.62 <= a <= 0.68
         for video_px in ("#000000", "#ffffff"):
             for fg in tints:
                 bg = ch(fg, a, video_px)
-                assert cr(t.text, bg) >= 4.8 and cr(t.muted, bg) >= 4.5 and cr(t.dim, bg) >= 4.5
-                scrim_bg = ch(fg, 0.78, video_px)
+                assert cr(t.text, bg) >= 4.8 and cr(t.muted, bg) >= 4.5
+                scrim_bg = ch(fg, 0.62, video_px)
                 assert cr(t.text, scrim_bg) >= 4.5
 
 
@@ -119,7 +119,7 @@ def test_remastered_palette_purity() -> None:
 
 
 def test_optical_depths_thin_membrane_contract_and_crests() -> None:
-    bounds = ((0.06, 0.13), (0.09, 0.16), (0.13, 0.20), (0.24, 0.34), (0.78, 0.82))
+    bounds = ((0.06, 0.13), (0.09, 0.16), (0.13, 0.20), (0.24, 0.34), (0.62, 0.68))
     for d, (lo, hi) in zip(fct.DEPTH_SPECS, bounds, strict=True):
         vals = [fct.depth_alpha_for(d.level, p) for p in (0.35, 0.68, 1.0)]
         assert all(lo <= v <= hi for v in vals), f"D{d.level} out of [{lo}, {hi}]: {vals}"
@@ -147,7 +147,7 @@ def test_optical_depths_thin_membrane_contract_and_crests() -> None:
         ".kc-film-d0,.kc-film-d1,.kc-film-d2,.kc-film-d3,.kc-film-d4",
         "@supports (background:oklch(50% .05 260))",
         "oklch(var(--kc-film-oklch)/var(--kc-film-alpha))",
-        "top:calc(100% + 12px)",
+        "top:calc(100% + 16px)",
         "min-height:44px",
         "--kc-presence",
         "--kc-halation",
@@ -320,6 +320,16 @@ def _assert_no_consumer_theme_overrides(surface_name: str, css: str, generated_b
     stripped = css
     for gen in generated_blocks:
         stripped = stripped.replace(gen, "")
+    assert "{{" not in stripped, f"{surface_name} emits malformed double-open-brace CSS"
+    depth = 0
+    for ch in stripped:
+        if ch == "{":
+            depth += 1
+        elif ch == "}":
+            depth -= 1
+            assert depth >= 0, f"{surface_name} has unmatched closing brace in CSS"
+    assert depth == 0, f"{surface_name} has unclosed CSS brace (depth={depth})"
+    assert not re.search(r"[^{}@\s][^{};]*\{\s*\{", stripped), f"{surface_name} has selector{{{{ malformed CSS"
     for token in ("--kc-plate-cones", "--kc-d0-min", "--kc-d1-min", "--kc-d2-min", "--kc-d3-min", "--kc-d4-min"):
         assert token not in stripped, f"{surface_name} overrides {token} outside generated theme CSS"
     base = _strip_a11y_blocks(stripped)

@@ -240,9 +240,9 @@ h1{margin:0;font:600 1rem/1.1 var(--kc-font-display);letter-spacing:-.01em;white
 .kc-stage-wrap::before{content:"";position:absolute;inset:-12px 4% -8px;z-index:0;pointer-events:none;border-radius:24px;background:radial-gradient(ellipse 68% 58% at 50% 48%,rgba(var(--kc-accent-rgb),.16),transparent 72%);filter:blur(24px);opacity:calc(.28 + .48 * var(--kc-halation))}
 .kc-stage-bezel{position:relative;z-index:1;width:100%;display:flex;justify-content:center}
 .kc-video-well{position:relative;aspect-ratio:16/9;width:100%;max-width:100%;max-height:min(54vh,520px);border-radius:var(--kc-radius);overflow:hidden;background:rgb(var(--kc-depth-tint-rgb-2)/.24);box-shadow:inset 0 1px 0 var(--kc-meniscus-top),0 0 0 1px var(--kc-line)}
-.kc-video-well.has-size{width:auto;height:min(54vh,520px);max-width:100%}
-video{display:block;width:100%;height:100%;object-fit:contain;background:transparent}
-.kc-transport-dock{position:absolute;left:.8rem;right:.8rem;bottom:.8rem;z-index:6;padding:.42rem .65rem;border-radius:var(--kc-radius);display:flex;align-items:center;gap:.45rem;background:linear-gradient(155deg,rgb(var(--kc-depth-tint-rgb)/.82),rgb(var(--kc-depth-tint-rgb-2)/.78));backdrop-filter:blur(18px) saturate(175%);-webkit-backdrop-filter:blur(18px) saturate(175%);box-shadow:inset 0 1px 0 var(--kc-meniscus-top),0 0 0 1px var(--kc-line-strong),0 14px 36px rgb(0 0 0/.38);transition:opacity 200ms var(--kc-ease-out),transform 200ms var(--kc-ease-out)}
+.kc-video-well.has-size{width:100%;height:auto;max-width:100%;max-height:min(54vh,520px)}
+video{display:block;width:100%;height:100%;object-fit:cover;background:transparent}
+.kc-transport-dock{position:absolute;left:.8rem;right:.8rem;bottom:.8rem;z-index:6;padding:.42rem .65rem;border-radius:var(--kc-radius);display:flex;align-items:center;gap:.45rem;background:linear-gradient(155deg,rgb(var(--kc-depth-tint-rgb)/.66),rgb(var(--kc-depth-tint-rgb-2)/.63));backdrop-filter:blur(14px) saturate(180%);-webkit-backdrop-filter:blur(14px) saturate(180%);box-shadow:inset 0 1px 0 var(--kc-meniscus-top),0 0 0 1px var(--kc-line-strong),0 14px 36px rgb(0 0 0/.34);transition:opacity 200ms var(--kc-ease-out),transform 200ms var(--kc-ease-out)}
 .kc-video-well.is-playing.is-idle .kc-transport-dock{opacity:0;transform:translateY(5px);pointer-events:none}
 .kc-video-well:hover .kc-transport-dock,.kc-video-well:focus-within .kc-transport-dock,.kc-video-well:not(.is-playing) .kc-transport-dock{opacity:1;transform:translateY(0);pointer-events:auto}
 .kc-scrub-wrap{flex:1 1 160px;min-width:90px;display:flex;align-items:center}
@@ -275,15 +275,15 @@ button:focus-visible,input:focus-visible{outline:2px solid var(--kc-accent);outl
 .kc-meter-col{display:flex;flex-direction:column;gap:4px;min-width:0}
 .kc-meter-track{height:8px;width:100%;border-radius:3px;overflow:hidden;background:rgb(var(--kc-depth-tint-rgb-2)/.44);box-shadow:inset 0 0 0 1px var(--kc-line)}
 .kc-meter-fill{height:100%;width:4%;background:linear-gradient(90deg,var(--kc-ok-fg),var(--kc-accent));transition:width 80ms linear}
-.kc-meter-db{font:400 .72rem/1 var(--kc-font-mono);color:var(--kc-muted);font-variant-numeric:tabular-nums;text-align:right;white-space:nowrap}
+.kc-meter-db{font:500 .74rem/1 var(--kc-font-body);color:var(--kc-muted);font-variant-numeric:tabular-nums;text-align:right;white-space:nowrap}
 .kc-inspector-trigger{background:rgb(var(--kc-depth-tint-rgb-2)/.28);border:1px solid var(--kc-line)}
 .kc-bottom-rail{position:fixed;left:0;right:0;bottom:0;z-index:25;height:30px;padding:0 1rem;border-top:1px solid var(--kc-line);display:flex;align-items:center;justify-content:space-between;gap:.6rem;font:400 .72rem/1 var(--kc-font-body);color:var(--kc-muted)}
 .kc-rail-group{display:inline-flex;align-items:center;gap:.45rem;white-space:nowrap}.kc-rail-strong{color:var(--kc-text);font-weight:500}
-[data-kc-solid="true"] button,[data-kc-solid="true"] select,[data-kc-solid="true"] .kc-transport-dock{{background:var(--kc-surface-1)!important;backdrop-filter:none!important;-webkit-backdrop-filter:none!important}}
+[data-kc-solid="true"] button,[data-kc-solid="true"] select,[data-kc-solid="true"] .kc-transport-dock{background:var(--kc-surface-1)!important;backdrop-filter:none!important;-webkit-backdrop-filter:none!important}
 @media (max-width:760px){.kc-lane{grid-template-columns:minmax(0,1fr);gap:.45rem}.kc-meter-col{flex-direction:row;align-items:center}.kc-meter-db{min-width:4.4rem}.kc-video-well.has-size{height:auto;width:100%}.kc-transport-dock{position:static;flex-wrap:wrap;margin-top:.45rem}.kc-video-well.is-playing.is-idle .kc-transport-dock{opacity:1;transform:none;pointer-events:auto}}
 @media (max-width:600px){body{padding:.45rem .45rem 3.4rem}.kc-topbar{flex-wrap:wrap}#status{max-width:none}.kc-bottom-rail{height:auto;padding:.35rem .55rem;flex-wrap:wrap;font-size:.68rem}}
 @media (prefers-reduced-transparency:reduce){button,select,.kc-transport-dock{background:Canvas!important;color:CanvasText!important;backdrop-filter:none!important;-webkit-backdrop-filter:none!important;box-shadow:0 0 0 1px CanvasText!important}}
-@media (forced-colors:active){.kc-led.is-live{box-shadow:none;border:1px solid CanvasText}.kc-lane,.kc-badge,button,select,.kc-transport-dock{background:Canvas!important;color:CanvasText!important;border:1px solid CanvasText!important;backdrop-filter:none!important;-webkit-backdrop-filter:none!important;box-shadow:none!important}}
+@media (forced-colors:active){.kc-led.is-live{box-shadow:none;border:1px solid CanvasText}.kc-lane,.kc-badge,.kc-transport-dock{background:Canvas!important;color:CanvasText!important;border:1px solid CanvasText!important;backdrop-filter:none!important;-webkit-backdrop-filter:none!important;box-shadow:none!important}button,select{background:ButtonFace!important;color:ButtonText!important;border:1px solid ButtonText!important;backdrop-filter:none!important;-webkit-backdrop-filter:none!important;box-shadow:none!important}}
 """.strip()
 
 _PLAYER = """
@@ -302,10 +302,10 @@ function drawWave(canvas, peaks, active, progress) {
   const root = typeof document !== 'undefined' && document.documentElement;
   const cs = typeof getComputedStyle === 'function' && root ? getComputedStyle(root) : null;
   const acc = (cs && cs.getPropertyValue('--kc-accent').trim()) || 'currentColor';
-  const dim = (cs && cs.getPropertyValue('--kc-line-strong').trim()) || 'gray';
+  const dim = (cs && cs.getPropertyValue('--kc-muted').trim()) || 'silver';
   for (let i = 0; i < count; i++) {
     const bh = Math.max(3, peaks[i] * (h - 6)), x = i * step + (step - bw) / 2, played = i / count <= progress;
-    ctx2d.fillStyle = active && played ? acc : dim; ctx2d.globalAlpha = active ? (played ? 0.95 : 0.45) : 0.26;
+    ctx2d.fillStyle = active && played ? acc : dim; ctx2d.globalAlpha = active ? (played ? 0.96 : 0.62) : 0.46;
     ctx2d.fillRect(x, mid - bh / 2, bw, bh);
   }
   ctx2d.globalAlpha = 1;
@@ -544,7 +544,7 @@ def _write_page(path: Path, picture: str, entries: list[dict], tracks: list[Path
             '<button id="muteBtn" type="button" class="kc-icon-btn" aria-pressed="false" title="Mute or unmute (M)">Mute</button>'
             "</div></div></div></div>"
             '<section class="kc-deck-card kc-film kc-film-d2" aria-label="Audio mixes">'
-            '<div class="kc-deck-head"><p class="kc-deck-title">Mix lanes · click a lane or press 1-9 to switch</p>'
+            '<div class="kc-deck-head"><p class="kc-deck-title">Audio mix stems</p>'
             '<div class="kc-controls"><button id="enable" type="button">Enable audio and play</button>'
             f'<select hidden aria-hidden="true" tabindex="-1">{options}</select>'
             '<label><input id="loop" type="checkbox"> Loop</label>'

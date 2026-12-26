@@ -293,7 +293,14 @@ def _cold_onsets_ms(*, use_scipy: bool) -> float:
     env = {**os.environ, "PYTHONPATH": str(WORKTREE_ROOT)}
     times = []
     for _ in range(ITERATIONS):
-        proc = subprocess.run([sys.executable, "-c", body], env=env, capture_output=True, text=True, check=True)
+        proc = subprocess.run(
+            [sys.executable, "-c", body],
+            cwd=str(WORKTREE_ROOT),
+            env=env,
+            capture_output=True,
+            text=True,
+            check=True,
+        )
         times.append(float(proc.stdout.strip()))
     return round(statistics.median(times), 4)
 

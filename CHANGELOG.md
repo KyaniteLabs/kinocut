@@ -28,7 +28,7 @@ port batch.
 - **What got safer:** Every Film-Chemistry state enforces worst-case optical contrast floors across
   `D1..D3` plate hotspots (`text >= 10.5:1`, `muted >= 7.5:1`, `dim >= 6.02:1`, `accent >= 4.5:1`;
   `safelight-fixer:dark >= 4.83:1`) and `D4` Bath Inspector over both `#000000` and `#ffffff` video frames
-  (`text >= 9.19:1`, `muted >= 6.80:1`, `dim >= 4.84:1`), zero external URLs, `forced-colors` /
+  (`text >= 5.17:1`, `muted/dim >= 4.64:1`), zero external URLs, `forced-colors` /
   `prefers-reduced-transparency` / `prefers-reduced-motion` resets, and `0o600` atomic theme persistence
   under `crush_home()/theme.json`; `kino doctor` now flags newer PyPI releases while honoring `--offline`
   and `KINOCUT_OFFLINE=1` (#934).
@@ -76,17 +76,17 @@ port batch.
   commands to lazy single-parser/single-handler dispatch with deferred `rich` imports; and added
   `O(limit)` reverse-chunk tailing plus hardlink rejection in `kinocut/request_log.py`. Verified median
   hot-path timings (`benchmarks/v25_hotpaths_results.json`, 5 iterations, Python 3.14.6):
-  - `visual_intelligence.analysis._frame_mad_and_shift`: `0.879 ms -> 0.017 ms` (`50.8x`, `-98.07%`)
-  - `audio_sync.onsets._envelope` (cold first-call): `333.331 ms -> 1.778 ms` (`187.42x`, `-99.47%`)
-  - `audio_sync.onsets._envelope` (warm): `12.961 ms -> 0.695 ms` (`18.64x`, `-94.64%`)
-  - `kinocut_sound.mix.layer_ducking.duck_pcm_in_place`: `27.195 ms -> 0.594 ms` (`45.78x`, `-97.82%`)
-  - `kinocut_sound.mix.layers.fill_layer`: `45.514 ms -> 0.077 ms` (`587.28x`, `-99.83%`)
-  - `kinocut_sound.voice_consistency.distinctiveness`: `8.181 ms -> 0.394 ms` (`20.79x`, `-95.18%`)
-  - `audio_sync.phase_stack`: `7.392 ms -> 0.834 ms` (`8.87x`, `-88.72%`)
-  - `engine_resize._axis_energies`: `7.764 ms -> 0.112 ms` (`69.33x`, `-98.56%`)
-  - `publication._ledger._entries/owns`: `2.060 ms -> 0.016 ms` (`130.37x`, `-99.22%`)
-  - `request_log._tail_records` (opt-in diagnostic log, `KINOCUT_REQUEST_LOG`): `8.087 ms -> 0.049 ms` (`166.4x`, `-99.39%`)
-  - Cold CLI & MCP import median: `--version` `43.590 -> 46.687 ms` (`0.93x`), `--help` `44.709 -> 43.814 ms` (`1.02x`), `info --help` `47.191 -> 47.107 ms` (`1.0x`), `trim --help` `47.344 -> 45.181 ms` (`1.05x`), `import kinocut.server` (cold) `244.119 -> 245.990 ms` (`0.99x`).
+  - `visual_intelligence.analysis._frame_mad_and_shift`: `0.865 ms -> 0.015 ms` (`57.69x`, `-98.27%`)
+  - `audio_sync.onsets._envelope` (cold first-call): `324.152 ms -> 1.722 ms` (`188.27x`, `-99.47%`)
+  - `audio_sync.onsets._envelope` (warm): `12.681 ms -> 0.690 ms` (`18.38x`, `-94.56%`)
+  - `kinocut_sound.mix.layer_ducking.duck_pcm_in_place`: `24.690 ms -> 0.587 ms` (`42.08x`, `-97.62%`)
+  - `kinocut_sound.mix.layers.fill_layer`: `40.746 ms -> 0.072 ms` (`564.35x`, `-99.82%`)
+  - `kinocut_sound.voice_consistency.distinctiveness`: `7.148 ms -> 0.296 ms` (`24.17x`, `-95.86%`)
+  - `audio_sync.phase_stack`: `6.799 ms -> 0.831 ms` (`8.19x`, `-87.78%`)
+  - `engine_resize._axis_energies`: `7.059 ms -> 0.113 ms` (`62.58x`, `-98.40%`)
+  - `publication._ledger._entries/owns`: `2.011 ms -> 0.017 ms` (`116.95x`, `-99.14%`)
+  - `request_log._tail_records` (opt-in diagnostic log, `KINOCUT_REQUEST_LOG`): `7.639 ms -> 0.050 ms` (`152.77x`, `-99.35%`)
+  - Cold CLI & MCP import median: `--version` `67.693 -> 41.401 ms` (`1.64x`, `-38.84%`), `--help` `66.209 -> 42.125 ms` (`1.57x`, `-36.38%`), `info --help` `64.914 -> 44.122 ms` (`1.47x`, `-32.03%`), `trim --help` `66.409 -> 43.984 ms` (`1.51x`, `-33.77%`), `import kinocut.server` (cold) `238.482 -> 246.260 ms` (`0.97x`, `+3.26%`).
 - **Grouped, scannable `kino --help` output.** Ported Forgejo #462: replaces the 179-command brace list
   with task-grouped sections and close-match typo suggestions. (#933)
 - **Hermes Desktop safe-zone guide shows both vertical caption lines.** The 9:16 guide keeps its caption

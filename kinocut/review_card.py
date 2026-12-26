@@ -47,18 +47,20 @@ _CARD_OPTICS_CSS = (
     ".kc-crest-well{width:28px;height:28px;flex:0 0 28px;display:grid;place-items:center;border-radius:var(--kc-rsm);color:var(--kc-accent);box-shadow:inset 0 0 0 1px var(--kc-line)}\n"
     ".kc-card-titlebox{min-width:0;flex:1}.kc-eyebrow{font:500 11px/1.2 var(--kc-fb,system-ui,sans-serif);color:var(--kc-dim);margin:0 0 2px}.kc-card-head h1{margin:0;font:600 14px/1.2 var(--kc-fb,system-ui,sans-serif);letter-spacing:-.01em}\n"
     ".kc-card-grid{display:flex;flex-direction:column;gap:10px;margin:0 0 8px}\n"
-    "@media (min-width:740px){.kc-card-grid.has-both{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.06fr);align-items:stretch;gap:12px}.kc-card-right{display:flex;flex-direction:column}}\n"
-    ".kc-media-well{position:relative;border-radius:var(--kc-rsm);overflow:hidden;background:color-mix(in srgb,var(--cc) 28%,#06070a);box-shadow:inset 0 0 0 1px var(--kc-line)}\n"
-    ".kc-media-well video{display:block;width:100%;aspect-ratio:16/9;object-fit:cover;margin:0;border:0;background:#06070a}\n"
-    ".kc-card-right img{display:block;width:100%;height:100%;object-fit:cover;margin:0;border:0;border-radius:var(--kc-rsm);box-shadow:inset 0 0 0 1px var(--kc-line)}\n"
+    "@media (min-width:740px){.kc-card-grid.has-both{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-items:stretch;gap:12px}.kc-card-right{display:flex;flex-direction:column}}\n"
+    ".kc-media-well{position:relative;border-radius:var(--kc-rsm);overflow:hidden;background:color-mix(in srgb,var(--cc) 28%,#06070a);box-shadow:inset 0 0 0 1px var(--kc-line);aspect-ratio:16/9}\n"
+    ".kc-media-well video,.kc-card-right img{display:block;width:100%;height:100%;object-fit:cover;margin:0;border:0;border-radius:var(--kc-rsm);background:#06070a}\n"
     "video::-webkit-media-controls,video::-webkit-media-controls-enclosure{display:none!important;opacity:0;pointer-events:none}\n"
-    ".kc-vp-dock{position:absolute;left:8px;right:8px;bottom:8px;z-index:3;display:flex;align-items:center;gap:6px;padding:5px 7px;border-radius:var(--kc-rsm);background:color-mix(in srgb,#0a0507 80%,transparent);backdrop-filter:blur(16px) saturate(165%);-webkit-backdrop-filter:blur(16px) saturate(165%);box-shadow:inset 0 1px 0 color-mix(in srgb,var(--kc-fg) 16%,transparent),0 0 0 1px var(--kc-line)}\n"
-    "[data-kc-mode='light'] .kc-vp-dock{background:color-mix(in srgb,#faf7f1 84%,transparent)}\n"
+    ".kc-vp-dock{position:absolute;left:8px;right:8px;bottom:8px;z-index:3;display:flex;align-items:center;gap:6px;padding:5px 7px;border-radius:var(--kc-rsm);background:color-mix(in srgb,#0a0507 65%,transparent);backdrop-filter:blur(14px) saturate(180%);-webkit-backdrop-filter:blur(14px) saturate(180%);box-shadow:inset 0 1px 0 color-mix(in srgb,var(--kc-fg) 24%,transparent),0 0 0 1px var(--kc-line)}\n"
+    "[data-kc-mode='light'] .kc-vp-dock{background:color-mix(in srgb,#faf7f1 68%,transparent)}\n"
     ".kc-vp-btn{min-height:32px;min-width:54px;padding:2px 8px;border:1px solid var(--kc-line);border-radius:var(--kc-rsm);background:color-mix(in srgb,var(--kc-accent) 20%,transparent);color:var(--kc-fg);font:500 11px/1 var(--kc-fb,system-ui,sans-serif);cursor:pointer}\n"
-    ".kc-vp-bar{flex:1;min-width:60px;height:4px;accent-color:var(--kc-accent);cursor:pointer}.kc-vp-time{font:400 10.5px/1 'JetBrains Mono','Menlo','SF Mono','Consolas',monospace;font-variant-numeric:tabular-nums;color:var(--kc-fg);min-width:128px;text-align:right;white-space:nowrap}\n"
-    "dl{display:grid;gap:6px;margin:8px 0 0;grid-template-columns:repeat(auto-fit,minmax(78px,1fr))}\n"
+    ".kc-vp-bar{-webkit-appearance:none;appearance:none;flex:1;min-width:60px;height:4px;border-radius:2px;background:var(--kc-line);cursor:pointer}"
+    ".kc-vp-bar::-webkit-slider-thumb{-webkit-appearance:none;appearance:none;width:16px;height:16px;border-radius:50%;background:radial-gradient(circle,var(--kc-accent) 28%,var(--kc-card) 32%);border:1.5px solid var(--kc-accent);cursor:grab}"
+    ".kc-vp-bar::-moz-range-thumb{width:16px;height:16px;border-radius:50%;background:radial-gradient(circle,var(--kc-accent) 28%,var(--kc-card) 32%);border:1.5px solid var(--kc-accent);cursor:grab}"
+    ".kc-vp-time{font:400 10.5px/1 'JetBrains Mono','Menlo','SF Mono','Consolas',monospace;font-variant-numeric:tabular-nums;color:var(--kc-fg);min-width:128px;text-align:right;white-space:nowrap}\n"
+    "dl{display:grid;gap:6px;margin:8px 0 0;grid-template-columns:repeat(auto-fit,minmax(88px,1fr))}\n"
     "dl>div{padding:5px 8px;border-radius:var(--kc-rsm);background:color-mix(in srgb,var(--cc) 38%,transparent);box-shadow:inset 0 0 0 1px var(--kc-line)}\n"
-    "dt{font:500 10px/1.15 var(--kc-fb,system-ui,sans-serif);color:var(--kc-dim);margin-bottom:2px}dd{font:400 11px/1.25 'JetBrains Mono','Menlo','SF Mono','Consolas',monospace;font-variant-numeric:tabular-nums;color:var(--kc-fg)}\n"
+    "dt{font:500 10px/1.15 var(--kc-fb,system-ui,sans-serif);color:var(--kc-dim);margin-bottom:2px}dd{font:500 11.5px/1.25 var(--kc-fb,system-ui,sans-serif);font-variant-numeric:tabular-nums;color:var(--kc-fg)}\n"
     ".actions{gap:6px;margin-top:8px}.actions button{min-height:40px;padding:6px 14px;font:500 13px/1.1 var(--kc-fb,system-ui,sans-serif);background:color-mix(in srgb,var(--cc) 42%,transparent);color:var(--foreground,var(--kc-fg));border:1px solid var(--kc-line);border-radius:var(--kc-rsm)}\n"
     ".actions button:first-child{min-height:42px;font-weight:600;border-color:var(--kc-accent);background:color-mix(in srgb,var(--kc-accent) 20%,transparent)}\n"
     '[data-kc-solid="true"] .kc-card-plate{display:none!important}\n'
@@ -150,14 +152,9 @@ def render_review_card(
         ]
     )
     grid_cls = "kc-card-grid has-both" if (video and images) else "kc-card-grid"
-    parts.append(f'<div class="{grid_cls}"><div class="kc-card-left">')
+    parts.append(f'<div class="{grid_cls}">')
     if video:
-        parts.append(_render_video_well(video, poster, title))
-    if facts:
-        parts.append(
-            "<dl>" + "".join(f"<div><dt>{_esc(k)}</dt><dd>{_esc(v)}</dd></div>" for k, v in facts.items()) + "</dl>"
-        )
-    parts.append("</div>")
+        parts.append('<div class="kc-card-left">' + _render_video_well(video, poster, title) + "</div>")
     if images:
         parts.append('<div class="kc-card-right">')
         for alt, data, mime in images:
@@ -171,6 +168,10 @@ def render_review_card(
             parts.append(f'<div class="kc-media-well"><img src="data:{mime};base64,{encoded}" alt="{_esc(alt)}"></div>')
         parts.append("</div>")
     parts.append("</div>")
+    if facts:
+        parts.append(
+            "<dl>" + "".join(f"<div><dt>{_esc(k)}</dt><dd>{_esc(v)}</dd></div>" for k, v in facts.items()) + "</dl>"
+        )
     if actions:
         btns = "".join(
             f'<button type="button" data-hermes-send="{_esc(s[:MAX_SEND_TEXT])}">{_esc(lbl)}</button>'
@@ -454,9 +455,11 @@ def _preview_bytes(input_path: str, duration: float, budget: int) -> bytes | Non
     return None
 
 
-def _format_duration(seconds: float) -> str:
-    minutes, secs = divmod(seconds, 60)
-    return f"{int(minutes)}:{secs:04.1f}"
+def _format_duration(seconds: float, fps: float = 24.0) -> str:
+    s = max(0.0, float(seconds))
+    w = int(s)
+    rate = fps if fps > 0 else 24.0
+    return f"{w // 3600:02d}:{(w % 3600) // 60:02d}:{w % 60:02d}:{int((s - w) * rate):02d}"
 
 
 def _format_size(size_bytes: int | None) -> str:
@@ -492,8 +495,8 @@ def _build_review_card_payload(
 ) -> dict[str, Any]:
     name = os.path.basename(input_path)
     facts = {
-        "Duration": _format_duration(info.duration),
-        "Resolution": info.resolution,
+        "Duration": _format_duration(info.duration, info.fps or 24.0),
+        "Resolution": str(info.resolution).replace("x", "\u00d7"),
         "FPS": f"{info.fps:g}",
         "Codec": info.codec,
         "Size": _format_size(info.size_bytes),

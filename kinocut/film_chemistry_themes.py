@@ -247,7 +247,7 @@ def _build_plate(sid: ThemeSystemId, pol: ThemePolarity, angle: int, r: dict[str
     dk, ec, (pat, cor, th) = pol == "dark", sid == "ecn2-bath", (r["pat"], r["corner"], r["thumb"])
     hi_r = _comp(_rgb(pat[0]), 0.45, (255, 255, 255)) if dk else (255, 253, 250)
     acc_r, mid_r = _rgb(cor[2] or pat[0]), _rgb(r["mid"])
-    m_top = f"rgb({_rgb3(hi_r)}/{0.24 if dk else 0.88})"
+    m_top = f"rgb({_rgb3(hi_r)}/{0.38 if dk else 0.94})"
     m_bot = (
         f"rgb({_rgb3(acc_r)}/{0.38 if dk else 0.30})"
         if ec
@@ -650,11 +650,11 @@ def build_bath_inspector_html(
         '<div class="kc-inspector-wrap"><button type="button" class="kc-inspector-trigger kc-film kc-film-d3" id="kcInspectorBtn" aria-expanded="false" aria-controls="kcInspectorPopover" title="Darkroom Bath Inspector (B)">'
         f'<span id="kcTriggerCrest">{get_lab_crest_svg(active_system, 18)}</span><span id="kcTriggerName">{html.escape(spec.short_label)}</span><span id="themeModeBtn" data-kc-mode-label="true">{active_polarity.title()}</span><span id="kcTriggerSwatches">{_swatch_strip_html(spec.modes[active_polarity].swatches)}</span></button>'
         '<div id="kcInspectorPopover" class="kc-bezel kc-inspector-popover" role="dialog" aria-label="Darkroom Bath Inspector" hidden><div class="kc-film kc-film-d4 kc-bezel-core kc-corner-reticles kc-collar kc-inspector-inner">'
-        f'<div class="kc-inspector-head"><h2 class="kc-inspector-title">Bath Inspector</h2><span class="kc-system-formula">Key: B · Esc</span></div><div class="kc-inspector-cards">{cards}</div>'
+        f'<div class="kc-inspector-head"><h2 class="kc-inspector-title">Bath Inspector</h2><span class="kc-inspector-hint">Key: B · Esc</span></div><div class="kc-inspector-cards">{cards}</div>'
         '<div class="kc-seg-row" role="group" aria-label="Polarity preference"><button type="button" class="kc-seg-btn" data-mode-pref="light" aria-pressed="false">Light</button><button type="button" class="kc-seg-btn" data-mode-pref="dark" aria-pressed="false">Dark</button><button type="button" class="kc-seg-btn" data-mode-pref="auto" aria-pressed="true">Auto</button></div>'
         f'<div class="kc-slider-row"><div class="kc-slider-head"><label for="kcPresenceSlider">Emulsion Density</label><span id="kcPresenceVal">{round(presence * 100)}%</span></div><input id="kcPresenceSlider" class="kc-range" type="range" min="{MIN_PRESENCE:.2f}" max="{MAX_PRESENCE:.2f}" step="0.01" value="{presence:.2f}"/></div>'
         f'<div class="kc-slider-row"><div class="kc-slider-head"><label for="kcHalationSlider">Halation Sheen</label><span id="kcHalationVal">{round(halation * 100)}%</span></div><input id="kcHalationSlider" class="kc-range" type="range" min="{MIN_HALATION:.2f}" max="{MAX_HALATION:.2f}" step="0.01" value="{halation:.2f}"/></div>'
-        f'<button type="button" class="kc-seg-btn" id="themeSolidBtn" aria-pressed="{"true" if solid else "false"}">Solid Readability</button><div class="kc-tick-rail" aria-hidden="true"></div></div></div></div>'
+        f'<button type="button" class="kc-seg-btn kc-solid-toggle" id="themeSolidBtn" aria-pressed="{"true" if solid else "false"}"><span>Solid Readability</span><span class="kc-solid-state" id="kcSolidState">{"On" if solid else "Off"}</span></button><div class="kc-tick-rail" aria-hidden="true"></div></div></div></div>'
     )
 
 
