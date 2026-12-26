@@ -51,9 +51,9 @@ _CARD_OPTICS_CSS = (
     ".kc-media-well{position:relative;border-radius:var(--kc-rsm);overflow:hidden;background:color-mix(in srgb,var(--cc) 28%,#06070a);box-shadow:inset 0 0 0 1px var(--kc-line);aspect-ratio:16/9}\n"
     ".kc-media-well video,.kc-card-right img{display:block;width:100%;height:100%;object-fit:cover;margin:0;border:0;border-radius:var(--kc-rsm);background:#06070a}\n"
     "video::-webkit-media-controls,video::-webkit-media-controls-enclosure{display:none!important;opacity:0;pointer-events:none}\n"
-    ".kc-card-rail{position:absolute;top:0;bottom:0;width:18px;z-index:4;pointer-events:none;background:color-mix(in srgb,#060406 62%,transparent);border-color:color-mix(in srgb,#fff 14%,transparent);border-style:solid;border-width:0}.kc-card-rail::before{content:'';position:absolute;inset:0;background-image:url(\"data:image/svg+xml,%3Csvg xmlns='http:%2F%2Fwww.w3.org%2F2000%2Fsvg' width='18' height='24' fill='none'%3E%3Crect x='5' y='6.5' width='8' height='11' rx='1.8' fill='%23050608' fill-opacity='.78' stroke='%23ffffff' stroke-opacity='.28' stroke-width='.7'/%3E%3C/svg%3E\");background-repeat:repeat-y;background-position:center 4px;opacity:.8}.kc-card-rail.rail-l{left:0;border-right-width:1px}.kc-card-rail.rail-r{right:0;border-left-width:1px}[data-kc-mode='light'] .kc-card-rail{background:color-mix(in srgb,#ebdec4 86%,transparent);border-color:color-mix(in srgb,#6e5128 24%,transparent)}[data-kc-mode='light'] .kc-card-rail::before{background-image:url(\"data:image/svg+xml,%3Csvg xmlns='http:%2F%2Fwww.w3.org%2F2000%2Fsvg' width='18' height='24' fill='none'%3E%3Crect x='5' y='6.5' width='8' height='11' rx='1.8' fill='%23f5ecda' fill-opacity='.92' stroke='%236e5128' stroke-opacity='.45' stroke-width='.7'/%3E%3C/svg%3E\")}\n"
+    ".kc-card-rail{position:absolute;top:0;bottom:0;width:26px;z-index:4;pointer-events:none;display:flex;align-items:center;justify-content:center;background:color-mix(in srgb,var(--kc-plate-bg,#070507) 96%,#000);border-color:color-mix(in srgb,#fff 14%,transparent);border-style:solid;border-width:0}.kc-card-rail::before{content:'';position:absolute;top:0;bottom:0;width:11px;background-image:url(\"data:image/svg+xml,%3Csvg xmlns='http:%2F%2Fwww.w3.org%2F2000%2Fsvg' width='11' height='22' fill='none'%3E%3Crect x='2' y='6' width='7' height='10' rx='1.6' fill='%23050608' fill-opacity='.88' stroke='%23ffffff' stroke-opacity='.32' stroke-width='.65'/%3E%3C/svg%3E\");background-repeat:repeat-y;background-position:center 4px;opacity:.88}.kc-card-rail.rail-l{left:0;border-right-width:1px}.kc-card-rail.rail-l::before{left:1px}.kc-card-rail.rail-r{right:0;border-left-width:1px}.kc-card-rail.rail-r::before{right:1px}.kc-card-edge{position:relative;z-index:2;writing-mode:vertical-rl;transform:rotate(180deg);font:400 7px/1 'JetBrains Mono','SF Mono',ui-monospace,'Menlo','Consolas',monospace;letter-spacing:.12em;color:color-mix(in srgb,var(--kc-accent) 88%,transparent);white-space:nowrap}.kc-card-rail.rail-l .kc-card-edge{margin-left:11px}.kc-card-rail.rail-r .kc-card-edge{margin-right:11px}[data-kc-mode='light'] .kc-card-rail{background:color-mix(in srgb,#ebdec4 97%,#f7efe0);border-color:color-mix(in srgb,#6e5128 26%,transparent)}[data-kc-mode='light'] .kc-card-rail::before{background-image:url(\"data:image/svg+xml,%3Csvg xmlns='http:%2F%2Fwww.w3.org%2F2000%2Fsvg' width='11' height='22' fill='none'%3E%3Crect x='2' y='6' width='7' height='10' rx='1.6' fill='%23f5ecda' fill-opacity='.96' stroke='%236e5128' stroke-opacity='.52' stroke-width='.65'/%3E%3C/svg%3E\")}\n"
     ".kc-card-hud{position:absolute;top:6px;left:50%;transform:translateX(-50%);z-index:4;pointer-events:none;font:400 9.5px/1 'JetBrains Mono','SF Mono',ui-monospace,'Menlo','Consolas',monospace;letter-spacing:.1em;color:var(--kc-fg);background:color-mix(in srgb,#0a0507 58%,transparent);padding:3px 7px;border-radius:5px;box-shadow:inset 0 0 0 1px var(--kc-line);white-space:nowrap}[data-kc-mode='light'] .kc-card-hud{background:color-mix(in srgb,#faf7f1 82%,transparent)}\n"
-    ".kc-vp-dock{position:absolute;left:18px;right:18px;bottom:0;z-index:5;display:flex;align-items:center;gap:6px;padding:6px 10px;border-radius:0;border-top:1px solid var(--kc-line);background:color-mix(in srgb,#0a0507 40%,transparent);backdrop-filter:blur(8px) saturate(180%);-webkit-backdrop-filter:blur(8px) saturate(180%);box-shadow:inset 0 1px 0 color-mix(in srgb,var(--kc-fg) 22%,transparent)}\n"
+    ".kc-vp-dock{position:absolute;left:26px;right:26px;bottom:0;z-index:5;display:flex;align-items:center;gap:6px;padding:6px 10px;border-radius:0;border-top:1px solid var(--kc-line);background:color-mix(in srgb,#0a0507 40%,transparent);backdrop-filter:blur(8px) saturate(180%);-webkit-backdrop-filter:blur(8px) saturate(180%);box-shadow:inset 0 1px 0 color-mix(in srgb,var(--kc-fg) 22%,transparent)}\n"
     "[data-kc-mode='light'] .kc-vp-dock{background:color-mix(in srgb,#faf7f1 72%,transparent)}\n"
     ".kc-vp-btn{min-height:32px;min-width:54px;padding:2px 8px;border:1px solid var(--kc-line);border-radius:var(--kc-rsm);background:color-mix(in srgb,var(--kc-accent) 20%,color-mix(in srgb,#0a0507 74%,transparent));color:var(--kc-fg);font:500 11px/1 inherit;cursor:pointer}\n"
     ".kc-vp-btn:hover{background:color-mix(in srgb,var(--kc-accent) 26%,color-mix(in srgb,#0a0507 76%,transparent))}\n"
@@ -70,9 +70,10 @@ _CARD_OPTICS_CSS = (
     ".actions button:first-child{min-height:42px;font-weight:600;border-color:var(--kc-accent);background:color-mix(in srgb,var(--kc-accent) 20%,transparent)}\n"
     ".send-status:empty{display:none}\n"
     '[data-kc-solid="true"] .kc-card-plate,[data-kc-solid="true"] .kc-card-rail{display:none!important}\n'
+    '[data-kc-solid="true"] .kc-vp-dock{left:0!important;right:0!important}\n'
     '[data-kc-solid="true"] .kc-card-bezel>.card,[data-kc-solid="true"] .kc-vp-dock,[data-kc-solid="true"] .kc-vp-time,[data-kc-solid="true"] .kc-card-hud{background:var(--kc-card)!important;backdrop-filter:none!important;-webkit-backdrop-filter:none!important}\n'
-    "@media (prefers-reduced-transparency:reduce){.kc-card-plate{display:none!important}.kc-card-bezel>.card,[data-kc-mode='light'] .kc-card-bezel>.card,.kc-vp-dock,.kc-vp-time,.kc-card-hud{background:Canvas!important;color:CanvasText!important;backdrop-filter:none!important;-webkit-backdrop-filter:none!important}}\n"
-    "@media (forced-colors:active){.kc-card-plate,.kc-card-rail{display:none!important}.kc-card-bezel>.card,[data-kc-mode='light'] .kc-card-bezel>.card,.kc-vp-dock,.kc-vp-time,.kc-card-hud{background:Canvas!important;color:CanvasText!important;border-color:CanvasText!important;backdrop-filter:none!important;-webkit-backdrop-filter:none!important;box-shadow:none!important}.actions button,.kc-vp-btn{background:ButtonFace!important;color:ButtonText!important;border-color:ButtonText!important;box-shadow:none!important}}\n"
+    "@media (prefers-reduced-transparency:reduce){.kc-card-plate,.kc-card-rail{display:none!important}.kc-vp-dock{left:0!important;right:0!important}.kc-card-bezel>.card,[data-kc-mode='light'] .kc-card-bezel>.card,.kc-vp-dock,.kc-vp-time,.kc-card-hud{background:Canvas!important;color:CanvasText!important;backdrop-filter:none!important;-webkit-backdrop-filter:none!important}}\n"
+    "@media (forced-colors:active){.kc-card-plate,.kc-card-rail{display:none!important}.kc-vp-dock{left:0!important;right:0!important}.kc-card-bezel>.card,[data-kc-mode='light'] .kc-card-bezel>.card,.kc-vp-dock,.kc-vp-time,.kc-card-hud{background:Canvas!important;color:CanvasText!important;border-color:CanvasText!important;backdrop-filter:none!important;-webkit-backdrop-filter:none!important;box-shadow:none!important}.actions button,.kc-vp-btn{background:ButtonFace!important;color:ButtonText!important;border-color:ButtonText!important;box-shadow:none!important}}\n"
 )
 
 _VP_SCRIPT = (
@@ -88,14 +89,23 @@ _VP_SCRIPT = (
 )
 
 
-def _render_video_well(video: bytes, poster: bytes | None, title: str) -> str:
+_CARD_EDGE_CODES = {
+    "silver-halide": "01 · AG-BR GELATIN ◆ 24A",
+    "ecn2-bath": "02 · KODAK 5219 500T ◆ 24A",
+    "safelight-fixer": "03 · ORTHO 650NM ◆ 24A",
+}
+
+
+def _render_video_well(video: bytes, poster: bytes | None, title: str, edge_code: str = "") -> str:
     poster_attr = f' poster="data:image/jpeg;base64,{base64.b64encode(poster).decode("ascii")}"' if poster else ""
+    left_edge = _esc(edge_code or _CARD_EDGE_CODES["safelight-fixer"])
     return (
         '<div class="kc-media-well">'
         f'<video src="data:video/mp4;base64,{base64.b64encode(video).decode("ascii")}"{poster_attr}'
         f' muted autoplay loop playsinline controls aria-label="Preview of {_esc(title)}"></video>'
-        '<div class="kc-card-rail rail-l" aria-hidden="true"></div><div class="kc-card-rail rail-r" aria-hidden="true"></div>'
-        '<span class="kc-card-hud" aria-hidden="true">1.85:1 · 24 FPS</span>'
+        f'<div class="kc-card-rail rail-l" aria-hidden="true"><span class="kc-card-edge">{left_edge}</span></div>'
+        '<div class="kc-card-rail rail-r" aria-hidden="true"><span class="kc-card-edge">24 FPS · 35MM ◆ 24A</span></div>'
+        '<span class="kc-card-hud" aria-hidden="true">16:9 GATE · 24 FPS</span>'
         '<div class="kc-vp-dock"><button type="button" class="kc-vp-btn" aria-label="Play or pause preview">Pause</button>'
         '<input type="range" class="kc-vp-bar" min="0" max="100" step="0.5" value="0" aria-label="Preview timeline">'
         '<span class="kc-vp-time">0:00</span></div></div>'
@@ -162,7 +172,8 @@ def render_review_card(
     grid_cls = "kc-card-grid has-both" if (video and images) else "kc-card-grid"
     parts.append(f'<div class="{grid_cls}">')
     if video:
-        parts.append('<div class="kc-card-left">' + _render_video_well(video, poster, title) + "</div>")
+        edge_code = _CARD_EDGE_CODES.get(resolved["system"], _CARD_EDGE_CODES["safelight-fixer"])
+        parts.append('<div class="kc-card-left">' + _render_video_well(video, poster, title, edge_code) + "</div>")
     if images:
         parts.append('<div class="kc-card-right">')
         for alt, data, mime in images:

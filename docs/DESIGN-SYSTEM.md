@@ -74,9 +74,9 @@ Computed directly from `kinocut.film_chemistry_themes` and verified in CI (`test
 
 - **Solid & Reduced-Transparency Modes**: `[data-kc-solid="true"]`, `@media (prefers-reduced-transparency: reduce)`, and `@media (forced-colors: active)` hide `.kc-ambient-bleed`, `.kc-film-grain`, `.kc-sheen`, `.kc-emission`, and `.kc-film-surface > .kc-film`, and apply `backdrop-filter: none !important; -webkit-backdrop-filter: none !important` with high-contrast opaque fills.
 - **Reduced Motion**: `@media (prefers-reduced-motion: reduce)` and `[data-reduced-motion="true"]` disable transitions/animations and limit `.kc-ambient-bleed` to a static single draw.
-- **Touch Targets**: `.kc-btn-glass`, `.kc-btn-primary`, `.kc-inspector-trigger`, `.kc-seg-btn`, and `.kc-system-card` enforce `min-height: 44px`; fixed `400×600` Chrome MV3 popup tray buttons use compact `min-height: 36px` (`38px` inspector trigger, `24px` ghost actions) so all four cards fit without clipping above the footer rail.
+- **Touch Targets**: `.kc-btn-glass`, `.kc-btn-primary`, `.kc-inspector-trigger`, `.kc-seg-btn`, and `.kc-system-card` enforce `min-height: 44px`; fixed `400×600` Chrome MV3 popup tray buttons use compact `min-height: 31px` (`38px` inspector trigger, `24px` ghost actions) so all four cards fit without clipping above the footer rail.
 - **Zero-Network / No Pill CTAs**: Inline percent-encoded SVGs only (`data:image/svg+xml`); zero `http://`/`https://` URLs and zero `999px` radii in generated CSS/HTML/JS/SVG.
-- **Card Budget**: `build_compact_card_style()` outputs `2803` bytes (`< 4096` byte budget).
+- **Card Budget**: `build_compact_card_style()` outputs `2800` bytes (`< 4096` byte budget).
 - **Popup Layout (`extensions/chrome/`)**: Fixed `400×600` flex-column shell (`overflow: hidden`) with a scrollable `.main` region and non-overlapping footer `.status-rail`, custom SVG chevron on `select.input`, and non-wrapping `.setup-cmd` (`white-space: pre; overflow-x: auto`).
 - **Canonical Storage Keys**: `localStorage` keys are `kinocut.theme.system`, `kinocut.theme.pref`, `kinocut.theme.mode`, `kinocut.theme.solid`, `kinocut.theme.presence`, and `kinocut.theme.halation` (both `build_bath_inspector_js()` and `extensions/chrome/popup.js` read/write `kinocut.theme.pref`).
 

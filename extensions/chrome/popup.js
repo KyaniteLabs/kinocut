@@ -109,7 +109,7 @@ function buildSystemCards() {
     btn.dataset.themeId = sys.id;
     btn.setAttribute("aria-pressed", String(sys.id === themeState.system));
     const meta = mkEl("span", "kc-system-meta");
-    meta.append(mkEl("span", "kc-system-name", `${sys.code} ${sys.title}`), mkEl("span", "kc-system-formula", sys.formula));
+    meta.append(mkEl("span", "kc-system-name", `${sys.code} ${sys.shortLabel}`), mkEl("span", "kc-system-formula", `${sys.title} · ${sys.formula}`));
     const sw = mkEl("span");
     sw.dataset.cardSwatches = sys.id;
     sw.appendChild(fillSwatches(Object.assign(mkEl("span", "kc-swatches"), { ariaHidden: "true" }), sys.swatches.dark));
