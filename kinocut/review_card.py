@@ -518,24 +518,11 @@ def _build_review_card_payload(
     final_path = final_export_path(input_path)
     final_name = os.path.basename(final_path)
     approve_candidates = (
-        (
-            f"Approve this cut: {input_path} (sha256:{input_sha256}). "
-            f"Run video_release_checkpoint (via video_qc_ops) on it; "
-            f"if it passes, video_export it to {final_path} (via video_edit_ops)."
-        ),
-        (
-            f"Approve this cut: {input_path} (sha256:{input_sha256[:16]}). "
-            f"Run video_qc_ops video_release_checkpoint; "
-            f"if it passes, video_edit_ops video_export to {final_name}."
-        ),
-        (
-            f"Approve {input_path} (sha256:{input_sha256[:12]}): "
-            f"video_qc_ops video_release_checkpoint + video_edit_ops video_export {final_name}"
-        ),
-        (
-            f"Approve {name} (sha256:{input_sha256[:12]}): "
-            f"video_qc_ops video_release_checkpoint + video_edit_ops video_export {final_name}"
-        ),
+        f"Approve this cut: {input_path} (sha256:{input_sha256}). video_qc_ops video_release_checkpoint, then video_edit_ops video_export it to {final_path}.",
+        f"Approve this cut: {input_path} (sha256:{input_sha256}). video_qc_ops video_release_checkpoint, then video_edit_ops video_export to {final_name}.",
+        f"Approve {input_path} (sha256:{input_sha256[:16]}): video_qc_ops video_release_checkpoint + video_edit_ops video_export {final_name}",
+        f"Approve {name} (sha256:{input_sha256}): video_qc_ops video_release_checkpoint + video_edit_ops video_export {final_name}",
+        f"Approve {name} (sha256:{input_sha256[:12]}): video_qc_ops video_release_checkpoint + video_edit_ops video_export {final_name}",
     )
     approve_prompt = next(
         (candidate for candidate in approve_candidates if len(candidate) <= MAX_SEND_TEXT),

@@ -279,6 +279,23 @@ def _temporal_evidence(metrics: dict[str, dict[str, float | int]]) -> dict[str, 
     }
 
 
+def _kino_uses_selected_python(kino_text: str, python: Path) -> bool:
+    """Return True when ``kino`` launches ``python`` directly or via pip/uv's POSIX long-path trampoline."""
+    lines = kino_text.splitlines()
+    if not lines:
+        return False
+    if lines[0] == f"#!{python}":
+        return True
+    py_str = str(python)
+    return (
+        "'" not in py_str
+        and len(lines) >= 3
+        and lines[0] == "#!/bin/sh"
+        and lines[1] == f"'''exec' '{py_str}' \"$0\" \"$@\""
+        and lines[2].startswith("' '''")
+    )
+
+
 def _installed_identity(python: Path, kino: Path, version: str, checkout: Path, cwd: Path, timeout: float) -> dict:
     code = (
         "import importlib.metadata,inspect,json,sys,kinocut,mcp_video;"
@@ -325,8 +342,7 @@ def _installed_identity(python: Path, kino: Path, version: str, checkout: Path, 
     _require_outside_checkout(origin, checkout, "Client.release_checkpoint")
     if prefix not in origin.parents:
         raise AcceptanceError("installed Client.release_checkpoint is outside the selected venv")
-    first_line = kino.read_text(encoding="utf-8").splitlines()[0]
-    if first_line != f"#!{python}":
+    if not _kino_uses_selected_python(kino.read_text(encoding="utf-8"), python):
         raise AcceptanceError("kino console script does not use the selected clean-venv interpreter")
     return identity
 

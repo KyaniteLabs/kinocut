@@ -180,6 +180,17 @@ _UNSCANNED_DIRS = frozenset(
         ".ruff_cache",
         ".mypy_cache",
         ".tox",
+        ".claude",
+        ".omx",
+        ".codex",
+        ".zcode",
+        ".mimosa",
+        ".scratch",
+        ".t3",
+        ".gemini",
+        ".cursor",
+        ".idea",
+        ".vscode",
         "__pycache__",
         "node_modules",
         "dist",
@@ -194,7 +205,7 @@ _CONFIG_SUFFIXES = frozenset({".json", ".toml", ".yaml", ".yml"})
 _NON_SHIPPED_CONFIG: tuple[str, ...] = ()
 
 
-def _config_files_that_pin_kinocut() -> set[str]:
+def _config_files_that_pin_kinocut(root: Path = _ROOT) -> set[str]:
     """Every machine-readable config file in the tree that carries a pin.
 
     Dated records are left out: a record names the release it recorded, and
@@ -203,13 +214,15 @@ def _config_files_that_pin_kinocut() -> set[str]:
     """
     sweep = _load("install_pin_sweep", _ROOT / "tests" / "test_install_pin_sweep.py")
     found: set[str] = set()
-    for directory, subdirs, files in os.walk(_ROOT):
-        subdirs[:] = [name for name in subdirs if name not in _UNSCANNED_DIRS]
+    for directory, subdirs, files in os.walk(root):
+        subdirs[:] = [
+            name for name in subdirs if name not in _UNSCANNED_DIRS and not (Path(directory) / name / ".git").exists()
+        ]
         for name in files:
             if Path(name).suffix not in _CONFIG_SUFFIXES:
                 continue
             path = Path(directory) / name
-            relative = path.relative_to(_ROOT)
+            relative = path.relative_to(root)
             if sweep._is_dated(relative):
                 continue
             if drift._pins(path.read_text(encoding="utf-8", errors="replace")):
@@ -519,3 +532,26 @@ def test_publish_runs_the_drift_check_on_the_tagged_tree_before_building():
     # the tag claims rather than whatever the manifests happen to say.
     assert "RELEASE_TAG" in build["steps"][gate[0]]["env"]
     assert build["steps"][gate[0]]["env"]["RELEASE_TAG"] == "${{ github.event.release.tag_name }}"
+
+
+def test_config_pin_discovery_keeps_shipped_dotdirs_and_skips_nested_worktrees(tmp_path: Path):
+    pin_json = '{"package": "kinocut==2.5.0"}\n'
+    for rel in (
+        ".agents/plugins/marketplace.json",
+        ".claude-plugin/marketplace.json",
+        ".cursor-plugin/marketplace.json",
+        ".claude/worktrees/other/manifest.json",
+        ".omx/context/extract/manifest.json",
+        "nested-wt/manifest.json",
+    ):
+        target = tmp_path / rel
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(pin_json, encoding="utf-8")
+    (tmp_path / "nested-wt" / ".git").write_text("gitdir: ../.git/worktrees/nested-wt\n", encoding="utf-8")
+
+    found = _config_files_that_pin_kinocut(tmp_path)
+    assert found == {
+        ".agents/plugins/marketplace.json",
+        ".claude-plugin/marketplace.json",
+        ".cursor-plugin/marketplace.json",
+    }

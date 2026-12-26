@@ -441,3 +441,15 @@ def test_output_directory_must_be_fresh_and_outside_checkout(tmp_path: Path) -> 
     (output / "stale").write_text("old")
     with pytest.raises(verify.AcceptanceError, match="absent or empty"):
         verify._fresh_output(output, Path(__file__).resolve().parents[1])
+
+
+def test_kino_trampoline_accepts_matching_python_and_rejects_mismatch(tmp_path: Path) -> None:
+    python = tmp_path / "very" / "deep" / "venv" / "bin" / "python"
+    other = tmp_path / "other" / "bin" / "python"
+    valid = f"#!/bin/sh\n'''exec' '{python}' \"$0\" \"$@\"\n' '''\n# -*- coding: utf-8 -*-\n"
+    mismatched = f"#!/bin/sh\n'''exec' '{other}' \"$0\" \"$@\"\n' '''\n# -*- coding: utf-8 -*-\n"
+    assert verify._kino_uses_selected_python(f"#!{python}\n", python) is True
+    assert verify._kino_uses_selected_python(valid, python) is True
+    assert verify._kino_uses_selected_python(mismatched, python) is False
+    assert verify._kino_uses_selected_python('#!/bin/sh\nexec python3 "$@"\n', python) is False
+    assert verify._kino_uses_selected_python("", python) is False

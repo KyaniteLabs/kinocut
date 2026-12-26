@@ -60,7 +60,12 @@ class _FakeContext:
 def test_review_card_long_path_does_not_truncate_export_target(sample_video: str, tmp_path: Path) -> None:
     from kinocut.review_card import MAX_SEND_TEXT, final_export_path, write_review_card
 
-    deep = tmp_path / ("segment_" * 18)
+    base_len = len(str(tmp_path))
+    if base_len < 170:
+        reps = max(1, (200 - base_len) // len("segment_"))
+        deep = tmp_path / ("segment_" * reps)
+    else:
+        deep = tmp_path / "segment_long"
     deep.mkdir(parents=True)
     long_video = deep / "cut_clip.mp4"
     shutil.copy(sample_video, long_video)
