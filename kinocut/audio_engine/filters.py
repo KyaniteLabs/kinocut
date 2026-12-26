@@ -9,7 +9,7 @@ from __future__ import annotations
 import math
 from typing import Any
 
-import numpy as np
+import numpy as np  # type: ignore[import-not-found]
 
 from kinocut.errors import MCPVideoError
 from kinocut.validation_errors import rejected_value

@@ -1,0 +1,140 @@
+{
+  "schema_version": 1,
+  "iterations": 5,
+  "statistic": "median_ms_and_tracemalloc_peak_kib",
+  "python": "3.14.6",
+  "kinocut_file": "<worktree>/kinocut/__init__.py",
+  "summary": {
+    "total_before_ms": 3827.3637,
+    "total_after_ms": 84.6714,
+    "aggregate_compute_speedup": 45.2,
+    "total_before_kib": 649105.91,
+    "total_after_kib": 34839.39,
+    "aggregate_memory_reduction_x": 18.63,
+    "streaming_before_kib": 578291.88,
+    "streaming_after_kib": 3096.5,
+    "streaming_memory_reduction_x": 186.76
+  },
+  "kernels": [
+    {
+      "name": "subtitle_ink_probe._InkFrameSink",
+      "before_ms": 42.8179,
+      "after_ms": 7.9663,
+      "speedup": 5.37,
+      "before_kib": 131640.38,
+      "after_kib": 2417.27,
+      "memory_reduction_x": 54.46,
+      "runs": 3,
+      "fixture": "64 x 1080x1920 gray frames",
+      "parity": "bit-exact"
+    },
+    {
+      "name": "temporal_checks._TemporalFrameSink",
+      "before_ms": 1626.7799,
+      "after_ms": 39.3636,
+      "speedup": 41.33,
+      "before_kib": 67635.11,
+      "after_kib": 458.46,
+      "memory_reduction_x": 147.53,
+      "runs": 2,
+      "fixture": "600 x 320x180 gray frames (luma + diff + SHA-256)",
+      "parity": "bit-exact"
+    },
+    {
+      "name": "highlight_discovery._PcmRmsWindowSink",
+      "before_ms": 503.775,
+      "after_ms": 8.0434,
+      "speedup": 62.63,
+      "before_kib": 379016.39,
+      "after_kib": 220.77,
+      "memory_reduction_x": 1716.79,
+      "runs": 2,
+      "fixture": "20 min @ 8 kHz mono PCM16 (1200 windows)",
+      "parity": "atol < 1e-12"
+    },
+    {
+      "name": "kinocut_sound.mix.pcm_ops",
+      "before_ms": 265.1195,
+      "after_ms": 4.0988,
+      "speedup": 64.68,
+      "before_kib": 15000.28,
+      "after_kib": 10404.01,
+      "memory_reduction_x": 1.44,
+      "runs": 3,
+      "fixture": "10s stereo @ 48 kHz overlay + scale + quantize",
+      "parity": "bit-exact"
+    },
+    {
+      "name": "kinocut_sound.mix.stems.recombine_stems",
+      "before_ms": 327.1804,
+      "after_ms": 3.0638,
+      "speedup": 106.79,
+      "before_kib": 22970.2,
+      "after_kib": 4268.25,
+      "memory_reduction_x": 5.38,
+      "runs": 2,
+      "fixture": "4 stems x 10s stereo @ 48 kHz",
+      "parity": "bit-exact"
+    },
+    {
+      "name": "kinocut_sound.mix.ducking.duck_bed_under_speech",
+      "before_ms": 321.2762,
+      "after_ms": 7.2612,
+      "speedup": 44.25,
+      "before_kib": 9616.49,
+      "after_kib": 4094.66,
+      "memory_reduction_x": 2.35,
+      "runs": 2,
+      "fixture": "10s stereo @ 48 kHz alternating speech",
+      "parity": "bit-exact"
+    },
+    {
+      "name": "kinocut_sound.mix.crossfade.crossfade_pair",
+      "before_ms": 59.7687,
+      "after_ms": 1.5555,
+      "speedup": 38.42,
+      "before_kib": 14321.9,
+      "after_kib": 7084.1,
+      "memory_reduction_x": 2.02,
+      "runs": 3,
+      "fixture": "10s + 10s stereo @ 48 kHz, 2s overlap",
+      "parity": "bit-exact"
+    },
+    {
+      "name": "music_grid.grid._estimate_bpm_from_pcm16",
+      "before_ms": 26.6943,
+      "after_ms": 0.6979,
+      "speedup": 38.25,
+      "before_kib": 1168.64,
+      "after_kib": 143.46,
+      "memory_reduction_x": 8.15,
+      "runs": 3,
+      "fixture": "60s @ 8 kHz mono PCM16 (480k samples)",
+      "parity": "bit-exact"
+    },
+    {
+      "name": "kinocut_sound.mix.automated_routing",
+      "before_ms": 653.9518,
+      "after_ms": 12.6209,
+      "speedup": 51.81,
+      "before_kib": 7736.52,
+      "after_kib": 5748.41,
+      "memory_reduction_x": 1.35,
+      "runs": 2,
+      "fixture": "10s stereo @ 48 kHz CONSTANT_POWER pan + gain envelopes",
+      "parity": "bit-exact"
+    }
+  ],
+  "revideo_cache": {
+    "name": "revideo_deps_cache (warm hit vs 250-pkg copy)",
+    "before_ms": 109.0021,
+    "after_ms": 0.3631,
+    "speedup": 300.2,
+    "before_kib": 542.6,
+    "after_kib": 7.1,
+    "memory_reduction_x": 76.42,
+    "runs": 3,
+    "fixture": "synthetic 250-package node_modules tree (no network)",
+    "parity": "verified symlink target"
+  }
+}

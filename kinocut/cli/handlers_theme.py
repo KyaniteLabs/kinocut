@@ -7,6 +7,7 @@ import sys
 from typing import Any
 
 from .. import film_chemistry_themes as fct
+from ..validation_errors import rejected_value
 
 
 def _fail(msg: str) -> None:
@@ -19,9 +20,13 @@ def _opt(args: Any) -> tuple[float | None, float | None]:
     p = fct.normalize_presence(rp) if rp is not None else None
     h = fct.normalize_halation(rh) if rh is not None else None
     if rp is not None and p is None:
-        _fail(f"Invalid --presence {rp!r}. Expected value in {fct.MIN_PRESENCE:.2f}..{fct.MAX_PRESENCE:.2f}.")
+        _fail(
+            f"Invalid --presence {rejected_value(rp)}. Expected value in {fct.MIN_PRESENCE:.2f}..{fct.MAX_PRESENCE:.2f}."
+        )
     if rh is not None and h is None:
-        _fail(f"Invalid --halation {rh!r}. Expected value in {fct.MIN_HALATION:.2f}..{fct.MAX_HALATION:.2f}.")
+        _fail(
+            f"Invalid --halation {rejected_value(rh)}. Expected value in {fct.MIN_HALATION:.2f}..{fct.MAX_HALATION:.2f}."
+        )
     return p, h
 
 
@@ -45,7 +50,7 @@ def _apply(args: Any, action: str, as_json: bool) -> None:
     }
     norm, key, label, exp = specs[action]
     if (val := norm(raw)) is None:
-        _fail(f"Invalid {label} {raw!r}. Expected: {exp}.")
+        _fail(f"Invalid {label} {rejected_value(raw)}. Expected: {exp}.")
     kw: dict[str, Any] = {key: val, "presence": p, "halation": h}
     if action == "set":
         m, s = getattr(args, "mode", None), getattr(args, "solid", None)
@@ -114,5 +119,5 @@ def handle_theme_command(args: Any, *, use_json: bool) -> bool:
             )
         )
     else:
-        _fail(f"Unknown theme action {action!r}.")
+        _fail(f"Unknown theme action {rejected_value(action)}.")
     return True

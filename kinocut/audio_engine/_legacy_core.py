@@ -361,17 +361,17 @@ def apply_reverb(
     wet_level: float = 0.2,
     sample_rate: int = DEFAULT_SAMPLE_RATE,
 ) -> list[float]:
-    """Simple comb filter reverb."""
+    """Simple comb filter reverb accumulating into one buffer."""
+    n = len(samples)
     base = max(1, int(0.03 * sample_rate * max(0.0, room_size)))
-    combs = [
-        _comb_filter(samples, max(1, int(base * s)), g, damping)
-        for s, g in ((1.0, 0.805), (0.97, 0.827), (0.94, 0.783), (0.91, 0.812))
-    ]
+    wet_acc = array("d", [0.0]) * n
+    for s, g in ((1.0, 0.805), (0.97, 0.827), (0.94, 0.783), (0.91, 0.812)):
+        comb = _comb_filter(samples, max(1, int(base * s)), g, damping)
+        for i in range(n):
+            wet_acc[i] += comb[i]
     dry_level = 1.0 - wet_level
-    return [
-        dry * dry_level + (c1 + c2 + c3 + c4) * 0.25 * wet_level
-        for dry, c1, c2, c3, c4 in zip(samples, *combs, strict=False)
-    ]
+    wet_scale = 0.25 * wet_level
+    return [samples[i] * dry_level + wet_acc[i] * wet_scale for i in range(n)]
 
 
 def apply_delay(

@@ -87,6 +87,27 @@ port batch.
   - `publication._ledger._entries/owns`: `2.011 ms -> 0.017 ms` (`116.95x`, `-99.14%`)
   - `request_log._tail_records` (opt-in diagnostic log, `KINOCUT_REQUEST_LOG`): `7.639 ms -> 0.050 ms` (`152.77x`, `-99.35%`)
   - Cold CLI & MCP import median: `--version` `67.693 -> 41.401 ms` (`1.64x`, `-38.84%`), `--help` `66.209 -> 42.125 ms` (`1.57x`, `-36.38%`), `info --help` `64.914 -> 44.122 ms` (`1.47x`, `-32.03%`), `trim --help` `66.409 -> 43.984 ms` (`1.51x`, `-33.77%`), `import kinocut.server` (cold) `238.482 -> 246.260 ms` (`0.97x`, `+3.26%`).
+- **Streaming compute & memory pipeline optimizations.** Added bounded streaming FFmpeg pipe sink
+  (`kinocut/ffmpeg_helpers.py:_run_ffmpeg_sink`), `O(1)`-frame streaming & SIMD kernels for
+  `subtitle_ink_probe`, `temporal_checks` (fusing `showinfo` + `rawvideo` into one decode pass), and
+  `highlight_discovery`, chunked zero-copy WAV/PCM mixing across `kinocut_sound/mix/`, vectorized BPM
+  autocorrelation (`kinocut/music_grid/grid.py`), chunked compressor RMS (`kinocut/audio_engine/core.py`),
+  single-accumulator fallback reverb (`kinocut/audio_engine/_legacy_core.py`), and content-addressed
+  vendored Revideo `node_modules` caching (`kinocut/revideo_deps_cache.py`, preserving `KINOCUT_OFFLINE=1`
+  refusal). All pure-Python / stdlib fallbacks remain intact when NumPy is absent. Verified
+  (`benchmarks/v25_compute_memory_results.json`, median-of-5 ms and `tracemalloc` peak KiB, Python 3.14.6):
+  - Streaming rawvideo/PCM pipelines aggregate peak heap: `578,291.9 -> 3,096.5 KiB` (`186.76x` reduction)
+  - `subtitle_ink_probe._InkFrameSink`: `42.82 -> 7.97 ms` (`5.37x`), `131,640.4 -> 2,417.3 KiB` (`54.46x`)
+  - `temporal_checks._TemporalFrameSink`: `1,626.78 -> 39.36 ms` (`41.33x`), `67,635.1 -> 458.5 KiB` (`147.53x`)
+  - `highlight_discovery._PcmRmsWindowSink`: `503.77 -> 8.04 ms` (`62.63x`), `379,016.4 -> 220.8 KiB` (`1,716.79x`)
+  - `kinocut_sound.mix.pcm_ops`: `265.12 -> 4.10 ms` (`64.68x`), `15,000.3 -> 10,404.0 KiB` (`1.44x`)
+  - `kinocut_sound.mix.stems.recombine_stems`: `327.18 -> 3.06 ms` (`106.79x`), `22,970.2 -> 4,268.2 KiB` (`5.38x`)
+  - `kinocut_sound.mix.ducking.duck_bed_under_speech`: `321.28 -> 7.26 ms` (`44.25x`), `9,616.5 -> 4,094.7 KiB` (`2.35x`)
+  - `kinocut_sound.mix.crossfade.crossfade_pair`: `59.77 -> 1.56 ms` (`38.42x`), `14,321.9 -> 7,084.1 KiB` (`2.02x`)
+  - `music_grid.grid._estimate_bpm_from_pcm16`: `26.69 -> 0.70 ms` (`38.25x`), `1,168.6 -> 143.5 KiB` (`8.15x`)
+  - `kinocut_sound.mix.automated_routing`: `653.95 -> 12.62 ms` (`51.81x`), `7,736.5 -> 5,748.4 KiB` (`1.35x`)
+  - `revideo_deps_cache` (warm symlink hit vs 250-pkg copy, no network): `109.00 -> 0.36 ms` (`300.20x`), `542.6 -> 7.1 KiB` (`76.42x`)
+  - 9-kernel in-process aggregate: `3,827.36 -> 84.67 ms` (`45.20x`), `649,105.9 -> 34,839.4 KiB` (`18.63x`, includes immutable returned output WAV bytes).
 - **Grouped, scannable `kino --help` output.** Ported Forgejo #462: replaces the 179-command brace list
   with task-grouped sections and close-match typo suggestions. (#933)
 - **Hermes Desktop safe-zone guide shows both vertical caption lines.** The 9:16 guide keeps its caption

@@ -20,7 +20,7 @@ from ._legacy_core import (
 )
 
 try:
-    import numpy as np
+    import numpy as np  # type: ignore[import-not-found]
 
     _HAS_NUMPY = True
 except ImportError:  # pragma: no cover
@@ -467,19 +467,40 @@ else:
         one_minus_a = 1.0 - attack_coef
         one_minus_r = 1.0 - release_coef
         window = max(1, int(0.01 * sample_rate))
-        idx = np.arange(n)
-        start = np.maximum(0, idx - window)
-        prefix = np.concatenate([[0.0], np.cumsum(np.asarray(samples, dtype=np.float64) ** 2)])
-        rms_list = np.sqrt((prefix[idx + 1] - prefix[start]) / (idx - start + 1)).tolist()
-        env_list = [0.0] * n
+        samples_f64 = np.asarray(samples, dtype=np.float64)
+        from array import array as _array
+
+        envelope = np.empty(n, dtype=np.float64)
+        env_mv = memoryview(envelope)
         previous = 0.0
-        for i, level in enumerate(rms_list):
-            if level > previous:
-                previous = attack_coef * previous + one_minus_a * level
-            else:
-                previous = release_coef * previous + one_minus_r * level
-            env_list[i] = previous
-        envelope = np.asarray(env_list, dtype=np.float64)
+        chunk_size = 65_536
+        # Carry exact trailing squared-sample overlap of length <= window across blocks
+        prev_tail = np.empty(0, dtype=np.float64)
+        for block_start in range(0, n, chunk_size):
+            block_end = min(n, block_start + chunk_size)
+            sq = samples_f64[block_start:block_end] ** 2
+            ext = np.concatenate((prev_tail, sq)) if prev_tail.size else sq
+            prefix = np.empty(ext.size + 1, dtype=np.float64)
+            prefix[0] = 0.0
+            np.cumsum(ext, out=prefix[1:])
+            offset = prev_tail.size
+            idx = np.arange(offset, offset + (block_end - block_start))
+            starts = np.maximum(0, idx - window)
+            rms_arr = np.sqrt((prefix[idx + 1] - prefix[starts]) / (idx - starts + 1))
+            # Tight array('d') envelope tracking avoids boxing n Python floats
+            rms_d = _array("d")
+            rms_d.frombytes(rms_arr.tobytes())
+            block_env = _array("d", bytes(rms_arr.size * 8))
+            for i in range(len(rms_d)):
+                level = rms_d[i]
+                if level > previous:
+                    previous = attack_coef * previous + one_minus_a * level
+                else:
+                    previous = release_coef * previous + one_minus_r * level
+                block_env[i] = previous
+            env_mv[block_start:block_end] = np.frombuffer(block_env, dtype=np.float64)
+            keep = min(window, ext.size)
+            prev_tail = ext[-keep:]
         exponent = -(1.0 - 1.0 / ratio)
         safe_env = np.where(envelope > threshold, envelope / threshold, 1.0)
         gain = np.where(envelope > threshold, np.power(safe_env, exponent), 1.0)

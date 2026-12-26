@@ -12,7 +12,7 @@ from kinocut_sound.defaults import DEFAULT_MIX_SAMPLE_RATE_HZ, DEFAULT_MIX_CHANN
 from kinocut_sound.validation import PCM_MIX_CHANNEL_COUNTS
 
 try:
-    import numpy as _np
+    import numpy as _np  # type: ignore[import-not-found]
 except ImportError:  # pragma: no cover
     _np = None
 
@@ -56,6 +56,41 @@ def silence_wav(
     return wav_from_pcm(bytes(n * 2), sample_rate_hz=sample_rate_hz)
 
 
+def _pack_wav_header(buf: bytearray, data_size: int, *, sample_rate_hz: int, channel_count: int) -> None:
+    struct.pack_into(
+        "<4sI4s4sIHHIIHH4sI",
+        buf,
+        0,
+        b"RIFF",
+        36 + data_size,
+        b"WAVE",
+        b"fmt ",
+        16,
+        1,
+        channel_count,
+        sample_rate_hz,
+        sample_rate_hz * channel_count * 2,
+        channel_count * 2,
+        16,
+        b"data",
+        data_size,
+    )
+
+
+def alloc_pcm_wav_buffer(
+    sample_count: int, *, sample_rate_hz: int, channel_count: int = DEFAULT_MIX_CHANNEL_COUNT
+) -> bytearray:
+    """Allocate a single RIFF/WAVE PCM16 buffer with its 44-byte header populated."""
+    if type(channel_count) is not int or channel_count not in PCM_MIX_CHANNEL_COUNTS:
+        raise mix_error("only mono or stereo WAV supported", MIX_INPUT_INVALID)
+    if sample_count < 0 or sample_count % channel_count:
+        raise mix_error("PCM bytes must contain complete frames", MIX_INPUT_INVALID)
+    data_size = sample_count * 2
+    buf = bytearray(44 + data_size)
+    _pack_wav_header(buf, data_size, sample_rate_hz=sample_rate_hz, channel_count=channel_count)
+    return buf
+
+
 def wav_from_pcm(pcm: bytes, *, sample_rate_hz: int, channel_count: int = DEFAULT_MIX_CHANNEL_COUNT) -> bytes:
     if type(channel_count) is not int or channel_count not in PCM_MIX_CHANNEL_COUNTS:
         raise mix_error("only mono or stereo WAV supported", MIX_INPUT_INVALID)
@@ -89,8 +124,8 @@ def parse_wav(wav_bytes: bytes) -> tuple[array, int]:
     return samples, rate
 
 
-def decode_pcm_wav(wav_bytes: bytes) -> tuple[array, int, int]:
-    """Decode interleaved PCM16 and expose the actual channel count."""
+def pcm_wav_data_span(wav_bytes: bytes) -> tuple[int, int, int, int]:
+    """Validate WAV container and return ``(data_start, data_size, rate, channels)``."""
     if not isinstance(wav_bytes, bytes) or len(wav_bytes) < 44:
         raise mix_error("invalid WAV container", MIX_INPUT_INVALID)
     if wav_bytes[:4] != b"RIFF" or wav_bytes[8:12] != b"WAVE":
@@ -125,6 +160,12 @@ def decode_pcm_wav(wav_bytes: bytes) -> tuple[array, int, int]:
     start, size = chunks[b"data"]
     if size % align:
         raise mix_error("WAV sample alignment mismatch", MIX_INPUT_INVALID)
+    return start, size, rate, channels
+
+
+def decode_pcm_wav(wav_bytes: bytes) -> tuple[array, int, int]:
+    """Decode interleaved PCM16 and expose the actual channel count."""
+    start, size, rate, channels = pcm_wav_data_span(wav_bytes)
     samples = array("h")
     samples.frombytes(wav_bytes[start : start + size])
     if sys.byteorder != "little":  # pragma: no cover - big-endian hosts

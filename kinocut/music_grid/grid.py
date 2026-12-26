@@ -12,6 +12,11 @@ from typing import TypedDict
 
 from ..errors import MCPVideoError
 
+try:
+    import numpy as _np  # type: ignore[import-not-found]
+except ImportError:  # pragma: no cover
+    _np = None
+
 FINE_GRID_384 = 384
 
 
@@ -223,9 +228,68 @@ def validate_edit_points(points, grid, tolerance_ms=2.0) -> ValidationReceipt:
     return ValidationReceipt(grid=grid.receipt(), points=rows, passed=all(row["passed"] for row in rows))
 
 
+def _estimate_bpm_from_pcm16(pcm_bytes: bytes) -> float:
+    """Estimate 60-188 BPM from up to 60 s of 8 kHz mono little-endian PCM16."""
+    import sys
+
+    bounded = pcm_bytes[:960000]
+    usable_bytes = (len(bounded) // 2) * 2
+    if usable_bytes == 0:
+        raise ValueError("No repeating onsets found")
+    if _np is not None:
+        arr = _np.frombuffer(bounded, dtype="<i2", count=usable_bytes // 2)
+        n_win = (arr.size + 79) // 80
+        energy = _np.empty(n_win, dtype=_np.int64)
+        out_pos = 0
+        for start in range(0, arr.size, 8000):
+            blk = arr[start : start + 8000]
+            full = (blk.size // 80) * 80
+            if full:
+                count = full // 80
+                energy[out_pos : out_pos + count] = _np.abs(blk[:full].astype(_np.int32)).reshape(count, 80).sum(axis=1)
+                out_pos += count
+            if blk.size > full:
+                energy[out_pos] = int(_np.abs(blk[full:].astype(_np.int32)).sum())
+                out_pos += 1
+        onsets = _np.maximum(0, _np.diff(energy)).astype(_np.float64)
+        n = int(onsets.size)
+        if n <= 32:
+            raise ValueError("No repeating onsets found")
+        best_score = -1.0
+        best_lag = 32
+        for lag in range(32, min(101, n)):
+            sc = float(_np.dot(onsets[: n - lag], onsets[lag:])) / (n - lag)
+            if sc > best_score:
+                best_score = sc
+                best_lag = lag
+        if best_score <= 0.0:
+            raise ValueError("No repeating onsets found")
+        return 6000.0 / best_lag
+
+    samples = array("h", bounded[:usable_bytes])
+    if sys.byteorder != "little":
+        samples.byteswap()
+    energy_py = [sum(map(abs, samples[pos : pos + 80])) for pos in range(0, len(samples), 80)]
+    onsets_py = [max(0, right - left) for left, right in itertools.pairwise(energy_py)]
+    n_py = len(onsets_py)
+    scores = [
+        (
+            sum(first * second for first, second in zip(onsets_py, onsets_py[lag:], strict=False)) / (n_py - lag),
+            lag,
+        )
+        for lag in range(32, 101)
+        if n_py > lag
+    ]
+    if not scores:
+        raise ValueError("No repeating onsets found")
+    score, lag = max(scores, key=lambda pair: pair[0])
+    if not score:
+        raise ValueError("No repeating onsets found")
+    return 6000.0 / lag
+
+
 def estimate_bpm_from_audio(audio_path):
     """Estimate 60-188 BPM from at most one minute of 8 kHz mono audio."""
-    import sys
     from ..bounded_process import run_bounded
     from ..engine_runtime_utils import _ffmpeg
     from ..ffmpeg_helpers import _validate_input_path
@@ -258,23 +322,4 @@ def estimate_bpm_from_audio(audio_path):
     )
     if result.returncode:
         raise ValueError("Could not decode music bed")
-    samples = array("h", result.stdout[:960000])
-    if sys.byteorder != "little":
-        samples.byteswap()
-    energy = [sum(map(abs, samples[pos : pos + 80])) for pos in range(0, len(samples), 80)]
-    onsets = [max(0, right - left) for left, right in itertools.pairwise(energy)]
-    n = len(onsets)
-    scores = [
-        (
-            sum(first * second for first, second in zip(onsets, onsets[lag:], strict=False)) / (n - lag),
-            lag,
-        )
-        for lag in range(32, 101)
-        if n > lag
-    ]
-    if not scores:
-        raise ValueError("No repeating onsets found")
-    score, lag = max(scores, key=lambda pair: pair[0])
-    if not score:
-        raise ValueError("No repeating onsets found")
-    return 6000.0 / lag
+    return _estimate_bpm_from_pcm16(result.stdout)
