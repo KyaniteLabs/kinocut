@@ -247,7 +247,7 @@ def _build_plate(sid: ThemeSystemId, pol: ThemePolarity, angle: int, r: dict[str
     dk, ec, (pat, cor, th) = pol == "dark", sid == "ecn2-bath", (r["pat"], r["corner"], r["thumb"])
     hi_r = _comp(_rgb(pat[0]), 0.45, (255, 255, 255)) if dk else (255, 253, 250)
     acc_r, mid_r = _rgb(cor[2] or pat[0]), _rgb(r["mid"])
-    m_top = f"rgb({_rgb3(hi_r)}/{0.38 if dk else 0.94})"
+    m_top = f"rgb({_rgb3(hi_r)}/{0.54 if dk else 0.96})"
     m_bot = (
         f"rgb({_rgb3(acc_r)}/{0.38 if dk else 0.30})"
         if ec

@@ -147,7 +147,7 @@ def test_optical_depths_thin_membrane_contract_and_crests() -> None:
         ".kc-film-d0,.kc-film-d1,.kc-film-d2,.kc-film-d3,.kc-film-d4",
         "@supports (background:oklch(50% .05 260))",
         "oklch(var(--kc-film-oklch)/var(--kc-film-alpha))",
-        "top:calc(100% + 16px)",
+        "top:calc(100% + 32px)",
         "min-height:44px",
         "--kc-presence",
         "--kc-halation",
@@ -321,6 +321,7 @@ def _assert_no_consumer_theme_overrides(surface_name: str, css: str, generated_b
     for gen in generated_blocks:
         stripped = stripped.replace(gen, "")
     assert "{{" not in stripped, f"{surface_name} emits malformed double-open-brace CSS"
+    assert "rgba(var(--kc-" not in stripped, f"{surface_name} uses invalid comma alpha with space-separated --kc-*-rgb"
     depth = 0
     for ch in stripped:
         if ch == "{":

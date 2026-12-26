@@ -10,7 +10,7 @@ Every UI surface — Chrome MV3 Companion (`extensions/chrome/`), the human revi
 - **Concentric Radius Tokens**: `--kc-r-xs: 8px`, `--kc-radius-sm: 10px`, `--kc-radius: 14px`, `--kc-r-card: 14px`, `--kc-r-shell: 20px`.
 - **Two-Font Stack**:
   - `--kc-font-display` & `--kc-font-body`: `'Geist', 'Space Grotesk', 'SF Pro Display', -apple-system, BlinkMacSystemFont, sans-serif`
-  - `--kc-font-mono`: `'JetBrains Mono', 'Menlo', 'SF Mono', 'Monaco', 'Cascadia Mono', 'Consolas', monospace` (regular `400`, timecode/hashes/readouts only)
+  - `--kc-font-mono`: `'JetBrains Mono', 'SF Mono', ui-monospace, 'Menlo', 'Monaco', 'Cascadia Mono', 'Consolas', monospace` (regular `400`, timecode/hashes/readouts only)
 - **Full-Viewport Smooth Light Field**: `.kc-darkroom-plate` renders smooth full-viewport gradients (`background-image: var(--kc-plate-cones); background-repeat: no-repeat; background-size: 100% 100%`) with no repeating tile grid. Ornamental `.kc-corner-reticles::before` and `.kc-tick-rail` rules are suppressed (`display: none` / `height: 0`).
 - **Auto Video-Bleed Backlight**: `build_bath_inspector_js()` mounts `<canvas class="kc-ambient-bleed" width="64" height="36" aria-hidden="true">` inside `.kc-darkroom-plate` (`filter: blur(84px) saturate(185%) brightness(1.22)`, `--kc-bleed-opacity: 0.56` dark / `0.34` light). It samples the active `<video>` (or `img.hero-poster` fallback) on `loadeddata`, `seeked`, and `timeupdate` throttled to `250ms` (~4 Hz) inside `try/catch` for tainted-canvas safety. It performs a single static draw under `prefers-reduced-motion: reduce` and hides under `[data-kc-solid="true"]`, `prefers-reduced-transparency: reduce`, and `forced-colors: active`.
 - **OKLCH Film Tint**: `.kc-film-surface > .kc-film` applies `oklch(var(--kc-film-oklch) / var(--kc-film-alpha))` inside `@supports (background: oklch(50% .05 260))` with an sRGB `rgb(...)` fallback.
@@ -39,7 +39,7 @@ Translucent panes sit inside a transparent `3px` `.kc-bezel` rim (`background: t
 | `D3` | `.kc-film-d3` / `[data-kc-depth="3"]` | Floating video transport dock & trigger | `0.24` | `0.10` | `14px` | `165%` | `0.2750` | `0.3080` | `0.3400` |
 | `D4` | `.kc-film-d4` / `[data-kc-depth="4"]` | Floating Bath Inspector popover (dark & light) | `0.62` | `0.06` | `12px` | `180%` | `0.6410` | `0.6608` | `0.6800` |
 
-- **`D4` Popover Positioning**: `.kc-inspector-popover` anchors at `top: calc(100% + 16px)` so its border clears both the header and the hero stage top border, and maps `--kc-dim: var(--kc-muted)` so every label inside the translucent drawer clears `>= 4.64:1` over pure `#000000` and `#ffffff` video frames.
+- **`D4` Popover Positioning**: `.kc-inspector-popover` anchors at `top: calc(100% + 32px)` (overridden to `top: calc(100% + 8px)` inside the compact `400×600` Chrome popup) so its border clears both the header and the hero stage top border by `~16px`, and maps `--kc-dim: var(--kc-muted)` so every label inside the translucent drawer clears `>= 4.64:1` over pure `#000000` and `#ffffff` video frames.
 - **`--kc-halation`** (`0.0–1.0`, default `0.55`): scales specular `.kc-sheen` opacity (`calc(var(--kc-halation) * var(--kc-sheen-strength) * 2.0)`).
 - **Single-pass `backdrop-filter`**: `.kc-film-surface > .kc-film` carries no nested `backdrop-filter`.
 
@@ -54,7 +54,7 @@ Computed directly from `kinocut.film_chemistry_themes` and verified in CI (`test
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | `silver-halide` | `light` | `#f3efe7` | `239.27 / 246.20 / 228.48` | `14.77:1` | `12.36:1` | `7.65:1` | `9.42:1` | `6.11 / 5.12 / 5.12` | `16.16 / 13.53 / 13.53` | `8.42:1` | `8.93:1` | `#ddd7ca` |
 | `silver-halide` | `dark` | `#090a0d` | `20.08 / 43.86 / 10.00` | `13.13:1` | `11.78:1` | `6.94:1` | `10.70:1` | `17.74 / 15.91 / 15.91` | `5.17 / 4.64 / 4.64` | `11.59:1` | `8.23:1` | `#1e222c` |
-| `ecn2-bath` | `light` | `#f4f1ea` | `239.49 / 246.20 / 227.89` | `14.82:1` | `12.55:1` | `7.79:1` | `6.96:1` | `6.24 / 5.29 / 5.29` | `16.30 / 13.81 / 13.81` | `5.76:1` | `8.42:1` | `#ded8c9` |
+| `ecn2-bath` | `light` | `#f4f1ea` | `238.78 / 246.20 / 225.95` | `14.57:1` | `12.34:1` | `7.67:1` | `6.84:1` | `6.24 / 5.29 / 5.29` | `16.30 / 13.81 / 13.81` | `5.76:1` | `8.42:1` | `#ded8c9` |
 | `ecn2-bath` | `dark` | `#07090d` | `23.23 / 55.75 / 8.86` | `11.41:1` | `10.22:1` | `6.53:1` | `7.63:1` | `18.17 / 16.28 / 16.28` | `5.36 / 4.80 / 4.80` | `11.46:1` | `8.22:1` | `#1a2332` |
 | `safelight-fixer` | `light` | `#f4f0ee` | `240.13 / 246.49 / 226.19` | `14.71:1` | `12.60:1` | `8.15:1` | `7.06:1` | `6.30 / 5.39 / 5.39` | `16.52 / 14.15 / 14.15` | `6.63:1` | `8.33:1` | `#dfd4d2` |
 | `safelight-fixer` | `dark` | `#0a0507` | `12.60 / 27.08 / 6.21` | `13.23:1` | `11.79:1` | `7.39:1` | `4.83:1` | `18.11 / 16.14 / 16.14` | `5.45 / 4.86 / 4.86` | `14.17:1` | `7.48:1` | `#2a1218` |
