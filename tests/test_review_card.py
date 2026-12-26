@@ -136,7 +136,17 @@ def test_approve_runs_the_gate_then_exports_a_final_file(sample_video, tmp_path)
     final = final_export_path(sample_video)
     assert final.endswith("-final.mp4") and final != sample_video
     assert "video_release_checkpoint" in text
-    assert f"video_export it to {final}" in text
+    card_sha = re.search(r'data-input-sha256="([0-9a-f]{64})"', doc)
+    assert card_sha is not None
+    tier0 = (
+        f"Approve this cut: {sample_video} (sha256:{card_sha.group(1)}). "
+        f"video_qc_ops video_release_checkpoint, then video_edit_ops video_export it to {final}."
+    )
+    if len(tier0) <= MAX_SEND_TEXT:
+        assert f"video_export it to {final}" in text
+    else:
+        assert sample_video in text
+        assert f"video_export to {os.path.basename(final)}" in text
     assert not os.path.exists(final)
 
 
@@ -226,6 +236,22 @@ def test_review_card_compact_basename_fallback_under_max_send_text(tmp_path):
         assert "my_final_clip.mp4" in actions[label]
     assert "video_qc_ops" in actions["Approve & export"]
     assert "video_release_checkpoint" in actions["Approve & export"]
+    assert f"sha256:{'a' * 64}" in actions["Approve & export"]
+
+    mac_xdist_path = "/" + "a" * 150 + "/clip.mp4"
+    mac_payload = _build_review_card_payload(mac_xdist_path, info, "b" * 64, b"\x89PNG\r\n\x1a\n", "image/png")
+    mac_approve = dict(mac_payload["actions"])["Approve & export"]
+    assert len(mac_approve) <= MAX_SEND_TEXT
+    assert f"sha256:{'b' * 64}" in mac_approve
+    assert f"video_export it to /{'a' * 150}/clip-final.mp4" in mac_approve
+
+    mid_long_path = "/" + "c" * 215 + "/clip.mp4"
+    mid_payload = _build_review_card_payload(mid_long_path, info, "d" * 64, b"\x89PNG\r\n\x1a\n", "image/png")
+    mid_approve = dict(mid_payload["actions"])["Approve & export"]
+    assert len(mid_approve) <= MAX_SEND_TEXT
+    assert mid_long_path in mid_approve
+    assert f"sha256:{'d' * 64}" in mid_approve
+    assert "video_export to clip-final.mp4" in mid_approve
 
 
 def test_review_card_six_frame_ragged_grid_and_long_seek_fallback(sample_video, tmp_path, monkeypatch):
