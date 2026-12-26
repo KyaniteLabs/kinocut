@@ -74,7 +74,19 @@ with bind_worker_lease(lease.fileno()):
     else:
         missing = None
     children_path = pathlib.Path(f'/proc/self/task/{os.getpid()}/children')
-    children = children_path.read_text().strip() if children_path.exists() else None
+    if children_path.exists():
+        children = children_path.read_text().strip()
+    elif os.name == 'posix':
+        import subprocess as _sp
+        me = os.getpid()
+        _ps = _sp.Popen(['ps', '-axo', 'pid=,ppid='], stdout=_sp.PIPE, text=True)
+        _ps_out, _ = _ps.communicate()
+        children = ' '.join(
+            parts[0] for line in _ps_out.splitlines()
+            if len(parts := line.split()) == 2 and int(parts[1]) == me and int(parts[0]) != _ps.pid
+        ) if _ps.returncode == 0 else None
+    else:
+        children = None
 print(json.dumps(dict(rows=rows, owner=os.getpid(), signals=signals, binary=result.stdout.hex(), stdin=result.stderr.decode(), stage=data, missing=missing, children=children)))
 """
     result = finish(worker(tmp_path, script, force_fallback))

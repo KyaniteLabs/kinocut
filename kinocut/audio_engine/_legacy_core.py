@@ -16,6 +16,7 @@ from itertools import accumulate, chain
 
 from kinocut.errors import MCPVideoError
 from kinocut.ffmpeg_helpers import _atomic_output, _open_staged_writer
+from kinocut.validation_errors import rejected_value
 
 DEFAULT_SAMPLE_RATE = 44100
 DEFAULT_CHANNELS = 1
@@ -23,12 +24,34 @@ DEFAULT_SAMPLE_WIDTH = 2  # 16-bit
 
 
 def _require_positive_frequency(frequency: float) -> None:
-    if frequency <= 0:
+    if (
+        isinstance(frequency, bool)
+        or not isinstance(frequency, (int, float))
+        or not math.isfinite(frequency)
+        or frequency <= 0
+    ):
         raise MCPVideoError(
             "frequency must be greater than 0",
             error_type="validation_error",
             code="invalid_frequency",
         )
+
+
+def _require_cutoff(cutoff: object, sample_rate: int) -> float:
+    """A filter cutoff must be a real frequency below Nyquist."""
+    try:
+        value = math.nan if isinstance(cutoff, bool) else float(cutoff)  # type: ignore[arg-type]
+    except (TypeError, ValueError):
+        value = math.nan
+    nyquist = sample_rate / 2.0
+    if not (0.0 < value < nyquist):
+        raise MCPVideoError(
+            f"Filter cutoff must be greater than 0 and below the Nyquist frequency ({nyquist:g} Hz), "
+            f"got {rejected_value(cutoff)}",
+            error_type="validation_error",
+            code="invalid_parameter",
+        )
+    return value
 
 
 def _float_to_pcm(samples: list[float] | list[list[float]]) -> bytes:
@@ -114,6 +137,7 @@ def generate_sine(
     frequency: float, duration: float, sample_rate: int = DEFAULT_SAMPLE_RATE, amplitude: float = 0.5
 ) -> bytes:
     """Generate a sine wave."""
+    _require_positive_frequency(frequency)
     w = math.tau * frequency / sample_rate
     return _float_to_pcm([amplitude * math.sin(w * i) for i in range(int(sample_rate * duration))])
 
@@ -122,6 +146,7 @@ def generate_square(
     frequency: float, duration: float, sample_rate: int = DEFAULT_SAMPLE_RATE, amplitude: float = 0.5
 ) -> bytes:
     """Generate a square wave."""
+    _require_positive_frequency(frequency)
     w = math.tau * frequency / sample_rate
     return _float_to_pcm([amplitude * (1 if math.sin(w * i) >= 0 else -1) for i in range(int(sample_rate * duration))])
 
@@ -315,6 +340,9 @@ def apply_fade(samples: list[float], fade_in: float, fade_out: float, duration: 
 
 def apply_lowpass(samples: list[float], cutoff: float, sample_rate: int = DEFAULT_SAMPLE_RATE) -> list[float]:
     """Simple lowpass filter."""
+    cutoff = _require_cutoff(cutoff, sample_rate)
+    if not samples:
+        return []
     rc = 1.0 / (math.tau * cutoff)
     dt = 1.0 / sample_rate
     alpha = dt / (rc + dt)
@@ -328,6 +356,9 @@ def apply_lowpass(samples: list[float], cutoff: float, sample_rate: int = DEFAUL
 
 def apply_highpass(samples: list[float], cutoff: float, sample_rate: int = DEFAULT_SAMPLE_RATE) -> list[float]:
     """Simple highpass filter."""
+    cutoff = _require_cutoff(cutoff, sample_rate)
+    if not samples:
+        return []
     rc = 1.0 / (math.tau * cutoff)
     dt = 1.0 / sample_rate
     alpha = rc / (rc + dt)
@@ -456,6 +487,12 @@ def apply_distortion(
 ) -> list[float]:
     """Apply soft, tube-like, or bit-crush distortion."""
     del tone, sample_rate
+    if type_ not in {"soft", "tube", "bit"}:
+        raise MCPVideoError(
+            f"distortion type must be one of ['bit', 'soft', 'tube'], got {rejected_value(type_)}",
+            error_type="validation_error",
+            code="invalid_parameter",
+        )
     if type_ == "bit":
         steps = max(2, int(256 * (1.0 - min(0.95, drive))))
         return [round(s * steps) / steps for s in samples]

@@ -16,6 +16,7 @@ from ._legacy_core import (
     DEFAULT_CHANNELS,
     DEFAULT_SAMPLE_RATE,
     DEFAULT_SAMPLE_WIDTH,
+    _require_positive_frequency,
     write_wav,
 )
 
@@ -82,6 +83,7 @@ else:
         return result
 
     def _phase(frequency: float, duration: float, sample_rate: int) -> tuple[np.ndarray, float]:
+        _require_positive_frequency(frequency)
         n = int(sample_rate * duration)
         return (np.arange(n) * (frequency / sample_rate)) % 1.0, frequency / sample_rate
 
@@ -92,6 +94,7 @@ else:
         amplitude: float = 0.5,
     ) -> bytes:
         """Generate a sine wave."""
+        _require_positive_frequency(frequency)
         t = np.arange(int(sample_rate * duration)) / sample_rate
         return _float_to_pcm(amplitude * np.sin(2.0 * np.pi * frequency * t))
 
@@ -166,12 +169,20 @@ else:
         voices: int = 7,
     ) -> bytes:
         """Generate a supersaw — detuned sawtooth voices with stereo spread."""
+        _require_positive_frequency(frequency)
+        voices = max(1, int(voices))
         n_samples = int(sample_rate * duration)
         t = np.arange(n_samples) / sample_rate
         samples = np.zeros(n_samples, dtype=np.float64)
         for i in range(voices):
             spread = (i - (voices - 1) / 2.0) / ((voices - 1) / 2.0) if voices > 1 else 0.0
             freq = frequency * (1.0 + spread * detune)
+            if freq <= 0:
+                raise MCPVideoError(
+                    "detune produces a non-positive voice frequency",
+                    error_type="validation_error",
+                    code="invalid_detune",
+                )
             phase = (t * freq) % 1.0
             saw = 2.0 * phase - 1.0 - _polyblep(phase, freq / sample_rate)
             samples += saw * (1.0 - abs(spread) * 0.3)
@@ -232,6 +243,7 @@ else:
         decay: float = 0.995,
     ) -> bytes:
         """Karplus-Strong string synthesis (block-vectorized over delay period)."""
+        _require_positive_frequency(frequency)
         n_samples = int(sample_rate * duration)
         if n_samples == 0:
             return b""
@@ -266,6 +278,7 @@ else:
         index: float = 5.0,
     ) -> bytes:
         """2-operator FM synthesis."""
+        _require_positive_frequency(frequency)
         t = np.arange(int(sample_rate * duration)) / sample_rate
         carrier = 2.0 * np.pi * frequency * t
         modulator = index * np.sin(2.0 * np.pi * frequency * ratio * t)
@@ -367,6 +380,7 @@ else:
         sample_rate: int = DEFAULT_SAMPLE_RATE,
     ) -> np.ndarray:
         """Chorus effect using modulated delay lines."""
+        voices = max(1, int(voices))
         n = len(samples)
         if n == 0:
             return samples
@@ -432,6 +446,7 @@ else:
         sample_rate: int = DEFAULT_SAMPLE_RATE,
     ) -> np.ndarray:
         """Distortion: soft clip, tube, or bit-crush, followed by the ``tone`` tilt."""
+        samples = np.asarray(samples, dtype=np.float64)
         if type_ == "soft":
             shaped = np.tanh(samples * (1.0 + drive * 10.0))
         elif type_ == "tube":

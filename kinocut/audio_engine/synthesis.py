@@ -119,8 +119,14 @@ _EFFECT_PARAM_RANGES: dict[str, dict[str, tuple[float | None, float | None]]] = 
     "normalize": {},
 }
 _EFFECT_PARAM_CHOICES: dict[str, dict[str, frozenset[str]]] = {
-    "lowpass": {"type": frozenset({"static", "sweep_up", "sweep_down"})},
-    "distortion": {"type": frozenset({"soft", "tube", "bit"})},
+    "lowpass": {
+        "type": frozenset({"static", "sweep_up", "sweep_down"}),
+        "mode": frozenset({"static", "sweep_up", "sweep_down"}),
+    },
+    "distortion": {
+        "type": frozenset({"soft", "tube", "bit"}),
+        "mode": frozenset({"soft", "tube", "bit"}),
+    },
 }
 #: Parameters that must stay below Nyquist for the render rate.
 _FREQUENCY_PARAMS: dict[str, frozenset[str]] = {
@@ -197,7 +203,25 @@ def _apply_lowpass_sweep(samples: Any, start: float, end: float, sample_rate: in
     Numpy-only: Hann-windowed STFT frames at 75% overlap, each multiplied by a
     2-pole Butterworth magnitude at that frame's cutoff, then overlap-added.
     """
-    import numpy as np
+    try:
+        import numpy as np
+    except ImportError:
+        if not samples:
+            return samples
+        nyq = sample_rate / 2.0
+        s_hz = float(min(max(start, 20.0), nyq * 0.95))
+        e_hz = float(min(max(end, 20.0), nyq * 0.95))
+        denom = max(len(samples) - 1, 1)
+        dt = 1.0 / sample_rate
+        prev = float(samples[0])
+        out_list = [prev]
+        for idx in range(1, len(samples)):
+            fc = s_hz * (e_hz / s_hz) ** (idx / denom)
+            rc = 1.0 / (2.0 * math.pi * fc)
+            alpha = dt / (rc + dt)
+            prev = prev + alpha * (float(samples[idx]) - prev)
+            out_list.append(prev)
+        return out_list
 
     x = np.asarray(samples, dtype=np.float64)
     if x.size == 0:
@@ -234,7 +258,7 @@ def _apply_filter_effects(
     if "lowpass" in effects:
         lp = effects["lowpass"]
         cutoff = lp.get("frequency", 2000) if isinstance(lp, dict) else lp
-        sweep = lp.get("type") if isinstance(lp, dict) else None
+        sweep = (lp.get("mode") if lp.get("mode") is not None else lp.get("type")) if isinstance(lp, dict) else None
         if sweep in (None, "static"):
             samples = apply_lowpass(samples, cutoff, sample_rate)
         elif sweep in _SWEEP_DEFAULT_TO:
@@ -299,11 +323,12 @@ def _apply_modulation_effects(
     # Distortion
     if "distortion" in effects:
         d = effects["distortion"]
+        dist_mode = d.get("mode") if d.get("mode") is not None else d.get("type", "soft")
         samples = apply_distortion(
             samples,
             drive=d.get("drive", 0.5),
             tone=d.get("tone", 0.5),
-            type_=d.get("type", "soft"),
+            type_=dist_mode,
             sample_rate=sample_rate,
         )
 

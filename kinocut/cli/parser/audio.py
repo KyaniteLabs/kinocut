@@ -13,6 +13,7 @@ from ...defaults import (
     DEFAULT_AUDIO_BED_MUSIC_VOLUME,
     DEFAULT_AUDIO_BED_TARGET_LUFS,
 )
+from ...validation import VALID_WAVEFORMS
 import argparse
 
 
@@ -34,7 +35,7 @@ def _add_audio_generation_parsers(subparsers: argparse._SubParsersAction) -> Non
         "-w",
         "--waveform",
         default="sine",
-        choices=["sine", "square", "sawtooth", "triangle", "noise"],
+        choices=sorted(VALID_WAVEFORMS),
         help="Waveform type (default: sine)",
     )
     asynth_p.add_argument("-f", "--frequency", type=float, default=440.0, help="Frequency in Hz (default: 440)")
@@ -47,7 +48,9 @@ def _add_audio_generation_parsers(subparsers: argparse._SubParsersAction) -> Non
     acomp_p.add_argument("-o", "--output", required=True, help="Output WAV file path")
     acomp_p.add_argument("-d", "--duration", type=float, required=True, help="Total duration in seconds")
     acomp_p.add_argument(
-        "--tracks", required=True, help="Tracks as JSON: [{'file': 'a.wav', 'volume': 0.5, 'start': 0}]"
+        "--tracks",
+        required=True,
+        help='Tracks as JSON, e.g. \'[{"file": "a.wav", "volume": 0.5, "start": 0}]\'',
     )
 
     # audio-preset
@@ -72,14 +75,20 @@ def _add_audio_generation_parsers(subparsers: argparse._SubParsersAction) -> Non
     aseq_p = subparsers.add_parser("audio-sequence", help="Compose audio events into a timed sequence")
     aseq_p.add_argument("-o", "--output", required=True, help="Output WAV file path")
     aseq_p.add_argument(
-        "--sequence", required=True, help="Sequence as JSON: [{'type': 'tone', 'at': 0, 'duration': 1, 'freq': 440}]"
+        "--sequence",
+        required=True,
+        help='Sequence as JSON, e.g. \'[{"type": "tone", "at": 0, "duration": 1, "freq": 440}]\'',
     )
 
     # audio-effects
     aefx_p = subparsers.add_parser("audio-effects", help="Apply audio effects chain to a WAV file")
     aefx_p.add_argument("input", help="Input WAV file")
     aefx_p.add_argument("-o", "--output", required=True, help="Output WAV file path")
-    aefx_p.add_argument("--effects", required=True, help="Effects as JSON: [{'type': 'lowpass', 'cutoff': 1000}]")
+    aefx_p.add_argument(
+        "--effects",
+        required=True,
+        help='Effects as JSON, e.g. \'[{"type": "lowpass", "frequency": 1000}, {"type": "distortion", "drive": 0.3, "mode": "soft"}]\'',
+    )
 
 
 def _add_video_audio_parsers(subparsers: argparse._SubParsersAction) -> None:

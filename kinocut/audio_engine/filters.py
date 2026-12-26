@@ -20,7 +20,7 @@ DEFAULT_SAMPLE_RATE = 44100
 def _require_cutoff(cutoff: Any, sample_rate: int) -> float:
     """A filter cutoff must be a real frequency below Nyquist."""
     try:
-        value = float(cutoff)
+        value = math.nan if isinstance(cutoff, bool) else float(cutoff)
     except (TypeError, ValueError):
         value = math.nan
     nyquist = sample_rate / 2.0
@@ -91,14 +91,17 @@ def apply_lowpass(
     cutoff: float,
     sample_rate: int = DEFAULT_SAMPLE_RATE,
 ) -> np.ndarray:
-    """Butterworth lowpass filter (2-pole); single-pole RC without scipy."""
+    """Butterworth lowpass filter (2-pole); single-pole RC without scipy or for short buffers."""
     cutoff = _require_cutoff(cutoff, sample_rate)
+    x = np.asarray(samples, dtype=np.float64)
+    if x.size <= 9:
+        return _one_pole_lowpass(x, cutoff, sample_rate)
     try:
         from scipy import signal
     except ImportError:
-        return _one_pole_lowpass(samples, cutoff, sample_rate)
+        return _one_pole_lowpass(x, cutoff, sample_rate)
     sos = signal.butter(2, cutoff, btype="low", fs=sample_rate, output="sos")
-    return signal.sosfiltfilt(sos, samples)
+    return signal.sosfiltfilt(sos, x)
 
 
 def apply_highpass(
@@ -106,14 +109,17 @@ def apply_highpass(
     cutoff: float,
     sample_rate: int = DEFAULT_SAMPLE_RATE,
 ) -> np.ndarray:
-    """Butterworth highpass filter (2-pole); single-pole RC without scipy."""
+    """Butterworth highpass filter (2-pole); single-pole RC without scipy or for short buffers."""
     cutoff = _require_cutoff(cutoff, sample_rate)
+    x = np.asarray(samples, dtype=np.float64)
+    if x.size <= 9:
+        return _one_pole_highpass(x, cutoff, sample_rate)
     try:
         from scipy import signal
     except ImportError:
-        return _one_pole_highpass(samples, cutoff, sample_rate)
+        return _one_pole_highpass(x, cutoff, sample_rate)
     sos = signal.butter(2, cutoff, btype="high", fs=sample_rate, output="sos")
-    return signal.sosfiltfilt(sos, samples)
+    return signal.sosfiltfilt(sos, x)
 
 
 def _block_feedback(samples: np.ndarray, delay: int, step: Any) -> np.ndarray:
