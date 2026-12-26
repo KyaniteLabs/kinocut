@@ -7,6 +7,7 @@ import hashlib
 import io
 import json
 import os
+import subprocess
 import sys
 import threading
 import zipfile
@@ -94,8 +95,23 @@ def test_process_guardian_alive_protocol_guards_and_nonretaining_exec(
         process_guardian._native_exit(0)
     assert exit_codes[-1] == 0
 
+    orig_popen = subprocess.Popen
+    monkeypatch.setattr(
+        process_guardian.subprocess,
+        "Popen",
+        lambda cmd, **kw: orig_popen(
+            cmd,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            close_fds=True,
+            pass_fds=kw.get("pass_fds", ()),
+        ),
+    )
+
     def run_main(argv: list[str]) -> tuple[int, bytes]:
         exit_codes.clear()
+        before_threads = set(threading.enumerate())
         alive_r, alive_w = os.pipe()
         err_r, err_w = os.pipe()
         monkeypatch.setattr(
@@ -112,10 +128,18 @@ def test_process_guardian_alive_protocol_guards_and_nonretaining_exec(
             payload = os.read(err_r, 64)
             return exit_codes[0], payload
         finally:
-            for fd in (alive_r, alive_w, err_r, err_w):
+            if alive_w >= 0:
+                with contextlib.suppress(OSError):
+                    os.close(alive_w)
+                alive_w = -1
+            for thread in set(threading.enumerate()) - before_threads:
+                thread.join(timeout=2.0)
+            leftover = [t for t in set(threading.enumerate()) - before_threads if t.is_alive()]
+            for fd in (alive_r, err_r, err_w):
                 if fd >= 0:
                     with contextlib.suppress(OSError):
                         os.close(fd)
+            assert not leftover, f"guardian watcher thread(s) still alive: {leftover}"
 
     bad_code, _ = run_main(["MISSING_SEPARATOR", sys.executable])
     assert bad_code == 127 and len(killed_groups) >= 1
@@ -128,8 +152,9 @@ def test_process_guardian_alive_protocol_guards_and_nonretaining_exec(
 
 
 def test_asr_worker_main_strips_python_env_and_sanitizes_errors(
-    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
+    monkeypatch.chdir(tmp_path)
     fake_env = {"PYTHONPATH": "/tmp/evil", "PYTHONHOME": "/tmp/home", "PATH": os.environ.get("PATH", "")}
     monkeypatch.setattr(os, "environ", fake_env)
     monkeypatch.setattr(sys, "argv", ["asr_worker", "probe"])
