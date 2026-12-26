@@ -11,6 +11,7 @@ from dataclasses import dataclass
 from decimal import ROUND_HALF_UP, Decimal
 from functools import lru_cache
 from pathlib import Path
+from typing import Any, cast
 
 from ..bounded_process import run_bounded
 from ..engine_runtime_utils import _ffmpeg
@@ -62,7 +63,7 @@ def _pcm_frames(raw: bytes, width: int, channels: int) -> array:
             data = data.reshape(n_frames, channels).mean(axis=1)
         data /= _np.float32(1 << (8 * width - 1))
         result = array("f")
-        result.frombytes(memoryview(data).cast("B"))
+        result.frombytes(memoryview(cast(Any, data)).cast("B"))
         return result
     if width == 1:
         values = (value - 128 for value in raw)
@@ -143,43 +144,49 @@ def _biquad_coeffs(rate: int, cutoff: float, highpass: bool = False) -> tuple[fl
 
 @lru_cache(maxsize=64)
 def _biquad_tables(rate: int, cutoff: float, highpass: bool, block: int = _BIQUAD_BLOCK):
+    np = _np
+    if np is None:
+        raise RuntimeError("NumPy is required for vectorized biquad tables")
     b0, b1, b2, a1, a2 = _biquad_coeffs(rate, cutoff, highpass)
-    F = _np.array([[-a1, 1.0], [-a2, 0.0]], dtype=_np.float64)
-    g = _np.array([b1 - a1 * b0, b2 - a2 * b0], dtype=_np.float64)
-    U = _np.empty((block, 2), dtype=_np.float64)
-    v = _np.array([1.0, 0.0], dtype=_np.float64)
+    F = np.array([[-a1, 1.0], [-a2, 0.0]], dtype=np.float64)
+    g = np.array([b1 - a1 * b0, b2 - a2 * b0], dtype=np.float64)
+    U = np.empty((block, 2), dtype=np.float64)
+    v = np.array([1.0, 0.0], dtype=np.float64)
     for m in range(block):
         U[m] = v
         v = v @ F
-    M = _np.linalg.matrix_power(F, block)
-    h = _np.empty(block, dtype=_np.float64)
+    M = np.linalg.matrix_power(F, block)
+    h = np.empty(block, dtype=np.float64)
     h[0] = b0
     h[1:] = U[:-1] @ g
-    W = _np.empty((block, 2), dtype=_np.float64)
+    W = np.empty((block, 2), dtype=np.float64)
     s = g.copy()
     for j in range(block - 1, -1, -1):
         W[j] = s
         s = F @ s
-    idx = _np.arange(block)
+    idx = np.arange(block)
     diff = idx[None, :] - idx[:, None]
-    H = _np.where(diff >= 0, h[_np.maximum(diff, 0)], 0.0)
+    H = np.where(diff >= 0, h[np.maximum(diff, 0)], 0.0)
     return H, W, U, M
 
 
 def _biquad_np(x, rate: int, cutoff: float, *, highpass: bool = False):
+    np = _np
+    if np is None:
+        raise RuntimeError("NumPy is required for vectorized biquad filtering")
     n = x.size
     if n == 0:
-        return _np.empty(0, dtype=_np.float64)
+        return np.empty(0, dtype=np.float64)
     block = _BIQUAD_BLOCK
     k = (n + block - 1) // block
     pad = k * block - n
-    xp = _np.pad(x, (0, pad)) if pad else x
+    xp = np.pad(x, (0, pad)) if pad else x
     X = xp.reshape(k, block)
     H, W, U, M = _biquad_tables(rate, cutoff, highpass, block)
     Y = X @ H
     if k > 1:
         C = (X @ W).copy()
-        A = _np.broadcast_to(M, (k, 2, 2)).copy()
+        A = np.broadcast_to(M, (k, 2, 2)).copy()
         step = 1
         while step < k:
             a00, a01 = A[step:, 0, 0], A[step:, 0, 1]
@@ -210,7 +217,7 @@ def _biquad(samples, rate: int, cutoff: float, *, highpass: bool = False) -> arr
         )
         filtered = _biquad_np(arr, rate, cutoff, highpass=highpass).astype(_np.float32)
         result = array("f")
-        result.frombytes(memoryview(filtered).cast("B"))
+        result.frombytes(memoryview(cast(Any, filtered)).cast("B"))
         return result
     edge, middle, _, feedback1, feedback2 = _biquad_coeffs(rate, cutoff, highpass)
     state1 = state2 = 0.0

@@ -11,7 +11,7 @@
 // Plain uncompiled ESM: no JSX, zero relative/URL imports; `@hermes/plugin-sdk`, `react`, and
 // `react/jsx-runtime` only. Newer SDK symbols are feature-detected via namespace import.
 import * as sdk from '@hermes/plugin-sdk'
-import React, { useEffect, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { jsx, jsxs } from 'react/jsx-runtime'
 
 const host = sdk.host || {}
@@ -1995,11 +1995,15 @@ function useFilmThemeState(filmThemeStore) {
 
 function LabCrest({ theme, size = 20 }) {
   const shapes = CREST_SHAPES[theme] || CREST_SHAPES['safelight-fixer']
-  return React.createElement(
-    'svg',
-    { className: 'kinocut-crest', viewBox: '0 0 28 28', width: size, height: size, fill: 'none', 'aria-hidden': 'true' },
-    ...shapes.map(([tag, props], key) => React.createElement(tag, { key, ...props }))
-  )
+  return jsxs('svg', {
+    className: 'kinocut-crest',
+    viewBox: '0 0 28 28',
+    width: size,
+    height: size,
+    fill: 'none',
+    'aria-hidden': 'true',
+    children: shapes.map(([tag, props], key) => jsx(tag, props, `s-${key}`))
+  })
 }
 
 function RendersPane({ store, ctx, saveFile, filmThemeStore }) {
