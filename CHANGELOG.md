@@ -48,6 +48,7 @@ Full narrative and benchmark tables: [2.5.0 release notes](docs/status/2026-12-2
 
 ### Added
 
+- **Bundled SIL OFL-1.1 typeface notices for Cinema-Glass UI.** Added third-party attribution in `THIRD_PARTY.md` and `kinocut/fonts/OFL-NOTICES.txt` / `extensions/chrome/fonts/OFL-NOTICES.txt` crediting Florian Karsten (`Space Grotesk` 700 display headings), Tokotype (`Plus Jakarta Sans` 400/700 UI and control copy), and JetBrains s.r.o. (`JetBrains Mono` 400/600 tabular timecodes, KeyKode rails, LUFS meters, and SHA-256 receipts) alongside The Chakra Petch Project Authors (`Chakra Petch` outlined wordmark).
 - **Edit-Bay Basalt × Resonant Thin-Membrane Cinema-Glass UI system and `kino theme` CLI.** Single-pass
   thin-membrane optical glass (`D0..D4`) plus live low-resolution `<canvas>` video-bleed backlight
   (`.kc-ambient-bleed`), `48px` blueprint etch grid, `2px` cyan→amber top playhead, bundled

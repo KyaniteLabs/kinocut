@@ -324,8 +324,10 @@ credited here and in the [CHANGELOG](CHANGELOG.md).
 - **[@AnttonioAzevedo](https://github.com/AnttonioAzevedo)**: caught silence removal writing corrupt MP4s ([#467](https://github.com/KyaniteLabs/kinocut/issues/467), fixed in [#506](https://github.com/KyaniteLabs/kinocut/pull/506)).
 - **[@Mimatovitch](https://github.com/Mimatovitch)**: reported the macOS process-cleanup regression ([#594](https://github.com/KyaniteLabs/kinocut/issues/594)), fixed in 1.16.1 ([#596](https://github.com/KyaniteLabs/kinocut/pull/596)).
 - **[@Zoroassistant23](https://github.com/Zoroassistant23)**: investigated [#594](https://github.com/KyaniteLabs/kinocut/issues/594) and proposed a patch with macOS checks and a regression test ([#595](https://github.com/KyaniteLabs/kinocut/pull/595)).
-- **[@austinwmson](https://github.com/austinwmson)** and **[@ismailkattakath](https://github.com/ismailkattakath)**: reports that closed real gaps, `remotion_still` runtime props ([#306](https://github.com/KyaniteLabs/kinocut/issues/306)) and the self-host reference stack ([#432](https://github.com/KyaniteLabs/kinocut/issues/432)).
-- **[@Dodothereal](https://github.com/Dodothereal)** and **@OyaAIProd** (account since deleted): early external PRs, including ASS PlayRes for vertical burns ([#378](https://github.com/KyaniteLabs/kinocut/pull/378)).
+- **[@austinwmson](https://github.com/austinwmson)**: identified that `remotion_still` lacked a runtime `props` parameter for data-driven still renders ([#306](https://github.com/KyaniteLabs/kinocut/issues/306)).
+- **[@ismailkattakath](https://github.com/ismailkattakath)**: documented the self-hosted Kinocut MCP reference stack behind Tailscale Funnel and OAuth ([#432](https://github.com/KyaniteLabs/kinocut/issues/432)).
+- **[@Dodothereal](https://github.com/Dodothereal)**: early external PR identifying missing ASS `PlayResX`/`PlayResY` headers on authored vertical subtitle burns ([#378](https://github.com/KyaniteLabs/kinocut/pull/378)).
+- **@OyaAIProd** (account since deleted): early external PR contribution during the `mcp-video` to `Kinocut` transition.
 
 ## Want it set up for you?
 
