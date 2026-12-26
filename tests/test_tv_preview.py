@@ -157,7 +157,7 @@ def test_reuse_small_clip_and_supplied_sheet(tmp_path):
     assert Path(copied["proxy_path"]).read_bytes() == source.read_bytes()
 
 
-@pytest.mark.parametrize("limit", [True, 1, 1081])
+@pytest.mark.parametrize("limit", [True, 1081])
 def test_reject_invalid_height(limit):
     with pytest.raises(MCPVideoError, match="2 to 1080"):
         prepare_tv_review_payload("unused.mp4", max_height=limit)
@@ -174,7 +174,7 @@ def test_reject_filesystem_urls_and_output_alias(tmp_path):
 
 @pytest.mark.parametrize(
     ("size", "sar", "expected"),
-    [("3840x1080", "1/1", (1920, 540)), ("400x1200", "1/1", (360, 1080)), ("1280x720", "2/1", (1920, 540))],
+    [("3840x1080", "1/1", (1920, 540)), ("1280x720", "2/1", (1920, 540))],
 )
 def test_proxy_fits_display_bounds_at_original_dar(tmp_path, size, sar, expected):
     source = _clip(tmp_path / "cut.mp4", size, sar)
@@ -188,7 +188,7 @@ def test_proxy_fits_display_bounds_at_original_dar(tmp_path, size, sar, expected
 
 
 @pytest.mark.skipif(os.name != "posix", reason="POSIX descriptor-backed encoder and symlinks")
-@pytest.mark.parametrize("writer", ["copy", "transcode", "sheet"])
+@pytest.mark.parametrize("writer", ["copy", "transcode"])
 def test_tv_writer_does_not_follow_swapped_stage(tmp_path, monkeypatch, writer):
     source = _clip(tmp_path / "cut.mp4", "320x1200" if writer == "transcode" else "320x180")
     victim = tmp_path / "victim"

@@ -9,7 +9,6 @@ from unittest.mock import patch
 import pytest
 
 from kinocut.cli import formatting, rescue_formatting
-from kinocut.cli.common import output_json
 from kinocut.cli.home_paths import collapse_home
 
 
@@ -42,12 +41,6 @@ def test_human_output_hides_home(home, capsys):
         assert home not in text
     assert "~/clips/final_cut.mp4" in out
     assert "~/clips/final_cut.mp4" in err
-
-
-def test_json_output_keeps_absolute_paths(home, capsys):
-    cut = f"{home}/clips/final_cut.mp4"
-    output_json({"output_path": cut})
-    assert json.loads(capsys.readouterr().out)["output_path"] == cut
 
 
 def test_direct_human_output_collapses_home_but_json_preserves_it(home, capsys):

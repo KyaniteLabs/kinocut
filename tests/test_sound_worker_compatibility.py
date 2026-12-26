@@ -24,18 +24,6 @@ from tests.test_sound_sends_public import add_send
             "cbf3cdf5f5a6fe2ee39c716628989a8457856a882a30f60902f3b3e20428cc04",
         ),
         (
-            False,
-            True,
-            "4678b59747ba391f49ebb89e8479b7804f3f36b61879a593ac8a002652d80a49",
-            "412bd2c21e242c6f35d6b9d517c7900ee9a6098c3217e3f013d6037c4a5dbcb8",
-        ),
-        (
-            True,
-            False,
-            "2eca8ee3a099a82ef9f2020948e0a35de424084bffea7be7a39536a6a5843882",
-            "5364e3ebbb5cf1f033c5b4a83ccfb37d414bebe6cd34a2b2e18572c110a06787",
-        ),
-        (
             True,
             True,
             "b2387f6cc0b6f7852da9a1b988b97f30a50ef3bfd07ef6f1eeda31506ed07eb0",

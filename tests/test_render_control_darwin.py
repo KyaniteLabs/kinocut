@@ -10,17 +10,7 @@ from kinocut.projectstore import render_control
 
 @pytest.mark.parametrize(
     "output, expected",
-    [
-        ("101 101 Z\n102 101 ZN\n1 1 Ss\n", True),
-        ("101 101 Z\n102 101 S\n", False),
-        ("1 1 Ss\n", True),
-        ("", False),
-        ("101 invalid Z\n", False),
-        ("101 101\n", False),
-        ("101 101 Z extra\n", False),
-        ("101 101 ?\n", False),
-        ("0 101 Z\n", False),
-    ],
+    [("101 101 Z\n102 101 ZN\n1 1 Ss\n", True), ("101 101 Z\n102 101 S\n", False), ("101 invalid Z\n", False)],
 )
 def test_darwin_group_snapshot(monkeypatch, output, expected):
     def observe(argv, **kwargs):

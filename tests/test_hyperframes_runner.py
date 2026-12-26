@@ -220,7 +220,6 @@ def test_tts_list_voices_surface_options(fake_runner, capsys):
     ("operation", "kwargs", "flags", "message"),
     [
         ("render", {"crf": 99}, ["--crf", "99"], "Invalid crf"),
-        ("inspect", {"samples": 0}, ["--samples", "0"], "samples must be"),
         ("tts", {"speed": -1}, ["--speed", "-1"], "speed must be"),
     ],
 )

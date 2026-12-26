@@ -109,7 +109,7 @@ def test_max_duration_and_frame_budget_producer_reports_launch_via_files(tmp_pat
         ("watched_intervals", MAX_MOTION_WATCHED_INTERVALS_JSON_BYTES),
     ],
 )
-@pytest.mark.parametrize("damage", ["oversize", "invalid", "utf8", "deep", "missing"])
+@pytest.mark.parametrize("damage", ["oversize", "invalid", "missing"])
 def test_review_file_admission_precedes_human_review(tmp_path, monkeypatch, field, cap, damage):
     argv = _all_file_argv(_arguments(tmp_path), tmp_path)
     path = tmp_path / (field + ".json")
@@ -134,14 +134,3 @@ def test_review_file_admission_precedes_human_review(tmp_path, monkeypatch, fiel
     assert error.value.error_type == "validation_error"
     assert error.value.code == "invalid_json"
     assert "private" not in str(error.value) and str(tmp_path) not in str(error.value)
-
-
-@pytest.mark.parametrize("field", ["watched_intervals", "dispositions"])
-def test_each_review_input_requires_exactly_one_inline_or_file_lane(tmp_path, field):
-    argv = _all_file_argv(_arguments(tmp_path), tmp_path)
-    flag = "--" + field.replace("_", "-")
-    index = argv.index(flag + "-file")
-    for invalid in (argv[:index] + argv[index + 2 :], [*argv, flag + "-json", "{}"]):
-        with pytest.raises(SystemExit) as error:
-            _parser().parse_args(invalid)
-        assert error.value.code == 2

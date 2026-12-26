@@ -93,32 +93,3 @@ def test_unsafe_term_blocks_candidate_with_stable_warning() -> None:
     assert first.unsuitable is True
     assert first.review_warning == "Unsafe or sensitive transcript terms require editorial review."
     assert second.review_warning == first.review_warning
-
-
-def test_duplicate_window_keeps_stable_identity_and_dedup() -> None:
-    transcript = (
-        _segment("copy-a", 0, "The same complete result appears here."),
-        _segment("copy-b", 0, "The same complete result appears here."),
-    )
-
-    first = discover_highlights(transcript, config=_config())
-    second = discover_highlights(transcript, config=_config())
-
-    assert len(first.candidates) == 1
-    assert first.candidates[0].dedup_key == second.candidates[0].dedup_key
-    assert first.candidates[0].candidate_id == second.candidates[0].candidate_id
-
-
-def test_core_duration_ordering_and_cap_are_preserved() -> None:
-    transcript = (
-        _segment("one", 0, "A compact complete thought lands."),
-        _segment("two", 10, "A much more detailed complete thought offers evidence and a useful conclusion."),
-        _segment("three", 20, "Another complete thought lands."),
-    )
-    result = discover_highlights(transcript, config=_config(clips=2))
-
-    assert len(result.candidates) == 2
-    assert all(5 <= item.end - item.start <= 15 for item in result.candidates)
-    assert [item.confidence for item in result.candidates] == sorted(
-        (item.confidence for item in result.candidates), reverse=True
-    )

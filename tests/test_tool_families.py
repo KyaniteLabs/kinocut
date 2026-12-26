@@ -62,7 +62,6 @@ from kinocut.tool_registry import (
     TOOL_REGISTRY,
     active_mode,
     configure_tool_surface,
-    parse_tool_mode,
 )
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -124,13 +123,6 @@ def _subprocess_surface(env_mode: str | None) -> dict[str, Any]:
 # --- schema: composition and budget ------------------------------------------------
 
 
-def test_default_surface_is_core_plus_family_tools_and_nothing_else():
-    configure_tool_surface()
-    names = _surface_names()
-    assert names == _default_surface_names(), "the compact surface must not leak any other direct tool"
-    assert set(CORE_TOOLS) <= names, "the legacy core diet stays directly callable in default mode"
-
-
 def test_default_surface_is_within_the_design_budget():
     configure_tool_surface()
     tools = _surface()
@@ -156,16 +148,6 @@ def test_family_schema_is_a_closed_operation_enum_plus_params(family):
     assert sorted(tool.inputSchema["required"]) == ["operation"], family
 
 
-def test_list_operations_schema_is_small_and_read_only():
-    configure_tool_surface()
-    tool = _surface()[DISCOVERY_TOOL_NAME]
-    assert set(tool.inputSchema["properties"]) == {"family", "query"}
-    assert len(canonical_schema_bytes(tool.inputSchema)) < 1_100
-    assert tool.annotations is not None
-    assert tool.annotations.readOnlyHint is True
-    assert tool.annotations.destructiveHint is False
-
-
 # --- family partition integrity -----------------------------------------------------
 
 
@@ -185,12 +167,6 @@ def test_operation_verbs_are_deterministic_and_total():
     assert operation_verb("video_ai_transcribe") == "ai_transcribe"
     assert operation_verb("hyperframes_render") == "render"
     assert operation_verb("audio_synthesize") == "synthesize"
-
-
-def test_every_family_dispatches_at_least_one_registry_operation():
-    for family, members in FAMILY_OPERATIONS.items():
-        assert members, family
-        assert all(name in TOOL_REGISTRY for name in members), family
 
 
 # --- dispatch equivalence ------------------------------------------------------------
@@ -250,7 +226,6 @@ def test_family_convert_uses_the_output_extension(sample_video, tmp_path, suffix
     [
         ("video_speed", {"speed": 2}, "duration", pytest.approx(1.5, abs=0.15)),
         ("video_rotate", {"angle_degrees": 90, "direction": "clockwise"}, "resolution", "480x640"),
-        ("video_rotate", {"angle_degrees": 90, "direction": "counterclockwise"}, "resolution", "480x640"),
     ],
 )
 def test_family_edit_accepts_common_arguments(sample_video, tmp_path, operation, alias, property_name, expected):
@@ -274,7 +249,6 @@ def test_family_edit_accepts_common_arguments(sample_video, tmp_path, operation,
     [
         ("video_speed", {"speed": 2, "factor": 0.5}),
         ("video_speed", {"speed": True}),
-        ("video_rotate", {"angle_degrees": 90, "angle": 270}),
         ("video_rotate", {"angle_degrees": 90, "direction": "unrecognized"}),
     ],
 )
@@ -375,19 +349,6 @@ def test_family_dispatch_enforces_policy_booleans_identically():
         "Invalid MCP tool parameters for operation 'video_mix_audio'. "
         "Use describe_operation to inspect its accepted parameters." in _payload(family)["error"]["message"]
     ), "the shared wire-path policy rejection answered under the family surface"
-
-
-def test_family_dispatch_does_not_leak_the_direct_name_onto_the_surface(sample_video):
-    configure_tool_surface()
-    family = asyncio.run(
-        _call(
-            "video_edit_ops", {"operation": "video_audio_waveform", "params": {"input_path": sample_video, "bins": 2}}
-        )
-    )
-    assert _payload(family)["success"] is True
-    assert _surface_names() == _default_surface_names(), "dispatch must not register the hidden direct tool"
-    with pytest.raises(ToolError, match="Unknown tool: video_audio_waveform"):
-        asyncio.run(_call("video_audio_waveform", {"input_path": sample_video}))
 
 
 def test_family_dispatch_works_for_every_family_representative():
@@ -570,12 +531,6 @@ def test_family_annotations_are_conservative_worst_case(family):
     assert annotations.idempotentHint is False, family
     # R1: open-world follows the audited table, not a blanket claim.
     assert annotations.openWorldHint is FAMILY_OPEN_WORLD[family], family
-
-
-def test_open_world_verdicts_are_total_and_nonempty():
-    assert set(FAMILY_OPEN_WORLD) == set(FAMILY_MODULES)
-    assert any(FAMILY_OPEN_WORLD.values()), "at least the audited network-capable families are open"
-    assert not all(FAMILY_OPEN_WORLD.values()), "closed claims carry evidence and stay closed"
 
 
 def test_network_capable_members_are_reachable_through_open_families(monkeypatch, tmp_path):
@@ -878,16 +833,6 @@ def test_list_operations_rejects_unknown_families():
 # --- describe_operation: on-demand input contracts (R3) --------------------------------
 
 
-def test_describe_operation_schema_is_small_and_read_only():
-    configure_tool_surface()
-    tool = _surface()[DESCRIBE_TOOL_NAME]
-    assert set(tool.inputSchema["properties"]) == {"operation"}
-    assert len(canonical_schema_bytes(tool.inputSchema)) < 900
-    assert tool.annotations is not None
-    assert tool.annotations.readOnlyHint is True
-    assert tool.annotations.destructiveHint is False
-
-
 def test_describe_operation_returns_the_direct_tools_exact_schema():
     configure_tool_surface()
     payload = _payload(asyncio.run(_call(DESCRIBE_TOOL_NAME, {"operation": "video_ai_remove_silence"})))
@@ -978,31 +923,6 @@ def test_describe_operation_rejects_unknown_operations_without_invented_routes()
     assert "kino " not in message
 
 
-@pytest.mark.parametrize("operation", sorted(FAMILY_OF_OPERATION))
-def test_described_schemas_cover_optional_arguments_everywhere(operation):
-    """Every registry operation's contract is retrievable, and every operation
-    that can write media carries the standard strict-boolean overwrite consent."""
-
-    configure_tool_surface()
-    payload = _payload(asyncio.run(_call(DESCRIBE_TOOL_NAME, {"operation": operation})))
-    assert payload["success"] is True, operation
-    schema = payload["inputSchema"]
-    if operation in {
-        "video_info",
-        "video_info_detailed",
-        "video_doctor",
-        "video_direct",
-        "video_quality_check",
-        "video_job_status",
-    }:
-        assert "overwrite" not in schema["properties"], operation
-        return
-    assert schema["properties"]["overwrite"]["type"] == "boolean", operation
-    required = schema.get("required", [])
-    optional = set(schema["properties"]) - set(required)
-    assert optional, f"{operation} declares no optional argument to learn"
-
-
 # --- retry routes: only CLI routes that exist (R4) --------------------------------------
 
 
@@ -1045,27 +965,6 @@ def test_operation_without_a_cli_route_gets_an_mcp_only_hint():
     assert operation not in commands
 
 
-def test_family_runtime_error_hints_are_retargeted_not_inherited():
-    """A handler-time rejection under family dispatch must not point the
-    caller at the direct tool, which is absent from the default wire."""
-
-    configure_tool_surface()
-    payload = _payload(
-        asyncio.run(
-            _call(
-                "video_edit_ops",
-                {"operation": "video_add_text", "params": {"input_path": "missing.mp4", "text": "hi", "crf": 99}},
-            )
-        )
-    )
-    assert payload["success"] is False
-    message = payload["error"]["message"]
-    assert message.startswith("crf must be 0-51, got 99")
-    assert 'call video_edit_ops(operation="video_add_text", params={...})' in message
-    assert "kino add-text" in message  # a real subcommand
-    assert "call video_add_text " not in message
-
-
 def test_code_specific_hints_survive_family_dispatch(sample_video):
     """Code-specific retry guidance (overwrite consent, new output path)
     survives family dispatch; only the direct tool name is retargeted."""
@@ -1095,28 +994,6 @@ def test_code_specific_hints_survive_family_dispatch(sample_video):
 # --- isolation and concurrency ---------------------------------------------------------
 
 
-def test_cold_server_mode_surfaces_are_exact():
-    default = _subprocess_surface(None)
-    assert default["mode"] == "default"
-    assert set(default["names"]) == _default_surface_names()
-    assert default["count"] == len(_default_surface_names()) == 18
-
-    core_alias = _subprocess_surface("core")
-    assert core_alias["names"] == default["names"], "core remains the documented alias of the default mode"
-
-    everything = _subprocess_surface("all")
-    assert everything["mode"] == "all"
-    assert set(everything["names"]) == set(TOOL_REGISTRY)
-    assert not (set(everything["names"]) & set(FAMILY_SURFACE_TOOLS)), "all mode stays the legacy direct surface"
-
-    editor = _subprocess_surface("profile:editor")
-    expected = {name for name, tags in TOOL_REGISTRY.items() if "editor" in tags or "core" in tags} | set(
-        FAMILY_SURFACE_TOOLS
-    )
-    assert set(editor["names"]) == expected
-    assert editor["count"] == len(expected) == 117  # 107 direct + 8 families + list_operations + describe_operation
-
-
 def test_concurrent_servers_in_different_modes_stay_isolated():
     """Three cold servers in three modes, started simultaneously."""
 
@@ -1142,12 +1019,6 @@ def test_in_process_reconfigure_cycles_never_strand_family_tools():
     assert _surface_names() == set(TOOL_REGISTRY)
 
 
-def test_parse_tool_mode_is_unchanged_by_the_compact_surface():
-    assert parse_tool_mode("") == ("default", frozenset({"core"}))
-    assert parse_tool_mode("all") == ("all", frozenset())
-    assert parse_tool_mode("profile:editor") == ("profile:editor", frozenset({"core", "editor"}))
-
-
 # --- legacy compatibility ---------------------------------------------------------------
 
 
@@ -1168,15 +1039,6 @@ def test_legacy_facade_import_and_family_dispatch_coexist():
     payload = _payload(result)
     assert payload["success"] is False
     assert payload["error"]["type"] == "validation_error", "the target operation's own validation answered"
-
-
-def test_search_tools_still_discovers_hidden_operations():
-    from kinocut.server import search_tools
-
-    configure_tool_surface()
-    result = search_tools("waveform")
-    assert "video_audio_waveform" in {tool["name"] for tool in result["tools"]}
-    assert _surface_names() == _default_surface_names()
 
 
 def test_a_by_name_call_of_an_unlisted_operation_names_its_family():

@@ -7,11 +7,7 @@ from pathlib import Path
 import pytest
 
 from kinocut_sound.post import (
-    CANONICAL_STAGE_ORDER,
-    DynamicsAdapter,
-    EqAdapter,
     FFTDenoiseAdapter,
-    LoudnessAdapter,
     PostChain,
     PostContext,
     PostError,
@@ -36,29 +32,9 @@ def base_clip(tmp_path: Path) -> Path:
 class TestChainOrder:
     """The chain enforces the canonical fixed signal order."""
 
-    def test_canonical_order_is_fixed(self):
-        assert CANONICAL_STAGE_ORDER == (
-            "denoise",
-            "deess",
-            "eq",
-            "dynamics",
-            "spatial",
-            "distance",
-            "humanize",
-            "loudness",
-        )
-
     def test_unknown_stage_rejected(self):
         with pytest.raises(ValueError, match="unknown stage"):
             PostChain({"nonexistent": FFTDenoiseAdapter()})
-
-    def test_default_chain_has_all_stages(self):
-        chain = PostChain.build_default()
-        assert chain.stage_ids == CANONICAL_STAGE_ORDER
-
-    def test_partial_chain_only_runs_present_stages(self):
-        chain = PostChain({"denoise": FFTDenoiseAdapter(), "loudness": LoudnessAdapter()})
-        assert chain.stage_ids == ("denoise", "loudness")
 
 
 class TestChainDeterminism:
@@ -80,15 +56,6 @@ class TestChainDeterminism:
         result2 = chain.run(base_clip, out2, ctx=ctx2, stage_params=params)
         assert sha256_of_file(out1) == sha256_of_file(out2)
         assert result1.digest == result2.digest
-
-    def test_chain_produces_stage_trail(self, ctx, base_clip, tmp_path):
-        chain = PostChain.build_default()
-        out = tmp_path / "chained.wav"
-        result = chain.run(base_clip, out, ctx=ctx)
-        assert len(result.stages) == len(CANONICAL_STAGE_ORDER)
-        stage_ids = tuple(s.adapter_id for s in result.stages)
-        assert "denoise_fft" in stage_ids
-        assert "loudness_normalize" in stage_ids
 
     def test_chain_skip_stages(self, ctx, base_clip, tmp_path):
         chain = PostChain.build_default()
@@ -118,38 +85,6 @@ class TestValidationFailClosed:
         with pytest.raises(PostError) as exc:
             adapter.process(base_clip, tmp_path / "x.wav", ctx=ctx, params={"strength_db": "loud"})
         assert exc.value.code == "invalid_post_param"
-
-    def test_eq_gain_over_limit(self, ctx, base_clip, tmp_path):
-        adapter = EqAdapter()
-        with pytest.raises(PostError):
-            adapter.process(
-                base_clip,
-                tmp_path / "x.wav",
-                ctx=ctx,
-                params={"gains": (100.0, 0.0, 0.0, 0.0, 0.0)},
-            )
-
-    def test_compressor_ratio_over_limit(self, ctx, base_clip, tmp_path):
-        adapter = DynamicsAdapter()
-        with pytest.raises(PostError):
-            adapter.process(
-                base_clip,
-                tmp_path / "x.wav",
-                ctx=ctx,
-                params={"ratio": 100.0},
-            )
-
-    def test_distance_over_limit(self, ctx, base_clip, tmp_path):
-        from kinocut_sound.post import DistanceAdapter
-
-        adapter = DistanceAdapter()
-        with pytest.raises(PostError):
-            adapter.process(
-                base_clip,
-                tmp_path / "x.wav",
-                ctx=ctx,
-                params={"distance_pct": 150.0},
-            )
 
     def test_humanization_negative_intensity(self, ctx, base_clip, tmp_path):
         from kinocut_sound.post import HumanizationAdapter

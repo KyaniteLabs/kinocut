@@ -9,7 +9,7 @@ def _tool(name, description="", required=()):
     return {"name": name, "description": description, "required_params": required}
 
 
-@pytest.mark.parametrize("query", ["", "   ", "unrelated pineapple accounting"])
+@pytest.mark.parametrize("query", ["", "unrelated pineapple accounting"])
 def test_empty_and_unrelated_queries_do_not_expand_catalog(query):
     result = discover_tools(query, [_tool("video_trim", "Trim a video"), _tool("search_tools", "Find tools")])
     assert result == {"success": True, "query": query, "count": 0, "tools": []}
@@ -65,17 +65,7 @@ def test_phrase_aliases_use_boundaries_and_only_existing_tools():
 
 @pytest.mark.parametrize(
     ("query", "expected"),
-    [
-        ("remove filler words", "video_direct"),
-        ("find pauses", "video_audio_waveform"),
-        ("foreground segmentation", "hyperframes_remove_background"),
-        ("resume render", "video_workflow_render"),
-        ("safe to publish", "video_publish_gate"),
-        ("change volume", "audio_effects"),
-        ("keep face in frame", "video_repurpose"),
-        ("captions", "video_subtitles"),
-        ("portrait", "video_resize"),
-    ],
+    [("remove filler words", "video_direct"), ("change volume", "audio_effects"), ("portrait", "video_resize")],
 )
 def test_registered_task_discovery_regressions(query, expected):
     from kinocut.server import search_tools

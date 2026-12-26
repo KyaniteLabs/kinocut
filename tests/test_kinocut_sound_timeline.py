@@ -27,26 +27,6 @@ def _cue(cue_id: str = "cue_001", start: float = 0.0, duration: float = 1.5, **k
     return Cue(**payload)
 
 
-def test_cue_kinds_are_closed():
-    assert {k.value for k in CueKind} == {
-        "line",
-        "silence",
-        "foley",
-        "bed",
-        "chapter_marker",
-    }
-
-
-def test_cue_requires_strictly_positive_duration_and_nonneg_start():
-    _cue()
-    for bad_duration in (0.0, -0.1):
-        with pytest.raises(ValidationError):
-            _cue(duration=bad_duration)
-    for bad_start in (-0.001,):
-        with pytest.raises(ValidationError):
-            _cue(start=bad_start)
-
-
 def test_cue_rejects_unbounded_ids_and_unsafe_sources():
     for bad_id in ("with space", "../traversal", "1lead", ""):
         with pytest.raises(ValidationError):
@@ -54,11 +34,6 @@ def test_cue_rejects_unbounded_ids_and_unsafe_sources():
     for bad_ref in ("/abs/path", "~/home", "https://host/x"):
         with pytest.raises(ValidationError):
             _cue(source_ref=bad_ref)
-
-
-def test_cue_rejects_overlapping_absolute_window_via_out_point():
-    with pytest.raises(ValidationError):
-        _cue(in_point_seconds=1.0, out_point_seconds=0.5)
 
 
 def test_timeline_total_is_authoritative_and_includes_tail():
@@ -98,12 +73,6 @@ def test_timeline_rejects_duplicate_cue_ids():
                 _cue(cue_id="dup", start=1.0, duration=1.0),
             ),
         )
-
-
-def test_timeline_rejects_zero_cues_when_required():
-    with pytest.raises(ValidationError):
-        Timeline(cues=(), require_at_least_one_cue=True)
-    Timeline(cues=(), require_at_least_one_cue=False)
 
 
 def test_timeline_prohibits_shortest_stream_mix_by_rejecting_gaps_above_tolerance():

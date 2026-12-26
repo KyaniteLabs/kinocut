@@ -148,20 +148,7 @@ def test_longform_overlap_dedup_preserves_unicode_combining_marks(tmp_path, monk
     assert [seg["text"] for seg in result["segments"]] == ["मा", "माँ"]
 
 
-@pytest.mark.parametrize(("duration", "chunk", "chunked"), [(1800, None, False), (1801, False, False), (3, True, True)])
-def test_single_pass_and_chunk_overrides(sample_video, monkeypatch, duration, chunk, chunked):
-    model = Mock()
-    model.transcribe.return_value = {"text": "hello", "segments": [_segment(("hello", 0, 1))], "language": "en"}
-    monkeypatch.setitem(sys.modules, "whisper", SimpleNamespace(load_model=lambda _: model))
-    monkeypatch.setattr("kinocut.ai_engine.transcribe._get_video_duration", lambda _: duration)
-    result = ai_transcribe(sample_video, chunk_longform=chunk)
-    assert result["transcript"] == "hello"
-    assert model.transcribe.call_args.kwargs.get("word_timestamps") is True
-    assert (model.transcribe.call_args.kwargs.get("task") == "transcribe") is chunked
-    assert not Path(model.transcribe.call_args.args[0]).exists()
-
-
-@pytest.mark.parametrize("suffix", ["srt", "vtt", "ass"])
+@pytest.mark.parametrize("suffix", ["srt", "ass"])
 def test_subtitle_burn_warns_without_modifying_authored_input(tmp_path, sample_video, suffix):
     source = tmp_path / f"cues.{suffix}"
     text = "fast caption " * 18

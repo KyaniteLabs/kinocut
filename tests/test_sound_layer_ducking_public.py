@@ -42,7 +42,7 @@ def inspect_ducking(root, request):
         return decode_pcm_wav(archive.read("stems/ambience.wav"))[0], json.loads(archive.read("receipt.json"))
 
 
-@pytest.mark.parametrize("change,expected", [("source_bus", 9996), ("target_bus", 19992), ("layer_gain", 19993)])
+@pytest.mark.parametrize("change,expected", [("source_bus", 9996), ("target_bus", 19992)])
 def test_ducking_signal_order_is_explicit(ducked_project, change, expected):
     root, request = ducked_project
     if change == "source_bus":

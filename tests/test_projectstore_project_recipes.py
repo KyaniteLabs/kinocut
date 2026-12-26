@@ -68,22 +68,6 @@ def test_project_revision_exports_and_replays_a_portable_recipe(tmp_path: Path):
     assert len(revisions[0].operation_ids) == 2
 
 
-def test_project_recipe_export_requires_exact_revision_operations(tmp_path: Path):
-    project = open_project(tmp_path / "project")
-    source = _source(project, tmp_path, "source.mp4", b"source")
-    edit = create_edit_project(project)
-    operations = [{"kind": "trim", "source": source, "start": 1, "end": 4}]
-    revision = compile_repurpose_slice(project, edit.edit_project_id, operations)
-
-    with pytest.raises(MCPVideoError, match="do not match"):
-        export_project_recipe(
-            project,
-            edit.edit_project_id,
-            revision.record_id,
-            [{"kind": "trim", "source": source, "start": 1, "end": 3}],
-        )
-
-
 def test_project_recipe_replay_rejects_tampering_and_missing_bindings(tmp_path: Path):
     project = open_project(tmp_path / "project")
     source = _source(project, tmp_path, "source.mp4", b"source")

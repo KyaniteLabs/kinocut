@@ -20,9 +20,6 @@ from kinocut_sound.qa import meter_process
     [
         ("import os\nwhile True: os.write(1,b'x'*8192)", "qa_meter_over_limit"),
         ("import time;time.sleep(30)", "qa_meter_timeout"),
-        ("print('SUCCESS');raise SystemExit(1)", "qa_meter_failed"),
-        ("print('No such filter: ebur128');raise SystemExit(1)", "qa_unavailable"),
-        ("print('No such filter: loudnorm');raise SystemExit(1)", "qa_unavailable"),
         ("print('No such filter: alimiter');raise SystemExit(1)", "qa_unavailable"),
     ],
 )

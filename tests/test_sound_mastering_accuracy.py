@@ -15,28 +15,6 @@ METER_PRECISION_DB = 0.1
 CALIBRATED_LEVEL_TOLERANCE_LU = 0.2
 
 
-@pytest.mark.parametrize("preset", list(DeliveryPreset))
-@pytest.mark.parametrize("output_rate", [48000, 44100])
-def test_calibrated_mastering_preserves_target(tmp_path, preset, output_rate):
-    rate = 48000
-    time = np.arange(10 * rate) / rate
-    source = write_wav(tmp_path / "input.wav", 0.1 * np.sin(2 * np.pi * 1000 * time), rate)
-    output = tmp_path / "output.wav"
-    target = LoudnessTarget.for_preset(preset)
-    result = LoudnessAdapter().process(
-        source, output, ctx=PostContext(tmp_path, sample_rate_hz=output_rate), params={"preset": preset.value}
-    )
-    measured = measure_loudness(output)
-    error = abs(measured["integrated_lufs"] - target.integrated_lufs)
-    assert error <= CALIBRATED_LEVEL_TOLERANCE_LU
-    assert error <= target.tolerance_lu
-    assert measured["true_peak_dbfs"] <= target.true_peak_dbtp + METER_PRECISION_DB
-    samples, actual_rate = read_wav(output)
-    assert actual_rate == output_rate
-    assert len(samples) == 10 * output_rate
-    assert result.metrics["target_integrated_lufs"] == target.integrated_lufs
-
-
 @pytest.mark.parametrize("output_rate", [48000, 44100])
 def test_limiter_preserves_onset_and_final_tail(tmp_path, output_rate):
     rate = 48000

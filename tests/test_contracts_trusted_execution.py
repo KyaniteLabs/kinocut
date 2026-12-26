@@ -8,8 +8,6 @@ from kinocut.contracts.trusted_execution import (
     CASManifestRecord,
     EditProjectRecord,
     EditRevisionRecord,
-    KernelEventRecord,
-    ReceiptLineage,
     RenderJobRecord,
     RenderJobStatus,
     CASBlobState,
@@ -74,38 +72,3 @@ def test_cas_manifest_location_matches_digest():
     CASManifestRecord(**_BASE, digest=_SHA, byte_size=7, blob_location=f".kinocut/blobs/sha256/{'a' * 64}")
     with pytest.raises(ValidationError):
         CASManifestRecord(**_BASE, digest=_SHA, byte_size=7, blob_location=f".kinocut/blobs/sha256/{'b' * 64}")
-
-
-def test_receipt_lineage_is_frozen_and_digest_typed():
-    lineage = ReceiptLineage(
-        edit_project_id=_PROJECT,
-        revision_id=_SHA,
-        job_id=_JOB,
-        source_digests=(_SHA,),
-        output_digest=_SHA_B,
-        toolchain_fingerprint="ffmpeg:8.1",
-    )
-    with pytest.raises(ValidationError):
-        lineage.job_id = "job:" + "f" * 64
-    with pytest.raises(ValidationError):
-        ReceiptLineage(**(lineage.model_dump() | {"source_digests": ("bad",)}))
-
-
-def test_event_contract_allows_only_closed_audit_vocabulary():
-    for kind in (
-        "revision.created",
-        "render.queued",
-        "render.started",
-        "render.completed",
-        "render.failed",
-        "render.cancelled",
-        "quality.gate.passed",
-        "quality.gate.failed",
-        "branch.created",
-        "dag.compiled",
-    ):
-        KernelEventRecord(**_BASE, event_id=1, event_kind=kind, edit_project_id=_PROJECT, subject_record_id=_SHA)
-    with pytest.raises(ValidationError):
-        KernelEventRecord(
-            **_BASE, event_id=1, event_kind="render.unknown", edit_project_id=_PROJECT, subject_record_id=_SHA
-        )

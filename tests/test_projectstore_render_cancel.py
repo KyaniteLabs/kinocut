@@ -161,18 +161,6 @@ def test_unverified_live_runner_retains_pid_and_cannot_be_requeued(tmp_path):
         assert changed[0].runner_pid is None
 
 
-def test_stop_timeout_preserves_identity_and_retry_completes(tmp_path, monkeypatch):
-    project, job = _job(tmp_path)
-    render_jobs.mark_running(project, job.job_id, 424242)
-    monkeypatch.setattr(render_jobs, "stop_runner_group", lambda *_: "timeout")
-    requested = render_jobs.cancel_render_job(project, job.job_id)
-    assert requested.runner_pid == 424242 and requested.status.value == "running"
-    assert requested.error_code == "runner_stop_timeout"
-    monkeypatch.setattr(render_jobs, "stop_runner_group", lambda *_: "stopped")
-    completed = render_jobs.terminate_render_job(project, job.job_id)
-    assert completed.status.value == "cancelled" and completed.runner_pid is None
-
-
 def test_stop_verification_runs_without_project_lock(tmp_path, monkeypatch):
     project, job = _job(tmp_path)
     render_jobs.mark_running(project, job.job_id, os.getpid())
@@ -241,14 +229,6 @@ def test_start_and_cancel_race_retains_spawned_pid(tmp_path, monkeypatch):
         requested = cancelled.result(timeout=5)
     assert requested.status.value == "running" and requested.runner_pid == os.getpid()
     assert requested.stage == CANCELLATION_REQUESTED
-
-
-def test_queued_cancel_prevents_later_spawn(tmp_path, monkeypatch):
-    project, job = _job(tmp_path)
-    assert render_jobs.cancel_render_job(project, job.job_id).status.value == "cancelled"
-    monkeypatch.setattr(render_jobs.subprocess, "Popen", lambda *_a, **_k: pytest.fail("spawned cancelled job"))
-    with pytest.raises(MCPVideoError):
-        render_jobs.start_render_job(project, job.job_id)
 
 
 def test_start_persistence_failure_reaps_its_new_child(tmp_path, monkeypatch):

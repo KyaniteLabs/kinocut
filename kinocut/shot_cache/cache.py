@@ -216,10 +216,12 @@ def _build(shot: ShotSpec, cache: Path, digest: str, upstream: dict[str, Path]) 
 
 
 def _pin_worker(enabled, slots):
-    if enabled and hasattr(os, "sched_setaffinity"):
+    get_affinity: Any = getattr(os, "sched_getaffinity", None)
+    set_affinity: Any = getattr(os, "sched_setaffinity", None)
+    if enabled and get_affinity is not None and set_affinity is not None:
         try:
-            cpus = sorted(os.sched_getaffinity(0))
-            os.sched_setaffinity(0, {cpus[next(slots) % len(cpus)]})
+            cpus = sorted(get_affinity(0))
+            set_affinity(0, {cpus[next(slots) % len(cpus)]})
         except (OSError, NotImplementedError):
             pass
 

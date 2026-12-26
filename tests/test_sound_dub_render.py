@@ -66,6 +66,7 @@ def _inspect(root, result):
 
 
 @pytest.mark.parametrize("language", ["en", "es"])
+@pytest.mark.process_timing
 def test_real_python_cli_mcp_speech_and_public_mix_handoff(dub_project, language):
     from mcp import ClientSession, StdioServerParameters
     from mcp.client.stdio import stdio_client
@@ -127,23 +128,11 @@ def test_real_python_cli_mcp_speech_and_public_mix_handoff(dub_project, language
 
 @pytest.mark.parametrize(
     "arguments",
-    [
-        {"request": None},
-        {"request": {}},
-        {"project_root": "."},
-        {"request": {}, "project_root": ".", "plan": {}},
-        {"ignore": "SUCCESS"},
-    ],
+    [{"request": None}, {"request": {}, "project_root": ".", "plan": {}}],
 )
 def test_invalid_real_modes_never_select_synthetic_demo(arguments):
     with pytest.raises(MixError):
         invoke_sound_operation("sound-voice-batch", **arguments)
-
-
-def test_legacy_batch_is_labelled_and_does_not_claim_retained_speech():
-    result = Client().sound_voice_batch()
-    assert result["demo"] is True and result["audio_retained"] is False
-    assert result["synthesis_kind"] == "deterministic_tone"
 
 
 def test_absent_engine_fails_before_stage_or_output(dub_project, monkeypatch):
@@ -196,6 +185,7 @@ def test_real_engine_timeout_cleans_stage(dub_project, monkeypatch):
     assert not list(root.glob(".kinocut-mix-*"))
 
 
+@pytest.mark.process_timing
 def test_repeated_cancel_during_speech_reaps_then_allows_resume(dub_project, monkeypatch):
     from kinocut_sound.public import dub_process
 

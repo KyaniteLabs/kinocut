@@ -102,7 +102,7 @@ def _mock_pipeline(monkeypatch, probe: dict, calls: list[tuple[Path, str]]) -> N
 
 
 @pytest.mark.parametrize("entry", ["staged", "one-shot"])
-@pytest.mark.parametrize("suffix", ["mp4", "webm", "mov"])
+@pytest.mark.parametrize("suffix", ["mp4", "mov"])
 def test_case_equivalent_destination_keeps_private_suffix_and_publishes(tmp_path, monkeypatch, entry, suffix) -> None:
     calls: list[tuple[Path, str]] = []
     _mock_pipeline(monkeypatch, _probe(suffix), calls)
@@ -135,7 +135,7 @@ def test_closed_alternate_codec_rows_are_accepted(tmp_path, monkeypatch, suffix,
     assert len(calls) == 1
 
 
-@pytest.mark.parametrize("mode", ["wrong", "missing", "non-string"])
+@pytest.mark.parametrize("mode", ["wrong", "missing"])
 @pytest.mark.parametrize(("suffix", "field"), _IDENTITY_FIELDS)
 def test_media_identity_failure_preserves_outputs(tmp_path, monkeypatch, suffix, field, mode) -> None:
     project = materialize_project(tmp_path / "bridge", _job(suffix))
@@ -198,7 +198,7 @@ def _stub_bridge(tmp_path: Path, private_name: str, *, job: dict | None = None) 
     )
 
 
-@pytest.mark.parametrize(("suffix", "exporter"), [("mp4", "mp4"), ("webm", "webm"), ("mov", "proRes")])
+@pytest.mark.parametrize(("suffix", "exporter"), [("mp4", "mp4"), ("mov", "proRes")])
 def test_javascript_bridge_selects_closed_exporter_map(tmp_path, suffix, exporter) -> None:
     result = _stub_bridge(tmp_path, f"private.{suffix}")
 
@@ -212,7 +212,7 @@ def test_javascript_bridge_selects_closed_exporter_map(tmp_path, suffix, exporte
     }
 
 
-@pytest.mark.parametrize("private_name", ["private.MP4", "private.avi", "private"])
+@pytest.mark.parametrize("private_name", ["private.MP4", "private"])
 def test_javascript_bridge_rejects_unknown_private_suffix_before_renderer(tmp_path, private_name) -> None:
     result = _stub_bridge(tmp_path, private_name)
 

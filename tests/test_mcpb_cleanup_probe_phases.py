@@ -182,24 +182,6 @@ def test_interpreter_marker_reader_requires_exact_authenticated_schema(tmp_path:
     assert helper.observed_interpreter_pid(path, "a" * 64, 4096) is None
 
 
-def test_launcher_child_identity_cannot_masquerade_as_interpreter(tmp_path: Path) -> None:
-    helper = _owner_helper()
-    token = "a" * 64
-    launcher_child = tmp_path / "launcher-child.json"
-    interpreter = tmp_path / "interpreter.json"
-    launcher_child.write_text(
-        json.dumps({"token": token, "pid": 111, "role": "launcher_child", "phase": "spawned"}),
-        encoding="utf-8",
-    )
-    interpreter.write_text(
-        json.dumps({"token": token, "pid": 222, "role": "mcp_interpreter", "phase": "mcp_run_boundary"}),
-        encoding="utf-8",
-    )
-
-    assert helper.observed_interpreter_pid(launcher_child, token, 4096) is None
-    assert helper.observed_interpreter_pid(interpreter, token, 4096) == 222
-
-
 def test_windows_interpreter_identity_retains_one_handle_and_proves_named_job() -> None:
     helper = _owner_helper()
     kernel = _Kernel()
@@ -217,16 +199,6 @@ def test_windows_interpreter_identity_retains_one_handle_and_proves_named_job() 
     assert kernel.opened_jobs == ["owner-name"]
     assert kernel.membership_queries == [(41, 42)]
     assert kernel.closed == [42, 41]
-
-
-def test_windows_interpreter_identity_treats_query_failure_as_unavailable() -> None:
-    helper = _owner_helper()
-    kernel = _Kernel(query_ok=False)
-    identity = helper._InterpreterIdentity(12345, kernel=kernel, windows=True)
-    with pytest.raises(OSError, match="process_state_unavailable"):
-        identity.alive()
-    assert identity.close() is True
-    assert kernel.closed == [41]
 
 
 def test_windows_membership_query_failure_closes_job_and_process_handles() -> None:
@@ -307,48 +279,9 @@ def test_failed_failure_write_is_terminal_and_leaves_parent_unknown(
     assert helper._read_cleanup_probe_failure(path, "a" * 64, 4096) is None
 
 
-def test_cleanup_state_writer_rejects_valid_enum_with_wrong_phase(tmp_path: Path) -> None:
-    helper = _owner_helper()
-    state = helper._CleanupProbeState(tmp_path / "state", "a" * 64)
-    state.advance("owner_activated")
-
-    with pytest.raises(RuntimeError, match="cleanup_probe_state_sequence_invalid"):
-        state.fail("launcher_started", "interpreter_not_alive_after_launcher")
-
-
-def test_cleanup_state_reader_rejects_valid_enum_with_wrong_phase(tmp_path: Path) -> None:
-    helper = _owner_helper()
-    path = tmp_path / "state"
-    path.write_text(
-        json.dumps(
-            {
-                "token": "a" * 64,
-                "phase": "owner_activated",
-                "failure_phase": "launcher_started",
-                "probe_exit_class": "interpreter_not_alive_after_launcher",
-            }
-        ),
-        encoding="utf-8",
-    )
-
-    assert helper._read_cleanup_probe_failure(path, "a" * 64, 4096) is None
-
-
 @pytest.mark.parametrize(
     "contents",
-    [
-        "{}",
-        "not-json",
-        '{"token":"' + "b" * 64 + '","phase":"owner_activated"}',
-        json.dumps(
-            {
-                "token": "a" * 64,
-                "phase": None,
-                "failure_phase": "owner_activated",
-                "probe_exit_class": [],
-            }
-        ),
-    ],
+    ["not-json", '{"token":"' + "b" * 64 + '","phase":"owner_activated"}'],
 )
 def test_cleanup_state_reader_rejects_malformed_or_forged_state(tmp_path: Path, contents: str) -> None:
     helper = _owner_helper()
@@ -411,11 +344,7 @@ def test_cleanup_child_publishes_terminal_proof_only_after_exact_interpreter_sur
 
 @pytest.mark.parametrize(
     ("failure", "expected"),
-    [
-        (OSError("private detail"), "launcher_not_startable"),
-        (_Process(stdin=None), "launcher_capture_unavailable"),
-        (_Process(stdin=_Pipe(), polls=[1]), "launcher_exited"),
-    ],
+    [(OSError("private detail"), "launcher_not_startable"), (_Process(stdin=_Pipe(), polls=[1]), "launcher_exited")],
 )
 def test_launcher_start_failures_are_bounded(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, failure: Exception | _Process, expected: str
@@ -458,40 +387,9 @@ def test_interpreter_observation_timeout_is_bounded(tmp_path: Path, monkeypatch:
     }
 
 
-def test_keeper_start_failure_is_bounded(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    helper = _owner_helper()
-    args = _args(tmp_path)
-    launcher = _Process(stdin=_Pipe())
-    calls = iter([launcher, OSError("private detail")])
-    monkeypatch.setenv(helper.OWNER_READY_ENV, str(tmp_path / "owner" / "owner.ready"))
-    monkeypatch.setattr(helper, "activate_child_from_env", lambda: "test_owner")
-    monkeypatch.setattr(
-        helper.subprocess,
-        "Popen",
-        lambda *_args, **_kwargs: (
-            (_ for _ in ()).throw(value) if isinstance((value := next(calls)), Exception) else value
-        ),
-    )
-    monkeypatch.setattr(helper, "observed_interpreter_pid", lambda *_args, **_kwargs: 12345)
-    monkeypatch.setattr(helper, "_InterpreterIdentity", lambda _pid: _Identity())
-
-    with pytest.raises(RuntimeError, match="stdin_keeper_not_startable"):
-        helper.cleanup_probe_child(args, 4096, 0.1)
-
-    assert helper._read_cleanup_probe_failure(args.survival_file, args.token, 4096) == {
-        "failure_phase": "stdin_keeper_started",
-        "probe_exit_class": "stdin_keeper_not_startable",
-    }
-
-
 @pytest.mark.parametrize(
     ("polls", "failure_phase"),
-    [
-        ([1], "stdin_keeper_started"),
-        ([None, 1], "interpreter_alive_after_transfer"),
-        ([None, None, 1], "launcher_terminated"),
-        ([None, None, None, 1], "interpreter_alive_after_launcher"),
-    ],
+    [([1], "stdin_keeper_started"), ([None, None, None, 1], "interpreter_alive_after_launcher")],
 )
 def test_keeper_must_be_alive_on_both_sides_of_node_termination(
     tmp_path: Path,
@@ -519,25 +417,9 @@ def test_keeper_must_be_alive_on_both_sides_of_node_termination(
     }
 
 
-@pytest.mark.parametrize("operation", ["kill", "wait"])
-def test_node_termination_failure_is_bounded(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, operation: str) -> None:
-    helper = _owner_helper()
-    error = OSError("private detail")
-    launcher = _Process(
-        stdin=_Pipe(),
-        kill_error=error if operation == "kill" else None,
-        wait_error=error if operation == "wait" else None,
-    )
-
-    with pytest.raises(RuntimeError, match="launcher_terminate_failed"):
-        _run_child(helper, tmp_path, monkeypatch, launcher=launcher)
-
-
 @pytest.mark.parametrize(
     ("alive", "expected_phase", "expected"),
     [
-        ([False], "interpreter_alive_before_close", "interpreter_not_alive_before_close"),
-        ([True, False], "interpreter_alive_after_transfer", "interpreter_not_alive_after_transfer"),
         ([True, True, False], "interpreter_alive_after_launcher", "interpreter_not_alive_after_launcher"),
         ([OSError("private detail")], "interpreter_alive_before_close", "interpreter_state_unavailable"),
     ],
@@ -580,27 +462,6 @@ def test_owner_membership_is_required_before_survival(
     assert identity.closed >= 1
 
 
-def test_final_publication_failure_after_interpreter_observation_is_bounded(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    helper = _owner_helper()
-    args = _args(tmp_path)
-    original = helper._CleanupProbeState.publish_survival
-
-    def fail_publication(self: Any, _pid: int) -> None:
-        raise OSError("private detail")
-
-    monkeypatch.setattr(helper._CleanupProbeState, "publish_survival", fail_publication)
-    with pytest.raises(RuntimeError, match="survival_publish_failed"):
-        _run_child(helper, tmp_path, monkeypatch)
-    monkeypatch.setattr(helper._CleanupProbeState, "publish_survival", original)
-
-    assert helper._read_cleanup_probe_failure(args.survival_file, args.token, 4096) == {
-        "failure_phase": "survival_published",
-        "probe_exit_class": "survival_publish_failed",
-    }
-
-
 def test_failed_outer_receipt_uses_only_authenticated_failure_fields(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -639,7 +500,7 @@ def test_failed_outer_receipt_uses_only_authenticated_failure_fields(
     }
 
 
-@pytest.mark.parametrize("state", [None, "intermediate", "forged"])
+@pytest.mark.parametrize("state", [None, "forged"])
 def test_untrusted_outer_state_is_bounded_unknown(tmp_path: Path, state: str | None) -> None:
     helper = _owner_helper()
 

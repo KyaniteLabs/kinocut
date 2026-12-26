@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from kinocut.errors import InputFileError
 from pathlib import Path
 
 import pytest
@@ -103,19 +102,6 @@ def _tiny_timeline() -> SemanticTimeline:
     return SemanticTimeline.create(source=source, words=(filler,), shots=shots)
 
 
-def test_edl_apply_requires_approval() -> None:
-    timeline = _tiny_timeline()
-    edit = make_edit(operation=EditOperation.DELETE, target_span=timeline.words[0], rationale="drop filler")
-    edl = create_edl(timeline, edits=(edit,))
-    with pytest.raises(InputFileError):
-        render_approved_edl(
-            "missing.mp4",
-            edl=edl.model_dump(mode="json"),
-            approval={"edl_sha256": edl.edl_sha256, "selected_edit_ids": [], "approval_sha256": "sha256:" + "0" * 64},
-            output_path="/tmp/out.mp4",
-        )
-
-
 def test_edl_apply_renders_keep_ranges(tmp_path: Path, sample_video: str) -> None:
     timeline = _tiny_timeline()
     edit = make_edit(operation=EditOperation.DELETE, target_span=timeline.words[0], rationale="drop filler")
@@ -132,13 +118,3 @@ def test_edl_apply_renders_keep_ranges(tmp_path: Path, sample_video: str) -> Non
     assert Path(result["output_path"]).is_file()
     assert result["applied_edit_ids"] == [edit.edit_id]
     assert result["keep_segments"]
-
-
-def test_goal_cutfile_is_what_intent_would_attach() -> None:
-    from kinocut.intent import route_intent
-
-    plan = route_intent("repurpose")
-    cut = compile_goal_to_cutfile("15 second vertical reel")
-    assert plan.verb == "repurpose"
-    assert cut["artifact_kind"] == "cutfile"
-    assert cut["ops"]

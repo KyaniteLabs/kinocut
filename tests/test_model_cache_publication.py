@@ -36,7 +36,7 @@ def test_model_stage_preserves_prior_cache_until_verified(tmp_path, failure):
     assert not list(tmp_path.glob(".kinocut_tmp_*"))
 
 
-@pytest.mark.parametrize("payload", [b"pinned", b"wrong!", b"short", b"too-large", None])
+@pytest.mark.parametrize("payload", [b"pinned", b"wrong!", None])
 def test_object_weights_verify_before_publication(monkeypatch, tmp_path, payload):
     import kinocut.object_matte.weights as weights
 

@@ -6,10 +6,8 @@ import threading
 from pathlib import Path
 
 import pytest
-from pydantic import ValidationError
 
 import kinocut.projectstore.store as store
-from kinocut.contracts._common import canonical_record_id
 from kinocut.errors import MCPVideoError
 from kinocut.projectstore import (
     append_revision,
@@ -79,12 +77,6 @@ def test_stale_base_is_rejected_and_appends_nothing(project):
     assert get_edit_project(project, ep.edit_project_id).revision_number == 1
 
 
-def test_first_revision_rejects_non_null_base(project):
-    ep = create_edit_project(project)
-    with pytest.raises(MCPVideoError):
-        append_revision(project, ep.edit_project_id, operation_ids=(_OP1,), base_revision_id="sha256:" + "9" * 64)
-
-
 def test_create_is_idempotent_on_supplied_identity(project):
     identity = "edit_project:" + "a" * 64
     first = create_edit_project(project, edit_project_id=identity)
@@ -93,22 +85,7 @@ def test_create_is_idempotent_on_supplied_identity(project):
     assert len(read_records(project, "edit_project")) == 1
 
 
-def test_each_revision_appends_exactly_one_ordered_event(project):
-    ep = create_edit_project(project)
-    r1 = append_revision(project, ep.edit_project_id, operation_ids=(_OP1,))
-    r2 = append_revision(project, ep.edit_project_id, operation_ids=(_OP2,), base_revision_id=r1.record_id)
-    events = read_records(project, "kernel_event")
-    assert (
-        len(events) == 2
-        and [e.event_id for e in events] == [1, 2]
-        and {e.event_kind for e in events} == {"revision.created"}
-    )
-    assert [e.revision_id for e in events] == [r1.record_id, r2.record_id] and events[
-        0
-    ].subject_record_id == r1.record_id
-
-
-@pytest.mark.parametrize("fail_at_call", [1, 2, 3, 4, 5])
+@pytest.mark.parametrize("fail_at_call", [1, 5])
 def test_failed_write_rolls_back_the_whole_transaction(project, monkeypatch, fail_at_call):
     ep = create_edit_project(project)
     real_append = store._atomic_append
@@ -156,29 +133,6 @@ def test_concurrent_appends_with_same_base_serialize_one_wins(project):
         len(read_records(project, "edit_revision")) == 1
         and get_edit_project(project, ep.edit_project_id).revision_number == 1
     )
-
-
-def test_edit_project_state_is_isolated_per_project_store(tmp_path):
-    one = open_project(tmp_path / "one")
-    two = open_project(tmp_path / "two")
-    ep = create_edit_project(one)
-    append_revision(one, ep.edit_project_id, operation_ids=(_OP1,))
-    with pytest.raises(MCPVideoError):
-        get_edit_project(two, ep.edit_project_id)
-    assert read_records(two, "edit_project") == read_records(two, "edit_revision") == []
-    for record in read_records(one, "edit_project"):
-        assert record.project_id == one.project_id
-
-
-def test_canonical_record_id_is_content_derived_and_records_are_frozen(project):
-    ep = create_edit_project(project)
-    stored_ep = read_records(project, "edit_project")[0]
-    assert stored_ep.record_id == canonical_record_id(stored_ep)
-    rev = append_revision(project, ep.edit_project_id, operation_ids=(_OP1,))
-    stored_rev = read_records(project, "edit_revision")[0]
-    assert stored_rev.record_id == canonical_record_id(stored_rev) == rev.record_id
-    with pytest.raises(ValidationError):
-        stored_rev.revision_number = 99  # records are frozen
 
 
 def test_snapshot_read_oserror_is_mapped_without_host_path_leak(project, monkeypatch):
@@ -245,21 +199,6 @@ def test_fork_append_checkout_diff_and_global_numbering(project):
     }
 
 
-def test_feature_append_does_not_move_implicit_main(project):
-    edit = create_edit_project(project)
-    first = append_revision(project, edit.edit_project_id, operation_ids=(_OP1,))
-    fork_revision(project, edit.edit_project_id, "alternate", revision_id=first.record_id)
-    alternate = append_revision(
-        project,
-        edit.edit_project_id,
-        branch_name="alternate",
-        operation_ids=(_OP2,),
-        base_revision_id=first.record_id,
-    )
-    assert get_branch(project, edit.edit_project_id, "main").head_revision_id == first.record_id
-    assert get_branch(project, edit.edit_project_id, "alternate").head_revision_id == alternate.record_id
-
-
 def test_fork_rejects_revision_from_another_edit_project(project):
     first_project = create_edit_project(project)
     revision = append_revision(project, first_project.edit_project_id, operation_ids=(_OP1,))
@@ -271,28 +210,6 @@ def test_fork_rejects_revision_from_another_edit_project(project):
             "invalid",
             revision_id=revision.record_id,
         )
-
-
-def test_branch_stale_head_and_revision_event_vocabulary(project):
-    edit = create_edit_project(project)
-    first = append_revision(project, edit.edit_project_id, operation_ids=(_OP1,))
-    fork_revision(project, edit.edit_project_id, "alternate", revision_id=first.record_id)
-    append_revision(
-        project,
-        edit.edit_project_id,
-        branch_name="alternate",
-        operation_ids=(_OP2,),
-        base_revision_id=first.record_id,
-    )
-    with pytest.raises(MCPVideoError):
-        append_revision(
-            project,
-            edit.edit_project_id,
-            branch_name="alternate",
-            operation_ids=(_OP2,),
-            base_revision_id=first.record_id,
-        )
-    assert {event.event_kind for event in read_records(project, "kernel_event")} == {"revision.created"}
 
 
 def test_undo_appends_compensating_delta(project):

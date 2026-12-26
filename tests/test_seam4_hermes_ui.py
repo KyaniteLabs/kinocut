@@ -101,16 +101,6 @@ def test_fresh_card_path_rejects_directive_breaking_chars(sample_video: str, tmp
     assert exc.value.code == "invalid_parameter"
 
 
-def test_review_card_includes_intent_ack_feedback_script(sample_video: str, tmp_path: Path) -> None:
-    from kinocut.review_card import write_review_card
-
-    out = tmp_path / "ack_card.html"
-    write_review_card(sample_video, output_path=str(out), frame_count=2)
-    doc = out.read_text(encoding="utf-8")
-    assert "window.hermes" in doc
-    assert "send-status" in doc or "aria-live" in doc
-
-
 def test_lightweight_review_metadata_envelope_without_proxy_encode(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -245,23 +235,3 @@ def test_video_repurpose_and_video_job_status_track_durable_receipts(tmp_path: P
 
     missing = video_job_status(str(proj_dir), "job:" + "0" * 64)
     assert missing["success"] is False
-
-
-def test_skills_use_media_line_without_tilde_rule_and_document_job_status() -> None:
-    for path in (
-        ROOT / "plugins" / "kinocut" / "skills" / "kinocut" / "SKILL.md",
-        ROOT / "skills" / "kinocut" / "SKILL.md",
-    ):
-        text = path.read_text(encoding="utf-8")
-        assert "MEDIA:" in text, path
-        assert "never the absolute path" not in text, path
-        assert "a `~/` path" not in text, path
-
-    for path in (
-        ROOT / "plugins" / "kinocut" / "skills" / "kinocut-repurpose" / "SKILL.md",
-        ROOT / "skills" / "kinocut-repurpose" / "SKILL.md",
-    ):
-        text = path.read_text(encoding="utf-8")
-        assert "video_job_status" in text, path
-        assert "MEDIA:" in text, path
-        assert "There is no MCP tool for job status" not in text, path

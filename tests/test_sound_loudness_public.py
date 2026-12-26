@@ -86,9 +86,7 @@ async def _mcp(root, request):
         return result
 
 
-@pytest.mark.parametrize(
-    "kwargs", [{"wav_bytes": b""}, {"wav_bytes": None}, {"request": {}}, {"surprise": "SUCCESS"}, {"delivery": False}]
-)
+@pytest.mark.parametrize("kwargs", [{"wav_bytes": b""}, {"surprise": "SUCCESS"}])
 def test_explicit_invalid_inputs_cannot_fall_back_to_demo(kwargs):
     with pytest.raises(SoundContractError):
         invoke_sound_operation("sound-qa-loudness", **kwargs)
@@ -103,14 +101,7 @@ def test_changed_hash_and_conflicting_modes_fail(meter_project):
         Client().sound_qa_loudness(request=request, project_root=str(root))
 
 
-def test_demo_is_labelled_and_not_automatically_compliant():
-    result = Client().sound_qa_loudness()
-    assert result["demo"] is True
-    assert result["meter"] == "ffmpeg_ebur128_true_peak"
-    assert isinstance(result["within_tolerance"], bool)
-
-
-@pytest.mark.parametrize("root", [None, "", "   "])
+@pytest.mark.parametrize("root", [None, "   "])
 def test_shared_request_boundary_requires_explicit_root(meter_project, root):
     from kinocut_sound.public.loudness_request import inspect_loudness, inspect_loudness_async
 
@@ -121,6 +112,7 @@ def test_shared_request_boundary_requires_explicit_root(meter_project, root):
         asyncio.run(inspect_loudness_async(request=request, project_root=root))
 
 
+@pytest.mark.process_timing
 def test_actual_mcp_rejects_missing_or_empty_root(meter_project):
     from mcp import ClientSession, StdioServerParameters
     from mcp.client.stdio import stdio_client

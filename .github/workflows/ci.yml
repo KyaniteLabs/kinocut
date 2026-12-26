@@ -374,7 +374,7 @@ jobs:
         run: .venv/bin/pip install -e ".[dev]"
       - name: Run slow tests
         if: needs.changes.outputs.code == 'true'
-        run: .venv/bin/pytest tests/ -q -m "slow" --tb=short
+        run: .venv/bin/pytest tests/ -q -m "slow" -n 4 --dist loadfile --tb=short
 
   plugin-test:
     # The Hermes Desktop plugin is plain Node and its suite takes ~100 ms; run

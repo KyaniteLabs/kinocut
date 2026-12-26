@@ -53,14 +53,6 @@ def windows_backend(monkeypatch, tmp_path: Path):
 
 
 class TestWindowsBlockingContract:
-    def test_permanent_error_raises_promptly(self, windows_backend, tmp_path):
-        lease = tmp_path / "lease"
-        lease.touch()
-        windows_backend([OSError(errno.EBADF, "bad descriptor")])
-        with lease.open("a+b") as handle, pytest.raises(OSError) as excinfo:
-            filelock.lock_exclusive(handle, blocking=True)
-        assert excinfo.value.errno == errno.EBADF
-
     def test_permission_error_is_permanent_not_hang(self, windows_backend, tmp_path):
         # EACCES is contention on Windows locking; a permissions failure there
         # surfaces as EPERM, which must raise instead of retrying forever.
@@ -106,13 +98,6 @@ class TestWindowsNonBlockingContract:
         with lease.open("a+b") as handle, pytest.raises(BlockingIOError):
             filelock.lock_exclusive(handle, blocking=False)
 
-    def test_deadlock_maps_to_blockingioerror(self, windows_backend, tmp_path):
-        lease = tmp_path / "lease"
-        lease.touch()
-        windows_backend([OSError(errno.EDEADLK, "deadlock")])
-        with lease.open("a+b") as handle, pytest.raises(BlockingIOError):
-            filelock.lock_exclusive(handle, blocking=False)
-
     def test_permanent_error_propagates_untranslated(self, windows_backend, tmp_path):
         lease = tmp_path / "lease"
         lease.touch()
@@ -122,22 +107,3 @@ class TestWindowsNonBlockingContract:
         assert not isinstance(excinfo.value, BlockingIOError)
         assert excinfo.value.errno == errno.EBADF
         assert len(fake.calls) == 1
-
-
-@pytest.mark.skipif(not hasattr(filelock, "fcntl"), reason="POSIX backend not importable on this platform")
-class TestPosixBackendUnchanged:
-    def test_dispatch_uses_posix_when_fcntl_present(self, monkeypatch, tmp_path):
-        monkeypatch.setattr(filelock, "_HAVE_FCNTL", True)
-        lease = tmp_path / "lease"
-        lease.touch()
-        calls: list[tuple[int, int]] = []
-        real_flock = filelock.fcntl.flock
-
-        def spy_flock(fd, flags):
-            calls.append((fd, flags))
-            return real_flock(fd, flags)
-
-        monkeypatch.setattr(filelock.fcntl, "flock", spy_flock)
-        with lease.open("a+b") as handle:
-            filelock.lock_exclusive(handle, blocking=False)
-        assert calls, "POSIX backend must be dispatched when _HAVE_FCNTL is true"

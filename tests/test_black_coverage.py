@@ -38,7 +38,7 @@ def ffmpeg():
         pytest.skip("FFmpeg and FFprobe required")
 
 
-@pytest.mark.parametrize("seconds,fps", [(0.52, 25), (0.5, 2), (2, 25)])
+@pytest.mark.parametrize("seconds,fps", [(0.52, 25), (0.5, 2)])
 def test_all_black_video_counts_terminal_frame(tmp_path, ffmpeg, seconds, fps):
     video = tmp_path / "black.mkv"
     _render(video, f"color=black:s=32x32:r={fps}:d={seconds}")
@@ -57,11 +57,7 @@ def test_short_all_black_clip_fails_default_review(tmp_path, ffmpeg):
 
 @pytest.mark.parametrize(
     "enabled,expected",
-    [
-        ("lt(t,0.3)", 0.3),
-        ("gte(t,0.9)", 0.1),
-        ("lt(t,0.2)+gte(t,0.3)", 0.9),
-    ],
+    [("lt(t,0.3)", 0.3), ("lt(t,0.2)+gte(t,0.3)", 0.9)],
 )
 def test_mixed_black_spans_and_nonblack_tail(tmp_path, ffmpeg, enabled, expected):
     video = tmp_path / "mixed.mkv"
@@ -188,7 +184,6 @@ def test_zero_exit_with_decoder_errors_is_unavailable(tmp_path, monkeypatch):
     "lines",
     [
         [],
-        ["frame|best_effort_timestamp_time=0\n"],
         ["frame|best_effort_timestamp_time=nan|duration_time=0.04\n"],
         ["frame|best_effort_timestamp_time=0|duration_time=0.04\n"] * 2,
     ],

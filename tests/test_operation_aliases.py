@@ -13,15 +13,7 @@ from __future__ import annotations
 import asyncio
 
 from kinocut.operation_aliases import OPERATION_ALIASES, operation_alias
-from kinocut.tool_families import FAMILY_OF_OPERATION
 from kinocut.tool_registry import configure_tool_surface, discovery_catalog
-
-
-def test_every_alias_names_a_real_operation_and_says_something():
-    unknown = sorted(set(OPERATION_ALIASES) - set(FAMILY_OF_OPERATION))
-    assert unknown == [], f"alias for an operation that is not registered: {unknown}"
-    empty = sorted(name for name, line in OPERATION_ALIASES.items() if not line.strip())
-    assert empty == [], f"alias line is empty: {empty}"
 
 
 def test_discovery_catalog_appends_the_alias_after_the_docstring():

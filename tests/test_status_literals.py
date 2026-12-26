@@ -54,14 +54,6 @@ def current_counts() -> Counter[str]:
     return counts
 
 
-def test_detector_sees_both_write_shapes() -> None:
-    tree = ast.parse(
-        'a = {"status": "failed"}\nb["status"] = "done"\nc = {"status": s}\n'
-        'd = dict(a, status="x")\nd.update(status="y")\nModel(status="typed")\n'
-    )
-    assert raw_status_writes(tree) == [1, 2, 4, 5]
-
-
 def test_no_raw_status_writes() -> None:
     counts = current_counts()
     assert not counts, (

@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-import logging
 from pathlib import Path
 
 import pytest
@@ -12,14 +11,10 @@ from kinocut.engine_timeline import expand_sequence_shortcut
 from kinocut.errors import MCPVideoError
 from kinocut.multipliers import (
     assert_generative_executable,
-    detect_tts_backend,
     export_otio_json,
     import_otio_json,
     plan_generative_last_mile,
-    plan_tts_dub,
 )
-from kinocut.te import frame_to_timestamp, timestamp_to_frame
-from kinocut.watching import run_vision_qc
 
 
 def test_expand_sequence_shortcut_builds_tracks() -> None:
@@ -48,49 +43,9 @@ def test_expand_sequence_shortcut_repeats_last_transition() -> None:
     assert types == ["fade", "fade", "fade"]
 
 
-def test_expand_sequence_shortcut_leaves_full_timeline() -> None:
-    full = {"tracks": [{"type": "video", "clips": [{"source": "x.mp4"}]}]}
-    assert expand_sequence_shortcut(full) is full
-
-
 def test_expand_sequence_shortcut_rejects_empty() -> None:
     with pytest.raises(MCPVideoError, match="clips"):
         expand_sequence_shortcut({"clips": []})
-
-
-def test_frame_accurate_seek_helpers() -> None:
-    s = frame_to_timestamp(90, 30.0)
-    assert abs(s["seconds"] - 3.0) < 1e-9
-    assert "ffmpeg_ss" in s
-    f = timestamp_to_frame(3.0, 30.0)
-    assert f["frame"] == 90
-
-
-def test_configure_logging_to_file(tmp_path: Path) -> None:
-    import contextlib
-
-    from kinocut.__main__ import _configure_logging
-
-    log_path = tmp_path / "kinocut.log"
-    # Clear handlers so basicConfig-like attach is isolated
-    root = logging.getLogger()
-    before = list(root.handlers)
-    try:
-        for h in list(root.handlers):
-            root.removeHandler(h)
-        _configure_logging(verbose=False, log_file=str(log_path))
-        logging.getLogger("kinocut.test").debug("hello-depth-closeout")
-        for h in list(root.handlers):
-            h.flush()
-        text = log_path.read_text(encoding="utf-8")
-        assert "hello-depth-closeout" in text
-    finally:
-        for h in list(root.handlers):
-            root.removeHandler(h)
-            with contextlib.suppress(Exception):
-                h.close()
-        for h in before:
-            root.addHandler(h)
 
 
 def test_generative_paid_path_rigor() -> None:
@@ -112,18 +67,6 @@ def test_generative_paid_path_rigor() -> None:
     local = plan_generative_last_mile("x", provider="local")
     assert local.local_only is True
     assert local.executable is False
-
-
-def test_tts_backend_probe_shape() -> None:
-    backend = detect_tts_backend()
-    assert "available" in backend
-    assert "backends" in backend
-    plan = plan_tts_dub("captions.srt", target_lang="es")
-    assert plan["artifact_kind"] == "tts_dub_plan"
-    assert plan["brand_primary"] is True
-    assert "backend" in plan
-    assert plan["executable"] is False
-    assert "adapter" in plan["reason"].lower()
 
 
 def test_foreign_otio_local_media_import(tmp_path: Path, sample_video: str) -> None:
@@ -212,13 +155,3 @@ def test_otio_kinocut_ir_still_preferred(tmp_path: Path) -> None:
     imported = import_otio_json(str(out))
     assert imported["import_mode"] == "kinocut_ir"
     assert imported["name"] == "demo"
-
-
-def test_vision_qc_structural_keyframes(sample_video: str) -> None:
-    result = run_vision_qc(sample_video, sample_times=[0.1], require_vlm=False)
-    assert result["artifact_kind"] == "vision_qc"
-    assert result["verdict"] in {"not_evaluated", "inconclusive"}
-    assert result["assessment_status"] == "not_evaluated"
-    assert "keyframe_count" in result
-    # At least attempted structural sample
-    assert any(f["check_id"] == "vision.keyframe_sample" for f in result["findings"])

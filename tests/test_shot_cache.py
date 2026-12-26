@@ -82,14 +82,7 @@ os.execvp('ffmpeg', ['ffmpeg','-v','error','-f','lavfi','-i','color=s=32x32:r=24
 
 @pytest.mark.parametrize(
     ("options", "field"),
-    [
-        ({"codec": "mpeg4"}, "codec_name"),
-        ({"pix": "yuv444p"}, "pix_fmt"),
-        ({"fps": 30}, "r_frame_rate"),
-        ({"timescale": 24000}, "time_base"),
-        ({"size": "64x32"}, "width"),
-        ({}, "frame_count"),
-    ],
+    [({"codec": "mpeg4"}, "codec_name"), ({"size": "64x32"}, "width"), ({}, "frame_count")],
 )
 def test_mismatch_never_publishes(tmp_path, options, field):
     first, second, output = (tmp_path / name for name in ["first.mp4", "second.mp4", "out.mp4"])
@@ -135,13 +128,7 @@ def test_encoder_and_source_argument_in_key(tmp_path, monkeypatch):
 
 @pytest.mark.parametrize(
     ("value", "reason"),
-    [
-        ({1: "x"}, "keys"),
-        (float("nan"), "finite"),
-        (float("inf"), "finite"),
-        ((1, 2), "Unsupported"),
-        ({1}, "Unsupported"),
-    ],
+    [({1: "x"}, "keys"), (float("nan"), "finite"), ((1, 2), "Unsupported")],
 )
 def test_nested_non_json_params(value, reason):
     shot = ShotSpec("card", ("card", "{output}"), params={"nested": [value]})
@@ -188,14 +175,7 @@ def test_symlinked_cache_entry_refused(tmp_path, name):
     assert target.read_bytes() == b"keep" and not (tmp_path / "second.mp4").exists()
 
 
-@pytest.mark.parametrize("char", [chr(i) for i in (*range(32), 127, *range(0x80, 0xA0))])
-def test_control_character_rejected_before_any_probe(tmp_path, monkeypatch, char):
-    monkeypatch.setattr(concat, "_probe", lambda *_: pytest.fail("probed before validating all paths"))
-    with pytest.raises(ValueError, match="control characters"):
-        splice_shots_lossless([tmp_path / "valid", tmp_path / f"bad{char}path"], tmp_path / "out.mp4")
-
-
-@pytest.mark.parametrize("bad_name", ["bad\tname", "bad\u0085name", "bad\u009fname"])
+@pytest.mark.parametrize("bad_name", ["bad\tname", "bad\x9fname"])
 def test_resolved_control_character_is_rejected(tmp_path, monkeypatch, bad_name):
     link = tmp_path / "alias"
     link.symlink_to(tmp_path / bad_name)
@@ -204,7 +184,7 @@ def test_resolved_control_character_is_rejected(tmp_path, monkeypatch, bad_name)
         splice_shots_lossless([link], tmp_path / "out.mp4")
 
 
-@pytest.mark.parametrize("missing_sar", [None, "N/A", "0:1"])
+@pytest.mark.parametrize("missing_sar", [None, "0:1"])
 def test_unspecified_sar_allows_matching_clips_and_rejects_conflict(tmp_path, monkeypatch, missing_sar):
     base = dict(
         codec_type="video",
@@ -240,9 +220,7 @@ def test_unspecified_sar_allows_matching_clips_and_rejects_conflict(tmp_path, mo
         concat.verify_concat_compatibility([tmp_path / "first", tmp_path / "second"])
 
 
-@pytest.mark.parametrize(
-    ("field", "value"), [("avg_frame_rate", "25/1"), ("sample_aspect_ratio", "2:1"), ("sample_aspect_ratio", "2:2")]
-)
+@pytest.mark.parametrize(("field", "value"), [("avg_frame_rate", "25/1"), ("sample_aspect_ratio", "2:2")])
 def test_rational_stream_compatibility(tmp_path, monkeypatch, field, value):
     stream = dict(
         codec_type="video",

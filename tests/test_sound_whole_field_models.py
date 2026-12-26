@@ -81,38 +81,34 @@ def _cases():
     ]
 
 
-@pytest.mark.parametrize(
-    "model,field", _cases(), ids=lambda item: type(item).__name__ if not isinstance(item, str) else item
-)
-@pytest.mark.parametrize("suffix", CONTROLS)
-def test_model_fields_reject_suffix_controls(model, field, suffix):
-    raw = model.model_dump(mode="python")
-    assert type(model).model_validate(raw).model_dump(mode="python") == raw
-    raw[field] += suffix
-    with pytest.raises(ValidationError):
-        type(model).model_validate(raw)
+def test_model_fields_reject_suffix_controls():
+    for model, field in _cases():
+        for suffix in CONTROLS:
+            raw = model.model_dump(mode="python")
+            assert type(model).model_validate(raw).model_dump(mode="python") == raw
+            raw[field] += suffix
+            with pytest.raises(ValidationError):
+                type(model).model_validate(raw)
 
 
-@pytest.mark.parametrize("suffix", CONTROLS)
-def test_shared_codes_and_roster_labels_reject_controls(suffix):
-    with pytest.raises(ValueError):
-        BoundedCode("cue-a" + suffix)
+def test_shared_codes_and_roster_labels_reject_controls():
     slot = _BASE_ROSTER[0]
-    with pytest.raises(VoiceError):
-        _validate_slot(replace(slot, display_label=slot.display_label + suffix))
+    for suffix in CONTROLS:
+        with pytest.raises(ValueError):
+            BoundedCode("cue-a" + suffix)
+        with pytest.raises(VoiceError):
+            _validate_slot(replace(slot, display_label=slot.display_label + suffix))
 
 
-@pytest.mark.parametrize(
-    "model,base,field",
-    [
+def test_pydantic_patterns_remain_strict():
+    targets = (
         (SourceAsset, {"path": "clip.wav", "sha256": SHA}, "sha256"),
         (RecordBase, {"record_kind": "line", "project_id": "demo", "created_by": "human"}, "record_kind"),
         (RecordBase, {"record_kind": "line", "project_id": "demo", "created_by": "human"}, "created_by"),
-    ],
-)
-@pytest.mark.parametrize("suffix", CONTROLS)
-def test_pydantic_patterns_remain_strict(model, base, field, suffix):
-    model(**base)
-    with pytest.raises(ValidationError) as error:
-        model(**{**base, field: base[field] + suffix})
-    assert any(item["type"] == "string_pattern_mismatch" for item in error.value.errors())
+    )
+    for model, base, field in targets:
+        model(**base)
+        for suffix in CONTROLS:
+            with pytest.raises(ValidationError) as error:
+                model(**{**base, field: base[field] + suffix})
+            assert any(item["type"] == "string_pattern_mismatch" for item in error.value.errors())

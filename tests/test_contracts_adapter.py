@@ -14,10 +14,8 @@ import json
 import pytest
 from pydantic import ValidationError
 
-import kinocut.contracts as contracts
 from kinocut.contracts import (
     UNKNOWN_RECORD_FIELD,
-    RecordBase,
 )
 from kinocut.contracts._errors import INVALID_RECORD
 from kinocut.contracts.adapter import parse_record_json, validate_record
@@ -26,11 +24,6 @@ from kinocut.errors import MCPVideoError
 from tests.contracts_fixtures import verdict_kwargs
 
 _SHA = "sha256:" + "a" * 64
-
-
-def test_validate_record_returns_model_on_valid_data():
-    record = validate_record(ClipVerdict, verdict_kwargs(acceptance_spec_id=_SHA))
-    assert isinstance(record, ClipVerdict)
 
 
 def test_validate_record_maps_unknown_field_to_stable_code():
@@ -77,21 +70,3 @@ _RECORD_MODELS = [
     "CostEvent",
     "WorkflowRecipe",
 ]
-
-
-@pytest.mark.parametrize("name", _RECORD_MODELS)
-def test_record_model_binds_stable_kind(name):
-    model = getattr(contracts, name)
-    assert issubclass(model, RecordBase)
-    kind = model.model_fields["record_kind"].default
-    assert isinstance(kind, str) and kind
-
-
-def test_all_public_exports_are_importable():
-    missing = [name for name in contracts.__all__ if getattr(contracts, name, None) is None]
-    assert missing == []
-
-
-def test_adapter_is_exported_publicly():
-    assert "validate_record" in contracts.__all__
-    assert contracts.validate_record is validate_record

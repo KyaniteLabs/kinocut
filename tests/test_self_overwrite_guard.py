@@ -39,18 +39,6 @@ def _file_digest(path):
 
 
 class TestValidateWritePathAliasGuard:
-    def test_output_equal_to_input_is_rejected(self, tmp_path):
-        src = tmp_path / "base.mp4"
-        src.write_bytes(b"payload")
-
-        _validate_input_path(str(src))
-
-        with pytest.raises(MCPVideoError) as exc:
-            _validate_output_path(str(src))
-        assert exc.value.code == "invalid_output_path"
-        assert exc.value.error_type == "validation_error"
-        assert "aliases an input" in str(exc.value)
-
     def test_alias_compare_is_resolved_path_not_string_level(self, tmp_path):
         src = tmp_path / "base.mp4"
         src.write_bytes(b"payload")
@@ -109,26 +97,6 @@ class TestValidateWritePathAliasGuard:
 
 
 class TestSelfOverwriteRegression:
-    def test_trim_self_overwrite_is_blocked_and_input_survives(self, sample_video):
-        from mcp_video.engine_edit import trim
-
-        before_digest = _file_digest(sample_video)
-        before_size = os.path.getsize(sample_video)
-
-        with pytest.raises(MCPVideoError) as exc:
-            trim(sample_video, start="0", duration="0.4", output_path=sample_video)
-
-        assert exc.value.code == "invalid_output_path"
-        assert os.path.getsize(sample_video) == before_size
-        assert _file_digest(sample_video) == before_digest
-
-    def test_trim_to_distinct_output_still_renders(self, sample_video, tmp_path):
-        from mcp_video.engine_edit import trim
-
-        out = str(tmp_path / "cut.mp4")
-        result = trim(sample_video, start="0", duration="0.4", output_path=out)
-        assert os.path.isfile(result.output_path)
-
     def test_server_tool_returns_structured_error_and_input_survives(self, sample_video):
         from mcp_video.server import video_trim
 

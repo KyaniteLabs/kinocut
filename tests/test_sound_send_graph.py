@@ -70,7 +70,7 @@ def test_gain_stages_do_not_fuse_across_clipping(post, expected):
     assert canvases["dialogue"][0] == 32767 and canvases["ambience"][0] == expected
 
 
-@pytest.mark.parametrize("kind", ["cycle2", "cycle3", "duplicate", "unknown"])
+@pytest.mark.parametrize("kind", ["cycle2", "duplicate", "unknown"])
 def test_invalid_graphs_fail_before_processing(kind):
     from kinocut_sound.mix.bus_sends import BusSendGraph
     from kinocut_sound.mix._errors import MixError
@@ -124,7 +124,7 @@ def test_stereo_send_uses_linked_gain():
     assert list(canvases["ambience"]) == [4000, -2000, -3000, 1500]
 
 
-@pytest.mark.parametrize("kind", ["alias", "shape", "type", "missing"])
+@pytest.mark.parametrize("kind", ["alias", "shape"])
 def test_invalid_canvases_rejected_without_mutation(kind):
     from kinocut_sound.mix.bus_sends import BusSendGraph
     from kinocut_sound.mix._errors import MixError

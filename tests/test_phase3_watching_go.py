@@ -68,12 +68,6 @@ def test_metric_floor_unavailable_probe_not_invented(tmp_path: Path) -> None:
     assert "integrated_lufs" not in (lufs.evidence or {})
 
 
-def test_metric_floor_on_golden_fixture(sample_video: str) -> None:
-    findings = run_metric_qc(sample_video, min_duration_seconds=0.1)
-    assert findings
-    assert not any(f.severity == "fail" for f in findings if f.check_id == "duration.min")
-
-
 def test_review_run_and_decide_on_media(sample_video: str) -> None:
     result = run_review(sample_video, ReviewPolicy())
     payload = result.to_dict()

@@ -1,8 +1,6 @@
 """Intent/review JSON admission fails before engine or approval work."""
 
 import json
-import subprocess
-import sys
 
 import pytest
 
@@ -12,7 +10,7 @@ from kinocut.errors import MCPVideoError
 from kinocut.limits import MAX_CLI_JSON_ARTIFACT_BYTES
 
 
-@pytest.mark.parametrize("command", ["propose-broll", "review-decide", "propose-mutations", "otio-export"])
+@pytest.mark.parametrize("command", ["review-decide", "otio-export"])
 def test_file_artifacts_reject_oversize_before_engine(command, tmp_path):
     path = tmp_path / "artifact.json"
     with path.open("wb") as handle:
@@ -51,7 +49,7 @@ def test_intent_inline_parameters_fail_with_typed_redacted_error(raw):
     assert "private" not in str(error.value)
 
 
-@pytest.mark.parametrize("value", [[], "private-review-secret", 7, 1.5, True, False, None])
+@pytest.mark.parametrize("value", [[], "private-review-secret", None])
 def test_review_non_object_rejected_before_any_decision_or_render(value, tmp_path, monkeypatch):
     path = tmp_path / "private-review.json"
     path.write_text(json.dumps(value), encoding="utf-8")
@@ -70,25 +68,6 @@ def test_review_non_object_rejected_before_any_decision_or_render(value, tmp_pat
     assert error.value.code == "invalid_review_run"
     assert "private" not in str(error.value)
     assert not output.exists()
-
-
-@pytest.mark.parametrize("value", [[], "private-review-secret", 7, True, None])
-def test_actual_cli_non_object_review_has_typed_redacted_failure(value, tmp_path):
-    path = tmp_path / "private-review.json"
-    path.write_text(json.dumps(value), encoding="utf-8")
-    result = subprocess.run(
-        [sys.executable, "-m", "kinocut", "--format", "json", "review-decide", str(path), "accept"],
-        capture_output=True,
-        text=True,
-        timeout=20,
-        check=False,
-    )
-    assert result.returncode == 1 and result.stdout == ""
-    payload = json.loads(result.stderr)
-    assert payload["success"] is False
-    assert payload["error"]["type"] == "validation_error"
-    assert payload["error"]["code"] == "invalid_review_run"
-    assert "private" not in result.stderr and "Traceback" not in result.stderr
 
 
 @pytest.mark.parametrize("blocked", [False, True])

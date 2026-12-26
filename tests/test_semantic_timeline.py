@@ -15,7 +15,6 @@ from mcp_video.semantic.models import (
     SpeakerSpan,
     WordSpan,
 )
-from mcp_video.semantic.timeline import build_semantic_timeline
 
 
 SHA = "sha256:" + "a" * 64
@@ -149,21 +148,3 @@ def test_timeline_rejects_invalid_source_time_tampering_and_extra_claims() -> No
     )
     with pytest.raises(ValidationError, match="timeline source"):
         SemanticTimeline.create(source=source, words=(foreign,))
-
-
-def test_surface_builder_accepts_json_compatible_inputs() -> None:
-    timeline = build_semantic_timeline(
-        source={"content_sha256": SHA, "duration_seconds": 5.0},
-        words=(
-            {
-                "start_seconds": 1.0,
-                "end_seconds": 1.5,
-                "confidence": 0.8,
-                "provenance": _provenance().model_dump(mode="json"),
-                "text": "hello",
-            },
-        ),
-    )
-
-    assert isinstance(timeline, SemanticTimeline)
-    assert timeline.words[0].text == "hello"

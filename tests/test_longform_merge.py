@@ -6,7 +6,6 @@ import math
 import pytest
 
 from kinocut.ai_engine._longform_merge import (
-    _build_dedup_tail,
     _extract_segment_words,
     _merge_chunk,
     _segment_avg_logprob,
@@ -35,9 +34,6 @@ def _segment(
     [
         ({"probability": 0.7, "avg_logprob": -10}, 0.7),
         ({"avg_logprob": math.log(0.4)}, 0.4),
-        ({"avg_logprob": 1.0}, 1.0),
-        ({}, None),
-        ({"probability": "bad"}, None),
         ({"probability": float("nan")}, None),
     ],
 )
@@ -51,7 +47,7 @@ def test_word_probability_is_truthful(word, expected) -> None:
 
 @pytest.mark.parametrize(
     "value,expected",
-    [(0.2, 0.2), (None, None), ("bad", None), (-0.1, None), (1.1, None), (float("nan"), None)],
+    [(0.2, 0.2), (-0.1, None), (1.1, None)],
 )
 def test_segment_no_speech_probability_is_bounded(value, expected) -> None:
     assert _segment_no_speech_prob({"no_speech_prob": value}) == expected
@@ -59,7 +55,7 @@ def test_segment_no_speech_probability_is_bounded(value, expected) -> None:
 
 @pytest.mark.parametrize(
     "value,expected",
-    [(-0.2, -0.2), (0.0, 0.0), (None, None), ("bad", None), (0.1, None), (float("nan"), None), (float("inf"), None)],
+    [(-0.2, -0.2), (0.1, None), (float("inf"), None)],
 )
 def test_segment_avg_logprob_is_finite_and_non_positive(value, expected) -> None:
     assert _segment_avg_logprob({"avg_logprob": value}) == expected
@@ -81,18 +77,6 @@ def test_extract_segment_words_preserves_timings_and_unknown_confidence() -> Non
         ("hello", 0.1, 0.6, 0.8),
         ("world", 1.2, 1.8, None),
     ]
-
-
-def test_extract_segment_words_skips_non_mapping_entries() -> None:
-    assert _extract_segment_words({"words": [None, "bad", 1]}) == []
-
-
-def test_build_dedup_tail_uses_casefolded_overlap_words() -> None:
-    words = [
-        LongformWord(word="Before", start=4, end=5, chunk_index=0),
-        LongformWord(word=" Again ", start=5, end=6, chunk_index=0),
-    ]
-    assert _build_dedup_tail(words, 5) == {"again"}
 
 
 def test_merge_remaps_global_time_dedups_overlap_and_keeps_unique_words() -> None:

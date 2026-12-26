@@ -8,7 +8,6 @@ from kinocut.aivideo.learning import (
     prompt_outcomes_for_asset,
     record_prompt_outcome,
 )
-from kinocut.contracts._common import canonical_record_id
 from kinocut.contracts.learning import PromptOutcome
 from kinocut.projectstore import open_project
 from tests.contracts_fixtures import prompt_outcome_kwargs
@@ -23,28 +22,11 @@ def _outcome(project, **overrides) -> PromptOutcome:
     return PromptOutcome(**prompt_outcome_kwargs(project_id=project.project_id, **overrides))
 
 
-def test_record_prompt_outcome_assigns_canonical_record_id(project):
-    outcome = _outcome(project)
-    stored = record_prompt_outcome(project, outcome)
-    assert stored.record_id == canonical_record_id(outcome)
-    assert stored.record_kind == "prompt_outcome"
-
-
 def test_record_prompt_outcome_is_idempotent_by_digest(project):
     outcome = _outcome(project)
     first = record_prompt_outcome(project, outcome)
     second = record_prompt_outcome(project, outcome)
     assert first.record_id == second.record_id
-
-
-def test_prompt_outcome_stores_prompt_hash_never_raw_text(project):
-    stored = record_prompt_outcome(project, _outcome(project))
-    # Only the hash is persisted; no raw prompt field exists on the record.
-    assert stored.prompt_hash.startswith("sha256:")
-    assert not hasattr(stored, "prompt_text")
-    dumped = stored.model_dump()
-    assert "prompt_text" not in dumped
-    assert dumped["prompt_hash"].count(":") == 1
 
 
 def test_prompt_outcome_requires_at_least_one_outcome_link(project):

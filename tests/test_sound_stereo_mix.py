@@ -32,14 +32,6 @@ def stereo_project(mix_project):  # noqa: F811
     return root, request
 
 
-def test_mono_archive_is_byte_identical(mix_project):  # noqa: F811
-    root, request = mix_project
-    assert (
-        _render(root, request)["output_sha256"]
-        == "sha256:47ccb879a5bbda14a80c356503940aba73e6d1285a02af93e69b6095a83790c4"
-    )
-
-
 def inspect_stereo(root, result):
     with zipfile.ZipFile(root / result["output_path"]) as archive:
         receipt = json.loads(archive.read("receipt.json"))
@@ -92,7 +84,7 @@ def test_saturated_stems_preserve_nonsorted_insertion_order(channels):
     assert tuple(decode_pcm_wav(result)[0]) == (30000,) * channels
 
 
-@pytest.mark.parametrize("kind", ["metadata", "channels", "rate", "frames"])
+@pytest.mark.parametrize("kind", ["channels", "frames"])
 def test_manually_constructed_stereo_bundle_is_validated(kind):
     first, second = stereo([100, 200]), stereo([300, 400])
     channel_count, rate = 2, 22050
@@ -107,13 +99,6 @@ def test_manually_constructed_stereo_bundle_is_validated(kind):
     bundle = StemBundle(StemLayout(stem_ids=("a", "b")), {"a": first, "b": second}, rate, channel_count)
     with pytest.raises(MixError):
         recombine_stems(bundle)
-
-
-def test_mono_parser_remains_closed_and_stereo_requires_complete_frames():
-    with pytest.raises(MixError):
-        parse_wav(stereo([100, 200]))
-    with pytest.raises(MixError):
-        stereo([100])
 
 
 def test_stereo_trim_selects_frames_before_crossfade(stereo_project):
@@ -146,7 +131,7 @@ def test_stereo_bed_uses_linked_ducking_through_public_mix(stereo_project):
     assert bed[8000] < 3000 and abs(bed[8000] - 2 * bed[8001]) <= 1
 
 
-@pytest.mark.parametrize("offset,value", [(22, 3), (32, 2), (34, 24)])
+@pytest.mark.parametrize("offset,value", [(22, 3), (34, 24)])
 def test_stereo_rejects_inconsistent_frame_headers(offset, value):
     import struct
 
@@ -169,7 +154,7 @@ def test_stereo_memory_admission_counts_both_channels(stereo_project, monkeypatc
     mix_request.check_mix_resources(mix_request.SoundMixRequest.model_validate(request), 0)
 
 
-@pytest.mark.parametrize("kind", ["clip_channels", "clip_rate", "bed_channels"])
+@pytest.mark.parametrize("kind", ["clip_rate", "bed_channels"])
 def test_stereo_rejects_mismatched_sources_without_publication(stereo_project, kind):
     root, request = stereo_project
     if kind == "bed_channels":

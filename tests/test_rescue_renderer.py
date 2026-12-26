@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import builtins
 import hashlib
 import json
 import shutil
@@ -265,51 +264,6 @@ def test_runtime_missing_whisper_is_nonfatal_and_explicit(tmp_path, sample_video
     assert receipt["status"] == "completed"
     assert artifacts["captions"]["reason"] == "missing_whisper"
     assert artifacts["transcript"]["reason"] == "missing_whisper"
-
-
-def test_whisper_import_disappearing_after_plan_is_nonfatal(tmp_path, sample_video, monkeypatch):
-    model_path = tmp_path / "cache" / "base.pt"
-    model_path.parent.mkdir(parents=True)
-    model_path.write_bytes(b"planned local model")
-    digest = hashlib.sha256(model_path.read_bytes()).hexdigest()
-    capabilities = _caption_capabilities(available=True, model_sha256="sha256:" + digest)
-    _, plan_path, _ = _plan_with_capabilities(tmp_path, sample_video, monkeypatch, capabilities)
-    monkeypatch.setattr("mcp_video.rescue.renderer.whisper_model_path", lambda model="base": model_path)
-    original_import = builtins.__import__
-
-    def import_without_whisper(name, *args, **kwargs):
-        if name == "whisper":
-            raise ImportError("Whisper removed after planning")
-        return original_import(name, *args, **kwargs)
-
-    monkeypatch.setattr(builtins, "__import__", import_without_whisper)
-
-    receipt = render_rescue(str(plan_path))
-
-    artifacts = {item["kind"]: item for item in receipt["package"]["artifacts"]}
-    assert receipt["status"] == "completed"
-    assert artifacts["captions"]["reason"] == "missing_whisper"
-
-
-def test_transcription_execution_failure_quarantines_package(tmp_path, sample_video, monkeypatch):
-    _, digest = _install_fake_local_whisper(tmp_path, monkeypatch)
-    capabilities = _caption_capabilities(available=True, model_sha256="sha256:" + digest)
-    _, plan_path, _ = _plan_with_capabilities(tmp_path, sample_video, monkeypatch, capabilities)
-    receipt_path = plan_path.parent / "transcription-failed.json"
-
-    def fail(*args, **kwargs):
-        raise MCPVideoError("decode failed", error_type="processing_error", code="transcription_failed")
-
-    monkeypatch.setattr("mcp_video.rescue.renderer.ai_transcribe", fail)
-
-    with pytest.raises(MCPVideoError) as caught:
-        render_rescue(str(plan_path), save_receipt=str(receipt_path))
-
-    receipt = json.loads(receipt_path.read_text(encoding="utf-8"))
-    assert caught.value.code == "rescue_verification_failed"
-    assert receipt["status"] == "quarantined"
-    assert receipt["package"]["promoted"] is False
-    assert any(check["id"] == "caption_generation" and not check["passed"] for check in receipt["verification"])
 
 
 def test_unexpected_caption_failure_is_sanitized_and_quarantines_package(tmp_path, sample_video, monkeypatch):

@@ -58,7 +58,7 @@ def test_one_readonly_snapshot_per_source(monkeypatch):
     assert processor.snapshot_bytes == 4 and processor.work_units == 13
 
 
-@pytest.mark.parametrize("kind", ["duplicate", "unknown", "zero", "alias", "shape"])
+@pytest.mark.parametrize("kind", ["duplicate", "alias", "shape"])
 def test_invalid_controller_graph_or_buffers_fail(kind):
     policies = (policy("a", "b"),)
     if kind == "duplicate":

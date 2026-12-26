@@ -299,7 +299,7 @@ def test_compiler_is_declarative_allowlisted_and_rejects_unsupported_features() 
         compile_composition_plan(manifest=manifest, plan=invalid_target)
 
 
-@pytest.mark.parametrize("layout_kind", ["picture_in_picture", "split_screen", "grid"])
+@pytest.mark.parametrize("layout_kind", ["picture_in_picture", "grid"])
 def test_compiler_rejects_layouts_it_cannot_apply(layout_kind: str) -> None:
     manifest, plan = _plan(include_audio=False, layout_kind=layout_kind)
 

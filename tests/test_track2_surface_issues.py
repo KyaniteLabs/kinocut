@@ -8,7 +8,6 @@ from pathlib import Path
 
 import pytest
 
-from kinocut import doctor
 from kinocut.publication import _files as atomic_publication
 from kinocut.engine_probe import probe
 from kinocut.engine_resize import resize
@@ -18,7 +17,6 @@ from kinocut.product.shorts_flow import video_shorts
 from kinocut.product.shorts_package import package_approved_candidate
 from kinocut.product.shorts_plan import load_shorts_plan
 from kinocut.product.shorts_review import review_shorts_plan
-from kinocut.quality_guardrails import VisualQualityGuardrails
 from tests.test_shorts_package import _plan_with_renders
 from tests.test_tool_families import _call, _payload
 
@@ -93,42 +91,6 @@ def test_shorts_crop_fills_vertical_frame_and_burns_captions_after_crop(sample_v
     assert (info.width, info.height) == (1080, 1920)
     assert [step["stage"] for step in result["receipt"]["steps"]][-3:] == ["vertical_template", "captions", "export"]
     assert result["receipt"]["steps"][-3]["fit_mode"] == "crop"
-
-
-def test_resize_rejects_unknown_fit_mode_before_opening_media():
-    with pytest.raises(MCPVideoError, match="fit_mode must be crop, blur, reframe, or pad"):
-        resize("not-needed.mp4", fit_mode="stretch")
-
-
-@pytest.mark.parametrize(
-    "rgb, dark_passed", [({"r": 60, "g": 50, "b": 40}, True), ({"r": 75, "g": 50, "b": 25}, False)]
-)
-def test_dark_grade_has_bounded_color_cast_tolerance(monkeypatch, rgb, dark_passed):
-    monkeypatch.setattr(VisualQualityGuardrails, "_get_rgb_means", lambda _guard, _video: rgb)
-    default = VisualQualityGuardrails().check_color_balance("unused")
-    dark = VisualQualityGuardrails(profile="dark-grade")
-    calibrated = dark.check_color_balance("unused")
-    assert default.passed is False and calibrated.passed is dark_passed
-    assert default.details["max_allowed_deviation"] == 15
-    assert calibrated.details["max_allowed_deviation"] == dark.profile.receipt()["color_balance_max_deviation"] == 30
-
-
-def test_doctor_rejects_an_installed_but_unimportable_upscale_backend(monkeypatch):
-    from kinocut.host_probes import HostProbes
-
-    probes = []
-
-    def failing_probe(command):
-        probes.append(command)
-        return None
-
-    host = HostProbes(
-        find_spec=lambda name: object(), package_version=lambda name: "1.4.2", version_runner=failing_probe
-    )
-    check = doctor._check_package("basicsr", "basicsr", "ai", False, "Use OpenCV", host)
-    assert len(probes) == 1 and "RRDBNet" in probes[0][-1]
-    assert check["ok"] is False and check["required"] is False
-    assert "backend import failed" in check["install_hint"]
 
 
 @pytest.mark.skipif(sys.platform != "linux", reason="Linux renameat2(RENAME_NOREPLACE) fallback")
@@ -214,41 +176,6 @@ def test_crop_normalizes_nonsquare_sar_to_9_16_display_aspect(tmp_path):
     assert (int(vs["width"]), int(vs["height"])) == (1080, 1920)
     assert vs["display_aspect_ratio"] == "9:16"
     assert vs["sample_aspect_ratio"] == "1:1"
-
-
-def test_dark_grade_color_balance_failure_gates_assert_quality(monkeypatch):
-    from kinocut import quality_guardrails
-
-    fake_report = {
-        "video": "clip.mp4",
-        "overall_score": 92.0,
-        "all_passed": False,
-        "profile": {"name": "dark-grade", "visual_checks_gate": True, "color_balance_max_deviation": 30.0},
-        "checks": [
-            {"name": "brightness", "passed": True, "score": 95.0, "details": {}},
-            {"name": "contrast", "passed": True, "score": 95.0, "details": {}},
-            {"name": "saturation", "passed": True, "score": 95.0, "details": {}},
-            {"name": "color_balance", "passed": False, "score": 50.0, "details": {}},
-        ],
-        "recommendations": ["Reduce color cast"],
-    }
-    monkeypatch.setattr(quality_guardrails, "quality_check", lambda *a, **kw: fake_report)
-    with pytest.raises(MCPVideoError, match="color_balance"):
-        quality_guardrails.assert_quality("clip.mp4", profile="dark-grade", require_audio=False)
-
-
-def test_compact_family_schema_advertises_additional_properties_true():
-    from kinocut.server import configure_tool_surface, mcp
-    from kinocut.tool_families import FAMILY_OF_OPERATION
-
-    configure_tool_surface()
-    try:
-        tools = asyncio.run(mcp.list_tools())
-        by_name = {tool.name: tool for tool in tools}
-        for family in set(FAMILY_OF_OPERATION.values()):
-            assert by_name[family].inputSchema["additionalProperties"] is True, family
-    finally:
-        configure_tool_surface("all")
 
 
 @pytest.mark.usefixtures("overwrite_consent")

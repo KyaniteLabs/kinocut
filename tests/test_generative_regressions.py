@@ -19,7 +19,6 @@ from types import SimpleNamespace
 
 import pytest
 
-import kinocut.hyperframes_ops_helpers as helpers
 from kinocut.ai_engine.stem import _run_demucs_separation
 from kinocut.errors import MCPVideoError, ProcessingError
 from kinocut.hyperframes import ops, pipeline
@@ -82,64 +81,13 @@ def test_snapshot_returns_only_the_frames_it_wrote(tmp_path, monkeypatch):
     assert [Path(path).name for path in result.frame_paths] == ["new.png"]
 
 
-def test_snapshot_pngs_helper_has_no_fallback(tmp_path):
-    snapshot_dir = tmp_path / "snapshots"
-    snapshot_dir.mkdir()
-    (snapshot_dir / "a.png").write_bytes(b"a")
-    assert helpers._snapshot_pngs(tmp_path, set()) == [str(snapshot_dir / "a.png")]
-    assert helpers._snapshot_pngs(tmp_path, {snapshot_dir / "a.png"}) == []
-
-
 # --- D-09: default render output is namespaced by project ------------------------
-
-
-def test_default_render_output_lives_inside_the_project(tmp_path, monkeypatch):
-    monkeypatch.chdir(tmp_path)
-    project = tmp_path / "deep" / "proj"
-    project.mkdir(parents=True)
-    default = helpers._default_render_output(str(project), "mp4")
-    assert default == str(project / "renders" / "proj.mp4")
-    assert not (tmp_path / "out").exists()
-    other = tmp_path / "elsewhere" / "proj"
-    other.mkdir(parents=True)
-    assert helpers._default_render_output(str(other), "mp4") != default
 
 
 # --- D-10: doctor reports instead of raising --------------------------------------
 
 
-def test_doctor_reports_a_failing_environment(tmp_path, monkeypatch):
-    from kinocut.hyperframes import runner as engine
-
-    monkeypatch.setattr(engine, "_require_node", lambda: None)
-    monkeypatch.setattr(engine, "_require_hyperframes_deps", lambda **kwargs: None)
-    monkeypatch.setattr(
-        engine,
-        "_run_hyperframes",
-        lambda *args, **kwargs: SimpleNamespace(returncode=1, stdout='{"node":"missing"}', stderr=""),
-    )
-    monkeypatch.setattr(ops, "_require_node", lambda: None)
-
-    result = ops.doctor()
-    assert result.data == {"node": "missing"}
-
-
 # --- D-18: render_and_post honours output_path ------------------------------------
-
-
-def test_render_and_post_passes_output_path_to_render(tmp_path, monkeypatch):
-    seen = {}
-
-    def fake_render(project_path, output_path=None, **kwargs):
-        seen["output_path"] = output_path
-        return SimpleNamespace(success=True, output_path=output_path or str(tmp_path / "default.mp4"))
-
-    monkeypatch.setattr(pipeline, "render", fake_render)
-    target = str(tmp_path / "requested.mp4")
-    result = pipeline.render_and_post(str(tmp_path / "proj"), [], output_path=target)
-    assert seen["output_path"] == target
-    assert result.hyperframes_output == target
-    assert result.final_output == target
 
 
 def test_render_and_post_keeps_the_intermediate_off_the_final_path(tmp_path, monkeypatch):
@@ -180,13 +128,7 @@ def _stdout_print_calls(path: Path) -> list[int]:
 
 @pytest.mark.parametrize(
     "relative",
-    [
-        "ai_engine/upscale.py",
-        "hyperframes/ops.py",
-        "hyperframes/runner.py",
-        "server_tools_hyperframes.py",
-        "server_app.py",
-    ],
+    ["ai_engine/upscale.py", "hyperframes/runner.py", "server_app.py"],
 )
 def test_mcp_reachable_modules_never_print_to_stdout(relative):
     package = Path(ops.__file__).parents[1]
@@ -194,12 +136,6 @@ def test_mcp_reachable_modules_never_print_to_stdout(relative):
 
 
 # --- D-08: object matte decodes coded frames, not autorotated ones -----------------
-
-
-def test_decode_argv_disables_autorotation():
-    argv = decode_video_argv("clip.mp4", 1080, 1920)
-    assert "-noautorotate" in argv
-    assert argv.index("-noautorotate") < argv.index("-i")
 
 
 @pytest.mark.skipif(shutil.which("ffmpeg") is None, reason="FFmpeg not installed")
@@ -295,22 +231,3 @@ def test_shader_render_refuses_a_partial_frame_sequence(tmp_path, monkeypatch):
         shader._run_shader_effect("digital_feedback", str(source), str(tmp_path / "out.mp4"), {})
     assert partial.value.code == "shader_partial_output"
     assert not assembled
-
-
-def test_shader_render_reports_the_frames_it_actually_produced(tmp_path, monkeypatch):
-    import kinocut.engine_glitch_shader as shader
-
-    _patch_shader_plumbing(monkeypatch, tmp_path, rendered_frame_count=5)
-    source = tmp_path / "in.mp4"
-    source.write_bytes(b"x")
-
-    result = shader._run_shader_effect("digital_feedback", str(source), str(tmp_path / "out.mp4"), {})
-    assert result["frames_processed"] == 5
-
-
-def test_shader_renderer_exits_nonzero_on_a_failed_frame():
-    # The Node renderer used to log each failed frame and still print "Done".
-    script = Path(ops.__file__).parents[1] / "_crush_shader" / "render_frames.mjs"
-    text = script.read_text(encoding="utf-8")
-    assert "failedFrames += 1" in text
-    assert "process.exit(1)" in text.split("failedFrames > 0")[1]

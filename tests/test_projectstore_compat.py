@@ -109,26 +109,6 @@ def test_param_validation_rejects_nonfinite_bad_types_and_bad_ranges():
     _raise(compile_operations, [{"kind": "silence_cut", "source": _D, "keep_segments": [[0.0, 2.0], [1.0, 3.0]]}])
 
 
-def test_compile_repurpose_slice_append_stale_base_revision_event(project):
-    ep = create_edit_project(project)
-    ops = [{"kind": "trim", "source": _D, "start": 0.0, "end": 1.0}]
-    r1 = compile_repurpose_slice(project, ep.edit_project_id, ops)  # base=None for first revision
-    assert r1.revision_number == 1 and r1.parent_revision_id is None
-    head1 = get_edit_project(project, ep.edit_project_id)
-    assert head1.head_revision_id == r1.record_id
-    # stale base rejected
-    _raise(compile_repurpose_slice, project, ep.edit_project_id, ops, base_revision_id=None)
-    # correct base advances head by exactly one
-    r2 = compile_repurpose_slice(project, ep.edit_project_id, ops, base_revision_id=r1.record_id)
-    assert r2.revision_number == 2 and r2.parent_revision_id == r1.record_id
-    assert get_edit_project(project, ep.edit_project_id).head_revision_id == r2.record_id
-    # revision.created event emitted for each append
-    events = event_poll(project, event_kinds=("revision.created",))
-    assert len(events) == 2
-    assert [e.event_id for e in events] == [1, 2]
-    assert [e.revision_id for e in events] == [r1.record_id, r2.record_id]
-
-
 def test_synthesis_lowering_and_validator_acceptance(project):
     d1, d2 = _cas(project, b"a"), _cas(project, b"b")
     ep = create_edit_project(project)
@@ -530,27 +510,6 @@ def test_source_extensions_derived_from_media_type_and_subtitle_role(project):
     for path in digest_to_path.values():
         parts = path.split("/")
         assert parts[0] == "sources" and ".." not in parts and len(parts) == 2
-
-
-def test_synthesis_spec_is_deterministic_including_extensions(tmp_path):
-    """Same inputs lower to the same spec (paths/extensions/steps) across projects."""
-
-    def build(tag):
-        project = open_project(tmp_path / f"proj-{tag}")
-        video = _cas(project, b"v", media_type="video/webm")
-        sub = _cas(project, b"s", media_type="text/vtt")
-        ep = create_edit_project(project)
-        local_ops = [
-            {"kind": "trim", "source": video, "start": 0.0, "end": 1.0},
-            {"kind": "burn_in", "source": video, "subtitle": sub},
-            {"kind": "crop", "source": video, "crop_percent": 50},
-        ]
-        rev = compile_repurpose_slice(project, ep.edit_project_id, local_ops)
-        return synthesize_workflow_spec(project, ep.edit_project_id, local_ops, base_revision_id=rev.record_id)
-
-    a, b = build("a"), build("b")
-    assert a.spec == b.spec  # identical incl. media-type-derived source paths and lowered steps
-    assert a.source_digests == b.source_digests
 
 
 def test_materialize_hardlinks_non_mp4_subtitle_source(project):

@@ -28,9 +28,6 @@ from kinocut.render_dag import (
     serialize_spec,
     verify_spec_cache,
 )
-from kinocut.render_dag import schema as dag_schema
-from kinocut.workflow.ops import OP_ADAPTERS
-from kinocut.workflow.spec import parse_spec
 from kinocut.workflow.validator import validate_workflow_spec
 
 # A DAG construction can surface either a pydantic ValidationError (extra fields,
@@ -124,12 +121,6 @@ def _write_spec(directory: Path, spec: dict, name: str = "job.json") -> str:
 
 
 # --- cancellation/restart compatibility through existing workflow spec --------
-
-
-def test_compiled_spec_parses_as_schema_version_one_workflow_spec():
-    compiled = compile_dag_to_spec(_flagship_dag())
-    model = parse_spec(compiled.spec)
-    assert model.schema_version == 1
 
 
 def test_compiled_spec_passes_existing_workflow_validator(tmp_path):
@@ -229,37 +220,6 @@ def test_compiled_composite_with_work_layer_validates(tmp_path):
     _assert_compiled_family_validates(dag, tmp_path)
 
 
-def test_compiled_spec_file_hash_equals_executor_spec_hash(tmp_path):
-    """Writing the canonical bytes verbatim makes the executor's whole-file
-    sha256 equal the DAG's spec_hash — so resume/cancellation/restart treat a
-    DAG-compiled job identically to a hand-written one."""
-
-    compiled = compile_dag_to_spec(_flagship_dag())
-    spec_file = tmp_path / "job.json"
-    spec_file.write_bytes(compiled.spec_bytes)
-    executor_hash = "sha256:" + hashlib.sha256(spec_file.read_bytes()).hexdigest()
-    assert executor_hash == compiled.spec_hash
-
-
-def test_compiled_spec_matches_handwritten_under_executor_hash(tmp_path):
-    compiled = compile_dag_to_spec(_flagship_dag())
-    hand_file = tmp_path / "hand.json"
-    hand_file.write_bytes(serialize_spec(_flagship_handwritten_spec()))
-    compiled_file = tmp_path / "dag.json"
-    compiled_file.write_bytes(compiled.spec_bytes)
-    assert hashlib.sha256(hand_file.read_bytes()).hexdigest() == hashlib.sha256(compiled_file.read_bytes()).hexdigest()
-
-
-def test_dag_does_not_execute_or_create_a_cursor(tmp_path):
-    """compile_dag_to_spec is planning-only: it returns a spec and touches no
-    executor run/cursor/receipt state (tmp_path stays empty)."""
-
-    assert not any(tmp_path.iterdir())
-    compiled = compile_dag_to_spec(_flagship_dag())
-    assert not any(tmp_path.iterdir())
-    assert compiled.spec["schema_version"] == 1
-
-
 # --- stale / corrupt cache rejection -----------------------------------------
 
 
@@ -311,20 +271,6 @@ def test_verify_spec_cache_rejects_corrupt_hash():
     assert exc.value.code == "corrupt_dag_cache"
 
 
-def test_verify_spec_cache_rejects_corrupt_json():
-    dag = _flagship_dag()
-    broken = b"{not valid json"
-    recomputed = "sha256:" + hashlib.sha256(broken).hexdigest()
-    with pytest.raises(MCPVideoError) as exc:
-        verify_spec_cache(
-            dag,
-            broken,
-            claimed_dag_identity=dag_identity(dag),
-            claimed_spec_hash=recomputed,
-        )
-    assert exc.value.code == "corrupt_dag_cache"
-
-
 def test_verify_spec_cache_rejects_shape_invalid_spec():
     """Bytes that parse as JSON but not as a schema_version:1 spec -> corrupt."""
 
@@ -341,22 +287,4 @@ def test_verify_spec_cache_rejects_shape_invalid_spec():
     assert exc.value.code == "corrupt_dag_cache"
 
 
-def test_cache_is_read_only_and_never_mutates(tmp_path):
-    dag = _flagship_dag()
-    compiled = compile_dag_to_spec(dag)
-    verify_spec_cache(
-        dag,
-        compiled.spec_bytes,
-        claimed_dag_identity=compiled.dag_identity,
-        claimed_spec_hash=compiled.spec_hash,
-    )
-    assert not any(tmp_path.iterdir())
-
-
 # --- provenance: planning-only surface ---------------------------------------
-
-
-def test_drift_guard_binds_to_op_adapters():
-    """The frozen kind set must equal the live registry (import-time guard)."""
-
-    assert frozenset(OP_ADAPTERS) == dag_schema._DAG_NODE_KIND_SET

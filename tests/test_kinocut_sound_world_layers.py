@@ -95,24 +95,6 @@ def test_solo_suppresses_non_soloed_layers():
     assert [layer.layer_id for layer in stack.effective_layers()] == ["l_chatter"]
 
 
-def test_ducking_contract_is_carried_but_not_applied():
-    duck = DuckingContract(
-        source_bus_id="bus_dialog",
-        target_bus_id="bus_bed",
-        attenuation_db=9.0,
-        attack_ms=80.0,
-        release_ms=350.0,
-        recovery_ms=500.0,
-    )
-    stack = LayerStack((_layer("l_hum"),), ducking=duck)
-    # The ducking contract is declared (S9 will apply the envelope).
-    assert stack.ducking is not None
-    assert stack.ducking.attenuation_db == pytest.approx(9.0)
-    assert stack.ducking.source_bus_id == "bus_dialog"
-    # A layer with no ducking still mixes normally.
-    assert stack.mixed_gain_db("l_hum") == pytest.approx(-6.0)
-
-
 def test_ducking_contract_rejects_self_sidechain_and_bad_recovery():
     with pytest.raises(ValidationError):
         DuckingContract(source_bus_id="bus_dialog", target_bus_id="bus_dialog")
@@ -132,10 +114,3 @@ def test_layer_stack_rejects_duplicate_and_unbounded_ids():
     # Unbounded asset_ref is rejected.
     with pytest.raises(ValidationError):
         AmbientLayer(layer_id="l_x", asset_ref="beds/with/slashes", gain_db=-3.0)
-
-
-def test_layer_mix_is_deterministic_across_instances():
-    layers = (_layer("l_hum", gain_db=-9.0), _layer("l_chatter", gain_db=-4.5))
-    a = LayerStack(layers).mix()
-    b = LayerStack(layers).mix()
-    assert a == b

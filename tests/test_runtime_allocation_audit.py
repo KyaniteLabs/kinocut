@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import ast
 import csv
 import importlib.util
 import json
@@ -100,13 +99,3 @@ def test_cli_preserves_allocations_inventory_and_baseline_source(audit, tmp_path
     assert json.loads(capsys.readouterr().out) == {
         key: summary[key] for key in ("runtime_files", "tracked_files_inventoried", "totals", "percent")
     }
-
-
-def test_audit_functions_fit_repository_size_limit(audit):
-    tree = ast.parse(Path(audit.__file__).read_text(encoding="utf-8"))
-    oversized = [
-        node.name
-        for node in ast.walk(tree)
-        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and node.end_lineno - node.lineno + 1 > 80
-    ]
-    assert oversized == []

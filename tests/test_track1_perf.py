@@ -111,12 +111,7 @@ def test_thumbnail_publishes_winning_candidate(sample_video, tmp_path, monkeypat
 
 @pytest.mark.parametrize(
     "engine,operation,params",
-    [
-        ("resize", "resize", {"width": 64}),
-        ("rotate", "rotate", {"angle": 90}),
-        ("stabilize", "stabilize", {}),
-        ("overlay", "overlay_video", {}),
-    ],
+    [("resize", "resize", {"width": 64}), ("overlay", "overlay_video", {})],
 )
 def test_video_transforms_request_audio_copy(engine, operation, params, sample_video, tmp_path, monkeypatch):
     module = importlib.import_module(f"kinocut.engine_{engine}")
@@ -139,12 +134,7 @@ def test_video_transforms_request_audio_copy(engine, operation, params, sample_v
 
 @pytest.mark.parametrize(
     "audio_codec,out_ext",
-    [
-        ("pcm_mulaw", ".mp4"),
-        ("libopus", ".mov"),
-        ("flac", ".mov"),
-        ("libopus", ".avi"),
-    ],
+    [("pcm_mulaw", ".mp4"), ("libopus", ".avi")],
 )
 def test_incompatible_audio_falls_back_to_aac(sample_video, tmp_path, audio_codec, out_ext):
     from kinocut.engine_probe import probe

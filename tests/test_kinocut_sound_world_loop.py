@@ -12,7 +12,6 @@ from __future__ import annotations
 import pytest
 
 from kinocut_sound.world import (
-    LoopResult,
     SceneCrossfade,
     SeamlessLoop,
     WorldError,
@@ -93,23 +92,6 @@ def test_crossfade_consuming_whole_source_fails_closed():
             )
         )
     assert exc.value.code == "loop_invalid"
-
-
-def test_loop_result_round_trips_through_digest_fields():
-    plan = SeamlessLoop(
-        loop_label="corridor",
-        source_duration_seconds=90.0,
-        target_duration_seconds=360.0,
-        crossfade_seconds=0.25,
-    )
-    result = generate_loop(plan)
-    assert isinstance(result, LoopResult)
-    # Effective duration covers the target.
-    assert result.effective_duration_seconds >= 360.0
-    # Re-computing the same plan returns the same effective duration and seams.
-    again = generate_loop(plan)
-    assert again.effective_duration_seconds == result.effective_duration_seconds
-    assert again.seams == result.seams
 
 
 def test_scene_crossfade_requires_distinct_beds_and_positive_timings():

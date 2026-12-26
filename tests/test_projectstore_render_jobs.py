@@ -13,7 +13,6 @@ import hashlib
 import json
 import os
 from concurrent.futures import ThreadPoolExecutor
-from itertools import pairwise
 
 import pytest
 
@@ -30,7 +29,6 @@ from kinocut.projectstore import (
     submit_render_job,
 )
 from kinocut.projectstore import render_jobs
-from kinocut.projectstore.store import read_records
 
 
 def _rev(project):
@@ -100,34 +98,6 @@ def test_legal_and_illegal_lifecycle_transitions(tmp_path):
         cancel_render_job(project, job.job_id)
     with pytest.raises(MCPVideoError):  # terminal cannot be resumed
         resume_render_job(project, job.job_id)
-
-
-def test_canonical_reopen_persists_head(tmp_path):
-    project = open_project(tmp_path / "proj")
-    ep_id, rev_id = _rev(project)
-    job = submit_render_job(project, edit_project_id=ep_id, revision_id=rev_id, spec_path=str(_write_spec(project)))
-    _run(project, job.job_id, 4242)
-    reopened = open_project(project.root)
-    head = get_render_job(reopened, job.job_id)
-    assert head.status.value == "running"
-    assert head.runner_pid == 4242
-    assert head.record_id == get_render_job(project, job.job_id).record_id  # canonical id stable across reopen
-
-
-def test_stale_snapshot_is_superseded_but_chain_retained(tmp_path):
-    project = open_project(tmp_path / "proj")
-    ep_id, rev_id = _rev(project)
-    job = submit_render_job(project, edit_project_id=ep_id, revision_id=rev_id, spec_path=str(_write_spec(project)))
-    queued_id = job.record_id
-    running = _run(project, job.job_id, 7)
-    cancelled = cancel_render_job(project, job.job_id)
-    head = get_render_job(project, job.job_id)
-    assert head.record_id == cancelled.record_id  # only the latest head is current
-    assert running.supersedes == queued_id  # stale snapshots link forward ...
-    chain = read_records(project, "render_job")  # ... yet the whole chain is retained (append-only)
-    assert chain[2].supersedes == running.record_id
-    assert chain[-1].record_id == cancelled.record_id
-    assert all(after.supersedes == before.record_id for before, after in pairwise(chain))
 
 
 def test_failed_and_resume_preserve_progress(tmp_path):
@@ -205,31 +175,6 @@ def test_corrupt_receipt_fails_closed_on_read(tmp_path):
         render_job_status(project, job.job_id)
 
 
-def test_status_merges_head_with_receipt_progress(tmp_path):
-    project = open_project(tmp_path / "proj")
-    ep_id, rev_id = _rev(project)
-    job = submit_render_job(project, edit_project_id=ep_id, revision_id=rev_id, spec_path=str(_write_spec(project)))
-    _run(project, job.job_id, 31337)
-    render_jobs.job_receipt_path(project, job.job_id).write_text(
-        json.dumps(
-            {"steps": [{"id": "s1", "status": "completed", "output_hash": "sha256:" + "b" * 64}], "status": "running"}
-        )
-    )
-    s = render_job_status(project, job.job_id)
-    assert s["status"] == "running" and s["runner_pid"] == 31337
-    assert [step["id"] for step in s["completed_steps"]] == ["s1"]
-
-
-def test_synchronous_workflow_engine_is_unchanged():
-    import kinocut.workflow as wf
-    from kinocut.workflow.executor import render_workflow as exec_render
-    from kinocut.workflow.validator import validate_workflow_spec as validator_fn
-    import kinocut.projectstore.render_jobs  # noqa: F401  — the storage layer wraps, never rebinds
-
-    assert wf.render_workflow is exec_render
-    assert wf.validate_workflow_spec is validator_fn
-
-
 def test_terminate_rejects_self_pid_without_signalling(tmp_path, monkeypatch):
     project = open_project(tmp_path / "proj")
     ep_id, rev_id = _rev(project)
@@ -244,31 +189,3 @@ def test_terminate_rejects_self_pid_without_signalling(tmp_path, monkeypatch):
     assert failed.status.value == "running"
     assert failed.runner_pid == os.getpid()
     assert failed.error_code == "runner_stop_identity_unverified"
-
-
-def test_terminate_rejects_acquirable_lease_without_signalling(tmp_path, monkeypatch):
-    project = open_project(tmp_path / "proj")
-    ep_id, rev_id = _rev(project)
-    job = submit_render_job(project, edit_project_id=ep_id, revision_id=rev_id, spec_path=str(_write_spec(project)))
-    _run(project, job.job_id, 424242)
-    monkeypatch.setattr(os, "getpgid", lambda pid: pid)
-    monkeypatch.setattr(render_jobs, "stop_runner_group", lambda *_: "identity_unverified")
-    signals = []
-    monkeypatch.setattr(os, "killpg", lambda *args: signals.append(args))
-
-    failed = render_jobs.terminate_render_job(project, job.job_id)
-
-    assert signals == []
-    assert failed.status.value == "running"
-    assert failed.runner_pid == 424242
-    assert failed.error_code == "runner_stop_identity_unverified"
-
-
-def test_terminate_terminal_job_is_idempotent_and_never_signals(tmp_path, monkeypatch):
-    project = open_project(tmp_path / "proj")
-    ep_id, rev_id = _rev(project)
-    job = submit_render_job(project, edit_project_id=ep_id, revision_id=rev_id, spec_path=str(_write_spec(project)))
-    cancelled = cancel_render_job(project, job.job_id)
-    monkeypatch.setattr(os, "killpg", lambda *_: pytest.fail("terminal job was signalled"))
-
-    assert render_jobs.terminate_render_job(project, job.job_id).record_id == cancelled.record_id

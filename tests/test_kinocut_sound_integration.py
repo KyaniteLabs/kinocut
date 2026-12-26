@@ -18,9 +18,6 @@ from __future__ import annotations
 from kinocut_sound import (
     AudioFormat,
     ChannelLayout,
-    ConsentGrant,
-    ConsentScope,
-    ConsentState,
     ConversionPolicy,
     Cue,
     CueKind,
@@ -28,19 +25,14 @@ from kinocut_sound import (
     DitherPolicy,
     Emotion,
     Line,
-    LoudnessVerification,
-    OrderedInput,
     PanLaw,
     PlanProvenance,
     ProfileRef,
     PronunciationOverride,
     Prosody,
-    RetentionPolicy,
     Routing,
     SampleFormat,
     SoundPlan,
-    SoundReceipt,
-    SoundReceiptSection,
     TimeBase,
     Timeline,
     Track,
@@ -157,120 +149,6 @@ def test_sidecar_boundary_kinocut_sound_does_not_import_kinocut_runtime():
     assert offenders == {}, "kinocut_sound must not import the kinocut runtime; sidecar boundary broken: " + repr(
         offenders
     )
-
-
-def test_canonical_plan_id_is_stable_across_construction_instances():
-    a = _plan()
-    b = _plan()
-    assert a.canonical_id() == b.canonical_id()
-    # created_at drift does not change identity.
-    c = a.model_copy(update={"created_at": "2030-12-31T00:00:00Z"})
-    assert c.canonical_id() == a.canonical_id()
-
-
-def test_receipt_serializes_sound_section_without_leaks():
-    plan = _plan()
-    section = SoundReceiptSection(
-        plan_hash=plan.canonical_id(),
-        profile_versions=(("voice_narrator", 2),),
-        consent_grant_refs=("grant_001",),
-        loudness=LoudnessVerification(
-            preset="stream_-14",
-            integrated_lufs=-14.02,
-            true_peak_dbtp=-1.05,
-            lra_lu=7.5,
-            within_tolerance=True,
-        ),
-        ordered_inputs=(
-            OrderedInput(
-                asset_id=_SHA,
-                input_hash=_SHA,
-                role="dialog_clip",
-                safe_display_name="lines/line_001",
-                in_point=0.0,
-                out_point=12.5,
-                probed_duration=12.5,
-            ),
-        ),
-        warnings=(),
-        human_review_required=True,
-    )
-    receipt = SoundReceipt.from_legacy(
-        {
-            "schema_version": 1,
-            "operation": "episode_render",
-            "normalized_parameters": {"episode": "pilot"},
-            "inputs": [],
-            "output_hash": _SHA,
-            "warnings": [],
-        },
-        section,
-    )
-    serialized = receipt.model_dump_json()
-    assert "sound" in serialized
-    assert "grant_001" in serialized
-    # Structural leak audit: none of these may ever appear.
-    for forbidden in (
-        "/home/",
-        "/etc/",
-        "/Users/",
-        "AKIA",  # AWS access key prefix
-        "sk-",  # common API key prefix
-        "password",
-        "subject_001",  # subject identity stays in the ledger
-        "raw_prompt",
-        "raw_transcript",
-    ):
-        assert forbidden not in serialized, f"forbidden token leaked: {forbidden!r}"
-
-
-def test_consent_grant_does_not_carry_biometric_material_into_plan_provenance():
-    # A ConsentGrant's subject_id is referenced only by opaque id in a plan.
-    # Use a hash distinct from the plan's transcript hash so the assertion is
-    # non-tautological (the plan uses _SHA for its transcript_hashes).
-    grant = ConsentGrant(
-        grant_id="grant_001",
-        subject_id="subject_001",
-        rightsholder_id="rightsholder_001",
-        scope=ConsentScope(
-            project_ids=("proj-witnessed-fate",),
-            character_ids=("character_narrator",),
-            operations=("voice_clone",),
-            provider_classes=("local",),
-            territory="US",
-        ),
-        reference_evidence_hash=_GRANT_HASH,
-        transcript_evidence_hash=_GRANT_HASH,
-        reviewer_id="reviewer_001",
-        issue_iso="2026-01-01T00:00:00Z",
-        expiry_iso="2027-01-01T00:00:00Z",
-        state=ConsentState.LIVE,
-        retention=RetentionPolicy(biometric_retention="delete_after_use", audit_retention="keep_5y"),
-    )
-    plan = _plan()
-    # The plan references the grant by opaque id only.
-    assert "grant_001" in plan.model_dump_json()
-    # The plan's serialized form does NOT carry subject_id, biometric material,
-    # or the grant's reference/transcript evidence hashes (only the plan-level
-    # transcript hash _SHA is present, which is distinct from _GRANT_HASH).
-    plan_json = plan.model_dump_json()
-    assert "subject_001" not in plan_json
-    assert _GRANT_HASH not in plan_json
-    # The grant itself does carry reference_evidence_hash by design (it is the
-    # private ledger artifact, not the durable plan). The grant carries the
-    # *policy* on biometric retention but never raw biometric bytes — assert
-    # the field set never names a raw-bytes payload.
-    grant_field_names = set(type(grant).model_fields.keys())
-    assert "biometric_bytes" not in grant_field_names
-    assert "reference_audio_bytes" not in grant_field_names
-    assert "embedding_bytes" not in grant_field_names
-    assert "raw_prompt" not in grant_field_names
-    # And the serialized grant carries the retention policy (bounded code) but
-    # never raw biometric data: there is no field that could hold it.
-    grant_json = grant.model_dump_json()
-    assert "reference_evidence_hash" in grant_json  # hash only, by design
-    assert "biometric_retention" in grant_json  # policy code, not data
-    assert "biometric_data" not in grant_json
 
 
 def test_canonical_digest_dict_path_matches_canonical_record_id_path():

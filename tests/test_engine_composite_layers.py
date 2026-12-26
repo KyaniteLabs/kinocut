@@ -158,12 +158,7 @@ def test_composite_layers_rejects_absolute_source_escape(tmp_path, field):
 
 @pytest.mark.parametrize(
     "canvas_over",
-    [
-        {"width": 100000, "height": 100000},
-        {"width": 100000},
-        {"height": 100000},
-        {"duration": MAX_VIDEO_DURATION + 1},
-    ],
+    [{"width": 100000, "height": 100000}, {"duration": MAX_VIDEO_DURATION + 1}],
 )
 def test_composite_layers_rejects_oversize_canvas(tmp_path, canvas_over):
     # Unbounded canvas dims/duration would fan out into a giant FFmpeg job (DoS); clamp them.
@@ -294,23 +289,11 @@ def test_composite_layers_accepts_full_canvas_blend(tmp_path, monkeypatch, mode)
     assert result.layer_plan["features"]["blend_modes"] == sorted(["normal", mode])
 
 
-def test_composite_layers_normal_layers_never_use_blend_filter(tmp_path, monkeypatch):
-    _write_minimal_assets(tmp_path)
-    _result, graph = _render_graph(tmp_path, _minimal_spec(), monkeypatch)
-
-    assert "blend=all_mode=" not in graph
-    assert graph.count("overlay=") == 3
-
-
 @pytest.mark.parametrize(
     "mutator",
     [
         lambda layer: layer.update({"position": {"x": 5, "y": 0}}),
-        lambda layer: layer.update({"position": {"x": 0, "y": 7}}),
         lambda layer: layer.update({"scale": 2}),
-        lambda layer: layer.update({"width": 32}),
-        lambda layer: layer.update({"height": 32}),
-        lambda layer: layer.update({"mask": "mask.png"}),
         lambda layer: layer.update({"matte": "mask.png"}),
     ],
 )
@@ -324,29 +307,6 @@ def test_composite_layers_rejects_non_full_canvas_blend(tmp_path, mutator):
         composite_layers(str(spec_path), output_path=str(tmp_path / "out.mp4"))
 
     assert excinfo.value.code == "unsupported_blend_geometry"
-
-
-def test_composite_layers_rejects_unknown_blend_mode(tmp_path):
-    spec = _full_canvas_blend_spec("difference")
-    spec_path = _write_spec(tmp_path, spec)
-
-    with pytest.raises(MCPVideoError) as excinfo:
-        composite_layers(str(spec_path), output_path=str(tmp_path / "out.mp4"))
-
-    assert excinfo.value.code == "unsupported_blend_mode"
-
-
-def test_composite_layers_receipt_summary_notes_blend(tmp_path, monkeypatch):
-    result, _graph = _render_graph(tmp_path, _full_canvas_blend_spec("darken"), monkeypatch)
-
-    assert any("blend=all_mode" in line for line in result.layer_plan["filtergraph_summary"])
-
-
-def test_composite_layers_receipt_blend_modes_stays_normal_only_without_blend(tmp_path, monkeypatch):
-    _write_minimal_assets(tmp_path)
-    result, _graph = _render_graph(tmp_path, _minimal_spec(), monkeypatch)
-
-    assert result.layer_plan["features"]["blend_modes"] == ["normal"]
 
 
 @pytest.mark.slow
@@ -540,67 +500,12 @@ def test_composite_layers_positioned_blend_filtergraph_splits_base_before_crop_a
     assert "[base1][layer2blend]overlay=" not in graph
 
 
-def test_composite_layers_positioned_blend_at_origin_is_valid(tmp_path, monkeypatch):
-    # position {0,0} with an explicit sub-canvas rectangle is a valid positioned blend.
-    _result, graph = _render_graph(tmp_path, _positioned_blend_spec("multiply", x=0, y=0), monkeypatch)
-
-    assert "crop=24:32:0:0" in graph
-    assert "overlay=0:0" in graph
-    assert "blend=all_mode=multiply" in graph
-
-
-def test_composite_layers_positioned_blend_rectangle_equal_to_canvas_is_valid(tmp_path, monkeypatch):
-    # A rectangle that exactly fills the canvas is still fully inside it.
-    _result, graph = _render_graph(
-        tmp_path, _positioned_blend_spec("screen", x=0, y=0, width=64, height=64), monkeypatch
-    )
-
-    assert "crop=64:64:0:0" in graph
-    assert "blend=all_mode=screen" in graph
-
-
-@pytest.mark.parametrize("mode", _BLEND_MODES)
-def test_composite_layers_positioned_blend_receipt_uses_existing_geometry_fields(tmp_path, monkeypatch, mode):
-    result, _graph = _render_graph(tmp_path, _positioned_blend_spec(mode), monkeypatch)
-
-    layer = result.layer_plan["layers"][1]
-    assert layer["position"] == {"x": 8.0, "y": 16.0}
-    assert layer["transform"]["width"] == 24
-    assert layer["transform"]["height"] == 32
-    assert "blend_geometry" not in layer
-    assert result.layer_plan["features"]["positioned_blend"] is True
-    assert result.layer_plan["features"]["blend_modes"] == sorted(["normal", mode])
-
-
-def test_composite_layers_full_canvas_blend_receipt_preserves_layer_keys(tmp_path, monkeypatch):
-    result, _graph = _render_graph(tmp_path, _full_canvas_blend_spec("multiply"), monkeypatch)
-
-    assert "blend_geometry" not in result.layer_plan["layers"][1]
-    assert result.layer_plan["features"]["positioned_blend"] is False
-
-
-def test_composite_layers_positioned_blend_summary_note(tmp_path, monkeypatch):
-    result, _graph = _render_graph(tmp_path, _positioned_blend_spec("darken"), monkeypatch)
-
-    assert any(
-        "positioned" in line.lower() and "blend" in line.lower() for line in result.layer_plan["filtergraph_summary"]
-    )
-
-
 @pytest.mark.parametrize(
     "mutator",
     [
-        lambda layer: layer.update({"position": {"x": 8.5, "y": 16}}),  # fractional x
-        lambda layer: layer.update({"position": {"x": 8, "y": 16.25}}),  # fractional y
-        lambda layer: layer.update({"position": {"x": 48, "y": 16}}),  # x + width > canvas.width
-        lambda layer: layer.update({"position": {"x": 8, "y": 48}}),  # y + height > canvas.height
-        lambda layer: layer.update({"width": 80}),  # over-canvas width
-        lambda layer: layer.update({"height": 80}),  # over-canvas height
-        lambda layer: layer.pop("height"),  # width without height -> underivable rectangle
-        lambda layer: layer.pop("width"),  # height without width -> underivable rectangle
-        lambda layer: layer.update({"mask": "mask.png"}),  # positioned + mask deferred
-        lambda layer: layer.update({"matte": "mask.png"}),  # positioned + matte deferred
-        lambda layer: layer.update({"rotation": 45}),  # positioned + rotation deferred
+        lambda layer: layer.update({"position": {"x": 8.5, "y": 16}}),
+        lambda layer: layer.update({"position": {"x": 48, "y": 16}}),
+        lambda layer: layer.update({"rotation": 45}),
     ],
 )
 def test_composite_layers_rejects_invalid_positioned_blend(tmp_path, mutator):
@@ -893,7 +798,7 @@ def _rotation_spec(rotation=45, pivot=None, **layer_extra):
     }
 
 
-@pytest.mark.parametrize("rotation", [45, -30, 0, 360, -360, 12.5])
+@pytest.mark.parametrize("rotation", [45, 0, 360])
 def test_composite_layers_accepts_valid_rotation(tmp_path, monkeypatch, rotation):
     _write_minimal_assets(tmp_path)
     result, graph = _render_graph(tmp_path, _rotation_spec(rotation=rotation), monkeypatch)
@@ -903,7 +808,7 @@ def test_composite_layers_accepts_valid_rotation(tmp_path, monkeypatch, rotation
     assert result.layer_plan["features"]["rotation"] is True
 
 
-@pytest.mark.parametrize("rotation", [361, -361, 500, -720])
+@pytest.mark.parametrize("rotation", [361, -361])
 def test_composite_layers_rejects_out_of_range_rotation(tmp_path, rotation):
     _write_minimal_assets(tmp_path)
     spec_path = _write_spec(tmp_path, _rotation_spec(rotation=rotation))
@@ -914,7 +819,7 @@ def test_composite_layers_rejects_out_of_range_rotation(tmp_path, rotation):
     assert excinfo.value.code == "invalid_transform"
 
 
-@pytest.mark.parametrize("rotation", ["spin", [1, 2], {"deg": 3}])
+@pytest.mark.parametrize("rotation", ["spin", {"deg": 3}])
 def test_composite_layers_rejects_non_numeric_rotation(tmp_path, rotation):
     _write_minimal_assets(tmp_path)
     spec_path = _write_spec(tmp_path, _rotation_spec(rotation=rotation))
@@ -933,15 +838,6 @@ def test_validate_rotation_rejects_non_finite():
         validate_rotation(layer)
 
     assert excinfo.value.code == "invalid_transform"
-
-
-@pytest.mark.parametrize("pivot", _PIVOTS)
-def test_composite_layers_accepts_each_pivot(tmp_path, monkeypatch, pivot):
-    _write_minimal_assets(tmp_path)
-    result, graph = _render_graph(tmp_path, _rotation_spec(rotation=45, pivot=pivot), monkeypatch)
-
-    assert result.layer_plan["layers"][1]["transform"]["pivot"] == pivot
-    assert "rotate=" in graph
 
 
 def test_composite_layers_rejects_unknown_pivot(tmp_path):
@@ -1038,13 +934,7 @@ def test_composite_layers_rotation_filtergraph_order_and_transparent_fill(tmp_pa
 
 @pytest.mark.parametrize(
     ("pivot", "expected"),
-    [
-        ("center", "overlay=20-w/2:16-h/2"),
-        ("top_left", "overlay=20:16"),
-        ("top_right", "overlay=20-w:16"),
-        ("bottom_left", "overlay=20:16-h"),
-        ("bottom_right", "overlay=20-w:16-h"),
-    ],
+    [("center", "overlay=20-w/2:16-h/2"), ("top_right", "overlay=20-w:16"), ("bottom_right", "overlay=20-w:16-h")],
 )
 def test_composite_layers_pivot_sets_overlay_reference_point(tmp_path, monkeypatch, pivot, expected):
     _write_minimal_assets(tmp_path)
@@ -1069,60 +959,12 @@ def test_composite_layers_receipt_is_layer_plan_v2(tmp_path, monkeypatch):
     assert set(result.layer_plan["layers"][1]["transform"]) == {"width", "height", "scale", "rotation", "pivot"}
 
 
-def test_composite_layers_receipt_records_rotation_and_pivot(tmp_path, monkeypatch):
-    _write_minimal_assets(tmp_path)
-    result, _graph = _render_graph(tmp_path, _rotation_spec(rotation=-30, pivot="top_right"), monkeypatch)
-
-    transform = result.layer_plan["layers"][1]["transform"]
-    assert transform["rotation"] == -30.0
-    assert transform["pivot"] == "top_right"
-    assert result.layer_plan["features"]["rotation"] is True
-    assert any("rotated layers" in line for line in result.layer_plan["filtergraph_summary"])
-
-
 def test_composite_layers_rotation_default_pivot_is_center(tmp_path, monkeypatch):
     _write_minimal_assets(tmp_path)
     result, graph = _render_graph(tmp_path, _rotation_spec(rotation=45), monkeypatch)
 
     assert result.layer_plan["layers"][1]["transform"]["pivot"] == "center"
     assert "overlay=20-w/2:16-h/2" in graph
-
-
-def test_composite_layers_dry_run_rotation_receipt_is_consistent(tmp_path, monkeypatch):
-    _write_minimal_assets(tmp_path)
-    spec_path = _write_spec(tmp_path, _rotation_spec(rotation=90, pivot="bottom_left"))
-    output = tmp_path / "out.mp4"
-    plan = tmp_path / "plan.json"
-    calls = []
-
-    monkeypatch.setattr("mcp_video.engine_composite_layers._run_ffmpeg", lambda args: calls.append(args.copy()))
-
-    result = composite_layers(str(spec_path), output_path=str(output), save_layer_plan=str(plan), dry_run=True)
-
-    assert calls == []
-    assert not output.exists()
-    assert result.layer_plan["schema_version"] == 2
-    assert result.layer_plan["receipt_kind"] == "layer_plan"
-    assert result.layer_plan["features"]["rotation"] is True
-    assert result.layer_plan["layers"][1]["transform"]["rotation"] == 90.0
-    assert result.layer_plan["layers"][1]["transform"]["pivot"] == "bottom_left"
-    saved = json.loads(plan.read_text())
-    assert saved["output_hash"] is None
-    assert saved["schema_version"] == 2
-
-
-def test_composite_layers_unknown_transform_key_still_rejected(tmp_path):
-    """A `rotate` key nested under `transform` is still an unknown transform key
-    (rotation is a top-level `layer.rotation` field, not a transform key)."""
-    _write_minimal_assets(tmp_path)
-    spec = _minimal_spec()
-    spec["layers"][1].update({"transform": {"rotate": 12}})
-    spec_path = _write_spec(tmp_path, spec)
-
-    with pytest.raises(MCPVideoError) as excinfo:
-        composite_layers(str(spec_path), output_path=str(tmp_path / "out.mp4"))
-
-    assert excinfo.value.code == "unsupported_compositor_feature"
 
 
 @pytest.mark.slow

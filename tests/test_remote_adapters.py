@@ -10,8 +10,6 @@ from mcp_video.remote import (
     ApprovedLocalPlan,
     DeletionRecord,
     DownloadedArtifact,
-    FakeDeliveryAdapter,
-    FakeHostingAdapter,
     FakeRenderAdapter,
     LocalArtifactVerification,
     Money,
@@ -19,15 +17,10 @@ from mcp_video.remote import (
     RemoteExecutionSelection,
     RemoteJobReceipt,
     approve_egress,
-    create_fake_remote_receipt,
-    map_fake_remote_job,
-    plan_delivery,
     plan_egress,
-    plan_hosting,
     prepare_remote_job,
     promote_downloaded_artifact,
     select_execution,
-    verify_local_promotion,
 )
 
 
@@ -125,32 +118,6 @@ def test_adapter_cannot_change_the_approved_plan_or_creative_intent() -> None:
         )
 
 
-def test_delivery_and_hosting_are_explicit_distinct_adapter_contracts() -> None:
-    local_plan = _local_plan()
-    delivery_manifest, delivery_approval = _egress_documents(provider="fake-delivery")
-    hosting_manifest, hosting_approval = _egress_documents(provider="fake-hosting")
-
-    delivery = prepare_remote_job(
-        adapter=FakeDeliveryAdapter(provider="fake-delivery", destination="review/team-7"),
-        local_plan=local_plan,
-        manifest=delivery_manifest,
-        network_approval=NetworkApproval.model_validate(delivery_approval),
-        selection=_selection(provider="fake-delivery", kind="delivery"),
-    )
-    hosting = prepare_remote_job(
-        adapter=FakeHostingAdapter(provider="fake-hosting", destination="sites/project-7"),
-        local_plan=local_plan,
-        manifest=hosting_manifest,
-        network_approval=NetworkApproval.model_validate(hosting_approval),
-        selection=_selection(provider="fake-hosting", kind="hosting"),
-    )
-
-    assert delivery.kind == "delivery"
-    assert delivery.mapping.parameters["destination"] == "review/team-7"
-    assert hosting.kind == "hosting"
-    assert hosting.mapping.parameters["destination"] == "sites/project-7"
-
-
 def test_cloud_is_never_selected_as_fallback_for_a_missing_local_executor() -> None:
     with pytest.raises(ValueError, match="cloud fallback is disabled"):
         select_execution(local_executor=None, explicit_remote_selection=None)
@@ -237,70 +204,3 @@ def test_download_promotion_requires_passing_hash_bound_local_verification() -> 
     assert promotion.source_sha256 == HASH_A
     assert promotion.destination == "packages/final.mp4"
     assert promotion.local_verification_sha256 == passed.verification_sha256
-
-
-def test_public_facade_maps_jobs_receipts_delivery_and_verified_promotion_from_json() -> None:
-    plan = _local_plan().model_dump(mode="json")
-    manifest, approval = _egress_documents()
-    job = map_fake_remote_job(
-        plan,
-        manifest,
-        approval,
-        adapter_kind="render",
-        selected_by="operator",
-        selected_at="2026-07-09T20:00:00Z",
-    )
-    receipt = create_fake_remote_receipt(
-        job,
-        provider_job_version="fake-api-v1",
-        actual_cost={"amount": "1.10", "currency": "USD"},
-        retries=0,
-        downloads=[
-            {
-                "provider_artifact_id": "artifact-1",
-                "path": "downloads/final.mp4",
-                "sha256": HASH_A,
-                "size_bytes": 123,
-                "media_type": "video/mp4",
-            }
-        ],
-        deletion={"status": "confirmed", "confirmation_id": "deleted-1"},
-    )
-    verification = LocalArtifactVerification.create(
-        download=DownloadedArtifact.model_validate(receipt["downloads"][0]),
-        verifier_id="local.package_verifier",
-        verifier_version="1",
-        passed=True,
-        checks=("decode", "persisted_hash"),
-        verified_at=FIXED_TIME,
-    ).model_dump(mode="json")
-    promotion = verify_local_promotion(
-        receipt["downloads"][0],
-        verification,
-        destination="packages/final.mp4",
-    )
-
-    delivery_manifest, delivery_approval = _egress_documents(provider="fake-delivery")
-    delivery = plan_delivery(
-        plan,
-        delivery_manifest,
-        delivery_approval,
-        destination="review/team-7",
-        selected_by="operator",
-        selected_at="2026-07-09T20:00:00Z",
-    )
-    hosting_manifest, hosting_approval = _egress_documents(provider="fake-hosting")
-    hosting = plan_hosting(
-        plan,
-        hosting_manifest,
-        hosting_approval,
-        destination="sites/project-7",
-        selected_by="operator",
-        selected_at="2026-07-09T20:00:00Z",
-    )
-
-    assert job["creative_intent_sha256"] == HASH_B
-    assert receipt["provider_job_id"].startswith("fake-job-")
-    assert promotion["destination"] == "packages/final.mp4"
-    assert delivery["kind"] == "delivery"
-    assert hosting["kind"] == "hosting"

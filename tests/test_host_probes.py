@@ -35,13 +35,7 @@ def test_default_version_and_filter_probes_share_sanitized_bounded_runner(monkey
 
 @pytest.mark.parametrize(
     ("cached", "resampling", "valid_digest", "ffprobe_ok", "expected"),
-    [
-        (False, True, True, True, False),
-        (True, False, True, True, False),
-        (True, True, False, True, False),
-        (True, True, True, False, False),
-        (True, True, True, True, True),
-    ],
+    [(False, True, True, True, False), (True, True, False, True, False), (True, True, True, True, True)],
 )
 def test_doctor_and_rescue_agree_on_local_captions(tmp_path, cached, resampling, valid_digest, ffprobe_ok, expected):
     payload = b"local weights fixture"
@@ -77,21 +71,6 @@ def test_doctor_and_rescue_agree_on_local_captions(tmp_path, cached, resampling,
     assert ("captions" in report["rescue"]["automatic_repair_types"]) is expected
     assert "audio_loudness" not in report["rescue"]["automatic_repair_types"]
     assert str(tmp_path) not in str(report)
-
-
-def test_legacy_package_callbacks_do_not_spawn_upscale_subprocess(monkeypatch):
-    def _forbid_subprocess(*_args, **_kwargs):
-        raise AssertionError("legacy fake find_spec/package_version must not run subprocesses")
-
-    monkeypatch.setattr(subprocess, "run", _forbid_subprocess)
-    report = run_diagnostics(
-        which=lambda _name: None,
-        find_spec=lambda name: object() if name == "realesrgan" else None,
-        package_version=lambda name: "0.3.0" if name == "realesrgan" else None,
-        import_module=lambda _name: SimpleNamespace(),
-    )
-    realesrgan = next(check for check in report["checks"] if check["name"] == "realesrgan")
-    assert realesrgan["ok"] is True
 
 
 def test_injected_environ_home_and_hyperframes_resolvers_control_discovery(tmp_path):

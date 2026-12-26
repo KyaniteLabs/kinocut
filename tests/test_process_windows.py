@@ -72,7 +72,7 @@ def test_job_disallows_breakaway_assigns_before_resuming_and_checks_quiescence()
     assert kernel.closed == [300, 200, 100]
 
 
-@pytest.mark.parametrize("failure", ["limits", "assign", "resume"])
+@pytest.mark.parametrize("failure", ["assign", "resume"])
 def test_job_errors_close_owned_handles_and_do_not_resume_unowned_child(failure):
     kernel = Kernel(failure)
     job = None

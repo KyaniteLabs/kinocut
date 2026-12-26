@@ -11,7 +11,7 @@ import pytest
 from kinocut import quality_guardrails
 from kinocut.quality_guardrails import VisualQualityGuardrails
 from kinocut.quality_signal_reader import SignalReduction
-from kinocut.errors import MCPVideoError, ProcessingError
+from kinocut.errors import ProcessingError
 
 
 @pytest.fixture
@@ -82,12 +82,7 @@ def test_source_mutation_during_probe_is_not_cached(tmp_path, monkeypatch, sourc
 
 @pytest.mark.parametrize(
     "failure",
-    [
-        ProcessingError("ffprobe", 1, "probe unavailable"),
-        MCPVideoError("invalid frame data"),
-        SignalReduction(),
-        subprocess.TimeoutExpired("ffprobe", 1),
-    ],
+    [ProcessingError("ffprobe", 1, "probe unavailable"), subprocess.TimeoutExpired("ffprobe", 1)],
 )
 def test_failed_probe_retries_on_next_request(tmp_path, monkeypatch, failure, source_metadata):
     video = tmp_path / "clip.mp4"

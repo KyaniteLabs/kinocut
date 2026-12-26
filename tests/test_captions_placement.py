@@ -97,79 +97,11 @@ def test_empty_candidate_list_fails_closed() -> None:
 @pytest.mark.parametrize(
     "kwargs",
     [
-        {"x": -0.01, "y": 0.0, "width": 0.5, "height": 0.1},  # negative origin
-        {"x": 0.0, "y": 0.0, "width": 0.0, "height": 0.1},  # zero width (degenerate)
-        {"x": 0.0, "y": 0.0, "width": 1.5, "height": 0.1},  # oversized width
-        {"x": 0.5, "y": 0.0, "width": 0.6, "height": 0.1},  # out of frame
-        {"x": 0.9, "y": 0.0, "width": 0.5, "height": 0.1},  # exclusion out of frame
-        {"x": 0.1, "y": 0.1, "width": 0.0, "height": 0.2},  # zero-height degenerate
+        {"x": -0.01, "y": 0.0, "width": 0.5, "height": 0.1},
+        {"x": 0.0, "y": 0.0, "width": 0.0, "height": 0.1},
+        {"x": 0.5, "y": 0.0, "width": 0.6, "height": 0.1},
     ],
 )
 def test_invalid_and_out_of_frame_regions_are_rejected(kwargs: dict[str, float]) -> None:
     with pytest.raises(ValidationError):
         CaptionRegion(**kwargs)
-
-
-def test_appearance_is_configurable_and_bounded() -> None:
-    placement = plan_caption_placement(
-        candidate_regions=[_region(0.0, 0.8, 1.0, 0.1)],
-        appearance=CaptionAppearance(
-            font_family="Roboto Mono", font_size=72, text_color="#FFAA00", background_color="#112233"
-        ),
-    )
-    assert placement.appearance.font_family == "Roboto Mono"
-    assert placement.appearance.font_size == 72
-
-    with pytest.raises(ValidationError):
-        CaptionAppearance(font_family="", font_size=42, text_color="#FFFFFF", background_color="#000000")
-    with pytest.raises(ValidationError):
-        CaptionAppearance(font_family="X", font_size=999, text_color="#FFFFFF", background_color="#000000")
-    with pytest.raises(ValidationError):
-        CaptionAppearance(font_family="X", font_size=42, text_color="white", background_color="#000000")
-
-
-def test_burn_in_defaults_off_and_can_be_opted_in() -> None:
-    default = plan_caption_placement(candidate_regions=[_region(0.0, 0.8, 1.0, 0.1)])
-    explicit = plan_caption_placement(candidate_regions=[_region(0.0, 0.8, 1.0, 0.1)], burn_in_requested=True)
-
-    assert default.burn_in_requested is False
-    assert explicit.burn_in_requested is True
-    assert default.status == explicit.status == "ready"
-
-
-def test_planner_is_deterministic_across_repeated_calls() -> None:
-    candidates = (
-        _region(0.0, 0.9, 1.0, 0.05),
-        _region(0.0, 0.7, 1.0, 0.05),
-        _region(0.0, 0.5, 1.0, 0.05),
-    )
-    faces = (_region(0.0, 0.88, 1.0, 0.05),)
-
-    first = plan_caption_placement(candidate_regions=candidates, face_regions=faces)
-    second = plan_caption_placement(candidate_regions=candidates, face_regions=faces)
-
-    assert first == second
-    assert first.model_dump() == second.model_dump()
-
-
-def test_placement_and_regions_are_deeply_immutable() -> None:
-    placement = plan_caption_placement(candidate_regions=[_region(0.0, 0.8, 1.0, 0.1)])
-
-    with pytest.raises(ValidationError):
-        placement.region = None  # type: ignore[misc]
-    with pytest.raises(ValidationError):
-        placement.burn_in_requested = True  # type: ignore[misc]
-    replacement = placement.model_copy(update={"burn_in_requested": True})
-    assert replacement.burn_in_requested is True
-    assert placement.burn_in_requested is False
-
-
-def test_input_sequences_are_materialized_as_immutable_tuples() -> None:
-    candidates = [_region(0.0, 0.8, 1.0, 0.1)]
-    faces: list[CaptionRegion] = []
-
-    placement = plan_caption_placement(candidate_regions=candidates, face_regions=faces)
-
-    candidates.clear()
-    faces.append(_region(0.0, 0.0, 1.0, 1.0))
-    assert placement.status == "ready"

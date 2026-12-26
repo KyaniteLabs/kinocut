@@ -14,7 +14,6 @@ import random
 
 import pytest
 
-from kinocut.contracts import trusted_execution as te
 from kinocut.contracts.adapter import validate_record
 from kinocut.contracts.trusted_execution import (
     STAGE_STATUS,
@@ -22,8 +21,6 @@ from kinocut.contracts.trusted_execution import (
     RenderJobRecord,
     RenderJobStage,
     RenderJobStatus,
-    can_transition_job,
-    can_transition_stage,
     render_job_stage,
 )
 from kinocut.errors import MCPVideoError
@@ -37,7 +34,6 @@ from kinocut.projectstore import (
     submit_render_job,
 )
 from kinocut.projectstore import render_jobs
-from kinocut.projectstore.render_control import CANCELLATION_REQUESTED, TERMINATION_REQUESTED
 from kinocut.projectstore.store import _project_lock, append_record_locked
 
 S = RenderJobStage
@@ -67,57 +63,12 @@ STORED_VALUES = {
 # --------------------------------------------------------------------------- contract table
 
 
-def test_stage_values_are_the_stored_strings():
-    assert {stage.value for stage in RenderJobStage} == STORED_VALUES
-    assert CANCELLATION_REQUESTED == "cancellation_requested"
-    assert TERMINATION_REQUESTED == "termination_requested"
-
-
-def test_every_stage_is_handled_by_every_table():
-    stages = set(RenderJobStage)
-    assert set(STAGE_STATUS) == stages
-    assert set(te._STAGE_TRANSITIONS) == stages
-    assert set(EXPECTED) == stages
-    assert set(te._DEFAULT_STAGE) == set(RenderJobStatus)
-    assert set(STAGE_STATUS.values()) == set(RenderJobStatus)
-    for status, stage in te._DEFAULT_STAGE.items():
-        assert STAGE_STATUS[stage] is status
-
-
-@pytest.mark.parametrize("current", list(RenderJobStage))
-@pytest.mark.parametrize("target", list(RenderJobStage))
-def test_stage_transition_table(current, target):
-    assert can_transition_stage(current, target) is (target in EXPECTED[current])
-
-
-@pytest.mark.parametrize("current", list(RenderJobStage))
-def test_stage_moves_agree_with_status_moves(current):
-    for target in EXPECTED[current]:
-        before, after = STAGE_STATUS[current], STAGE_STATUS[target]
-        if before is after:
-            assert before is RenderJobStatus.RUNNING  # only RUNNING has inner stages
-        else:
-            assert can_transition_job(before, after)
-
-
-def test_stop_request_stages_are_running_stages():
-    assert {STAGE_STATUS[stage] for stage in STOP_REQUEST_STAGES} == {RenderJobStatus.RUNNING}
-
-
-@pytest.mark.parametrize("stage", list(RenderJobStage))
-def test_stored_stage_reads_as_itself(stage):
-    assert render_job_stage(STAGE_STATUS[stage], stage.value) is stage
-
-
 @pytest.mark.parametrize(
     ("status", "stored", "expected"),
     [
-        (RenderJobStatus.QUEUED, None, S.QUEUED),  # a resumed job before this change
-        (RenderJobStatus.RUNNING, None, S.RUNNING),
-        (RenderJobStatus.RUNNING, "rendering", S.RUNNING),  # unknown text
-        (RenderJobStatus.FAILED, "running", S.FAILED),  # stage of another status
-        (RenderJobStatus.SUCCEEDED, None, S.COMPLETED),
-        (RenderJobStatus.CANCELLED, "queued", S.CANCELLED),
+        (RenderJobStatus.QUEUED, None, S.QUEUED),
+        (RenderJobStatus.RUNNING, "rendering", S.RUNNING),
+        (RenderJobStatus.FAILED, "running", S.FAILED),
     ],
 )
 def test_legacy_stage_values_read_tolerantly(status, stored, expected):

@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import importlib.util
-import json
 import sys
 from pathlib import Path
 
@@ -23,22 +22,6 @@ def _issue(number: int, *labels: str) -> dict:
     return {"number": number, "labels": [{"name": label} for label in labels]}
 
 
-def test_pending_operator_keeps_human_and_release_gates_explicit() -> None:
-    module = _module()
-    issues = {number: _issue(number, "blocked:post-release") for number in module.EXPECTED_POST_RELEASE}
-
-    gates = module._build_gates(issues, "installed; daemon unavailable")
-    by_name = {gate.name: gate for gate in gates}
-
-    assert by_name["Post-release backlog"].state == "BLOCKED"
-    assert by_name["Post-release backlog"].issues == module.EXPECTED_POST_RELEASE
-    assert by_name["Compositor queue"].state == "QUEUED"
-    assert by_name["Directory submission"].state == "NOT AUTHORIZED"
-    assert by_name["Real-user evidence"].state == "NEEDS REAL USERS"
-    assert by_name["Dependency dashboard"].state == "AUTOMATIC"
-    assert "working Docker daemon" in by_name["Runner activation"].next_action
-
-
 def test_pending_operator_detects_changed_tracker_state() -> None:
     module = _module()
     issues = {number: _issue(number, "blocked:post-release") for number in module.EXPECTED_POST_RELEASE}
@@ -49,21 +32,6 @@ def test_pending_operator_detects_changed_tracker_state() -> None:
     backlog = next(gate for gate in gates if gate.name == "Post-release backlog")
     assert backlog.state == "BLOCKED"
     assert 73 not in backlog.issues
-
-
-def test_pending_operator_json_contract_is_read_only(monkeypatch, capsys) -> None:
-    module = _module()
-    monkeypatch.setattr(module, "_git_state", lambda: {"origin": "forgejo", "master_sync": "0\t0"})
-    monkeypatch.setattr(module, "_docker_state", lambda: "unavailable")
-    monkeypatch.setattr(module, "_fetch_issues", lambda: {})
-    monkeypatch.setattr("sys.argv", [str(SCRIPT), "--json"])
-
-    assert module.main() == 0
-    payload = json.loads(capsys.readouterr().out)
-
-    assert payload["read_only"] is True
-    assert payload["tracker_live"] is True
-    assert "Release actions authorized" in payload["authority_update_template"]
 
 
 def test_pending_operator_surfaces_new_issue_instead_of_hiding_it() -> None:

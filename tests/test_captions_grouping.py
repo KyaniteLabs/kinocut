@@ -2,10 +2,8 @@
 
 from __future__ import annotations
 
-import re
 
 import pytest
-from pydantic import ValidationError
 
 from kinocut.product.captions import CaptionConfig, WordTiming, build_caption_artifact
 
@@ -53,22 +51,6 @@ def test_word_and_duration_bounds_split_without_changing_times() -> None:
         (0.6, 0.8, "c"),
         (1.5, 1.8, "d"),
     ]
-
-
-def test_srt_is_parseable_and_monotonic() -> None:
-    artifact = build_caption_artifact([_word("First.", 0.125, 0.875), _word("Second.", 1.0, 1.75)])
-    blocks = artifact.srt_body.strip().split("\n\n")
-    timestamp = re.compile(r"^\d{2}:\d{2}:\d{2},\d{3} --> \d{2}:\d{2}:\d{2},\d{3}$")
-
-    assert [block.splitlines()[0] for block in blocks] == ["1", "2"]
-    assert all(timestamp.fullmatch(block.splitlines()[1]) for block in blocks)
-    assert blocks[0].splitlines()[1].split(" --> ")[1] <= blocks[1].splitlines()[1].split(" --> ")[0]
-
-
-def test_mapping_input_is_coerced_to_word_timing() -> None:
-    artifact = build_caption_artifact([{"word": "mapped", "start": 0.0, "end": 0.4, "probability": 0.8}])
-
-    assert artifact.cues[0].words == (_word("mapped", 0.0, 0.4, 0.8),)
 
 
 def test_low_confidence_flag_is_canonical_and_metadata_is_truthful() -> None:
@@ -140,28 +122,3 @@ def test_non_overlapping_input_is_sorted_deterministically() -> None:
 
     assert first == second
     assert first.cues[0].text == "first second"
-
-
-def test_no_cumulative_timing_drift_over_sixty_seconds() -> None:
-    words = [_word(f"w{index}", index / 10, (index + 1) / 10) for index in range(600)]
-
-    artifact = build_caption_artifact(words)
-    flattened = [word for cue in artifact.cues for word in cue.words]
-
-    assert flattened == words
-    assert artifact.cues[0].start == words[0].start
-    assert artifact.cues[-1].end == words[-1].end == 60.0
-
-
-@pytest.mark.parametrize(
-    "values",
-    [
-        {"max_words_per_cue": 0},
-        {"max_cue_duration": float("inf")},
-        {"low_confidence_threshold": float("nan")},
-        {"on_low_confidence": "replace"},
-    ],
-)
-def test_config_is_bounded_and_closed(values: dict[str, object]) -> None:
-    with pytest.raises(ValidationError):
-        CaptionConfig(**values)

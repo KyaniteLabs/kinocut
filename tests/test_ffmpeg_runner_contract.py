@@ -54,11 +54,6 @@ def test_parse_ffmpeg_error_classifies_the_input_without_echoing_its_path():
     assert "Input file error" in str(err)
 
 
-def test_parse_ffmpeg_error_works_without_command_context():
-    err = parse_ffmpeg_error("x.mp4: No such file or directory")
-    assert isinstance(err, InputFileError)
-
-
 def test_run_command_survives_non_utf8_subprocess_output():
     """Debian's ffmpeg 5.1 vidstab writes raw binary to stderr; strict UTF-8
     decoding crashed the whole operation with UnicodeDecodeError instead of

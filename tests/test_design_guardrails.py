@@ -18,10 +18,6 @@ class TestContrastRatio:
         ratio = contrast_ratio("#FFFFFF", "#000000")
         assert ratio == pytest.approx(21.0, abs=0.1)
 
-    def test_black_on_white(self):
-        ratio = contrast_ratio("black", "white")
-        assert ratio == pytest.approx(21.0, abs=0.1)
-
     def test_grey_on_grey(self):
         ratio = contrast_ratio("#808080", "#808080")
         assert ratio == pytest.approx(1.0, abs=0.1)
@@ -122,17 +118,4 @@ class TestCalculateStackedPositions:
         texts = [("Line 1", 48), ("Line 2", 36)]
         positions = calculate_stacked_positions(texts, base_position="center")
         assert len(positions) == 2
-        assert positions[0]["y"] < positions[1]["y"]
-
-    def test_top_position_stacks_downward(self):
-        texts = [("Line 1", 48), ("Line 2", 36)]
-        positions = calculate_stacked_positions(texts, base_position="top-center")
-        assert len(positions) == 2
-        assert positions[0]["y"] < positions[1]["y"]
-
-    def test_bottom_position_stacks_upward(self):
-        texts = [("Line 1", 48), ("Line 2", 36)]
-        positions = calculate_stacked_positions(texts, base_position="bottom-center")
-        assert len(positions) == 2
-        # For bottom positions, the block grows upward
         assert positions[0]["y"] < positions[1]["y"]

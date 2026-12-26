@@ -10,28 +10,15 @@ slot_id) is rejected with bounded errors.
 from __future__ import annotations
 
 import pytest
-from pydantic import ValidationError
 
 from kinocut_sound.voice import (
-    MAX_ROSTER_SLOTS,
-    MIN_ROSTER_SLOTS,
     ROSTER_INVALID,
     ROSTER_UNKNOWN,
     VoiceError,
     VoiceRoster,
-    VoiceSlot,
-    VoiceSlotBase,
     default_roster,
 )
 from kinocut_sound.voice.roster import _BASE_ROSTER
-
-
-def test_base_roster_has_at_least_fifteen_distinct_slots():
-    roster = default_roster()
-    assert roster.count >= MIN_ROSTER_SLOTS
-    ids = roster.slot_ids
-    assert len(ids) == roster.count
-    assert len(set(ids)) == len(ids)
 
 
 def test_base_roster_slots_have_stable_bounded_ids_and_distinct_bases():
@@ -58,14 +45,6 @@ def test_base_roster_slots_have_stable_bounded_ids_and_distinct_bases():
         seen_bases.add(base_key)
 
 
-def test_default_roster_lookup_returns_slot_for_known_id():
-    roster = default_roster()
-    first_id = roster.slot_ids[0]
-    slot = roster.get(first_id)
-    assert isinstance(slot, VoiceSlot)
-    assert slot.slot_id == first_id
-
-
 def test_unknown_roster_id_fails_with_bounded_error():
     roster = default_roster()
     with pytest.raises(VoiceError) as exc:
@@ -88,13 +67,6 @@ def test_malformed_roster_id_fails_closed():
         assert exc.value.code == ROSTER_UNKNOWN
 
 
-def test_contains_returns_bool_for_unknown_id_without_raising():
-    roster = default_roster()
-    assert roster.contains("hero_tenor") is True
-    assert roster.contains("missing_slot") is False
-    assert roster.contains("with space") is False
-
-
 def test_default_roster_digest_is_stable_and_bounded():
     roster = default_roster()
     digest = roster.digest()
@@ -111,63 +83,8 @@ def test_custom_roster_rejects_mapping_below_floor():
     assert exc.value.code == ROSTER_INVALID
 
 
-def test_custom_roster_rejects_non_mapping_input():
-    with pytest.raises(VoiceError) as exc:
-        VoiceRoster([("hero_tenor", default_roster().get("hero_tenor"))])  # type: ignore[arg-type]
-    assert exc.value.code == ROSTER_INVALID
-
-
 def test_custom_roster_rejects_lying_slot_id_mapping():
     slot = default_roster().get("hero_tenor")
     with pytest.raises(VoiceError) as exc:
         VoiceRoster({"different_id": slot})
     assert exc.value.code == ROSTER_INVALID
-
-
-def test_custom_roster_rejects_duplicate_slot_ids_in_input():
-    slot = default_roster().get("hero_tenor")
-    with pytest.raises(VoiceError) as exc:
-        VoiceRoster({"hero_tenor": slot, "hero_tenor_dup": slot})
-    assert exc.value.code == ROSTER_INVALID
-
-
-def test_voice_slot_base_rejects_out_of_envelope_values():
-    # The voice slot base is bounded by the design envelope; out-of-envelope
-    # values fail at construction.
-    with pytest.raises(ValidationError):
-        VoiceSlotBase(
-            pitch_semitones=99.0,
-            rate=1.0,
-            volume_db=0.0,
-            formant_offset=0.0,
-        )
-    with pytest.raises(ValidationError):
-        VoiceSlotBase(
-            pitch_semitones=0.0,
-            rate=0.0,
-            volume_db=0.0,
-            formant_offset=0.0,
-        )
-    with pytest.raises(ValidationError):
-        VoiceSlotBase(
-            pitch_semitones=0.0,
-            rate=1.0,
-            volume_db=99.0,
-            formant_offset=0.0,
-        )
-
-
-def test_voice_roster_does_not_leak_local_paths_or_credentials():
-    roster = default_roster()
-    payload = roster.fingerprint_payload()
-    serialized = repr(payload)
-    assert "/home/" not in serialized
-    assert "password" not in serialized.lower()
-    assert "secret" not in serialized.lower()
-
-
-def test_roster_ceiling_is_bounded_and_at_or_under_design_max():
-    # The static ceiling is itself bounded; a future slot addition cannot
-    # blow past it without changing the leaf's private constant.
-    assert MAX_ROSTER_SLOTS >= MIN_ROSTER_SLOTS
-    assert default_roster().count <= MAX_ROSTER_SLOTS

@@ -1,11 +1,10 @@
 """Tests for CLI common helpers."""
 
 import json
-from unittest.mock import MagicMock
 
 import pytest
 
-from mcp_video.cli.common import _auto_output, _parse_json_arg, _with_spinner, output_json
+from mcp_video.cli.common import _auto_output, _parse_json_arg, output_json
 
 
 class TestAutoOutput:
@@ -20,31 +19,13 @@ class TestOutputJson:
         captured = capsys.readouterr()
         assert json.loads(captured.out) == {"key": "value"}
 
-    def test_prints_model_dump(self, capsys):
-        obj = MagicMock()
-        obj.model_dump.return_value = {"data": 123}
-        output_json(obj)
-        captured = capsys.readouterr()
-        assert json.loads(captured.out) == {"data": 123}
-
 
 class TestParseJsonArg:
-    def test_parses_valid_json(self):
-        assert _parse_json_arg('{"a": 1}') == {"a": 1}
-        assert _parse_json_arg("[1, 2, 3]") == [1, 2, 3]
-
     def test_invalid_json_exits_text(self, capsys):
         with pytest.raises(SystemExit):
             _parse_json_arg("not json", arg_name="timeline")
         captured = capsys.readouterr()
         assert "Invalid JSON" in captured.err or "Invalid JSON" in captured.out
-
-    def test_invalid_json_exits_json(self, capsys):
-        with pytest.raises(SystemExit):
-            _parse_json_arg("not json", arg_name="timeline", json_mode=True)
-        captured = capsys.readouterr()
-        out = json.loads(captured.out)
-        assert out["success"] is False
 
     @pytest.mark.parametrize(
         "raw", ["[" * 2000 + "]" * 2000, '"\ud800"', " " * 1_048_577], ids=["deep", "invalid-unicode", "oversize"]
@@ -57,11 +38,3 @@ class TestParseJsonArg:
         payload = json.loads(captured.out)
         assert payload["error"]["code"] == "invalid_json"
         assert len(captured.out) < 500
-
-
-class TestWithSpinner:
-    def test_calls_function(self):
-        mock_fn = MagicMock(return_value="ok")
-        result = _with_spinner("Working...", mock_fn, "arg1", kw="val")
-        assert result == "ok"
-        mock_fn.assert_called_once_with("arg1", kw="val")

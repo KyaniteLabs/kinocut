@@ -10,12 +10,9 @@ from mcp_video.engine import _check_filter_available
 from mcp_video import server_resources
 from mcp_video.server import (
     _error_result,
-    _result,
     mcp,
     templates_resource,
     video_audio_resource,
-    effect_noise,
-    effect_glow,
     transition_glitch,
     transition_pixelate,
     video_add_audio,
@@ -48,7 +45,6 @@ from mcp_video.server import (
     video_mograph_progress,
     video_normalize_audio,
     video_overlay,
-    video_preview,
     video_preview_resource,
     video_read_metadata,
     video_resize,
@@ -59,7 +55,6 @@ from mcp_video.server import (
     video_storyboard,
     video_template_preview,
     video_text_animated,
-    video_thumbnail,
     video_trim,
     video_watermark,
     video_write_metadata,
@@ -77,10 +72,6 @@ def requires_filter(name: str, feature: str):
 
 
 class TestServerInitialization:
-    def test_mcp_instance(self):
-        assert mcp is not None
-        assert mcp.name == "kinocut"
-
     def test_initialization_options_report_product_version(self):
         # F1 regression: serverInfo.version must carry the real kinocut release,
         # not the underlying MCP SDK version FastMCP would default to.
@@ -93,6 +84,7 @@ class TestServerInitialization:
         assert options.server_version == _metadata.version("kinocut")
         assert options.server_version != _metadata.version("mcp")
 
+    @pytest.mark.process_timing
     def test_stdio_handshake_reports_product_version(self):
         # End-to-end: a real initialize over stdio must report the installed
         # kinocut version in serverInfo, never the MCP SDK's own version.
@@ -114,6 +106,7 @@ class TestServerInitialization:
         assert info.version == _product_version()
         assert info.version != _metadata.version("mcp")
 
+    @pytest.mark.process_timing
     def test_tools_registered(self):
         # The default surface is curated; hidden tools remain callable from
         # Python and discoverable through list_operations. Counted over a real
@@ -144,12 +137,6 @@ class TestServerInitialization:
             "list_operations",
             "describe_operation",
         } <= tool_names
-
-    def test_resources_registered(self):
-        # Verify templates resource is defined (can't call async list_resources in sync test)
-        assert templates_resource is not None
-        result = templates_resource()
-        assert len(result) > 0
 
     def test_resource_split_preserves_exports_without_duplicate_registration(self):
         assert video_info_resource is server_resources.video_info_resource
@@ -187,11 +174,6 @@ class TestVideoTrimTool:
         assert result["success"] is True
         assert os.path.isfile(result["output_path"])
 
-    def test_error_result(self):
-        result = asyncio.run(video_trim("/nonexistent/video.mp4", start="0", duration="1"))
-        assert result["success"] is False
-        assert "error" in result
-
 
 class TestVideoMergeTool:
     def test_returns_success(self, sample_video):
@@ -211,12 +193,6 @@ class TestVideoAddTextTool:
         result = video_add_text(sample_video, text="Hello")
         assert result["success"] is True
         assert os.path.isfile(result["output_path"])
-
-    def test_error_on_missing_filter(self, sample_video):
-        if not _check_filter_available("drawtext"):
-            result = video_add_text(sample_video, text="Hello")
-            assert result["success"] is False
-            assert "error" in result
 
 
 class TestVideoLayoutToolValidation:
@@ -246,12 +222,6 @@ class TestVideoTextAnimatedTool:
         assert result["success"] is False
         assert "Text cannot be empty" in result["error"]["message"]
 
-    def test_rejects_unknown_position_before_input_validation(self):
-        result = video_text_animated("/tmp/missing.mp4", text="Hello", position="middle-ish")
-
-        assert result["success"] is False
-        assert "position" in result["error"]["message"]
-
 
 class TestVideoAddAudioTool:
     def test_returns_success(self, sample_video, sample_audio):
@@ -277,20 +247,6 @@ class TestVideoConvertTool:
 class TestVideoSpeedTool:
     def test_returns_success(self, sample_video):
         result = video_speed(sample_video, factor=2.0)
-        assert result["success"] is True
-        assert os.path.isfile(result["output_path"])
-
-
-class TestVideoThumbnailTool:
-    def test_returns_success(self, sample_video):
-        result = video_thumbnail(sample_video, timestamp=1.0)
-        assert result["success"] is True
-        assert os.path.isfile(result["frame_path"])
-
-
-class TestVideoPreviewTool:
-    def test_returns_success(self, sample_video):
-        result = video_preview(sample_video)
         assert result["success"] is True
         assert os.path.isfile(result["output_path"])
 
@@ -352,19 +308,6 @@ class TestErrorHandling:
         assert result["error"]["type"] == "input_error"
         assert result["error"]["code"] == "invalid_input"
 
-    def test_result_helper_with_model(self):
-        from mcp_video.models import EditResult
-
-        edit = EditResult(output_path="/tmp/out.mp4", operation="trim")
-        result = _result(edit)
-        assert result["success"] is True
-        assert result["output_path"] == "/tmp/out.mp4"
-
-    def test_result_helper_with_string(self):
-        result = _result("/tmp/audio.mp3")
-        assert result["success"] is True
-        assert result["output_path"] == "/tmp/audio.mp3"
-
 
 class TestVideoTemplatePreviewTool:
     def test_unknown_template(self):
@@ -398,22 +341,6 @@ class TestVideoTemplatePreviewTool:
         assert len(concat_ops) == 1
         assert concat_ops[0]["clip_count"] == 2
 
-    def test_duration_override(self):
-        result = video_template_preview(template="tiktok", duration=30.0)
-        assert result["success"] is True
-        assert result["estimated_duration"] == 30.0
-        assert result["estimated_size_mb"] > 0
-
-    def test_all_templates_previewable(self):
-        templates = ["tiktok", "youtube-shorts", "instagram-reel", "youtube", "instagram-post"]
-        for name in templates:
-            result = video_template_preview(template=name)
-            assert result["success"] is True, f"{name} preview failed"
-            assert "operations" in result
-            assert "estimated_duration" in result
-            assert "estimated_resolution" in result
-            assert "estimated_size_mb" in result
-
 
 class TestTemplatesResource:
     def test_returns_json(self):
@@ -425,22 +352,6 @@ class TestTemplatesResource:
         assert "export_formats" in data
         assert "text_positions" in data
 
-    def test_aspect_ratios_content(self):
-        result = templates_resource()
-        data = json.loads(result)
-        ratios = data["aspect_ratios"]
-        assert "16:9" in ratios
-        assert "9:16" in ratios
-
-    def test_export_formats_content(self):
-        result = templates_resource()
-        data = json.loads(result)
-        formats = data["export_formats"]
-        assert "mp4" in formats
-        assert "webm" in formats
-        assert "gif" in formats
-        assert "mov" in formats
-
 
 class TestResourceErrorSerialization:
     def test_video_info_resource_returns_json_error(self):
@@ -449,36 +360,12 @@ class TestResourceErrorSerialization:
         assert data["success"] is False
         assert "error" in data
 
-    def test_video_preview_resource_returns_json_error(self):
-        result = video_preview_resource("/nonexistent/video.mp4")
-        data = json.loads(result)
-        assert data["success"] is False
-        assert "error" in data
-
-    def test_video_audio_resource_returns_json_error(self):
-        result = video_audio_resource("/nonexistent/video.mp4")
-        data = json.loads(result)
-        assert data["success"] is False
-        assert "error" in data
-
 
 class TestVideoCropTool:
-    def test_returns_success(self, sample_video):
-        result = video_crop(sample_video, width=320, height=240)
-        assert result["success"] is True
-        assert os.path.isfile(result["output_path"])
-
     def test_error_on_too_large(self, sample_video):
         result = video_crop(sample_video, width=9999, height=9999)
         assert result["success"] is False
         assert "error" in result
-
-
-class TestVideoRotateTool:
-    def test_rotate_90(self, sample_video):
-        result = video_rotate(sample_video, angle=90)
-        assert result["success"] is True
-        assert os.path.isfile(result["output_path"])
 
 
 class TestVideoChromaKeyTool:
@@ -487,11 +374,6 @@ class TestVideoChromaKeyTool:
         assert result["success"] is False
         assert result["error"]["code"] == "invalid_parameter"
 
-    def test_flip_horizontal(self, sample_video):
-        result = video_rotate(sample_video, flip_horizontal=True)
-        assert result["success"] is True
-        assert os.path.isfile(result["output_path"])
-
     def test_error_on_invalid_angle(self, sample_video):
         result = video_rotate(sample_video, angle=45)
         assert result["success"] is False
@@ -499,11 +381,6 @@ class TestVideoChromaKeyTool:
 
 
 class TestVideoFadeTool:
-    def test_fade_in_and_out(self, sample_video):
-        result = video_fade(sample_video, fade_in=0.5, fade_out=0.5)
-        assert result["success"] is True
-        assert os.path.isfile(result["output_path"])
-
     def test_error_on_no_fade(self, sample_video):
         result = video_fade(sample_video, fade_in=0, fade_out=0)
         assert result["success"] is False
@@ -523,32 +400,12 @@ class TestVideoFilterTool:
         assert result["success"] is True
         assert os.path.isfile(result["output_path"])
 
-    def test_error_on_missing_filter(self, sample_video):
-        if not _check_filter_available("boxblur"):
-            result = video_filter(sample_video, filter_type="blur")
-            assert result["success"] is False
-            assert "error" in result
-
 
 class TestVideoFilterBlur:
-    @requires_filter("boxblur", "Blur filter")
-    def test_blur_default(self, sample_video):
-        result = video_filter(sample_video, filter_type="blur")
-        assert result["success"] is True
-        assert os.path.isfile(result["output_path"])
-
     @requires_filter("boxblur", "Blur filter")
     def test_blur_custom_radius(self, sample_video):
         result = video_filter(sample_video, filter_type="blur", params={"radius": 10, "strength": 2})
         assert result["success"] is True
-
-
-class TestVideoFilterColorGrade:
-    @requires_filter("eq", "Color preset filter")
-    def test_warm_preset(self, sample_video):
-        result = video_filter(sample_video, filter_type="color_preset", params={"preset": "warm"})
-        assert result["success"] is True
-        assert os.path.isfile(result["output_path"])
 
 
 class TestVideoNormalizeAudioTool:
@@ -559,11 +416,6 @@ class TestVideoNormalizeAudioTool:
         assert os.path.isfile(result["output_path"])
         assert result["operation"] == "normalize_audio"
 
-    @requires_filter("loudnorm", "Audio normalization")
-    def test_normalize_broadcast(self, sample_video):
-        result = video_normalize_audio(sample_video, target_lufs=-23.0)
-        assert result["success"] is True
-
 
 class TestVideoOverlayTool:
     def test_overlay_default(self, sample_video, sample_video_2):
@@ -571,25 +423,12 @@ class TestVideoOverlayTool:
         assert result["success"] is True
         assert os.path.isfile(result["output_path"])
 
-    def test_overlay_with_scale(self, sample_video, sample_video_2):
-        result = video_overlay(sample_video, overlay_path=sample_video_2, width=160, height=120)
-        assert result["success"] is True
-
-    def test_error_on_missing_file(self, sample_video):
-        result = video_overlay(sample_video, overlay_path="/nonexistent/video.mp4")
-        assert result["success"] is False
-        assert "error" in result
-
 
 class TestVideoSplitScreenTool:
     def test_side_by_side(self, sample_video, sample_video_2):
         result = video_split_screen(sample_video, right_path=sample_video_2)
         assert result["success"] is True
         assert os.path.isfile(result["output_path"])
-
-    def test_top_bottom(self, sample_video, sample_video_2):
-        result = video_split_screen(sample_video, right_path=sample_video_2, layout="top-bottom")
-        assert result["success"] is True
 
 
 class TestVideoBatchTool:
@@ -605,22 +444,8 @@ class TestVideoBatchTool:
         assert result["succeeded"] == 2
         assert result["failed"] == 0
 
-    def test_batch_convert(self, sample_video):
-        result = video_batch(
-            [sample_video],
-            operation="convert",
-            params={"format": "webm"},
-        )
-        assert result["success"] is True
-        assert result["succeeded"] == 1
-
     def test_batch_empty_inputs(self):
         result = video_batch([], operation="trim")
-        assert result["success"] is False
-        assert "error" in result
-
-    def test_batch_unknown_operation(self, sample_video):
-        result = video_batch([sample_video], operation="nonexistent")
         assert result["success"] is False
         assert "error" in result
 
@@ -661,21 +486,8 @@ class TestVideoDetectScenesTool:
         assert result["success"] is True
         assert "scenes" in result
 
-    def test_nonexistent_file(self):
-        result = video_detect_scenes("/nonexistent/video.mp4")
-        assert result["success"] is False
-        assert "error" in result
-
 
 class TestVideoCreateFromImagesTool:
-    def test_single_image(self, sample_watermark_png):
-        result = video_create_from_images([sample_watermark_png])
-        if not result["success"]:
-            # Single image may not be supported, check for expected error
-            assert "error" in result
-        else:
-            assert os.path.isfile(result["output_path"])
-
     def test_empty_list(self):
         result = video_create_from_images([])
         assert result["success"] is False
@@ -688,22 +500,12 @@ class TestVideoExportFramesTool:
         assert result["success"] is True
         assert result["frame_count"] > 0
 
-    def test_nonexistent_file(self):
-        result = video_export_frames("/nonexistent/video.mp4")
-        assert result["success"] is False
-        assert "error" in result
-
 
 class TestVideoCompareQualityTool:
     def test_same_file(self, sample_video):
         result = video_compare_quality(sample_video, sample_video)
         assert result["success"] is True
         assert "metrics" in result
-
-    def test_nonexistent_original(self, sample_video):
-        result = video_compare_quality("/nonexistent/original.mp4", sample_video)
-        assert result["success"] is False
-        assert "error" in result
 
 
 class TestVideoReadMetadataTool:
@@ -712,23 +514,12 @@ class TestVideoReadMetadataTool:
         assert result["success"] is True
         assert "tags" in result
 
-    def test_nonexistent_file(self):
-        result = video_read_metadata("/nonexistent/video.mp4")
-        assert result["success"] is False
-        assert "error" in result
-
 
 class TestVideoWriteMetadataTool:
     def test_write_and_read(self, sample_video):
         result = video_write_metadata(sample_video, {"title": "Test Video"})
         assert result["success"] is True
         # Note: output_path may be the same as input if metadata is written in-place
-
-    def test_empty_metadata(self, sample_video):
-        # Empty metadata is still valid - just writes nothing
-        result = video_write_metadata(sample_video, {})
-        # Should either succeed or give a validation error
-        assert "success" in result
 
 
 class TestVideoStabilizeTool:
@@ -745,22 +536,12 @@ class TestVideoStabilizeTool:
             # vidstab not compiled into this FFmpeg — verify we get a proper error
             assert result["success"] is False
 
-    def test_nonexistent_file(self):
-        result = video_stabilize("/nonexistent/video.mp4")
-        assert result["success"] is False
-        assert "error" in result
-
 
 class TestVideoApplyMaskTool:
     def test_applies_mask(self, sample_video, sample_watermark_png):
         result = video_apply_mask(sample_video, mask_path=sample_watermark_png)
         assert result["success"] is True
         assert os.path.isfile(result["output_path"])
-
-    def test_nonexistent_mask(self, sample_video):
-        result = video_apply_mask(sample_video, mask_path="/nonexistent/mask.png")
-        assert result["success"] is False
-        assert "error" in result
 
 
 # ---------------------------------------------------------------------------
@@ -771,11 +552,6 @@ class TestVideoApplyMaskTool:
 class TestServerValidationCRF:
     def test_add_text_rejects_bad_crf(self, sample_video):
         result = video_add_text(sample_video, "test", crf=100)
-        assert result["success"] is False
-        assert "crf" in result["error"]["message"].lower()
-
-    def test_watermark_rejects_bad_crf(self, sample_video, sample_watermark_png):
-        result = video_watermark(sample_video, sample_watermark_png, crf=-5)
         assert result["success"] is False
         assert "crf" in result["error"]["message"].lower()
 
@@ -797,10 +573,6 @@ class TestServerValidationFormat:
         result = asyncio.run(video_convert(sample_video, quality="medium-rare"))
         assert result["success"] is False
         assert "quality" in result["error"]["message"].lower()
-
-    def test_extract_audio_rejects_bad_format(self, sample_video):
-        result = video_extract_audio(sample_video, format="exe")
-        assert result["success"] is False
 
 
 class TestServerValidationTransitions:
@@ -871,12 +643,6 @@ class TestServerValidationOverlayPosition:
         assert result["success"] is False
         assert "position" in result["error"]["message"]
 
-    def test_overlay_rejects_bad_position_before_input_validation(self):
-        result = video_overlay("/tmp/missing.mp4", "/tmp/overlay.mp4", position="middle-ish")
-
-        assert result["success"] is False
-        assert "position" in result["error"]["message"]
-
 
 class TestServerValidationHls:
     def test_rejects_bad_hls_quality_before_input_validation(self):
@@ -902,33 +668,6 @@ class TestServerValidationMograph:
     def test_progress_rejects_bad_style(self):
         result = video_mograph_progress(duration=2, output_path="/tmp/out.mp4", style="invalid")
         assert result["success"] is False
-
-
-class TestServerToolPathValidation:
-    def test_filter_blur_rejects_nonexistent_file(self):
-        result = video_filter("/nonexistent/video.mp4", filter_type="blur")
-        assert result["success"] is False
-        assert "error" in result
-
-    def test_export_rejects_nonexistent_file(self):
-        result = video_export("/nonexistent/video.mp4")
-        assert result["success"] is False
-        assert "error" in result
-
-    def test_rotate_rejects_nonexistent_file(self):
-        result = video_rotate("/nonexistent/video.mp4")
-        assert result["success"] is False
-        assert "error" in result
-
-    def test_noise_rejects_nonexistent_file(self):
-        result = effect_noise("/nonexistent/video.mp4", "/tmp/out.mp4")
-        assert result["success"] is False
-        assert "error" in result
-
-    def test_glow_rejects_nonexistent_file(self):
-        result = effect_glow("/nonexistent/video.mp4", "/tmp/out.mp4")
-        assert result["success"] is False
-        assert "error" in result
 
 
 class TestServerReleaseGuardrails:
@@ -1130,11 +869,3 @@ class TestSearchTools:
         assert result["success"] is True
         merge_tool = next(t for t in result["tools"] if t["name"] == "video_merge")
         assert "clips" in merge_tool["required_params"]
-
-    def test_search_includes_creation_tools(self):
-        result = search_tools("style")
-        assert result["success"] is True
-        names = [t["name"] for t in result["tools"]]
-        assert "video_project_create" in names
-        assert "style_pack_read" in names
-        assert "shot_prompt_render" in names

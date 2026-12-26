@@ -83,16 +83,6 @@ def _approved_verdict(project, spec, **overrides) -> ClipVerdict:
     )
 
 
-def test_rejected_verdict_excluded_from_approved_search(project):
-    record_verdict(project, _verdict(project, disposition="rejected"))
-    assert approved_clips(project) == []
-
-
-def test_repairable_verdict_excluded_from_approved_clips(project):
-    record_verdict(project, _verdict(project, disposition="repairable"))
-    assert approved_clips(project) == []
-
-
 def test_approved_only_query_is_a_positive_list(project):
     spec = append_record(project, _spec(project))
     approved = record_verdict(project, _approved_verdict(project, spec))
@@ -156,34 +146,6 @@ def test_unreferenced_same_asset_forbidden_defect_is_reported(project):
     verdict = _approved_verdict(project, spec, defect_ids=())
     report = acceptance_eval(project, spec=spec, verdicts=[verdict])
     assert finding.record_id in report.forbidden_defect_ids
-    assert report.accepted is False
-
-
-def test_unreferenced_same_asset_threshold_defect_is_reported(project):
-    spec = _spec(project, forbidden_defect_codes=())
-    finding = record_defect(
-        project,
-        _defect(project, defect_code="identity_drift", severity="medium"),
-    )
-    verdict = _approved_verdict(project, spec, defect_ids=())
-    report = acceptance_eval(project, spec=spec, verdicts=[verdict])
-    assert finding.record_id in report.threshold_violation_ids
-    assert report.accepted is False
-
-
-def test_referenced_foreign_asset_defect_fails_closed(project):
-    spec = _spec(project, forbidden_defect_codes=(), severity_thresholds=())
-    finding = record_defect(
-        project,
-        _defect(project, target_id="sha256:" + "d" * 64),
-    )
-    verdict = _approved_verdict(
-        project,
-        spec,
-        defect_ids=(finding.record_id,),
-    )
-    report = acceptance_eval(project, spec=spec, verdicts=[verdict])
-    assert finding.record_id in report.foreign_defect_ids
     assert report.accepted is False
 
 

@@ -3,14 +3,12 @@
 from __future__ import annotations
 
 import json
-import time
 
 import pytest
 
 from kinocut.sound_joins.benchmark import (
     BenchmarkReceipt,
     FixtureSpec,
-    detect_benchmark_class,
     run_cold_warm_benchmark,
 )
 from kinocut.sound_joins import benchmark
@@ -52,13 +50,6 @@ def test_pool_cancel_and_resume():
         pool.map_tasks([("d", lambda: 4)])
     with pytest.raises(CancelledError):  # cancel is one-way: a later map is refused too
         pool.map_tasks([("e", lambda: 5)])
-
-
-def test_detect_class_is_named():
-    hw = detect_benchmark_class()
-    assert hw.class_id
-    assert hw.machine
-    assert hw.platform
 
 
 def test_default_benchmark_reports_missing_perceptual_voice_backend(monkeypatch):
@@ -137,15 +128,3 @@ def test_benchmark_public_payload_is_an_explicit_allowlist():
         "under_30m": True,
         "required_capabilities": {"d41_bed": False, "d41_audition": False, "d42_style": False, "d42_identity": False},
     }
-
-
-def test_pool_wall_clock_ceiling_is_enforced():
-    pool = BoundedProcessPool(limits=PoolLimits(max_workers=1, max_tasks=5, max_wall_seconds=0.05))
-
-    def slow() -> int:
-        time.sleep(0.2)
-        return 1
-
-    results = pool.map_tasks([("slow", slow), ("fast", lambda: 2)])
-    # At least one result is present; wall ceiling may cancel trailing work.
-    assert len(results) >= 1

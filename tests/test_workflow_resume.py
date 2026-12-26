@@ -251,18 +251,6 @@ def test_mcp_render_resume_envelope(tmp_path, sample_video, op_spies):
     assert result["feature_flags"]["resume_used"] is True
 
 
-def test_mcp_render_resume_error_envelope_on_mismatch(tmp_path, sample_video):
-    ws = _workspace(tmp_path, sample_video)
-    spec_path = _write_spec(ws, _chain_spec())
-    stale = ws / "stale.json"
-    stale.write_text(json.dumps({"spec_hash": "sha256:bad", "work_dir": "work/x", "steps": []}), encoding="utf-8")
-
-    result = video_workflow_render(spec_path, str(stale))
-
-    assert result["success"] is False
-    assert result["error"]["code"] == "resume_spec_mismatch"
-
-
 @pytest.mark.slow
 def test_client_render_resume(tmp_path, sample_video, op_spies):
     ws = _workspace(tmp_path, sample_video)

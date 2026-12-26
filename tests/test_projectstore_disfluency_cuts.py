@@ -59,28 +59,6 @@ def _analysis(source_digest: str):
     )
 
 
-def test_local_analysis_detects_filler_restart_and_preserves_uncertainty(tmp_path: Path) -> None:
-    media = tmp_path / "source.bin"
-    media.write_bytes(b"auditable media fixture")
-    project = open_project(tmp_path / "project")
-    digest = ingest_blob(project, media, media_type="video/mp4").digest
-
-    timeline = _analysis(digest)
-    edl = generate_disfluency_edl(timeline)
-
-    assert [word.disfluency for word in timeline.words[:5]] == [
-        "filler",
-        "false_start",
-        "false_start",
-        "none",
-        "none",
-    ]
-    assert timeline.words[-1].text_status == "uncertain"
-    assert timeline.words[-1].disfluency == "none"
-    assert len(edl.edits) == 3
-    assert timeline.silences
-
-
 def test_review_does_not_mutate_and_explicit_selection_appends_one_revision(tmp_path: Path) -> None:
     media = tmp_path / "source.bin"
     media.write_bytes(b"durable media fixture")

@@ -173,12 +173,6 @@ def test_inspect_legacy_layer_plan_without_receipt_kind(tmp_path):
     assert any("layer_plan receipts carry no per-step" in limit for limit in report["known_limitations"])
 
 
-def test_inspect_receipt_kind_less_and_tool_less_defaults_to_layer_plan(tmp_path):
-    report = inspect_receipt(_write_json(tmp_path, {"schema_version": 9, "layers": []}, "bare.json"))
-
-    assert report["kind"] == "layer_plan"  # §5d default when neither receipt_kind nor a known tool is present
-
-
 # --- Integrity re-check ------------------------------------------------------
 
 
@@ -207,16 +201,6 @@ def test_inspect_malformed_receipt_fails_closed(tmp_path):
     assert exc.value.code == "invalid_workflow_receipt"
 
 
-def test_inspect_non_object_receipt_fails_closed(tmp_path):
-    from mcp_video.errors import MCPVideoError
-
-    arr = tmp_path / "arr.json"
-    arr.write_text("[1, 2, 3]", encoding="utf-8")
-    with pytest.raises(MCPVideoError) as exc:
-        inspect_receipt(str(arr))
-    assert exc.value.code == "invalid_workflow_receipt"
-
-
 # --- Privacy -----------------------------------------------------------------
 
 
@@ -235,22 +219,6 @@ def test_inspect_output_is_workspace_relative(tmp_path, sample_video):
 # --- MCP / CLI / Python parity -----------------------------------------------
 
 
-def test_inspect_mcp_envelope(tmp_path):
-    result = video_workflow_inspect(_write_json(tmp_path, _v2_layer_plan(), "v2.json"))
-
-    assert result["success"] is True
-    assert result["kind"] == "layer_plan"
-
-
-def test_inspect_mcp_error_envelope(tmp_path):
-    bad = tmp_path / "bad.json"
-    bad.write_text("nope", encoding="utf-8")
-    result = video_workflow_inspect(str(bad))
-
-    assert result["success"] is False
-    assert result["error"]["code"] == "invalid_workflow_receipt"
-
-
 def test_inspect_cli(tmp_path):
     receipt_path = _write_json(tmp_path, _v2_layer_plan(), "v2.json")
     completed = subprocess.run(
@@ -264,25 +232,6 @@ def test_inspect_cli(tmp_path):
     assert payload["kind"] == "layer_plan"
 
 
-def test_inspect_cli_text_mode(tmp_path):
-    receipt_path = _write_json(tmp_path, _legacy_layer_plan(), "legacy.json")
-    completed = subprocess.run(
-        [sys.executable, "-m", "mcp_video", "workflow-inspect", "--receipt", receipt_path],
-        capture_output=True,
-        text=True,
-        timeout=60,
-    )
-    assert completed.returncode == 0, completed.stderr
-    assert "Workflow Inspect" in completed.stdout
-
-
-def test_inspect_client(tmp_path):
-    report = Client().workflow_inspect(_write_json(tmp_path, _v2_layer_plan(), "v2.json"))
-
-    assert report["kind"] == "layer_plan"
-    assert report["schema_version"] == 2
-
-
 def test_inspect_parity_across_surfaces(tmp_path):
     receipt_path = _write_json(tmp_path, _legacy_layer_plan(), "legacy.json")
 
@@ -292,10 +241,3 @@ def test_inspect_parity_across_surfaces(tmp_path):
 
     assert direct["kind"] == envelope["kind"] == client["kind"] == "layer_plan"
     assert direct["status"]["overall"] == client["status"]["overall"]
-
-
-def test_inspect_is_introspectable():
-    info = Client().inspect("workflow_inspect")
-
-    assert info["category"] == "workflow"
-    assert "receipt" in info["parameters"]

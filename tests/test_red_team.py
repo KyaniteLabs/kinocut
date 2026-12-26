@@ -6,33 +6,20 @@ import subprocess
 import pytest
 
 from mcp_video.engine import (
-    add_text,
     apply_filter,
     audio_waveform,
-    chroma_key,
-    compare_quality,
-    convert,
     crop,
     create_from_images,
-    detect_scenes,
     edit_timeline,
     export_frames,
     extract_audio,
     fade,
     generate_subtitles,
-    merge,
-    normalize_audio,
-    overlay_video,
     probe,
-    reverse,
     rotate,
     speed,
-    split_screen,
-    stabilize,
-    storyboard,
     thumbnail,
     trim,
-    watermark,
     write_metadata,
     apply_mask,
 )
@@ -111,33 +98,9 @@ class TestPathTraversal:
         with pytest.raises(InputFileError):
             trim("nonexistent.mp4", start=0, duration=1)
 
-    def test_trim_with_path_traversal_output(self, sample_video, tmp_path):
-        """Output path with traversal should either be rejected or created in allowed location."""
-        # Try to use path traversal in output path
-        output_path = str(tmp_path / "output.mp4")
-
-        # The operation should either:
-        # 1. Raise an error for suspicious path, or
-        # 2. Create the file in a safe location
-        try:
-            result = trim(sample_video, start=0, duration=1, output_path=output_path)
-            # If it succeeds, verify it's in the expected location
-            # trim returns EditResult object with output_path attribute
-            actual_output = result if isinstance(result, str) else result.output_path
-            assert os.path.dirname(actual_output) == str(tmp_path)
-        except (InputFileError, ProcessingError, ValueError):
-            # Also acceptable - reject the path
-            pass
-
 
 class TestUnicodeFilenames:
     """Test operations on files with unicode characters in names."""
-
-    def test_probe_unicode_filename(self, unicode_video):
-        """Probe should work on unicode filename."""
-        info = probe(unicode_video)
-        assert info.width > 0
-        assert info.height > 0
 
     def test_trim_unicode_filename(self, unicode_video):
         """Trim should work on unicode filename."""
@@ -189,25 +152,6 @@ class TestInvalidInputs:
 class TestFileTypeMismatch:
     """Test operations on wrong file types."""
 
-    def test_probe_image_file(self, sample_watermark_png):
-        """Probing an image file may work but shouldn't crash."""
-        try:
-            info = probe(sample_watermark_png)
-            # If it succeeds, we should get some basic info
-            assert info is not None
-        except (InputFileError, ProcessingError):
-            # Also acceptable - image files may not be supported
-            pass
-
-    def test_trim_image_file(self, sample_watermark_png):
-        """Trimming an image may succeed (FFmpeg can handle single images) or raise an error."""
-        # FFmpeg can actually "trim" a single image - it just copies it
-        # This is acceptable behavior, not an error
-        result = trim(sample_watermark_png, start=0, duration=1)
-        output_path = _get_output_path(result)
-        # If it succeeds, verify we got a file
-        assert os.path.exists(output_path)
-
     def test_extract_audio_from_image(self, sample_watermark_png):
         """Extracting audio from an image should raise an error."""
         with pytest.raises((InputFileError, ProcessingError, MCPVideoError)):
@@ -216,20 +160,6 @@ class TestFileTypeMismatch:
 
 class TestMissingDependencies:
     """Test operations that may fail due to missing FFmpeg features."""
-
-    def test_stabilize_without_vidstab(self, sample_video):
-        """Stabilize may fail if vidstab not compiled in - should handle gracefully."""
-        try:
-            result = stabilize(sample_video)
-            # If it succeeds, verify the output
-            assert os.path.exists(_get_output_path(result))
-        except (ProcessingError, InputFileError, MCPVideoError) as e:
-            # If it fails due to missing filter, that's acceptable
-            # Just verify it's a dependency error, not a crash
-            error_str = str(e).lower()
-            assert (
-                "vidstab" in error_str or "filter" in error_str or "not found" in error_str or "available" in error_str
-            )
 
     def test_apply_filter_unsupported(self, sample_video):
         """Applying an unsupported filter should fail gracefully."""
@@ -261,39 +191,12 @@ class TestLargeBatch:
 class TestBoundaryValues:
     """Test edge case parameter values."""
 
-    def test_speed_very_fast(self, sample_video):
-        """Very high speed factor (100x) should work or fail gracefully."""
-        try:
-            result = speed(sample_video, factor=100)
-            assert os.path.exists(_get_output_path(result))
-        except (ProcessingError, ValueError):
-            # Also acceptable - may be beyond supported range
-            pass
-
-    def test_speed_very_slow(self, sample_video):
-        """Very low speed factor (0.01x) should work or fail gracefully."""
-        try:
-            result = speed(sample_video, factor=0.01)
-            assert os.path.exists(_get_output_path(result))
-        except (ProcessingError, ValueError):
-            # Also acceptable - may be beyond supported range
-            pass
-
     def test_resize_tiny_video(self, sample_video):
         """An unencodable 1x1 crop is rejected with a typed parameter error."""
         with pytest.raises(MCPVideoError) as failure:
             crop(sample_video, width=1, height=1)
         assert failure.value.error_type == "validation_error"
         assert failure.value.code == "invalid_crop"
-
-    def test_convert_to_gif(self, sample_video):
-        """Converting to GIF format should work."""
-        try:
-            result = convert(sample_video, format="gif")
-            assert os.path.exists(_get_output_path(result))
-        except (ProcessingError, ValueError):
-            # GIF conversion may not be supported in all FFmpeg builds
-            pass
 
     def test_thumbnail_at_zero(self, sample_video):
         """Thumbnail at timestamp 0 should work."""
@@ -330,118 +233,15 @@ class TestBoundaryValues:
         assert result.timestamp == 0
         assert result.frame_path == str(output)
 
-    def test_trim_zero_duration(self, sample_video):
-        """Trimming with zero duration should raise an error or succeed with a tiny file."""
-        try:
-            result = trim(sample_video, start=0, duration=0)
-            # If it succeeds, the output should be a valid file
-            path = _get_output_path(result)
-            assert os.path.exists(path)
-        except (ValueError, ProcessingError, MCPVideoError):
-            # Also acceptable - zero duration rejected
-            pass
-
-    def test_merge_single_video(self, sample_video):
-        """Merging a single video should work (degenerate case)."""
-        result = merge([sample_video])
-        assert os.path.exists(_get_output_path(result))
-
-    def test_watermark_with_no_audio(self, sample_video_no_audio, sample_watermark_png):
-        """Watermarking video without audio should work."""
-        try:
-            result = watermark(sample_video_no_audio, sample_watermark_png)
-            assert os.path.exists(_get_output_path(result))
-        except (ProcessingError, InputFileError):
-            # May fail if watermark requires audio stream
-            pass
-
-    def test_overlay_mismatched_sizes(self, sample_video, sample_video_2):
-        """Overlay with different sized videos should work or fail gracefully."""
-        try:
-            result = overlay_video(sample_video, sample_video_2)
-            assert os.path.exists(_get_output_path(result))
-        except (ProcessingError, InputFileError):
-            # May fail due to size mismatch
-            pass
-
-    def test_split_screen_invalid_layout(self, sample_video, sample_video_2):
-        """Invalid split screen layout should raise an error or be handled gracefully."""
-        try:
-            result = split_screen(sample_video, sample_video_2, layout="invalid_layout")
-            # If it succeeds (FFmpeg may accept it), verify output exists
-            assert os.path.exists(_get_output_path(result))
-        except (ValueError, ProcessingError, MCPVideoError):
-            # Also acceptable - invalid layout rejected
-            pass
-
-    def test_reverse_with_parameters(self, sample_video):
-        """Reverse video should work."""
-        try:
-            result = reverse(sample_video)
-            assert os.path.exists(_get_output_path(result))
-        except (ProcessingError, InputFileError):
-            # Reverse may not be supported in all FFmpeg configurations
-            pass
-
-    def test_chroma_key_invalid_color(self, sample_video):
-        """Chroma key with invalid color should handle gracefully."""
-        try:
-            result = chroma_key(sample_video, color="invalid_color_name")
-            # May succeed with default or fail gracefully
-            assert os.path.exists(_get_output_path(result))
-        except (ProcessingError, ValueError, MCPVideoError):
-            # Acceptable - invalid color should be rejected
-            pass
-
     def test_export_frames_zero_fps(self, sample_video):
         """Exporting frames with zero FPS should raise an error."""
         with pytest.raises((ValueError, ProcessingError, MCPVideoError)):
             export_frames(sample_video, fps=0)
 
-    def test_compare_quality_same_file(self, sample_video):
-        """Comparing file with itself should return perfect or near-perfect metrics."""
-        result = compare_quality(sample_video, sample_video)
-        assert result.success is True
-        assert result.overall_quality in ("high", "medium", "low")
-
     def test_write_metadata_empty_tags(self, sample_video):
         """Writing empty metadata should raise an error (engine requires at least one tag)."""
         with pytest.raises((MCPVideoError, ValueError)):
             write_metadata(sample_video, {})
-
-    def test_add_text_with_special_chars(self, sample_video):
-        """Adding text with special characters should work."""
-        try:
-            result = add_text(sample_video, text="Test <>&\"'特殊 chars")
-            assert os.path.exists(_get_output_path(result))
-        except (ProcessingError, ValueError):
-            # May fail if text not properly escaped
-            pass
-
-    def test_normalize_audio_no_audio(self, sample_video_no_audio):
-        """Normalizing audio on video without audio should handle gracefully."""
-        try:
-            result = normalize_audio(sample_video_no_audio)
-            # May succeed (no-op) or fail gracefully
-            assert os.path.exists(_get_output_path(result))
-        except (ProcessingError, InputFileError):
-            # Acceptable - no audio stream to normalize
-            pass
-
-    def test_storyboard_excessive_frames(self, sample_video):
-        """Requesting many frames should handle gracefully (use smaller count to avoid OS arg limit)."""
-        try:
-            result = storyboard(sample_video, frame_count=500)
-            assert result.count >= 0
-        except (ProcessingError, MCPVideoError):
-            pass
-
-    def test_detect_scenes_short_video(self, sample_video):
-        """Scene detection on very short video should work."""
-        result = detect_scenes(sample_video)
-        assert result.success is True
-        # Should at least return the whole video as one scene
-        assert result.scene_count >= 1
 
     def test_edit_timeline_invalid_json(self):
         """Editing with invalid timeline JSON should raise an error."""

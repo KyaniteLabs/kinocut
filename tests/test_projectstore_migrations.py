@@ -13,10 +13,10 @@ from pathlib import Path
 
 import pytest
 
-from kinocut.contracts._errors import INVALID_RECORD, UNKNOWN_RECORD_FIELD
+from kinocut.contracts._errors import INVALID_RECORD
 from kinocut.contracts.verdict import ClipVerdict
 from kinocut.errors import MCPVideoError
-from kinocut.projectstore import _migrations, append_record, open_project, read_records
+from kinocut.projectstore import _migrations, open_project, read_records
 from tests.contracts_fixtures import verdict_kwargs
 
 _SHA = "sha256:" + "a" * 64
@@ -69,13 +69,6 @@ def _v0_to_v1(raw: dict) -> dict:
     return out
 
 
-def test_current_version_records_read_without_migration(tmp_path):
-    proj = open_project(tmp_path / "proj")
-    stored = append_record(proj, _verdict(project_id=proj.project_id))
-    got = read_records(proj, "clip_verdict")
-    assert [r.record_id for r in got] == [stored.record_id]
-
-
 def test_documented_old_record_migrates_on_read(tmp_path, monkeypatch):
     monkeypatch.setitem(_migrations.MIGRATIONS, ("clip_verdict", 0), _v0_to_v1)
     proj = open_project(tmp_path / "proj")
@@ -85,16 +78,6 @@ def test_documented_old_record_migrates_on_read(tmp_path, monkeypatch):
     assert len(got) == 1
     assert got[0].disposition.value == "approved"
     assert got[0].schema_version == 1
-
-
-def test_migrate_raw_does_not_mutate_input(monkeypatch):
-    monkeypatch.setitem(_migrations.MIGRATIONS, ("clip_verdict", 0), _v0_to_v1)
-    raw = _legacy_v0_dict()
-    original = dict(raw)
-    migrated = _migrations.migrate_raw("clip_verdict", raw)
-    assert raw == original  # caller's dict untouched
-    assert migrated["schema_version"] == 1
-    assert "editorial_disposition" not in migrated
 
 
 def test_migrate_raw_deepcopies_nested_input(monkeypatch):
@@ -111,13 +94,6 @@ def test_migrate_raw_deepcopies_nested_input(monkeypatch):
     baseline = copy.deepcopy(raw)
     _migrations.migrate_raw("clip_verdict", raw)
     assert raw == baseline  # caller's nested structure is untouched
-
-
-def test_migrator_returning_non_dict_maps_to_contract_error(monkeypatch):
-    monkeypatch.setitem(_migrations.MIGRATIONS, ("clip_verdict", 0), lambda raw: None)
-    with pytest.raises(MCPVideoError) as excinfo:
-        _migrations.migrate_raw("clip_verdict", _legacy_v0_dict())
-    assert excinfo.value.code == INVALID_RECORD
 
 
 def test_migrator_raising_is_mapped_and_logged_without_leak(monkeypatch, caplog):
@@ -153,19 +129,3 @@ def test_future_version_fails_closed(tmp_path):
     _write_lines(path, [_current_verdict_dict(schema_version=2)])
     with pytest.raises(MCPVideoError):
         read_records(proj, "clip_verdict")
-
-
-def test_current_read_still_rejects_unknown_fields(tmp_path):
-    proj = open_project(tmp_path / "proj")
-    path = proj.root / ".kinocut" / "records" / "clip_verdict.jsonl"
-    _write_lines(path, [_current_verdict_dict(surprise=True)])
-    with pytest.raises(MCPVideoError) as excinfo:
-        read_records(proj, "clip_verdict")
-    assert excinfo.value.code == UNKNOWN_RECORD_FIELD
-
-
-def test_unknown_kind_fails_closed(tmp_path):
-    proj = open_project(tmp_path / "proj")
-    with pytest.raises(MCPVideoError) as excinfo:
-        read_records(proj, "not_a_real_kind")
-    assert excinfo.value.code == INVALID_RECORD

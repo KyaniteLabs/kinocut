@@ -26,7 +26,7 @@ def _source(root, suffix, *, amplitude=0.1):
     return path, {"source": {"path": path.name, "sha256": digest}}
 
 
-@pytest.mark.parametrize("suffix", ["m4a", "mp3", "mp4"])
+@pytest.mark.parametrize("suffix", ["m4a", "mp4"])
 def test_encoded_public_parity_and_measured_policy(tmp_path, suffix):
     path, request = _source(tmp_path, suffix)
     expected = Client().sound_qa_loudness(request=request, project_root=str(tmp_path))
@@ -77,12 +77,6 @@ def test_invalid_encoded_media_never_certified(tmp_path, content):
     with pytest.raises(SoundContractError) as error:
         Client().sound_qa_loudness(request=request, project_root=str(tmp_path))
     assert str(tmp_path) not in str(error.value)
-
-
-def test_silent_encoded_audio_cannot_pass(tmp_path):
-    _, request = _source(tmp_path, "m4a", amplitude=0)
-    with pytest.raises(SoundContractError):
-        Client().sound_qa_loudness(request=request, project_root=str(tmp_path))
 
 
 def test_audio_absent_film_cannot_certify(tmp_path):

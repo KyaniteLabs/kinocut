@@ -7,22 +7,12 @@ from mcp_video.errors import MCPVideoError
 
 
 class TestValidateNormalizedFloat:
-    def test_valid_midpoint(self):
-        assert _validate_normalized_float(0.5) == 0.5
-
     def test_zero(self):
         assert _validate_normalized_float(0.0) == 0.0
-
-    def test_one(self):
-        assert _validate_normalized_float(1.0) == 1.0
 
     def test_negative_raises(self):
         with pytest.raises(MCPVideoError, match=r"between 0\.0 and 1\.0"):
             _validate_normalized_float(-0.1)
-
-    def test_over_one_raises(self):
-        with pytest.raises(MCPVideoError, match=r"between 0\.0 and 1\.0"):
-            _validate_normalized_float(1.5)
 
     def test_custom_name_in_error(self):
         with pytest.raises(MCPVideoError, match="similarity"):

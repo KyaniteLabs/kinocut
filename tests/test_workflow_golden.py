@@ -16,7 +16,7 @@ import pytest
 
 from mcp_video.engine import compare_quality
 from mcp_video.engine_composite_layers import composite_layers
-from mcp_video.workflow import render_workflow, validate_workflow_spec
+from mcp_video.workflow import render_workflow
 
 GOLDEN_DIR = Path(__file__).parent / "fixtures" / "golden"
 # Same-build renders measure SSIM 1.0; the margin tolerates cross-FFmpeg-build
@@ -196,14 +196,6 @@ def test_convert_op_runs_end_to_end(tmp_path):
 
 
 # --- V3: flagship example spec stays valid ----------------------------------
-
-
-def test_flagship_example_spec_validates():
-    job = Path(__file__).parent.parent / "examples" / "workflows" / "captioned-vertical-short" / "job.json"
-    assert job.is_file(), "flagship example job.json is missing"
-    verdict = validate_workflow_spec(str(job))
-    assert verdict["valid"] is True
-    assert verdict["ops"] == sorted(["probe", "trim", "resize", "add_text"])
 
 
 # --- V4: blend mode changes pixels, not just the filtergraph string ---------

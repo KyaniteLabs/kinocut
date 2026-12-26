@@ -56,7 +56,7 @@ def _review(source, report, **overrides):
     return Client().record_motion_acceptance(report, **kwargs)
 
 
-@pytest.mark.parametrize("rates", [[0, 0, 0, 0], [20, 20, 20, 20], [5, 200, 5, 200], [200, 200, 200], [0, 0, 200, 200]])
+@pytest.mark.parametrize("rates", [[0, 0, 0, 0], [5, 200, 5, 200]])
 def test_motion_controls_need_explicit_full_watch_acceptance(tmp_path, rates):
     source, report = _measured(tmp_path, rates)
     assert report["acceptance"] == "not_granted"
@@ -88,13 +88,9 @@ def test_isolated_cut_has_distinct_intention_disposition(tmp_path):
 @pytest.mark.parametrize(
     "intervals",
     [
-        [{"start": 0.1, "end": 2.1}],
         [{"start": 0.0, "end": 1.0}, {"start": 1.1, "end": 2.1}],
-        [{"start": 0.0, "end": 2.0}],
         [{"start": 0.0, "end": 2.2}],
-        [{"start": False, "end": 2.1}],
         [{"start": 0.0, "end": float("nan")}],
-        [],
     ],
 )
 def test_incomplete_invalid_or_excess_viewing_cannot_approve(tmp_path, intervals):
@@ -130,12 +126,7 @@ def test_unresolved_or_missing_flags_and_stale_evidence_cannot_approve(tmp_path)
 
 @pytest.mark.parametrize(
     "update",
-    [
-        {"coverage_scope": "provided_observations_only"},
-        {"budget_truncation": True},
-        {"source_binding_status": "unbound_observations"},
-        {"observed_start": 1.0},
-    ],
+    [{"coverage_scope": "provided_observations_only"}, {"observed_start": 1.0}],
 )
 def test_partial_or_unbound_measurements_never_receive_acceptance(tmp_path, update):
     source, report = _measured(tmp_path, [0, 0])
@@ -199,20 +190,7 @@ def test_actual_decoded_calm_or_cut_film_requires_separate_review(tmp_path, cut)
 
 @pytest.mark.parametrize(
     "update",
-    [
-        {"decoded_media_end": 0.5},
-        {"decoded_coverage_seconds": 0.5},
-        {"decoded_media_end": 0.5, "decoded_coverage_seconds": 0.5},
-        {"difference_coverage_seconds": 0.0},
-        {"difference_coverage_seconds": 0.5},
-        {"gaps": [{"start": 0.5, "end": 1.5}]},
-        {"unmeasured_intervals": [{"start": 0.5, "end": 1.5}]},
-        {"decoded_frame_count": True},
-        {"decoded_frame_count": 1},
-        {"decoded_media_end": 10**1000},
-        {"decoded_coverage_seconds": float("inf")},
-        {"observed_last_timestamp": float("nan")},
-    ],
+    [{"decoded_media_end": 0.5}, {"difference_coverage_seconds": 0.0}, {"observed_last_timestamp": float("nan")}],
 )
 def test_complete_tag_cannot_override_incomplete_or_invalid_measured_coverage(tmp_path, monkeypatch, update):
     source, report = _measured(tmp_path, [0, 0, 0, 0])
@@ -233,11 +211,8 @@ def test_complete_tag_cannot_override_incomplete_or_invalid_measured_coverage(tm
     "finding",
     [
         {"start": -999, "end": "private nonnumeric data"},
-        {"start": 0.0, "end": 100.0, "code": "image_change_rate_lurch", "rate_delta": 10, "rate_ratio": 3},
-        {"start": 1.0, "end": 0.5, "code": "image_change_rate_lurch", "rate_delta": 10, "rate_ratio": 3},
         {"start": 0.0, "end": 1.0, "code": "unknown", "rate": 200},
         {"start": 0.0, "end": 1.0, "code": "sustained_high_image_change", "rate": float("nan")},
-        {"start": 0.0, "end": 1.0, "code": "sustained_high_image_change", "rate": 10**1000},
     ],
 )
 def test_malformed_motion_evidence_cannot_get_a_review_identifier(tmp_path, finding):

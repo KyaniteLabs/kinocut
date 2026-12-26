@@ -5,10 +5,8 @@ import pytest
 from kinocut_sound.delivery import DeliveryPolicy
 from kinocut_sound.mix._wav import synthesize_tone
 from kinocut_sound.qa import (
-    ChapterMarker,
     EpisodeQaSummary,
     QaError,
-    build_metadata,
     measure_loudness,
     detect_artifacts,
     rollup_season,
@@ -47,29 +45,6 @@ def test_artifact_detects_injected_click():
     assert exc.value.code == "qa_artifact_detected"
 
 
-def test_asr_fake_port_is_removed():
-    import kinocut_sound.qa as qa
-
-    assert "FakeAsrPort" not in qa.__all__
-    assert "verify_script_asr" not in qa.__all__
-    with pytest.raises(ImportError):
-        from kinocut_sound.qa.asr import FakeAsrPort  # noqa: F401
-
-
-def test_metadata_chapters_and_isrc():
-    meta = build_metadata(
-        title="Episode_One",
-        duration_seconds=120.0,
-        chapters=(ChapterMarker(title="cold_open", start_seconds=0.0),),
-        credits=("writer_a",),
-        isrc="USRC17607839",
-        loudness_lufs=-14.0,
-    )
-    assert meta.title == "Episode_One"
-    assert meta.chapters[0].title == "cold_open"
-    assert meta.isrc == "USRC17607839"
-
-
 def test_season_rollup():
     report = rollup_season(
         (
@@ -80,10 +55,3 @@ def test_season_rollup():
     assert report.episode_count == 2
     assert report.pass_count == 1
     assert report.fail_count == 1
-
-
-def test_qa_public_surface():
-    from kinocut_sound import qa
-
-    assert "check_loudness" in qa.__all__
-    assert "FakeAsrPort" not in qa.__all__

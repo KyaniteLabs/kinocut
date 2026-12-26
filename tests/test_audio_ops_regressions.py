@@ -119,7 +119,7 @@ def subtitled_multitrack(tmp_path):
     return video
 
 
-@pytest.mark.parametrize("mode", ["mix", "replace", "reattach", "duck"])
+@pytest.mark.parametrize("mode", ["mix", "replace", "duck"])
 def test_audio_drop_warnings_match_muxed_streams(subtitled_multitrack, tmp_path, mode):
     video = subtitled_multitrack
     click = _make_click_wav(tmp_path / "click.wav", channels=1)

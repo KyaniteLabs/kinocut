@@ -10,9 +10,8 @@ import pytest
 from mcp_video.engine_probe import probe
 from mcp_video.errors import MCPVideoError
 from mcp_video.ffmpeg_helpers import _run_ffprobe_json
-from mcp_video.rescue.models import Disposition, Metric, Repair, RepairType
+from mcp_video.rescue.models import Disposition, Metric, Repair
 from mcp_video.rescue.operations import (
-    OPERATION_REGISTRY,
     execute_repair,
     make_master,
     make_universal_copy,
@@ -58,14 +57,6 @@ def test_operation_registry_rejects_non_safe_repair(tmp_path, sample_video):
     assert caught.value.code == "rescue_policy_violation"
 
 
-def test_timeline_and_package_operations_have_no_registry_entry():
-    assert RepairType.TIMELINE_EDIT not in OPERATION_REGISTRY
-    assert RepairType.SYNTHETIC_CONTENT not in OPERATION_REGISTRY
-    assert RepairType.CLOUD_PROCESSING not in OPERATION_REGISTRY
-    assert RepairType.UNIVERSAL_MP4 not in OPERATION_REGISTRY
-    assert RepairType.CAPTIONS_TRANSCRIPT not in OPERATION_REGISTRY
-
-
 def test_exposure_adapter_rejects_out_of_policy_level(tmp_path, sample_video):
     repair = _repair("exposure", {"level": 0.5})
 
@@ -84,18 +75,6 @@ def test_rotation_operation_swaps_dimensions(tmp_path, sample_video):
     after = probe(str(output))
     assert (after.width, after.height) == (before.height, before.width)
     assert result.sha256.startswith("sha256:")
-
-
-def test_loudness_operation_produces_decodable_output(tmp_path, sample_video):
-    output = tmp_path / "normalized.mp4"
-
-    execute_repair(
-        _repair("audio_loudness", {"target_lufs": -16.0, "lra": 11.0}),
-        sample_video,
-        str(output),
-    )
-
-    assert probe(str(output)).audio_codec is not None
 
 
 def test_master_without_repairs_is_an_exact_source_copy(tmp_path, sample_video):

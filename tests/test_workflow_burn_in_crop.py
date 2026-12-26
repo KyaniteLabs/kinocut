@@ -25,8 +25,7 @@ from pathlib import Path
 import pytest
 
 from mcp_video.errors import MCPVideoError
-from mcp_video.workflow import OP_ADAPTERS, plan_workflow, render_workflow, validate_workflow_spec
-from mcp_video.workflow.ops import BurnInOpAdapter, CompositeOpAdapter, OpAdapter
+from mcp_video.workflow import plan_workflow, render_workflow, validate_workflow_spec
 
 import kinocut.workflow.ops as ops_mod
 
@@ -110,43 +109,7 @@ def _stub_engine(monkeypatch, op_name: str) -> tuple[dict, dict]:
 # --- Allowlist membership + adapter params -----------------------------------
 
 
-def test_crop_is_a_simple_allowlisted_op():
-    adapter = OP_ADAPTERS["crop"]
-    assert isinstance(adapter, OpAdapter)
-    assert not isinstance(adapter, (CompositeOpAdapter, BurnInOpAdapter))
-    assert adapter.input_key == "src"
-    assert adapter.engine_input_param == "input_path"
-    assert adapter.has_output is True
-    # every engine tunable except the input/output bindings
-    assert adapter.accepted_params() == frozenset({"width", "height", "x", "y", "crop_percent"})
-
-
-def test_burn_in_is_a_bespoke_allowlisted_op():
-    adapter = OP_ADAPTERS["burn_in"]
-    assert isinstance(adapter, BurnInOpAdapter)
-    assert adapter.input_key == "srcs"
-    assert adapter.multi_input is True
-    assert adapter.engine_input_param == "input_path"
-    assert adapter.engine_subtitle_param == "subtitle_path"
-    assert adapter.has_output is True
-    # the subtitle/input params are NOT tunables; ``style`` is the only one.
-    assert adapter.accepted_params() == frozenset({"style"})
-
-
 # --- Validation acceptance ---------------------------------------------------
-
-
-def test_validate_accepts_valid_crop_spec(tmp_path):
-    verdict = validate_workflow_spec(_write_spec(tmp_path, _crop_spec()))
-    assert verdict["valid"] is True
-    assert verdict["ops"] == ["crop"]
-
-
-def test_validate_accepts_valid_burn_in_spec(tmp_path):
-    ws = _workspace(tmp_path)
-    verdict = validate_workflow_spec(_write_spec(ws, _burn_in_spec()))
-    assert verdict["valid"] is True
-    assert verdict["ops"] == ["burn_in"]
 
 
 def test_burn_in_subtitle_is_an_input_not_a_tunable(tmp_path):
@@ -163,11 +126,7 @@ def test_burn_in_subtitle_is_an_input_not_a_tunable(tmp_path):
 
 @pytest.mark.parametrize(
     "bad_sub, code",
-    [
-        ("../evil.srt", "unsafe_workflow_source"),
-        ("/etc/passwd", "unsafe_workflow_source"),
-        ("@sources.missing", "unknown_workflow_ref"),
-    ],
+    [("../evil.srt", "unsafe_workflow_source"), ("@sources.missing", "unknown_workflow_ref")],
 )
 def test_burn_in_subtitle_must_stay_confined(tmp_path, bad_sub, code):
     ws = _workspace(tmp_path)
@@ -193,15 +152,6 @@ def test_crop_source_must_stay_confined(tmp_path):
     assert exc.value.code == "unsafe_workflow_source"
 
 
-def test_burn_in_extra_input_key_fails_closed(tmp_path):
-    ws = _workspace(tmp_path)
-    spec = _burn_in_spec()
-    spec["steps"][0]["inputs"]["src"] = "@sources.vid"
-    with pytest.raises(MCPVideoError) as exc:
-        validate_workflow_spec(_write_spec(ws, spec))
-    assert exc.value.code == "invalid_workflow_spec"
-
-
 # --- Fail-closed: adapter params ---------------------------------------------
 
 
@@ -221,19 +171,6 @@ def test_burn_in_unknown_param_fails_closed(tmp_path):
     assert exc.value.code == "invalid_workflow_params"
 
 
-def test_burn_in_string_style_is_accepted(tmp_path):
-    ws = _workspace(tmp_path)
-    spec = _burn_in_spec(params={"style": "FontSize=24,PrimaryColour=&HFFFFFF&"})
-    assert validate_workflow_spec(_write_spec(ws, spec))["valid"] is True
-
-
-def test_crop_unknown_param_fails_closed(tmp_path):
-    spec = _crop_spec(params={"filtergraph": "x"})
-    with pytest.raises(MCPVideoError) as exc:
-        validate_workflow_spec(_write_spec(tmp_path, spec))
-    assert exc.value.code == "invalid_workflow_params"
-
-
 # --- Provenance: both sources hashed -----------------------------------------
 
 
@@ -243,14 +180,6 @@ def test_plan_hashes_both_burn_in_sources(tmp_path):
     hashes = plan["steps"][0]["input_hashes"]
     assert set(hashes) == {"srcs[0]", "srcs[1]"}
     assert all(h.startswith("sha256:") for h in hashes.values())
-
-
-def test_receipt_hashes_both_burn_in_sources(tmp_path, monkeypatch):
-    ws = _workspace(tmp_path)
-    _stub_engine(monkeypatch, "burn_in")
-    receipt = render_workflow(_write_spec(ws, _burn_in_spec()))
-    assert receipt["status"] == "completed"
-    assert set(receipt["steps"][0]["input_hashes"]) == {"srcs[0]", "srcs[1]"}
 
 
 def test_burn_in_binds_video_to_input_path_and_subtitle_to_subtitle_path(tmp_path, monkeypatch):

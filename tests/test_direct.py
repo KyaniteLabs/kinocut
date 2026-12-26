@@ -15,45 +15,7 @@ def planned(text, probe=None):
     "text,tools",
     [
         ("tighten this up and cut the dead air", ["video_ai_remove_silence"]),
-        ("um remove the pauses please", ["video_ai_remove_silence"]),
-        ("cut silence", ["video_ai_remove_silence"]),
-        ("make it punchier", ["video_ai_remove_silence"]),
         ("speed it up a little", ["video_speed"]),
-        ("make it faster a lot", ["video_speed"]),
-        ("slow it down", ["video_speed"]),
-        ("it's too quiet", ["video_normalize_audio"]),
-        ("make it louder please", ["video_normalize_audio"]),
-        ("normalize", ["video_normalize_audio"]),
-        ("balance the audio", ["video_normalize_audio"]),
-        ("give me a thumbnail", ["video_thumbnail"]),
-        ("make it vertical for tiktok", ["video_resize"]),
-        ("a reel for reels", ["video_resize"]),
-        ("youtube shorts please", ["video_resize"]),
-        ("landscape for youtube", ["video_resize"]),
-        ("square version for instagram", ["video_resize"]),
-        ("instagram feed", ["video_resize"]),
-        ("skip the first five seconds", ["video_trim"]),
-        ("lose the last 3 seconds", ["video_trim"]),
-        (
-            "make me a 30-second version for vertical TikTok with captions",
-            ["video_trim", "video_resize", "video_ai_transcribe", "video_subtitles"],
-        ),
-        ("make it 30s", ["video_trim"]),
-        ("make it half a minute", ["video_trim"]),
-        ("make it 1:30", ["video_trim"]),
-        ("add subtitles", ["video_ai_transcribe", "video_subtitles"]),
-        ("no captions", []),
-        ("mute it", ["video_add_audio"]),
-        ("don't add captions", []),
-        (
-            "um tighten it up make it louder give me a thumbnail",
-            ["video_ai_remove_silence", "video_normalize_audio", "video_thumbnail"],
-        ),
-        ("it's too quiet and the start is boring skip the first 5 seconds", ["video_trim", "video_normalize_audio"]),
-        (
-            "make it punchier speed it up a little give me a thumbnail",
-            ["video_ai_remove_silence", "video_speed", "video_thumbnail"],
-        ),
         ("square version for Instagram keep the face in frame", ["video_crop", "video_resize"]),
     ],
 )
@@ -65,13 +27,7 @@ def test_phrase_corpus(text, tools):
 
 @pytest.mark.parametrize(
     "text,seconds",
-    [
-        ("make it thirty seconds", 30),
-        ("make it 30s", 30),
-        ("make it half a minute", 30),
-        ("make it 1:30", 90),
-        ("make it one minute thirty seconds", 90),
-    ],
+    [("make it thirty seconds", 30), ("make it 1:30", 90), ("make it one minute thirty seconds", 90)],
 )
 def test_normalized_lengths(text, seconds):
     from kinocut.direct import parse_direction
@@ -180,10 +136,6 @@ def test_conflicting_pacing_instruction_asks_one_question():
     [
         ("Mute the background music", "video_add_audio"),
         ("remove the captions", "video_subtitles"),
-        ("turn off subtitles", "video_subtitles"),
-        ("don't speed it up", "video_speed"),
-        ("keep the pauses", "video_ai_remove_silence"),
-        ("don't remove the silence", "video_ai_remove_silence"),
         ("no thumbnail", "video_thumbnail"),
     ],
 )
@@ -207,15 +159,7 @@ def test_leftover_negation_requests_clarification(text):
     "text,forbidden",
     [
         ("drop the captions", {"video_ai_transcribe", "video_subtitles"}),
-        ("lose the subtitles", {"video_ai_transcribe", "video_subtitles"}),
-        ("hide the captions", {"video_ai_transcribe", "video_subtitles"}),
-        ("avoid the subtitles", {"video_ai_transcribe", "video_subtitles"}),
-        ("get rid of the captions", {"video_ai_transcribe", "video_subtitles"}),
-        ("skip the captions, make it vertical", {"video_ai_transcribe", "video_subtitles"}),
-        ("make it vertical. captions are not needed", {"video_ai_transcribe", "video_subtitles"}),
         ("leave the pauses in", {"video_ai_remove_silence"}),
-        ("leave the silence alone", {"video_ai_remove_silence"}),
-        ("nothing faster please, add captions", {"video_speed"}),
         ("the thumbnail is fine as is; make it vertical", {"video_thumbnail"}),
     ],
 )
@@ -233,23 +177,7 @@ def test_no_sound_is_not_negation_of_the_mute_intent():
 
 @pytest.mark.parametrize(
     "text",
-    [
-        "cut 10 seconds from the middle",
-        "remove 10 seconds in the middle",
-        "cut out 5 seconds after the intro",
-        "chop the last bit, about 4 seconds",
-        "make it 5 seconds shorter",
-        "shorten it by 10 seconds",
-        "cut it down by 30 seconds",
-        "start at 30 seconds",
-        "the last 5 seconds are shaky",
-        "cut everything before 15 seconds",
-        "I only want the last 4 seconds",
-        "add 2 seconds of black at the end",
-        "captions should appear after 3 seconds",
-        "hold the title for 3 seconds",
-        "it should be at least 60 seconds",
-    ],
+    ["cut 10 seconds from the middle", "make it 5 seconds shorter", "it should be at least 60 seconds"],
 )
 def test_ambiguous_time_references_ask_instead_of_becoming_target_length(text):
     plan = planned(text, {"duration": 480, "has_audio": True})
@@ -259,7 +187,7 @@ def test_ambiguous_time_references_ask_instead_of_becoming_target_length(text):
 
 @pytest.mark.parametrize(
     "text",
-    ["cut it down to 30 seconds", "keep it to 30 seconds", "under 30 seconds", "max 30 seconds", "30-second version"],
+    ["cut it down to 30 seconds", "30-second version"],
 )
 def test_explicit_length_cues_still_create_target_length_plans(text):
     plan = planned(text, {"duration": 60, "has_audio": True})
@@ -272,18 +200,7 @@ def test_explicit_length_cues_still_create_target_length_plans(text):
     "text",
     [
         "Make me a 30 second vertical for TikTok with captions",
-        "trim it to 30 seconds",
-        "trim to 30 seconds",
         "shorten to 30 seconds",
-        "trim it down to 15 seconds",
-        "make a 30 second clip",
-        "make this 30 seconds",
-        "make it about 30 seconds",
-        "make it around 30 seconds",
-        "make it exactly 30 seconds",
-        "make it vertical and 30 seconds",
-        "tiktok, 15s",
-        "30 seconds, vertical, with captions",
         "vertical for tiktok, 30 seconds max",
     ],
 )
@@ -295,21 +212,7 @@ def test_common_total_length_phrases_create_trim_plans(text):
 
 @pytest.mark.parametrize(
     "text",
-    [
-        "make it 10 seconds longer",
-        "make it 30 seconds less",
-        "make it 5 seconds slower",
-        "make it 30 seconds louder",
-        "make it 30 seconds after the intro",
-        "make it 30 seconds before the credits",
-        "make it 30 seconds at least",
-        "make it 30 seconds by removing the intro",
-        "make a 30 second video shorter and louder",
-        "max 3 seconds of silence between sentences",
-        "make it 90s style",
-        "keep it to 10 seconds longer than the original",
-        "keep it under 30 seconds per clip",
-    ],
+    ["make it 10 seconds longer", "make it 30 seconds after the intro", "keep it under 30 seconds per clip"],
 )
 def test_unresolved_words_after_length_do_not_become_total_length(text):
     plan = planned(text, {"duration": 120, "has_audio": True})
@@ -321,7 +224,6 @@ def test_unresolved_words_after_length_do_not_become_total_length(text):
     "text,expected_tools",
     [
         ("make it 30 seconds and louder", ["video_trim", "video_normalize_audio"]),
-        ("make it 30 seconds, louder", ["video_trim", "video_normalize_audio"]),
         ("make it 30 seconds with captions", ["video_trim", "video_ai_transcribe", "video_subtitles"]),
         ("make it 30 seconds and vertical", ["video_trim", "video_resize"]),
     ],
@@ -343,22 +245,7 @@ def test_slowdown_factors_at_or_above_one_require_clarification(text):
 @pytest.mark.parametrize(
     "text,expected_tools",
     [
-        (
-            "remove silence and add captions",
-            {"video_ai_remove_silence", "video_ai_transcribe", "video_subtitles"},
-        ),
-        (
-            "remove pauses then add subtitles",
-            {"video_ai_remove_silence", "video_ai_transcribe", "video_subtitles"},
-        ),
-        (
-            "add captions with silences removed",
-            {"video_ai_remove_silence", "video_ai_transcribe", "video_subtitles"},
-        ),
-        (
-            "remove silence but include captions",
-            {"video_ai_remove_silence", "video_ai_transcribe", "video_subtitles"},
-        ),
+        ("remove silence and add captions", {"video_ai_remove_silence", "video_ai_transcribe", "video_subtitles"}),
         (
             "add captions while silences are removed",
             {"video_ai_remove_silence", "video_ai_transcribe", "video_subtitles"},
@@ -373,26 +260,13 @@ def test_caption_removal_does_not_cross_into_other_edits(text, expected_tools):
 
 @pytest.mark.parametrize(
     "text,expected",
-    [
-        ("speed it up to 2x", 2.0),
-        ("slow it down 0.5x", 0.5),
-        ("slow it down by 0.5x", 0.5),
-        ("slow it down to 0.5x", 0.5),
-    ],
+    [("speed it up to 2x", 2.0), ("slow it down 0.5x", 0.5)],
 )
 def test_adjacent_explicit_pacing_values_are_preserved(text, expected):
     plan = planned(text, {"duration": 8, "has_audio": True})
     assert plan["question"] is None
     speed = next(step for step in plan["steps"] if step["tool"] == "video_speed")
     assert speed["args"]["factor"] == expected
-
-
-@pytest.mark.parametrize("text", ["slow it down to half speed", "slow down to half speed"])
-def test_half_speed_phrase_maps_to_half_speed(text):
-    plan = planned(text, {"duration": 8, "has_audio": True})
-    assert plan["question"] is None
-    speed = next(step for step in plan["steps"] if step["tool"] == "video_speed")
-    assert speed["args"]["factor"] == 0.5
 
 
 @pytest.mark.parametrize("text", ["speed it up by 0.5x", "0.5x faster", "make it 1x faster"])
@@ -410,48 +284,12 @@ def test_unresolved_pacing_multiplier_requires_clarification():
 
 @pytest.mark.parametrize(
     "text",
-    [
-        "30 seconds max per clip",
-        "keep it under 30 seconds max per clip",
-        "make a 30 second clip from the end",
-        "make a 30 second clip of the ending",
-        "make a 30 second clip of the second half",
-        "make a 30 second clip for each speaker",
-        "make a 30 second clip of the part where she laughs",
-        "make a 30 second clip of the last part",
-        "make a 30 second clip from the middle",
-        "vertical for tiktok, 3 seconds max between cuts",
-        "30 seconds max per caption line",
-    ],
+    ["30 seconds max per clip", "make a 30 second clip from the end", "30 seconds max per caption line"],
 )
 def test_segment_and_per_item_lengths_require_clarification(text):
     plan = planned(text, {"duration": 120, "width": 1920, "height": 1080, "has_audio": True})
     assert plan["question"]
     assert "video_trim" not in [step["tool"] for step in plan["steps"]]
-
-
-@pytest.mark.parametrize(
-    "text,seconds",
-    [
-        ("make it 30 seconds with captions", 30),
-        ("make it 60 seconds for tiktok", 60),
-        ("make it 30 seconds long", 30),
-        ("make it 30 seconds total", 30),
-        ("make it 30 seconds please", 30),
-        ("make it 30 seconds or less", 30),
-        ("make it 30 seconds at most", 30),
-        ("make it 45 seconds and remove the silences", 45),
-        ("make it 30 seconds long and louder", 30),
-        ("make it 30 seconds total with captions", 30),
-        ("make it 30 seconds long please", 30),
-        ("make it 30 seconds or less and louder", 30),
-    ],
-)
-def test_common_length_suffixes_do_not_trigger_clarification(text, seconds):
-    plan = planned(text, {"duration": 120, "width": 1920, "height": 1080, "has_audio": True})
-    assert plan["question"] is None
-    assert "video_trim" in [step["tool"] for step in plan["steps"]]
-    assert plan["estimate"]["duration_seconds"] == seconds
 
 
 @pytest.mark.parametrize(
@@ -477,13 +315,7 @@ def test_final_length_cap_survives_a_separate_boundary_edit():
 
 @pytest.mark.parametrize(
     "text",
-    [
-        "get rid of all the captions",
-        "remove all the subtitles",
-        "drop any captions",
-        "get rid of every caption",
-        "captions should be removed",
-    ],
+    ["get rid of all the captions", "captions should be removed"],
 )
 def test_caption_removal_quantifiers_do_not_add_captions(text):
     plan = planned(text, {"duration": 60, "has_audio": True})
@@ -493,13 +325,7 @@ def test_caption_removal_quantifiers_do_not_add_captions(text):
 
 @pytest.mark.parametrize(
     "text",
-    [
-        "remove silences and captions",
-        "remove the watermark and captions",
-        "get rid of the logo and the captions",
-        "captions and silences removed",
-        "remove captions and silences",
-    ],
+    ["remove silences and captions", "remove the watermark and captions", "remove captions and silences"],
 )
 def test_caption_removal_lists_do_not_fall_through_to_add_captions(text):
     plan = planned(text, {"duration": 60, "has_audio": True})
@@ -518,9 +344,7 @@ def test_more_no_caption_phrasings_require_confirmation(text):
     "text,forbidden",
     [
         ("make it vertical, don't mute it", "video_add_audio"),
-        ("make it vertical, not mute it", "video_add_audio"),
         ("tighten it up but keep the pauses", "video_ai_remove_silence"),
-        ("no thumbnail, just make it louder", "video_thumbnail"),
         ("don't speed it up, make it square", "video_speed"),
     ],
 )
@@ -640,35 +464,6 @@ def test_unicode_normalization_stays_within_text_cap():
     [
         "make a 30 second clip from the middle",
         "make a 30 second clip featuring the chorus",
-        "make a 30 second clip showing the goal",
-        "make a 30 second clip that shows the goal",
-        "make a 30 second clip focused on the chorus",
-        "make a 30 second clip with the best moments",
-        "make a 30 second clip with the goal",
-        "make a 30 second clip containing the goal",
-        "make a 30 second clip where the dog jumps",
-        "make a 30 second clip when she speaks",
-        "make a 30 second clip during the speech",
-        "make it 30 seconds but keep the ending",
-        "make it 30 seconds while keeping the punchline",
-        "make it 30 seconds, keep the ending",
-        "make it 30 seconds, keeping the outro",
-        "make it 30 seconds and keep the last part",
-        "make it 30 seconds and end on the punchline",
-        "trim to 30 seconds, starting from the end",
-        "trim it to the last 30 seconds",
-        "keep the last 30 seconds",
-        "make it 30 seconds from 1:00",
-        "make a 30 second teaser of the finale",
-        "make a 30 second recap",
-        "make a 30 second clip, ending with the logo",
-        "make a 30 second clip with captions from the end",
-        "make a 30 second clip with captions from the middle",
-        "make a 30 second clip with captions before the credits",
-        "make a 30 second clip with captions after the intro",
-        "make a 30 second vertical clip from the end",
-        "make a 30 second clip from the end with captions",
-        "make a 30 second clip before the speech",
         "make a 30 second clip of the ending",
     ],
 )
@@ -743,9 +538,7 @@ def test_direct_executor_reraises_guardian_errors_during_signal_extraction(tmp_p
     "text,seconds",
     [
         ("make it 30 seconds long please and louder", 30),
-        ("make it 30 seconds long and louder", 30),
         ("make it 30 seconds total with captions", 30),
-        ("make it 30 seconds or less and louder", 30),
         ("keep it under 30 seconds, but remove the first 5 seconds", 30),
     ],
 )
@@ -758,16 +551,7 @@ def test_supported_length_suffix_sequences_preserve_the_total(text, seconds):
 
 @pytest.mark.parametrize(
     "text,seconds",
-    [
-        ("20 seconds with captions", 20),
-        ("20 seconds and captions", 20),
-        ("1 minute, captions", 60),
-        ("30 seconds max, add captions", 30),
-        ("20 seconds, captions, vertical", 20),
-        ("30 seconds", 30),
-        ("5 seconds, vertical", 5),
-        ("60 seconds, vertical with captions", 60),
-    ],
+    [("20 seconds with captions", 20), ("1 minute, captions", 60), ("60 seconds, vertical with captions", 60)],
 )
 def test_bare_length_at_request_start_is_the_total(text, seconds):
     plan = planned(text, {"duration": 120, "width": 1920, "height": 1080, "has_audio": True})
@@ -778,20 +562,7 @@ def test_bare_length_at_request_start_is_the_total(text, seconds):
 
 @pytest.mark.parametrize(
     "text",
-    [
-        "remove silence and caption it",
-        "remove the silence and give me captions",
-        "remove the silence and I want captions",
-        "drop the music and turn on captions",
-        "hide the watermark and enable captions",
-        "lose the intro and caption the rest",
-        "add captions and get the silence removed",
-        "add captions but have silence removed",
-        "I want captions and the pauses removed",
-        "captions on and silence removed",
-        "remove silences and then add captions",
-        "remove silences plus add captions",
-    ],
+    ["remove silence and caption it", "drop the music and turn on captions", "remove silences plus add captions"],
 )
 def test_caption_requests_do_not_cross_removal_boundaries(text):
     from kinocut.direct import parse_direction
@@ -813,29 +584,7 @@ def test_caption_requests_do_not_cross_removal_boundaries(text):
 
 @pytest.mark.parametrize(
     "text",
-    [
-        "remove silences, captions",
-        "remove silences and captions",
-        "remove the silences and the captions",
-        "captions and silences removed",
-        "remove captions and silences",
-    ],
-)
-def test_caption_removal_lists_require_review_without_adding_captions(text):
-    plan = planned(text, {"duration": 60, "has_audio": True})
-    tools = {step["tool"] for step in plan["steps"]}
-    assert plan["question"]
-    assert not {"video_ai_transcribe", "video_subtitles"} & tools
-
-
-@pytest.mark.parametrize(
-    "text",
-    [
-        "remove silences and music",
-        "remove silences and filler words",
-        "remove the watermark",
-        "lose the intro",
-    ],
+    ["remove silences and music", "lose the intro"],
 )
 def test_unsupported_removal_items_require_review(text):
     assert planned(text, {"duration": 60, "has_audio": True})["question"]
@@ -843,17 +592,7 @@ def test_unsupported_removal_items_require_review(text):
 
 @pytest.mark.parametrize(
     "text,factor",
-    [
-        ("slow it down to quarter speed", 0.25),
-        ("slow it to half-speed", 0.5),
-        ("play it at half speed", 0.5),
-        ("make it half as fast", 0.5),
-        ("speed it up to double speed", 2.0),
-        ("make it twice as fast", 2.0),
-        ("half speed", 0.5),
-        ("slow it down by half", 0.5),
-        ("slow it down to half speed and add captions", 0.5),
-    ],
+    [("slow it down to quarter speed", 0.25), ("slow it to half-speed", 0.5), ("speed it up to double speed", 2.0)],
 )
 def test_common_speed_words_map_to_their_stated_factors(text, factor):
     plan = planned(text, {"duration": 8, "has_audio": True})

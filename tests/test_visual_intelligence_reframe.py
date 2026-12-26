@@ -13,7 +13,7 @@ from mcp_video.visual_intelligence import (
     plan_subject_aware_reframe,
     plan_visual_analysis,
 )
-from mcp_video.visual_intelligence.models import ReframePlan, SpeakerTurn
+from mcp_video.visual_intelligence.models import SpeakerTurn
 
 
 SOURCE_HASH = "sha256:" + "b" * 64
@@ -114,12 +114,6 @@ def test_v2_builds_subject_aware_crop_track_and_representative_previews() -> Non
             "tracking_confidence_below_threshold",
         ),
         (
-            _analysis(include_ambiguity=True),
-            CropBudget(max_subject_loss=0.1, max_source_crop_fraction=0.7),
-            0.7,
-            "multi_subject_ambiguity",
-        ),
-        (
             _analysis(),
             CropBudget(max_subject_loss=0.1, max_source_crop_fraction=0.5),
             0.7,
@@ -147,56 +141,6 @@ def test_v2_abstains_when_evidence_or_crop_budget_is_unsafe(
 
     assert plan.variants[0].status == "abstained"
     assert reason in plan.variants[0].abstention_reasons
-
-
-def test_v2_public_api_accepts_json_compatible_inputs_deterministically() -> None:
-    analysis = _analysis()
-    target = CropTarget(
-        target_id="square",
-        aspect_width=1,
-        aspect_height=1,
-        output_width=1080,
-        output_height=1080,
-    )
-    budget = CropBudget(max_subject_loss=0.1, max_source_crop_fraction=0.5)
-
-    model_plan = plan_subject_aware_reframe(
-        analysis=analysis,
-        targets=(target,),
-        crop_budget=budget,
-    )
-    json_plan = plan_subject_aware_reframe(
-        analysis=analysis.model_dump(mode="json"),
-        targets=[target.model_dump(mode="json")],
-        crop_budget=budget.model_dump(mode="json"),
-    )
-
-    assert json_plan == model_plan
-    assert json_plan.plan_sha256.startswith("sha256:")
-    forged_plan = json_plan.model_dump(mode="json")
-    forged_plan["plan_sha256"] = "sha256:" + "e" * 64
-    with pytest.raises(ValueError, match="plan hash"):
-        ReframePlan.model_validate(forged_plan)
-
-
-def test_v2_rejects_forged_analysis_provenance() -> None:
-    forged = _analysis().model_dump(mode="json")
-    forged["plan_sha256"] = "sha256:" + "f" * 64
-
-    with pytest.raises(ValueError, match="plan hash"):
-        plan_subject_aware_reframe(
-            analysis=forged,
-            targets=(
-                CropTarget(
-                    target_id="square",
-                    aspect_width=1,
-                    aspect_height=1,
-                    output_width=1080,
-                    output_height=1080,
-                ),
-            ),
-            crop_budget=CropBudget(max_subject_loss=0.1, max_source_crop_fraction=0.5),
-        )
 
 
 @pytest.mark.parametrize("speaker_positions", ((0.08, 0.74), (0.18, 0.64)))

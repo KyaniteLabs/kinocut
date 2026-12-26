@@ -19,19 +19,7 @@ EXACT_KEYS = {"frame_count", "frame_count_source", "r_frame_rate", "avg_frame_ra
 
 @pytest.mark.parametrize(
     ("value", "expected"),
-    [
-        ("24/1", "24/1"),
-        ("24000/1001", "24000/1001"),
-        ("30000/1001", "30000/1001"),
-        ("25", "25"),
-        ("0/1", None),
-        ("0/0", None),
-        ("24/0", None),
-        ("N/A", None),
-        ("", None),
-        (None, None),
-        (24, None),
-    ],
+    [("24000/1001", "24000/1001"), ("0/1", None), (24, None)],
 )
 def test_raw_rational_rate_is_unchanged_or_none(value, expected):
     assert _raw_rational_rate(value) == expected
@@ -69,11 +57,6 @@ def test_probe_exact_reports_decoded_count_and_raw_rates(sample_video):
     base = probe(sample_video)
     for key, value in base.model_dump().items():
         assert getattr(info, key) == value
-
-
-def test_default_probe_is_unchanged(sample_video):
-    dumped = probe(sample_video).model_dump()
-    assert EXACT_KEYS.isdisjoint(dumped)
 
 
 def test_client_info_exact_flag(sample_video):

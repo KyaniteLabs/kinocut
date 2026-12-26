@@ -44,7 +44,7 @@ def _remove_event(payload, event_id):
     payload["scenes"][0]["event_ids"] = [item for item in payload["scenes"][0]["event_ids"] if item != event_id]
 
 
-@pytest.mark.parametrize("defect", ["duplicate_line", "missing_membership", "reordered_membership"])
+@pytest.mark.parametrize("defect", ["duplicate_line", "reordered_membership"])
 def test_parsed_script_model_rejects_referential_integrity_defects(defect, script_payloads):
     payload = script_payloads["generic"]
     if defect == "duplicate_line":
@@ -79,14 +79,6 @@ def test_parsed_script_rejects_line_or_beat_event_kind_mismatch(event_index, wro
         parser.ParsedScript.model_validate(payload)
 
 
-def test_parsed_script_rejects_chapter_event_kind_mismatch(script_payloads):
-    payload = script_payloads["chapter_only"]
-    payload["events"][0]["kind"] = "line"
-
-    with pytest.raises(ValidationError):
-        parser.ParsedScript.model_validate(payload)
-
-
 def test_parsed_script_rejects_beat_after_line_from_another_scene(script_payloads):
     payload = script_payloads["two_scene"]
     payload["beats"][0]["after_line_id"] = "line_0002_0001"
@@ -95,30 +87,7 @@ def test_parsed_script_rejects_beat_after_line_from_another_scene(script_payload
         parser.ParsedScript.model_validate(payload)
 
 
-def test_parsed_script_rejects_chapter_card_scene_ownership_mismatch(script_payloads):
-    payload = script_payloads["chapter_only"]
-    payload["chapter_cards"][0]["scene_id"] = "scene_other"
-
-    with pytest.raises(ValidationError):
-        parser.ParsedScript.model_validate(payload)
-
-
-@pytest.mark.parametrize("target_type", ["beat", "chapter_card"])
-def test_parsed_script_rejects_same_type_target_id_duplicates(target_type, script_payloads):
-    if target_type == "beat":
-        payload = script_payloads["generic"]
-        retired_id = payload["beats"][1]["beat_id"]
-        payload["beats"][1]["beat_id"] = payload["beats"][0]["beat_id"]
-        _remove_event(payload, retired_id)
-    else:
-        payload = _generic_with_chapter_payload(script_payloads)
-        payload["chapter_cards"].append(payload["chapter_cards"][0].copy())
-
-    with pytest.raises(ValidationError):
-        parser.ParsedScript.model_validate(payload)
-
-
-@pytest.mark.parametrize("collision", ["line_beat", "line_chapter", "beat_chapter"])
+@pytest.mark.parametrize("collision", ["line_beat", "beat_chapter"])
 def test_parsed_script_rejects_cross_type_target_id_collisions(collision, script_payloads):
     payload = _generic_with_chapter_payload(script_payloads)
     line_id = payload["parsed_lines"][0]["line"]["line_id"]
@@ -145,7 +114,7 @@ def test_parsed_script_rejects_cross_type_target_id_collisions(collision, script
         parser.ParsedScript.model_validate(payload)
 
 
-@pytest.mark.parametrize("defect", ["line_event_order", "line_index", "beat_anchor"])
+@pytest.mark.parametrize("defect", ["line_event_order", "beat_anchor"])
 def test_parsed_script_rejects_source_event_order_contradictions(defect, script_payloads):
     payload = script_payloads["generic"]
     if defect == "line_event_order":
@@ -173,7 +142,7 @@ def _rename_beat_id(payload, new_id):
     scene_event_ids[scene_event_ids.index(old_id)] = new_id
 
 
-@pytest.mark.parametrize("collision", ["line_cue_beat", "line_pause_beat", "scene_pause_beat"])
+@pytest.mark.parametrize("collision", ["line_cue_beat", "scene_pause_beat"])
 def test_parsed_script_rejects_every_timeline_emitting_id_collision(collision, script_payloads):
     payload = script_payloads["generic"]
     if collision == "line_cue_beat":

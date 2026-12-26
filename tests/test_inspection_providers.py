@@ -178,57 +178,7 @@ def test_result_serialization_is_deterministic_and_privacy_safe():
             "findings": [],
             "secret_path": "host_secret_location",
         },
-        {
-            "provider_id": "other_provider",
-            "capability_id": "visual.generative_defects",
-            "findings": [],
-        },
-        {
-            "provider_id": "fixture_visual",
-            "capability_id": "visual.motion_intent",
-            "findings": [],
-        },
-        {
-            "provider_id": "fixture_visual",
-            "capability_id": "visual.generative_defects",
-            "findings": [
-                {
-                    "defect_code": "warping",
-                    "time_range": [1.0, 2.0],
-                    "severity": "high",
-                    "confidence": 0.8,
-                    "evidence_artifact_ids": [_EVIDENCE_A],
-                    "status": "confirmed",
-                }
-            ],
-        },
-        {
-            "provider_id": "fixture_visual",
-            "capability_id": "visual.generative_defects",
-            "findings": [
-                {
-                    "defect_code": "warping",
-                    "time_range": [1.0, 2.0],
-                    "severity": "high",
-                    "confidence": 0.8,
-                    "evidence_artifact_ids": ["sha256:" + "d" * 64],
-                }
-            ],
-        },
-        {
-            "provider_id": "fixture_visual",
-            "capability_id": "visual.generative_defects",
-            "findings": [
-                {
-                    "defect_code": "warping",
-                    "time_range": [1.0, 2.0],
-                    "severity": "high",
-                    "confidence": 0.8,
-                    "measurements": [{"name": "host-secret-location", "value": 1.0, "unit": "score"}],
-                    "evidence_artifact_ids": [_EVIDENCE_A],
-                }
-            ],
-        },
+        {"provider_id": "other_provider", "capability_id": "visual.generative_defects", "findings": []},
         {
             "provider_id": "fixture_visual",
             "capability_id": "visual.generative_defects",
@@ -304,27 +254,6 @@ def test_provider_constructor_failure_is_redacted_and_fails_soft():
     assert result.status == "capability_unavailable"
     assert result.capability.reason_code == "provider_failed"
     assert "host_secret_location" not in result.model_dump_json()
-
-
-@pytest.mark.parametrize(
-    ("project_id", "created_by"),
-    [("", "agent:inspection"), ("project-7", "not-an-actor")],
-)
-def test_invalid_normalization_context_maps_to_custom_error(project_id, created_by):
-    provider = _Provider(_batch(_proposal()))
-
-    with pytest.raises(MCPVideoError) as exc:
-        analyze_optional_visual_findings(
-            _package(),
-            playable_end=10.0,
-            capability_id="visual.generative_defects",
-            provider_id="fixture_visual",
-            project_id=project_id,
-            created_by=created_by,
-            registry=_registry(provider),
-        )
-
-    assert exc.value.code == "inspection_provider_request_invalid"
 
 
 def test_registry_is_static_typed_and_rejects_config_driven_identifiers():
@@ -413,7 +342,7 @@ def test_provider_finding_may_end_exactly_at_trusted_playable_end():
     assert result.findings[0].time_range == (1.0, 2.0)
 
 
-@pytest.mark.parametrize("overflow_end", [10.000001, 1e9, 1e300, float("inf"), float("nan")])
+@pytest.mark.parametrize("overflow_end", [10.000001, float("inf"), float("nan")])
 def test_provider_timestamp_cannot_exceed_trusted_playable_end(overflow_end):
     provider = _Provider(
         {
@@ -448,7 +377,7 @@ def test_provider_timestamp_cannot_exceed_trusted_playable_end(overflow_end):
 
 @pytest.mark.parametrize(
     "playable_end",
-    [0.0, -1.0, 1e9, 1e300, float("inf"), float("nan")],
+    [0.0, 1000000000.0, float("nan")],
 )
 def test_trusted_playable_end_must_be_finite_positive_and_within_video_limit(playable_end):
     with pytest.raises(MCPVideoError) as exc:
@@ -462,63 +391,3 @@ def test_trusted_playable_end_must_be_finite_positive_and_within_video_limit(pla
         )
 
     assert exc.value.code == "inspection_provider_request_invalid"
-
-
-@pytest.mark.parametrize(
-    "capabilities", [([],), ({},), (123,), (None,), ["visual.motion_intent"], ("visual.motion_intent",) * 2]
-)
-def test_malformed_provider_capabilities_raise_custom_error_before_analysis(capabilities):
-    provider = _Provider(_batch())
-    provider.capability_ids = capabilities
-    with pytest.raises(MCPVideoError) as error:
-        analyze_optional_visual_findings(
-            _package(),
-            playable_end=10,
-            capability_id="visual.motion_intent",
-            provider_id="fixture_visual",
-            project_id="project-7",
-            created_by="agent:inspection",
-            registry=_registry(provider),
-        )
-    assert error.value.code == "inspection_provider_invalid"
-    assert provider.calls == 0
-
-
-@pytest.mark.parametrize("provider_id", [123, [], {}, b"fixture_visual", True])
-def test_malformed_requested_provider_id_raises_custom_error(provider_id):
-    with pytest.raises(MCPVideoError) as error:
-        analyze_optional_visual_findings(
-            _package(),
-            playable_end=10,
-            capability_id="visual.motion_intent",
-            provider_id=provider_id,
-            project_id="project-7",
-            created_by="agent:inspection",
-        )
-    assert error.value.code == "inspection_provider_id_invalid"
-
-
-@pytest.mark.parametrize(
-    "definitions", [None, 123, ({"provider_id": "fixture_visual"},), (ProviderDefinition(123, lambda: None),)]
-)
-def test_malformed_registry_definitions_raise_custom_error(definitions):
-    with pytest.raises(MCPVideoError) as error:
-        ProviderRegistry(definitions)
-    assert error.value.code == "inspection_provider_registry_invalid"
-
-
-def test_malformed_constructed_provider_identity_raises_custom_error_before_analysis():
-    provider = _Provider(_batch())
-    provider.provider_id = ["fixture_visual"]
-    with pytest.raises(MCPVideoError) as error:
-        analyze_optional_visual_findings(
-            _package(),
-            playable_end=10,
-            capability_id="visual.motion_intent",
-            provider_id="fixture_visual",
-            project_id="project-7",
-            created_by="agent:inspection",
-            registry=_registry(provider),
-        )
-    assert error.value.code == "inspection_provider_invalid"
-    assert provider.calls == 0

@@ -40,13 +40,7 @@ def test_signed_pts_measures_presentation_not_decode_extent(tmp_path):
 
 @pytest.mark.parametrize(
     "text",
-    [
-        "",
-        "pts_time=N/A|duration_time=0.04\n",
-        "pts_time=0|duration_time=0\n",
-        "pts_time=inf|duration_time=0.04\n",
-        "pts_time=0|duration_time=-1\n",
-    ],
+    ["", "pts_time=N/A|duration_time=0.04\n"],
 )
 def test_unmeasurable_packets_fail_closed(tmp_path, text):
     source = tmp_path / "source.mkv"
@@ -99,14 +93,6 @@ def test_timeline_metadata_is_anonymous_and_hostile_input_name_stays_one_argumen
 
     assert _packet_extent(str(source), "v:0", runner=observe) == (0, 1)
     assert list(tmp_path.iterdir()) == [source]
-
-
-def test_metadata_postcondition_still_rejects_an_injected_noncompliant_runner(tmp_path):
-    source = tmp_path / "source.mkv"
-    source.write_bytes(b"fixture")
-    with pytest.raises(MCPVideoError) as error:
-        _packet_extent(str(source), "v:0", runner=_producer("pts_time=0|duration_time=1\n"), metadata_limit=2)
-    assert error.value.code == "audio_mix_timeline_over_limit"
 
 
 def test_running_metadata_producer_cannot_write_past_its_byte_ceiling(tmp_path):

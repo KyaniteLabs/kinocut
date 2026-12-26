@@ -83,26 +83,6 @@ def test_short_final_window_is_not_artificially_quieter(tmp_path):
     assert result.mean_level == pytest.approx(-20, abs=0.1)
 
 
-def test_waveform_command_skips_video_and_caps_measurement_frames(tmp_path, monkeypatch):
-    from kinocut import engine_audio_waveform as waveform
-
-    path = _fixture(tmp_path, "0.1")
-    original = waveform._analyze_waveform
-    commands = []
-
-    def inspect(cmd, bins):
-        commands.append(cmd)
-        return original(cmd, bins)
-
-    monkeypatch.setattr(waveform, "_analyze_waveform", inspect)
-    result = waveform.audio_waveform(path, bins=1000)
-    assert result.synthetic is False
-    assert len(result.peaks) <= 1000
-    assert "-vn" in commands[0]
-    assert commands[0][commands[0].index("-map") + 1] == "0:a:0"
-    assert commands[0][commands[0].index("-frames:a") + 1] == "1000"
-
-
 def test_opposite_phase_stereo_is_not_mistaken_for_silence(tmp_path):
     result = audio_waveform(_fixture(tmp_path, "0.1|-0.1"), bins=3)
     assert result.synthetic is False

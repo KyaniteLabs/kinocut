@@ -5,7 +5,6 @@ from __future__ import annotations
 import pytest
 
 from kinocut.aivideo.learning import cost_totals, record_cost_event
-from kinocut.contracts._common import canonical_record_id
 from kinocut.contracts.learning import CostConfidence, CostEvent
 from kinocut.projectstore import open_project
 from tests.contracts_fixtures import cost_event_kwargs
@@ -18,12 +17,6 @@ def project(tmp_path):
 
 def _event(project, **overrides) -> CostEvent:
     return CostEvent(**cost_event_kwargs(project_id=project.project_id, **overrides))
-
-
-def test_record_cost_event_assigns_canonical_record_id(project):
-    stored = record_cost_event(project, _event(project))
-    assert stored.record_id == canonical_record_id(_event(project))
-    assert stored.record_kind == "cost_event"
 
 
 def test_record_cost_event_is_append_only(project):

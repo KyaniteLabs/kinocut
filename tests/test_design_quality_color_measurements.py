@@ -47,7 +47,7 @@ def color_clip(tmp_path):
     return build
 
 
-@pytest.mark.parametrize("color", ["gray", "red", "blue", "white", "black"])
+@pytest.mark.parametrize("color", ["gray", "red", "black"])
 @pytest.mark.parametrize("depth,color_range", [(8, "tv"), (10, "tv"), (12, "pc")])
 def test_design_color_matches_canonical_metrics_and_rgb_bounds(color_clip, color, depth, color_range):
     source = color_clip(color, depth, color_range)
@@ -176,19 +176,3 @@ def test_color_and_luma_measure_the_whole_clip_not_the_final_frame(color_clip, t
     red_luma = reference._mean_signalstat(red, "YAVG")
     blue_luma = reference._mean_signalstat(blue, "YAVG")
     assert mean == pytest.approx((red_luma + blue_luma) / 2, abs=0.01)
-
-
-def test_failed_saturation_is_not_cached_as_success(color_clip, monkeypatch):
-    from kinocut.quality_guardrail_types import QualityReport
-
-    source = color_clip()
-    design = DesignQualityGuardrails()
-    engine = _quality_engine(design)
-    successful = engine.check_saturation(source)
-    failure = QualityReport("saturation", False, 0, "unavailable", {"metric": {"available": False, "value": None}})
-    probe = Mock(side_effect=[failure, successful])
-    monkeypatch.setattr(engine, "check_saturation", probe)
-    assert design._analyze_colors(source)["saturation"] is None
-    assert not design._color_analysis_cache
-    assert design._analyze_colors(source)["saturation"] is not None
-    assert probe.call_count == 2

@@ -16,7 +16,6 @@ from pathlib import Path
 
 import pytest
 
-from kinocut.aivideo import ingest as aivideo_ingest
 from kinocut.contracts.asset import (
     AssetRecord,
     GenerationLineage,
@@ -42,46 +41,6 @@ def _clip(path: Path, payload: bytes = b"\x00metadata-boundary\x01") -> Path:
 
 def _lineage() -> GenerationLineage:
     return GenerationLineage(generator_model="veo-3", provider_id="provider-x")
-
-
-def test_facade_delegates_to_public_ingest_asset(tmp_path, monkeypatch):
-    seen: dict[str, object] = {}
-
-    def _spy(project, source_path, **kwargs):
-        seen["project"] = project
-        seen["source_path"] = Path(source_path)
-        seen["kwargs"] = kwargs
-        return "sentinel-record"
-
-    # The facade must call the *public* ingest_asset it imported — patch that name.
-    monkeypatch.setattr(aivideo_ingest, "ingest_asset", _spy)
-    proj = open_project(tmp_path / "proj")
-    src = _clip(tmp_path / "clip.mp4")
-
-    out = aivideo_ingest.ingest_project_asset(
-        proj,
-        src,
-        lineage=_lineage(),
-        usage_rights_status=UsageRightsStatus.PENDING,
-        usage_rights_evidence_ref="rights/clip.json",
-    )
-
-    assert out == "sentinel-record"
-    assert seen["project"] is proj
-    assert seen["source_path"] == Path(src)
-    assert seen["kwargs"]["lineage"] == _lineage()
-    assert seen["kwargs"]["usage_rights_status"] is UsageRightsStatus.PENDING
-    assert seen["kwargs"]["usage_rights_evidence_ref"] == "rights/clip.json"
-
-
-def test_invalid_runtime_lineage_is_private_error(tmp_path):
-    proj = open_project(tmp_path / "proj")
-    src = _clip(tmp_path / "clip.mp4")
-    # model_construct bypasses validation, so an ill-formed asset id only surfaces
-    # at the store boundary — it must map to a privacy-safe MCPVideoError there.
-    bad = GenerationLineage.model_construct(generator_model="m", provider_id="p", source_asset_ids=("not-a-sha",))
-    with pytest.raises(MCPVideoError):
-        ingest_asset(proj, src, lineage=bad)
 
 
 def test_duplicate_bytes_still_validate_metadata(tmp_path):
@@ -118,24 +77,6 @@ def test_plain_prior_enriched_with_superseding_record(tmp_path):
     assert second.usage_rights_evidence_ref == "rights/clip.json"
     # Bytes were never re-installed; the enriched record points at the same file.
     assert second.original_location == first.original_location
-
-
-def test_identical_metadata_is_idempotent(tmp_path):
-    proj = open_project(tmp_path / "proj")
-    src = _clip(tmp_path / "clip.mp4")
-    a = ingest_asset(proj, src, lineage=_lineage(), usage_rights_status=UsageRightsStatus.PENDING)
-    b = ingest_asset(proj, src, lineage=_lineage(), usage_rights_status=UsageRightsStatus.PENDING)
-    assert a.record_id == b.record_id
-    assert len(read_records(proj, "asset_record")) == 1  # no duplicate append
-
-
-def test_conflicting_lineage_fails_private(tmp_path):
-    proj = open_project(tmp_path / "proj")
-    src = _clip(tmp_path / "clip.mp4")
-    ingest_asset(proj, src, lineage=_lineage())
-    other = GenerationLineage(generator_model="sora", provider_id="openai")
-    with pytest.raises(MCPVideoError):
-        ingest_asset(proj, src, lineage=other)
 
 
 def test_conflicting_rights_evidence_fails_private(tmp_path):

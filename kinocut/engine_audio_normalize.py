@@ -200,13 +200,14 @@ def _resample_filter(probe: dict) -> str:
     return ",aresample=48000"
 
 
-def _render_extra(probe: dict, video_container: bool) -> list[str]:
+def _render_extra(probe: dict, video_container: bool, codec: str | None = None) -> list[str]:
+    prefix = ["-aac_tns", "0"] if codec == "aac" else []
     extra = ["-xerror", "-map", "0:v:0?", "-map", "0:a:0"] if video_container else ["-xerror", "-vn", "-map", "0:a:0"]
     audio = _get_audio_stream(probe) or {}
     duration = _timestamp(audio.get("duration"))
     if duration is not None and duration > 0 and not video_container:
         extra += ["-t", str(duration)]
-    return extra
+    return [*prefix, *extra]
 
 
 def _normalization_probe(path: str) -> dict:
@@ -291,7 +292,7 @@ def _apply_loudnorm(
             audio_codec=codec,
             audio_filter=render_filter if video_container else render_filter + ",asetpts=N/SR/TB,apad",
             audio_bitrate=DEFAULT_AUDIO_NORMALIZE_BITRATE,
-            extra=_render_extra(probe, video_container),
+            extra=_render_extra(probe, video_container, codec),
         ),
         runner=_run_ffmpeg,
     )

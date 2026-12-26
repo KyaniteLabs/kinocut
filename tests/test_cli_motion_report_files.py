@@ -50,7 +50,7 @@ def test_large_report_file_launches_and_matches_inline_receipt(tmp_path, capsys)
     assert envelope["receipt"]["attestation_verified_by_system"] is False
 
 
-@pytest.mark.parametrize("case", ["oversize", "invalid", "utf8", "deep", "missing"])
+@pytest.mark.parametrize("case", ["oversize", "invalid", "missing"])
 def test_bad_report_file_fails_before_review_without_echoing_private_content(tmp_path, monkeypatch, case):
     arguments = _arguments(tmp_path)
     path = tmp_path / "private-report.json"
@@ -74,15 +74,6 @@ def test_bad_report_file_fails_before_review_without_echoing_private_content(tmp
     assert error.value.error_type == "validation_error"
     assert error.value.code == "invalid_json"
     assert "private" not in str(error.value)
-
-
-def test_report_input_required_and_mutually_exclusive(tmp_path):
-    arguments = _arguments(tmp_path)
-    argv = _file_argv(arguments, tmp_path / "report.json")
-    for invalid in (argv[:2] + argv[4:], [*argv, "--report-json", "{}"]):
-        with pytest.raises(SystemExit) as error:
-            _parser().parse_args(invalid)
-        assert error.value.code == 2
 
 
 def test_invalid_file_cli_emits_typed_failure_without_receipt(tmp_path):

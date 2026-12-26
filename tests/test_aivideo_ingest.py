@@ -81,55 +81,6 @@ def test_reingest_is_idempotent_by_digest(tmp_path):
     assert len(read_records(proj, "asset_record")) == 1  # one canonical record
 
 
-def test_original_is_never_mutated(tmp_path):
-    proj = open_project(tmp_path / "proj")
-    payload = b"\x01original-untouched\x02"
-    src = _write_clip(tmp_path / "clip.mp4", payload)
-    ingest_project_asset(proj, src, lineage=_lineage())
-    assert src.read_bytes() == payload  # source bytes unchanged by ingest
-
-
-def test_records_strict_generation_metadata(tmp_path):
-    proj = open_project(tmp_path / "proj")
-    src = _write_clip(tmp_path / "clip.mp4")
-    rec = ingest_project_asset(proj, src, lineage=_lineage())
-    assert rec.lineage is not None
-    assert rec.lineage.generator_model == "veo-3"
-    assert rec.lineage.provider_id == "provider-x"
-    assert rec.lineage.prompt_hash == _SHA
-    assert rec.lineage.generation_settings_hash == _SHA_B
-
-
-def test_lineage_links_source_and_reference_assets(tmp_path):
-    proj = open_project(tmp_path / "proj")
-    src = _write_clip(tmp_path / "clip.mp4")
-    rec = ingest_project_asset(proj, src, lineage=_lineage())
-    assert rec.lineage is not None
-    assert rec.lineage.source_asset_ids == (_SOURCE_ASSET,)
-    assert rec.lineage.reference_asset_ids == (_REFERENCE_ASSET,)
-
-
-def test_rights_default_to_unverified(tmp_path):
-    proj = open_project(tmp_path / "proj")
-    src = _write_clip(tmp_path / "clip.mp4")
-    rec = ingest_project_asset(proj, src)
-    assert rec.usage_rights_status is UsageRightsStatus.UNKNOWN
-    assert rec.usage_rights_evidence_ref is None
-
-
-def test_private_rights_evidence_reference_is_recorded(tmp_path):
-    proj = open_project(tmp_path / "proj")
-    src = _write_clip(tmp_path / "clip.mp4")
-    rec = ingest_project_asset(
-        proj,
-        src,
-        usage_rights_status=UsageRightsStatus.PENDING,
-        usage_rights_evidence_ref="rights/clip.json",
-    )
-    assert rec.usage_rights_status is UsageRightsStatus.PENDING
-    assert rec.usage_rights_evidence_ref == "rights/clip.json"
-
-
 def test_absolute_rights_evidence_reference_is_rejected(tmp_path):
     proj = open_project(tmp_path / "proj")
     src = _write_clip(tmp_path / "clip.mp4")

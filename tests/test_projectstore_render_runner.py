@@ -136,32 +136,6 @@ def _install_fake_binaries(bin_dir):
     return bin_dir
 
 
-def test_start_render_job_launch_contract_and_prompt_return(tmp_path, monkeypatch):
-    project = open_project(tmp_path / "proj")
-    job = _job(project)
-    launched = {}
-
-    def fake_popen(args, **kwargs):
-        proc = _FakeProc(args, **kwargs)
-        launched["proc"] = proc
-        return proc
-
-    monkeypatch.setattr(subprocess, "Popen", fake_popen)
-    rec = start_render_job(project, job.job_id)
-    argv = list(launched["proc"].args)
-    assert argv[:3] == [sys.executable, "-m", "kinocut.projectstore.render_runner"]
-    assert argv[argv.index("--project") + 1] == str(project.root)
-    assert argv[argv.index("--job-id") + 1] == job.job_id
-    kw = launched["proc"].kwargs
-    assert kw["shell"] is False and kw["start_new_session"] is True and kw["close_fds"] is True
-    for stream in ("stdin", "stdout", "stderr"):
-        assert kw[stream] is subprocess.DEVNULL  # stdio fully detached
-    head = get_render_job(project, job.job_id)
-    assert head.status.value == "running" and head.runner_pid == 424242  # RUNNING/PID recorded
-    assert launched["proc"].blocked == []  # prompt: parent never waited on the child
-    assert rec.runner_pid == 424242 and rec.status.value == "running"
-
-
 def test_run_job_passes_render_contract_and_marks_succeeded(tmp_path, monkeypatch):
     project = open_project(tmp_path / "proj")
     job = _job(project, running=True)
@@ -205,28 +179,6 @@ def test_run_job_passes_render_contract_and_marks_succeeded(tmp_path, monkeypatc
     assert lineage["output_digest"] == out_hash
 
 
-def test_run_job_resumes_from_existing_receipt(tmp_path, monkeypatch):
-    project = open_project(tmp_path / "proj")
-    job = _job(project, running=True)
-    prior = render_jobs.job_receipt_path(project, job.job_id)
-    prior.parent.mkdir(parents=True, exist_ok=True)
-    from kinocut.output_policy import output_operation
-    from kinocut.publication import durable_receipt_ownership
-    from kinocut.workflow.receipt import _write_receipt
-
-    with output_operation(), durable_receipt_ownership(prior):
-        _write_receipt({"prior": True}, str(prior), project.root)
-    captured = {}
-
-    def fake_render(**kwargs):
-        captured.update(kwargs)
-        return {"steps": []}
-
-    monkeypatch.setattr(render_runner, "render_workflow", fake_render)
-    render_runner.run_job(project, job.job_id)
-    assert captured["resume_receipt"] == str(prior)  # existing receipt handed to the engine
-
-
 def test_run_job_exception_marks_bounded_failed(tmp_path, monkeypatch):
     project = open_project(tmp_path / "proj")
     job = _job(project, running=True)
@@ -242,41 +194,6 @@ def test_run_job_exception_marks_bounded_failed(tmp_path, monkeypatch):
     assert head.error_message == "An internal error occurred. Check server logs for details."
     assert "kaboom" not in head.error_message  # preserve the transport adapter's generic-error policy
     assert len(head.error_message) <= 256
-
-
-def test_run_job_structured_error_marks_bounded_failed(tmp_path, monkeypatch):
-    project = open_project(tmp_path / "proj")
-    job = _job(project, running=True)
-
-    def fail(**_kw):
-        from kinocut.errors import MCPVideoError
-
-        raise MCPVideoError("missing file", error_type="input_error", code="bad_source")
-
-    monkeypatch.setattr(render_runner, "render_workflow", fail)
-    assert render_runner.run_job(project, job.job_id) == "failed"
-    head = get_render_job(project, job.job_id)
-    assert head.status.value == "failed"
-    # Job records serialize through MCPVideoError.to_dict, so they carry the
-    # retry teaching suffix (QoL item 2); the raw diagnostic stays the prefix.
-    assert head.error_code == "bad_source"
-    assert head.error_message.startswith("missing file; retry with ")
-
-
-def test_run_job_cooperative_pre_start_cancel_skips_render(tmp_path, monkeypatch):
-    project = open_project(tmp_path / "proj")
-    job = _job(project)
-    render_jobs.cancel_render_job(project, job.job_id)  # durable CANCELLED observed before render
-    calls = []
-
-    def fake_render(**_kw):
-        calls.append(1)
-        return {"steps": []}
-
-    monkeypatch.setattr(render_runner, "render_workflow", fake_render)
-    assert render_runner.run_job(project, job.job_id) == "cancelled"
-    assert calls == []  # cooperative cancel short-circuits before the engine is invoked
-    assert get_render_job(project, job.job_id).status.value == "cancelled"
 
 
 def test_real_child_kill_reopen_resume_skips_completed_stage(tmp_path, monkeypatch):

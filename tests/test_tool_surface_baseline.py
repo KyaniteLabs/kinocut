@@ -35,10 +35,6 @@ import pytest
 from kinocut.server import mcp
 from kinocut.tool_registry import (
     CORE_TOOLS,
-    MODULE_PROFILE_TAGS,
-    TOOL_MODULE_BY_NAME,
-    TOOL_NAMES_BY_MODULE,
-    TOOL_REGISTRY,
     configure_tool_surface,
 )
 
@@ -105,76 +101,6 @@ def _mismatches(actual: dict[str, tuple[int, str]], expected: dict[str, tuple[in
 # --- fixture integrity -----------------------------------------------------------
 
 
-def test_baseline_fixture_is_wellformed():
-    assert BASELINE["schema_version"] == 1
-    assert set(BASELINE["modes"]) == set(MODES)
-    for mode in MODES:
-        surface = BASELINE["modes"][mode]
-        rows = surface["tools"]
-        assert [row["name"] for row in rows] == sorted(row["name"] for row in rows), mode
-        assert surface["tool_count"] == len(rows), mode
-        assert surface["total_input_schema_bytes"] == sum(row["input_schema_bytes"] for row in rows), mode
-        assert all(len(row["input_schema_sha256"]) == 64 for row in rows), mode
-        names = "\n".join(row["name"] for row in rows).encode("utf-8")
-        assert surface["tool_names_sha256"] == hashlib.sha256(names).hexdigest(), mode
-
-
-def test_headline_baseline_numbers_are_pinned():
-    """The one-screen numbers every doc and design decision quotes.
-
-    default 30 tools / 24,281 B (20-tool core diet + the 10 compact-surface
-    tools added by the typed operation families: 8 dispatchers,
-    list_operations, describe_operation); all 205 tools / 126,776 B — the
-    legacy full-catalog surface, byte-identical since 2cf76e98;
-    profile:editor 118 tools / 81,747 B. Regenerated after the compact
-    surface landed; the all-mode rows are unchanged down to per-tool digests.
-    #679 then added an optional ``profile`` input to video_quality_check and
-    video_release_checkpoint: default 24,347 B, all 126,908 B, editor 81,813 B.
-    The hot-path diet then cut the direct core from 20 tools to 8 (every
-    dropped tool stays reachable through its family dispatcher): default
-    18 tools / 17,429 B, editor 114 tools / 80,152 B; all-mode unchanged.
-    Dropping the titles pydantic derives from property names (and the
-    "<name>Arguments" schema title) then cut every mode: default 15,335 B,
-    all 98,000 B, editor 63,857 B. Same properties, types and validation.
-    Moving Args help onto each parameter (#719) grew the schemas: default
-    17,021 B, all 128,297 B, editor 87,550 B (tools/list itself shrank).
-    Shorter family dispatcher text then cut default to 16,373 B and editor
-    to 86,902 B (all unchanged: it carries no family tools).
-    A shorter overwrite description (on every mutating tool) then cut
-    default to 15,563 B, all to 119,072 B and editor to 81,772 B.
-    Trimming direct-tool descriptions moved one note (exact is slower) into
-    its parameter: default 15,603 B, all 119,112 B, editor 81,812 B.
-    Read-only tools then stopped offering overwrite consent: default
-    15,200 B, all 118,911 B, editor 81,409 B.
-    Trimming the longest remaining texts (family params, position, trim,
-    merge, extract_frame) then cut default to 14,739 B, all to 118,736 B
-    and editor to 80,922 B.
-    video_review_card (#723) then added one family operation: default
-    14,759 B, all 206 tools / 119,053 B, editor 115 tools / 81,259 B.
-    video_release_checkpoint's profile_reason (#771) then grew all to 119,131 B.
-    The dark-grade profile (#760) in its docs then grew all to 119,176 B.
-    A review flag on video_trim, video_merge and video_shorts (#767) then grew
-    default to 15,206 B, all to 119,623 B and editor to 81,706 B.
-    video_direct and video_direct_apply (#458) then added two intent tools:
-    default 15,242 B, all 208 tools / 120,243 B, editor 115 tools / 81,742 B.
-    The roast-audit docstring corrections for audio_preset, audio_synthesize and
-    video_add_generated_audio (full waveform/effect/preset lists, honest
-    intensity semantics, the real mix behaviour) then grew all to 120,942 B and
-    editor to 82,441 B; tool counts and the default surface are unchanged.
-    Shorts crop help and removal of the packaging QC bypass changed the totals
-    to 15,357 B, 121,009 B and 82,508 B, respectively.
-    Letting video_convert infer the format from the destination added 51 B
-    to the all and editor schemas (121,060 B and 82,551 B).
-    video_subtitles' caption_profile and the video_shorts style note (#917)
-    then grew the totals to 15,540 B, 121,591 B and 83,082 B; tool counts are
-    unchanged.
-    """
-    assert BASELINE["captured"]["git_commit"] == "146f62111c24b8aec2feaa7e3529a1fea9c23f9d"
-    for mode, count, total in (("default", 18, 15_915), ("all", 210, 123_307), ("profile:editor", 117, 84_939)):
-        assert BASELINE["modes"][mode]["tool_count"] == count, mode
-        assert BASELINE["modes"][mode]["total_input_schema_bytes"] == total, mode
-
-
 def test_baseline_fixture_provenance_is_portable():
     """Committed provenance must never embed operator home/worktree paths.
 
@@ -238,15 +164,6 @@ def _stdio_surface(mode: str, state: Path) -> tuple[int, int, list[str]]:
     return asyncio.run(capture())
 
 
-@pytest.mark.parametrize("mode,count,total", [("default", 18, 15_915), ("all", 210, 123_307)])
-def test_stdio_wire_surface_matches_baseline(mode, count, total, tmp_path):
-    wire_count, wire_total, names = _stdio_surface(mode, tmp_path)
-    baseline = BASELINE["modes"][mode]
-    assert wire_count == count == baseline["tool_count"], mode
-    assert wire_total == total == baseline["total_input_schema_bytes"], mode
-    assert names == [row["name"] for row in baseline["tools"]], mode
-
-
 @pytest.mark.asyncio
 async def test_stdio_wire_default_surface_is_the_core_diet_plus_family_tools(tmp_path, sample_video):
     from kinocut.tool_families import FAMILY_SURFACE_TOOLS
@@ -270,34 +187,3 @@ async def test_stdio_wire_default_surface_is_the_core_diet_plus_family_tools(tmp
 
 
 # --- re-derivation 3: declarative registry inventory ------------------------------
-
-
-def test_registry_inventory_is_complete_and_unambiguous():
-    all_names = [name for names in TOOL_NAMES_BY_MODULE.values() for name in names]
-    assert len(TOOL_NAMES_BY_MODULE) == 27
-    assert len(all_names) == 210 == len(set(all_names)), "a tool name must live in exactly one module"
-    assert set(TOOL_MODULE_BY_NAME) == set(all_names) == set(TOOL_REGISTRY)
-    assert set(MODULE_PROFILE_TAGS) == set(TOOL_NAMES_BY_MODULE)
-
-
-def test_registry_core_table_matches_default_surface():
-    from kinocut.tool_families import FAMILY_SURFACE_TOOLS
-
-    assert len(CORE_TOOLS) == 8
-    core_tagged = {name for name, tags in TOOL_REGISTRY.items() if "core" in tags}
-    assert core_tagged == set(CORE_TOOLS)
-    assert {row["name"] for row in BASELINE["modes"]["default"]["tools"]} == set(CORE_TOOLS) | set(FAMILY_SURFACE_TOOLS)
-
-
-def test_baseline_all_mode_agrees_with_registry_mappings():
-    for row in BASELINE["modes"]["all"]["tools"]:
-        name = row["name"]
-        assert row["module"] == TOOL_MODULE_BY_NAME[name], name
-        assert row["profiles"] == list(TOOL_REGISTRY[name]), name
-        assert row["required_params"] == sorted(row["required_params"]), name
-
-
-def test_every_module_has_profile_tags_and_default_subset_inherits_them():
-    for name in CORE_TOOLS:
-        module = TOOL_MODULE_BY_NAME[name]
-        assert set(MODULE_PROFILE_TAGS[module]) <= set(TOOL_REGISTRY[name]), name

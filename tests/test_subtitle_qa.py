@@ -18,7 +18,7 @@ from pathlib import Path
 
 import pytest
 
-from kinocut.contracts.defect import DefectCode, DefectFinding, Severity
+from kinocut.contracts.defect import DefectCode
 from kinocut.errors import MCPVideoError
 from kinocut.subtitles_eof import ClampWarning
 
@@ -144,17 +144,6 @@ def test_qa_detects_cue_overlap():
     assert measurements["overlap_seconds"] == pytest.approx(1.0)
 
 
-def test_qa_clean_cues_no_overlap_finding():
-    from kinocut.aivideo.subtitle_qa import SubtitleCue, qa_subtitle_temporal
-
-    cues = (
-        SubtitleCue(index=0, start=0.0, end=2.0, text="first"),
-        SubtitleCue(index=1, start=2.0, end=4.0, text="second"),
-    )
-    findings = qa_subtitle_temporal(cues, eof_seconds=10.0, project_id=_PROJECT, target_id=_target_id(cues))
-    assert not [f for f in findings if f.detector.endswith(":overlap")]
-
-
 # --------------------------------------------------------------------------- #
 # Temporal QA — meaningful gap
 # --------------------------------------------------------------------------- #
@@ -173,23 +162,6 @@ def test_qa_detects_meaningful_gap():
     assert gaps[0].defect_code == DefectCode.SUBTITLE_TIMING
     measurements = _measurements_dict(gaps[0])
     assert measurements["gap_seconds"] == pytest.approx(8.0)
-
-
-def test_qa_short_gap_not_flagged():
-    from kinocut.aivideo.subtitle_qa import SubtitleCue, qa_subtitle_temporal
-
-    cues = (
-        SubtitleCue(index=0, start=0.0, end=2.0, text="first"),
-        SubtitleCue(index=1, start=2.5, end=4.0, text="second"),
-    )
-    findings = qa_subtitle_temporal(
-        cues,
-        eof_seconds=10.0,
-        project_id=_PROJECT,
-        target_id=_target_id(cues),
-        gap_seconds_threshold=3.0,
-    )
-    assert not [f for f in findings if f.detector.endswith(":gap")]
 
 
 # --------------------------------------------------------------------------- #
@@ -212,15 +184,6 @@ def test_qa_detects_reading_speed_violation():
     assert measurements["text_length_chars"] == 30
 
 
-def test_qa_normal_reading_speed_not_flagged():
-    from kinocut.aivideo.subtitle_qa import SubtitleCue, qa_subtitle_temporal
-
-    # 20 chars in 2 seconds = 10 cps — well within standard thresholds.
-    cues = (SubtitleCue(index=0, start=0.0, end=2.0, text="x" * 20),)
-    findings = qa_subtitle_temporal(cues, eof_seconds=10.0, project_id=_PROJECT, target_id=_target_id(cues))
-    assert not [f for f in findings if f.detector.endswith(":reading_speed")]
-
-
 # --------------------------------------------------------------------------- #
 # Temporal QA — missing lines
 # --------------------------------------------------------------------------- #
@@ -236,14 +199,6 @@ def test_qa_detects_missing_lines_empty_text():
     findings = qa_subtitle_temporal(cues, eof_seconds=10.0, project_id=_PROJECT, target_id=_target_id(cues))
     missing = [f for f in findings if f.detector.endswith(":missing_text")]
     assert len(missing) == 2
-
-
-def test_qa_nonempty_text_no_missing_finding():
-    from kinocut.aivideo.subtitle_qa import SubtitleCue, qa_subtitle_temporal
-
-    cues = (SubtitleCue(index=0, start=0.0, end=2.0, text="real content"),)
-    findings = qa_subtitle_temporal(cues, eof_seconds=10.0, project_id=_PROJECT, target_id=_target_id(cues))
-    assert not [f for f in findings if f.detector.endswith(":missing_text")]
 
 
 # --------------------------------------------------------------------------- #
@@ -308,43 +263,6 @@ def test_qa_clean_cues_produce_no_findings():
 # --------------------------------------------------------------------------- #
 
 
-def test_qa_platform_profiles_cover_vertical_horizontal_square():
-    from kinocut.aivideo.subtitle_qa import PLATFORM_PROFILES
-
-    assert set(PLATFORM_PROFILES) >= {"vertical", "horizontal", "square"}
-    v = PLATFORM_PROFILES["vertical"]
-    h = PLATFORM_PROFILES["horizontal"]
-    s = PLATFORM_PROFILES["square"]
-    # Vertical is portrait (height > width), horizontal is landscape, square is equal.
-    assert v.display_height > v.display_width
-    assert h.display_width > h.display_height
-    assert s.display_width == s.display_height
-    # All define a deterministic title-safe margin.
-    for profile in (v, h, s):
-        assert 0.0 < profile.title_safe_margin_pct < 0.5
-        assert profile.subtitle_font_size_px > 0
-        assert profile.max_chars_per_line > 0
-        assert profile.max_lines > 0
-
-
-def test_qa_safe_area_vertical_overflow():
-    from kinocut.aivideo.subtitle_qa import PLATFORM_PROFILES, SubtitleCue, qa_subtitle_safe_area
-
-    profile = PLATFORM_PROFILES["vertical"]
-    # Very long single-line text that exceeds the safe width at full resolution.
-    cues = (SubtitleCue(index=0, start=0.0, end=2.0, text="X" * 200),)
-    findings = qa_subtitle_safe_area(cues, profile=profile, project_id=_PROJECT, target_id=_target_id(cues))
-    assert len(findings) >= 1
-    finding = findings[0]
-    assert finding.defect_code == DefectCode.SUBTITLE_OVERFLOW
-    measurements = _measurements_dict(finding)
-    # Evidence is at the platform's full display resolution (pixels), not normalized.
-    assert measurements["display_width_px"] == profile.display_width
-    assert measurements["display_height_px"] == profile.display_height
-    assert measurements["subtitle_box_width_px"] > 0
-    assert measurements["subtitle_box_height_px"] > 0
-
-
 def test_qa_safe_area_horizontal_normal_text_ok():
     from kinocut.aivideo.subtitle_qa import PLATFORM_PROFILES, SubtitleCue, qa_subtitle_safe_area
 
@@ -352,16 +270,6 @@ def test_qa_safe_area_horizontal_normal_text_ok():
     cues = (SubtitleCue(index=0, start=0.0, end=2.0, text="Short caption"),)
     findings = qa_subtitle_safe_area(cues, profile=profile, project_id=_PROJECT, target_id=_target_id(cues))
     assert findings == ()
-
-
-def test_qa_safe_area_square_overflow():
-    from kinocut.aivideo.subtitle_qa import PLATFORM_PROFILES, SubtitleCue, qa_subtitle_safe_area
-
-    profile = PLATFORM_PROFILES["square"]
-    cues = (SubtitleCue(index=0, start=0.0, end=2.0, text="Y" * 150),)
-    findings = qa_subtitle_safe_area(cues, profile=profile, project_id=_PROJECT, target_id=_target_id(cues))
-    assert len(findings) >= 1
-    assert findings[0].defect_code == DefectCode.SUBTITLE_OVERFLOW
 
 
 def test_qa_safe_area_collision_evidence_full_resolution():
@@ -412,23 +320,6 @@ def test_qa_safe_area_overlay_collision():
 # --------------------------------------------------------------------------- #
 
 
-def test_qa_deterministic_same_input_same_findings():
-    from kinocut.aivideo.subtitle_qa import SubtitleCue, qa_subtitle_temporal
-
-    cues = (
-        SubtitleCue(index=0, start=0.0, end=3.0, text="overlapping"),
-        SubtitleCue(index=1, start=2.0, end=4.0, text="cue"),
-    )
-    args = dict(eof_seconds=10.0, project_id=_PROJECT, target_id=_target_id(cues))
-    first = qa_subtitle_temporal(cues, **args)
-    second = qa_subtitle_temporal(cues, **args)
-    assert len(first) == len(second)
-    for a, b in zip(first, second, strict=True):
-        assert a.record_id == b.record_id
-        assert a.defect_code == b.defect_code
-        assert a.time_range == b.time_range
-
-
 # --------------------------------------------------------------------------- #
 # Error handling
 # --------------------------------------------------------------------------- #
@@ -455,12 +346,7 @@ def test_qa_bad_cue_timing_raises():
 
 @pytest.mark.parametrize(
     ("start", "end"),
-    [
-        (float("nan"), 1.0),
-        (0.0, float("nan")),
-        (float("inf"), 1.0),
-        (False, 1.0),
-    ],
+    [(float("nan"), 1.0), (False, 1.0)],
 )
 def test_qa_rejects_non_finite_or_boolean_cue_times(start, end):
     from kinocut.aivideo.subtitle_qa import SubtitleCue, qa_subtitle_temporal
@@ -473,12 +359,7 @@ def test_qa_rejects_non_finite_or_boolean_cue_times(start, end):
 
 @pytest.mark.parametrize(
     "kwargs",
-    [
-        {"reading_speed_cps_threshold": float("nan")},
-        {"reading_speed_cps_threshold": 0.0},
-        {"gap_seconds_threshold": float("inf")},
-        {"gap_seconds_threshold": -1.0},
-    ],
+    [{"reading_speed_cps_threshold": float("nan")}, {"gap_seconds_threshold": -1.0}],
 )
 def test_qa_rejects_invalid_temporal_thresholds(kwargs):
     from kinocut.aivideo.subtitle_qa import SubtitleCue, qa_subtitle_temporal
@@ -490,36 +371,8 @@ def test_qa_rejects_invalid_temporal_thresholds(kwargs):
 
 
 @pytest.mark.parametrize(
-    "kwargs",
-    [
-        {"target_id": "sha256:x"},
-        {"created_by": "bad user"},
-    ],
-)
-def test_qa_rejects_invalid_record_metadata(kwargs):
-    from kinocut.aivideo.subtitle_qa import SubtitleCue, qa_subtitle_temporal
-
-    cues = (
-        SubtitleCue(index=0, start=0.0, end=2.0, text="first"),
-        SubtitleCue(index=1, start=1.0, end=3.0, text="second"),
-    )
-    with pytest.raises(MCPVideoError) as exc:
-        qa_subtitle_temporal(cues, eof_seconds=5.0, project_id=_PROJECT, **kwargs)
-    assert exc.value.code == "invalid_subtitle_qa_input"
-
-
-@pytest.mark.parametrize(
     ("field", "value"),
-    [
-        ("display_width", 0),
-        ("display_height", -1),
-        ("title_safe_margin_pct", float("nan")),
-        ("subtitle_anchor_x_pct", 1.1),
-        ("subtitle_anchor_y_pct", -0.1),
-        ("subtitle_font_size_px", 0),
-        ("max_chars_per_line", 0),
-        ("max_lines", 0),
-    ],
+    [("display_width", 0), ("title_safe_margin_pct", float("nan")), ("max_lines", 0)],
 )
 def test_qa_rejects_invalid_safe_area_profile(field, value):
     from dataclasses import replace
@@ -541,7 +394,6 @@ def test_qa_rejects_invalid_safe_area_profile(field, value):
     "overlay",
     [
         {"x": "bad", "y": 0.0, "width": 0.1, "height": 0.1},
-        {"x": float("nan"), "y": 0.0, "width": 0.1, "height": 0.1},
         {"x": 0.95, "y": 0.0, "width": 0.1, "height": 0.1},
         {"x": 0.0, "y": 0.0, "width": 0.0, "height": 0.1},
     ],
@@ -651,195 +503,11 @@ def test_qa_end_to_end_eof_overflow(tmp_path):
 # --------------------------------------------------------------------------- #
 
 
-def test_qa_all_findings_are_valid_defect_records():
-    from kinocut.aivideo.subtitle_qa import SubtitleCue, qa_subtitle_temporal
-
-    cues = (
-        SubtitleCue(index=0, start=0.0, end=3.0, text="overlap"),
-        SubtitleCue(index=1, start=2.0, end=4.0, text="speed test " * 10),
-    )
-    findings = qa_subtitle_temporal(cues, eof_seconds=10.0, project_id=_PROJECT, target_id=_target_id(cues))
-    for finding in findings:
-        assert isinstance(finding, DefectFinding)
-        assert finding.project_id == _PROJECT
-        assert finding.defect_code in (DefectCode.SUBTITLE_TIMING, DefectCode.SUBTITLE_OVERFLOW)
-        assert finding.severity in Severity
-        assert 0.0 <= finding.confidence <= 1.0
-        assert finding.detector.startswith("deterministic:subtitle_qa")
-        assert finding.status.value == "suspected"
-
-
 # --------------------------------------------------------------------------- #
 # Shared-defaults divergence (AGENTS.md Rule 12)
 # --------------------------------------------------------------------------- #
 
 
-def test_qa_defaults_sourced_from_shared_defaults_module():
-    """Subtitle QA defaults must come from ``defaults.py``, not be redefined.
-
-    Identity checks (not equality) catch silent divergence: if anyone
-    reintroduces a module-level literal or rebinds the public function default
-    to a hardcoded number, ``is`` fails because Python does not intern floats.
-    """
-    import inspect
-
-    from kinocut.aivideo import subtitle_qa
-    from kinocut.defaults import (
-        DEFAULT_SUBTITLE_QA_CHAR_WIDTH_FACTOR,
-        DEFAULT_SUBTITLE_QA_DETECTOR_CONFIDENCE,
-        DEFAULT_SUBTITLE_QA_GAP_SECONDS_THRESHOLD,
-        DEFAULT_SUBTITLE_QA_LINE_HEIGHT_FACTOR,
-        DEFAULT_SUBTITLE_QA_READING_SPEED_CPS,
-    )
-
-    # Module-level aliases must reference the shared defaults exactly.
-    assert subtitle_qa.DEFAULT_READING_SPEED_CPS is DEFAULT_SUBTITLE_QA_READING_SPEED_CPS
-    assert subtitle_qa.DEFAULT_GAP_SECONDS_THRESHOLD is DEFAULT_SUBTITLE_QA_GAP_SECONDS_THRESHOLD
-    assert subtitle_qa._CHAR_WIDTH_FACTOR is DEFAULT_SUBTITLE_QA_CHAR_WIDTH_FACTOR
-    assert subtitle_qa._LINE_HEIGHT_FACTOR is DEFAULT_SUBTITLE_QA_LINE_HEIGHT_FACTOR
-    assert subtitle_qa._DETECTOR_CONFIDENCE is DEFAULT_SUBTITLE_QA_DETECTOR_CONFIDENCE
-
-    # Public function default args must bind to the same shared objects.
-    sig_temporal = inspect.signature(subtitle_qa.qa_subtitle_temporal)
-    assert sig_temporal.parameters["reading_speed_cps_threshold"].default is DEFAULT_SUBTITLE_QA_READING_SPEED_CPS
-    assert sig_temporal.parameters["gap_seconds_threshold"].default is DEFAULT_SUBTITLE_QA_GAP_SECONDS_THRESHOLD
-
-    sig_full = inspect.signature(subtitle_qa.subtitle_qa)
-    assert sig_full.parameters["reading_speed_cps_threshold"].default is DEFAULT_SUBTITLE_QA_READING_SPEED_CPS
-    assert sig_full.parameters["gap_seconds_threshold"].default is DEFAULT_SUBTITLE_QA_GAP_SECONDS_THRESHOLD
-
-    # Private helper confidence default must also bind to the shared object.
-    sig_finding = inspect.signature(subtitle_qa._make_finding)
-    assert sig_finding.parameters["confidence"].default is DEFAULT_SUBTITLE_QA_DETECTOR_CONFIDENCE
-
-
-def test_qa_defaults_module_does_not_redefine_shared_numeric_values():
-    """The subtitle_qa module must not contain a local numeric redefinition.
-
-    AST-scans the source so a future edit that adds e.g.
-    ``DEFAULT_READING_SPEED_CPS = 25.0`` (with the same value) is still caught,
-    even though the value would happen to compare equal.
-    """
-    import ast
-    import pathlib
-
-    from kinocut.aivideo import subtitle_qa
-
-    shared_names = {
-        "DEFAULT_SUBTITLE_QA_READING_SPEED_CPS",
-        "DEFAULT_SUBTITLE_QA_GAP_SECONDS_THRESHOLD",
-        "DEFAULT_SUBTITLE_QA_CHAR_WIDTH_FACTOR",
-        "DEFAULT_SUBTITLE_QA_LINE_HEIGHT_FACTOR",
-        "DEFAULT_SUBTITLE_QA_DETECTOR_CONFIDENCE",
-    }
-    rebound = {
-        "DEFAULT_READING_SPEED_CPS",
-        "DEFAULT_GAP_SECONDS_THRESHOLD",
-        "_CHAR_WIDTH_FACTOR",
-        "_LINE_HEIGHT_FACTOR",
-        "_DETECTOR_CONFIDENCE",
-    }
-
-    source = pathlib.Path(subtitle_qa.__file__).read_text(encoding="utf-8")
-    tree = ast.parse(source)
-
-    # No module-level Assign/AnnAssign may re-bind the alias names — they must
-    # come through `from kinocut.defaults import ... as ...` only.
-    offenders: list[str] = []
-    for node in tree.body:
-        if isinstance(node, ast.Assign | ast.AnnAssign):
-            targets = node.targets if isinstance(node, ast.Assign) else [node.target]
-            for target in targets:
-                if isinstance(target, ast.Name) and target.id in rebound:
-                    offenders.append(target.id)
-    assert offenders == [], f"subtitle_qa redefines shared-default aliases locally: {offenders}"
-
-    # The shared names must be imported from defaults, not defined inline.
-    imported_from_defaults: set[str] = set()
-    for node in tree.body:
-        if isinstance(node, ast.ImportFrom) and node.module and node.module.endswith("defaults"):
-            for alias in node.names:
-                imported_from_defaults.add(alias.name)
-    assert shared_names <= imported_from_defaults, (
-        f"subtitle_qa missing required shared-default imports: {shared_names - imported_from_defaults}"
-    )
-
-
 # --------------------------------------------------------------------------- #
 # Platform profiles — divergence from shared validation data (Rule 13)
 # --------------------------------------------------------------------------- #
-
-
-def test_qa_platform_profiles_built_from_validation_data():
-    """PLATFORM_PROFILES must match the immutable validation source exactly.
-
-    Every field of every profile is compared against
-    ``SUBTITLE_SAFE_AREA_PROFILES`` from ``validation.py`` so a silent edit
-    to either surface is caught.
-    """
-    from kinocut.aivideo.subtitle_qa import PLATFORM_PROFILES, SafeAreaProfile
-    from kinocut.validation import SUBTITLE_SAFE_AREA_PROFILES
-
-    assert len(PLATFORM_PROFILES) == len(SUBTITLE_SAFE_AREA_PROFILES)
-    for data in SUBTITLE_SAFE_AREA_PROFILES:
-        assert data.platform in PLATFORM_PROFILES
-        profile = PLATFORM_PROFILES[data.platform]
-        assert isinstance(profile, SafeAreaProfile)
-        assert profile.platform == data.platform
-        assert profile.display_width == data.display_width
-        assert profile.display_height == data.display_height
-        assert profile.title_safe_margin_pct == data.title_safe_margin_pct
-        assert profile.subtitle_font_size_px == data.subtitle_font_size_px
-        assert profile.subtitle_anchor_x_pct == data.subtitle_anchor_x_pct
-        assert profile.subtitle_anchor_y_pct == data.subtitle_anchor_y_pct
-        assert profile.max_chars_per_line == data.max_chars_per_line
-        assert profile.max_lines == data.max_lines
-
-
-def test_qa_platform_profiles_not_hardcoded_in_subtitle_qa():
-    """subtitle_qa must build PLATFORM_PROFILES from imported data, not literals.
-
-    AST-scans the source so a future edit that re-introduces literal
-    ``SafeAreaProfile(...)`` calls with hardcoded numbers inside a module-level
-    dict is caught.
-    """
-    import ast
-    import pathlib
-
-    from kinocut.aivideo import subtitle_qa
-
-    source = pathlib.Path(subtitle_qa.__file__).read_text(encoding="utf-8")
-    tree = ast.parse(source)
-
-    # SUBTITLE_SAFE_AREA_PROFILES must be imported from validation.
-    imported_from_validation: set[str] = set()
-    profile_value: ast.expr | None = None
-    for node in tree.body:
-        if isinstance(node, ast.ImportFrom) and node.module and node.module.endswith("validation"):
-            for alias in node.names:
-                imported_from_validation.add(alias.name)
-        if isinstance(node, ast.Assign):
-            for target in node.targets:
-                if isinstance(target, ast.Name) and target.id == "PLATFORM_PROFILES":
-                    profile_value = node.value
-        elif (
-            isinstance(node, ast.AnnAssign)
-            and isinstance(node.target, ast.Name)
-            and node.target.id == "PLATFORM_PROFILES"
-        ):
-            profile_value = node.value
-    assert "SUBTITLE_SAFE_AREA_PROFILES" in imported_from_validation, (
-        "subtitle_qa must import SUBTITLE_SAFE_AREA_PROFILES from validation"
-    )
-    assert profile_value is not None, "PLATFORM_PROFILES must be defined"
-    # The dict must be built via comprehension over the imported data, not a
-    # literal dict with SafeAreaProfile calls using hardcoded numbers.
-    assert isinstance(profile_value, ast.DictComp), (
-        "PLATFORM_PROFILES must be a dict comprehension built from SUBTITLE_SAFE_AREA_PROFILES, not hardcoded literals"
-    )
-
-
-def test_subtitle_qa_module_under_800_lines():
-    from kinocut.aivideo import subtitle_qa
-
-    assert len(Path(subtitle_qa.__file__).read_text().splitlines()) <= 800

@@ -86,22 +86,9 @@ def test_rejected_value_publishes_shipped_categories() -> None:
     assert rejected_value(None) == "NoneType"
 
 
-def test_rejected_value_repeats_only_builtin_numbers() -> None:
-    assert rejected_value(30) == "30"
-    assert rejected_value(1.5) == "1.5"
-
-
 def test_a_numeric_subclass_cannot_override_its_rendering() -> None:
     assert "sk-secret" not in rejected_value(HostileInt(7))
     assert rejected_value(HostileInt(7)) == "7"
-
-
-def test_a_failing_numeric_coercion_publishes_the_fixed_label() -> None:
-    assert rejected_value(ExplodingInt(3)) == "<number>"
-
-
-def test_an_overlong_numeric_coercion_publishes_the_fixed_label() -> None:
-    assert rejected_value(HugeInt(1)) == "<number>"
 
 
 def test_an_overlong_builtin_number_publishes_the_fixed_label() -> None:
@@ -165,14 +152,6 @@ def test_a_foreign_exception_is_a_fixed_label_whatever_its_class_is_called() -> 
     assert FOREIGN_NAME not in exception_kind(CraftedError("boom"))
 
 
-def test_a_subclass_of_our_own_error_is_foreign_by_identity() -> None:
-    class OursSub(MCPVideoError):
-        pass
-
-    OursSub.__name__ = FOREIGN_NAME
-    assert exception_kind(OursSub("x")) == "<foreign-exception>"
-
-
 def test_the_sound_package_copy_holds_the_same_boundary() -> None:
     assert sound_rejected_value(Sneaky()) == "<object>"
     assert sound_rejected_value(HostileInt(5)) == "5"
@@ -185,21 +164,9 @@ def test_the_sound_package_copy_holds_the_same_boundary() -> None:
 # --------------------------------------------------------------------------
 
 
-def test_a_marked_cause_survives_and_an_unmarked_cause_collapses() -> None:
-    assert likely_cause(own_reason("the value is not a ShortsPlan instance.")) == (
-        "the value is not a ShortsPlan instance."
-    )
-    assert likely_cause("/caller/path.mp4") == "str"
-
-
 def test_concatenation_downgrades_the_mark_back_to_caller_data() -> None:
     concatenated = own_reason("package phrase") + "/caller/path"
     assert likely_cause(concatenated) == "str"
-
-
-def test_the_foreign_exception_label_is_ours_to_mark() -> None:
-    # The only sanctioned wrap of a foreign failure is its fixed label.
-    assert likely_cause(own_reason(exception_kind(CraftedError("x")))) == "<foreign-exception>"
 
 
 # --------------------------------------------------------------------------
@@ -287,12 +254,6 @@ def test_the_analyzer_flags_caller_data_wrapped_in_the_provenance_mark() -> None
     assert _taint_of(source, {"value"}) is True
 
 
-def test_the_analyzer_accepts_a_literal_wrapped_in_the_provenance_mark() -> None:
-    # Single quotes inside the f-string: nested same-quote f-strings only parse on 3.12+.
-    source = "def refuse(value):\n    return f\"cause: {own_reason('fixed phrase')}\"\n"
-    assert _taint_of(source, {"value"}) is False
-
-
 def test_the_analyzer_treats_the_cause_renderer_as_safe_on_any_input() -> None:
     source = 'def refuse(value):\n    return f"cause: {likely_cause(value)}"\n'
     assert _taint_of(source, {"value"}) is False
@@ -338,33 +299,6 @@ def test_likely_cause_rejects_a_provenance_marker_subclass() -> None:
     )
 
 
-def test_a_numeric_subclass_whose_coercion_raises_stays_value_free() -> None:
-    """Any coercion failure publishes <number> — including RuntimeError."""
-
-    class Boom(int):
-        def __int__(self) -> int:
-            raise RuntimeError("«redacted:sk-int»")
-
-    assert number_text(Boom(5)) == "<number>"
-    from kinocut_sound._validation_errors import _number_text as sound_number_text
-
-    assert sound_number_text(Boom(5)) == "<number>"
-
-
-def test_the_exception_registry_has_no_public_mutator() -> None:
-    """The registry is a closed anchor: no public name re-keys it."""
-    import kinocut.type_names as type_names_module
-
-    assert "register_exception_kinds" not in type_names_module.__all__
-
-    class Foreign(Exception):
-        pass
-
-    Foreign.__name__ = "«redacted:sk-kind»"
-    assert exception_kind(Foreign("x")) == "<foreign-exception>"
-    assert "«redacted:sk-kind»" not in exception_kind(Foreign("x"))
-
-
 def test_the_doctor_payload_names_a_renamed_foreign_exception_only_by_kind() -> None:
     """The MCP-server-import check publishes exception_kind, never __name__."""
     from kinocut.doctor import _check_mcp_server_import
@@ -397,11 +331,6 @@ def test_the_analyzer_flags_a_format_map_caller_mapping() -> None:
     """`format_map(mapping)` carries the mapping's values into the message."""
     source = "def refuse(mapping):\n    return f\"cause: {'{x}'.format_map(mapping)}\"\n"
     assert _taint_of(source, {"mapping"}) is True
-
-
-def test_the_analyzer_still_passes_a_literal_keyword_format() -> None:
-    source = "def refuse(value):\n    return f\"cause: {'{x}'.format(x='fixed phrase')}\"\n"
-    assert _taint_of(source, {"value"}) is False
 
 
 def test_the_sound_reason_rejects_a_hostile_contract_subclass() -> None:

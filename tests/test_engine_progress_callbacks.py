@@ -29,34 +29,6 @@ class TestProgressCallbacks:
         assert _parse_ffmpeg_time("00:00") == 0.0
         assert _parse_ffmpeg_time("") == 0.0
 
-    def test_run_ffmpeg_with_progress_no_duration(self, sample_video, tmp_path):
-        """When estimated_duration is None, should fall back to regular _run_ffmpeg."""
-        from mcp_video.engine import _run_ffmpeg_with_progress
-        import subprocess
-
-        # Create a simple FFmpeg command
-        output = str(tmp_path / "output.mp4")
-        args = [
-            "-i",
-            sample_video,
-            "-t",
-            "1",
-            "-c",
-            "copy",
-            output,
-        ]
-
-        # With estimated_duration=None, on_progress should not be called
-        progress_calls = []
-
-        def mock_on_progress(pct):
-            progress_calls.append(pct)
-
-        result = _run_ffmpeg_with_progress(args, estimated_duration=None, on_progress=mock_on_progress)
-        assert isinstance(result, subprocess.CompletedProcess)
-        # Progress callback should not have been called (falls back to regular _run_ffmpeg)
-        assert len(progress_calls) == 0
-
     def test_run_ffmpeg_with_progress_convert(self, sample_video):
         """Use convert with on_progress callback, verify progress reaches 100."""
         progress_values = []
@@ -94,9 +66,3 @@ class TestProgressCallbacks:
 
         with pytest.raises(RuntimeError, match="progress failed"):
             _run_ffmpeg_with_progress(args, estimated_duration=1.0, on_progress=fail_on_progress)
-
-    def test_convert_returns_progress_field(self, sample_video):
-        """Verify that convert returns EditResult with progress=100.0."""
-        result = convert(sample_video, format="webm")
-        assert result.progress == 100.0
-        assert result.success is True

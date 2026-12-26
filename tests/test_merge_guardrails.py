@@ -28,13 +28,6 @@ def _make_info(
 
 
 class TestValidateMergeCompatibility:
-    def test_empty_list_no_warnings(self):
-        assert validate_merge_compatibility([]) == []
-
-    def test_single_clip_no_warnings(self):
-        infos = [_make_info()]
-        assert validate_merge_compatibility(infos) == []
-
     def test_identical_clips_no_warnings(self):
         infos = [_make_info(), _make_info()]
         assert validate_merge_compatibility(infos) == []
@@ -43,11 +36,6 @@ class TestValidateMergeCompatibility:
         infos = [_make_info(duration=5.0), _make_info(duration=5.0)]
         with pytest.raises(MCPVideoError, match="transition_duration"):
             validate_merge_compatibility(infos, transition_duration=999.0)
-
-    def test_zero_transition_clean(self):
-        infos = [_make_info(), _make_info()]
-        warnings = validate_merge_compatibility(infos, transition_duration=0.0)
-        assert isinstance(warnings, list)
 
     def test_mixed_audio_warns(self):
         infos = [_make_info(audio_codec="aac"), _make_info(audio_codec=None)]

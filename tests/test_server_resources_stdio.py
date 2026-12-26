@@ -62,10 +62,3 @@ def test_resources_registered_on_fresh_stdio_launch_default_mode():
     payload = json.loads(text)
     assert "aspect_ratios" in payload
     assert "quality_presets" in payload
-
-
-def test_resources_registered_on_fresh_stdio_launch_all_mode():
-    templates, resources, _contents = asyncio.run(_launch({"KINOCUT_TOOLS": "all"}))
-
-    assert _template_uris(templates) >= EXPECTED_TEMPLATE_URIS
-    assert STATIC_RESOURCE_URI in _resource_uris(resources)

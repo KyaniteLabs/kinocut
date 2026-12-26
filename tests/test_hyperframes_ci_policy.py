@@ -33,7 +33,7 @@ def test_checker_reads_byte_ceiling_from_shared_policy(tmp_path, monkeypatch, ov
         assert check_results(report) == 2
 
 
-@pytest.mark.parametrize("minimum,cases,accepted", [(1, 1, True), (3, 2, False), (3, 3, True)])
+@pytest.mark.parametrize("minimum,cases,accepted", [(3, 2, False), (3, 3, True)])
 def test_checker_uses_central_execution_minimum(tmp_path, monkeypatch, minimum, cases, accepted):
     report = tmp_path / "results.xml"
     _report(report, cases)

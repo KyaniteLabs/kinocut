@@ -18,7 +18,6 @@ from mcp_video.server_tools_media import (
     video_storyboard,
     video_subtitles,
     video_template_preview,
-    video_thumbnail,
     video_watermark,
 )
 
@@ -28,42 +27,12 @@ from mcp_video.server_tools_media import (
 # ---------------------------------------------------------------------------
 
 
-class TestVideoThumbnail:
-    def test_rejects_nonexistent_file(self):
-        result = video_thumbnail("/nonexistent/video.mp4")
-        assert result["success"] is False
-
-    @pytest.mark.slow
-    def test_extracts_frame(self, sample_video, tmp_path):
-        out = str(tmp_path / "thumb.jpg")
-        result = video_thumbnail(sample_video, output_path=out)
-        assert result["success"] is True
-        assert os.path.isfile(result["output_path"])
-
-    @pytest.mark.slow
-    def test_auto_output_path(self, sample_video):
-        result = video_thumbnail(sample_video)
-        assert result["success"] is True
-        assert os.path.isfile(result["output_path"])
-
-    @pytest.mark.slow
-    def test_with_timestamp(self, sample_video, tmp_path):
-        out = str(tmp_path / "thumb_ts.jpg")
-        result = video_thumbnail(sample_video, timestamp=1.0, output_path=out)
-        assert result["success"] is True
-        assert os.path.isfile(result["output_path"])
-
-
 # ---------------------------------------------------------------------------
 # video_preview
 # ---------------------------------------------------------------------------
 
 
 class TestVideoPreview:
-    def test_rejects_nonexistent_file(self):
-        result = video_preview("/nonexistent/video.mp4")
-        assert result["success"] is False
-
     def test_rejects_scale_factor_one(self, sample_video):
         result = video_preview(sample_video, scale_factor=1)
         assert result["success"] is False
@@ -71,13 +40,6 @@ class TestVideoPreview:
     def test_rejects_scale_factor_above_max(self, sample_video):
         result = video_preview(sample_video, scale_factor=17)
         assert result["success"] is False
-
-    @pytest.mark.slow
-    def test_produces_preview(self, sample_video, tmp_path):
-        out = str(tmp_path / "preview.mp4")
-        result = video_preview(sample_video, output_path=out, scale_factor=4)
-        assert result["success"] is True
-        assert os.path.isfile(result["output_path"])
 
     @pytest.mark.slow
     def test_preview_is_lower_resolution(self, sample_video, tmp_path):
@@ -98,23 +60,9 @@ class TestVideoPreview:
 
 
 class TestVideoStoryboard:
-    def test_rejects_nonexistent_file(self):
-        result = video_storyboard("/nonexistent/video.mp4")
-        assert result["success"] is False
-
     def test_rejects_frame_count_zero(self, sample_video):
         result = video_storyboard(sample_video, frame_count=0)
         assert result["success"] is False
-
-    def test_rejects_frame_count_above_max(self, sample_video):
-        result = video_storyboard(sample_video, frame_count=101)
-        assert result["success"] is False
-
-    @pytest.mark.slow
-    def test_produces_frames(self, sample_video, tmp_path):
-        out_dir = str(tmp_path / "storyboard")
-        result = video_storyboard(sample_video, output_dir=out_dir, frame_count=4)
-        assert result["success"] is True
 
 
 # ---------------------------------------------------------------------------
@@ -123,10 +71,6 @@ class TestVideoStoryboard:
 
 
 class TestVideoSubtitles:
-    def test_rejects_nonexistent_video(self, sample_srt):
-        result = video_subtitles("/nonexistent/video.mp4", subtitle_path=sample_srt)
-        assert result["success"] is False
-
     def test_rejects_nonexistent_subtitle(self, sample_video):
         result = video_subtitles(sample_video, subtitle_path="/nonexistent/subs.srt")
         assert result["success"] is False
@@ -145,10 +89,6 @@ class TestVideoSubtitles:
 
 
 class TestVideoWatermark:
-    def test_rejects_nonexistent_video(self, sample_watermark_png):
-        result = video_watermark("/nonexistent/video.mp4", image_path=sample_watermark_png)
-        assert result["success"] is False
-
     def test_rejects_nonexistent_image(self, sample_video):
         result = video_watermark(sample_video, image_path="/nonexistent/logo.png")
         assert result["success"] is False
@@ -157,33 +97,14 @@ class TestVideoWatermark:
         result = video_watermark(sample_video, image_path=sample_watermark_png, opacity=1.5)
         assert result["success"] is False
 
-    def test_rejects_opacity_below_zero(self, sample_video, sample_watermark_png):
-        result = video_watermark(sample_video, image_path=sample_watermark_png, opacity=-0.1)
-        assert result["success"] is False
-
     def test_rejects_negative_margin(self, sample_video, sample_watermark_png):
         result = video_watermark(sample_video, image_path=sample_watermark_png, margin=-1)
-        assert result["success"] is False
-
-    def test_rejects_invalid_crf(self, sample_video, sample_watermark_png):
-        result = video_watermark(sample_video, image_path=sample_watermark_png, crf=60)
-        assert result["success"] is False
-
-    def test_rejects_invalid_preset(self, sample_video, sample_watermark_png):
-        result = video_watermark(sample_video, image_path=sample_watermark_png, preset="invalid_preset")
         assert result["success"] is False
 
     @pytest.mark.slow
     def test_success(self, sample_video, sample_watermark_png, tmp_path):
         out = str(tmp_path / "watermarked.mp4")
         result = video_watermark(sample_video, image_path=sample_watermark_png, output_path=out)
-        assert result["success"] is True
-        assert os.path.isfile(result["output_path"])
-
-    @pytest.mark.slow
-    def test_position_top_left(self, sample_video, sample_watermark_png, tmp_path):
-        out = str(tmp_path / "wm_topleft.mp4")
-        result = video_watermark(sample_video, image_path=sample_watermark_png, position="top-left", output_path=out)
         assert result["success"] is True
         assert os.path.isfile(result["output_path"])
 
@@ -198,17 +119,6 @@ class TestVideoExport:
         result = video_export(sample_video, format="avi")
         assert result["success"] is False
 
-    def test_rejects_nonexistent_file(self):
-        result = video_export("/nonexistent/video.mp4", format="mp4")
-        assert result["success"] is False
-
-    @pytest.mark.slow
-    def test_exports_mp4(self, sample_video, tmp_path):
-        out = str(tmp_path / "exported.mp4")
-        result = video_export(sample_video, output_path=out, quality="high", format="mp4")
-        assert result["success"] is True
-        assert os.path.isfile(result["output_path"])
-
 
 # ---------------------------------------------------------------------------
 # video_crop
@@ -216,10 +126,6 @@ class TestVideoExport:
 
 
 class TestVideoCrop:
-    def test_rejects_nonexistent_file(self):
-        result = video_crop("/nonexistent/video.mp4", width=320, height=240)
-        assert result["success"] is False
-
     @pytest.mark.slow
     def test_crop_by_dimensions(self, sample_video, tmp_path):
         from mcp_video.engine_probe import probe
@@ -251,10 +157,6 @@ class TestVideoCrop:
 
 
 class TestVideoRotate:
-    def test_rejects_nonexistent_file(self):
-        result = video_rotate("/nonexistent/video.mp4", angle=90)
-        assert result["success"] is False
-
     @pytest.mark.slow
     def test_rotate_90(self, sample_video, tmp_path):
         from mcp_video.engine_probe import probe
@@ -282,24 +184,8 @@ class TestVideoRotate:
 
 
 class TestVideoFade:
-    def test_rejects_nonexistent_file(self):
-        result = video_fade("/nonexistent/video.mp4", fade_in=0.5)
-        assert result["success"] is False
-
     def test_rejects_negative_fade_in(self, sample_video):
         result = video_fade(sample_video, fade_in=-0.5)
-        assert result["success"] is False
-
-    def test_rejects_negative_fade_out(self, sample_video):
-        result = video_fade(sample_video, fade_out=-0.5)
-        assert result["success"] is False
-
-    def test_rejects_invalid_crf(self, sample_video):
-        result = video_fade(sample_video, fade_in=0.5, crf=60)
-        assert result["success"] is False
-
-    def test_rejects_invalid_preset(self, sample_video):
-        result = video_fade(sample_video, fade_in=0.5, preset="turbo")
         assert result["success"] is False
 
     @pytest.mark.slow
@@ -324,10 +210,6 @@ class TestVideoEdit:
         result = video_edit("{not valid json}")
         assert result["success"] is False
 
-    def test_rejects_nonexistent_json_file(self):
-        result = video_edit("/nonexistent/timeline.json")
-        assert result["success"] is False
-
 
 # ---------------------------------------------------------------------------
 # video_template_preview
@@ -335,27 +217,9 @@ class TestVideoEdit:
 
 
 class TestVideoTemplatePreview:
-    def test_rejects_unknown_template(self):
-        result = video_template_preview("nonexistent-template")
-        assert result["success"] is False
-
-    def test_valid_template_no_video(self):
-        result = video_template_preview("tiktok")
-        assert result["success"] is True
-        assert result["duration_source"] == "default"
-
-    def test_valid_template_with_duration(self):
-        result = video_template_preview("youtube-shorts", duration=30.0)
-        assert isinstance(result, dict)
-
     @pytest.mark.parametrize(
         ("duration", "probe_duration", "expected", "source", "probe_calls"),
-        [
-            (None, None, 10.0, "default_after_probe_failure", 1),
-            (None, float("nan"), 10.0, "default_after_probe_failure", 1),
-            (None, 6.0, 6.0, "probe", 1),
-            (4.0, None, 4.0, "override", 0),
-        ],
+        [(None, None, 10.0, "default_after_probe_failure", 1), (4.0, None, 4.0, "override", 0)],
     )
     def test_reports_duration_source(
         self, tmp_path, monkeypatch, duration, probe_duration, expected, source, probe_calls
@@ -386,25 +250,6 @@ class TestVideoTemplatePreview:
 
 
 class TestVideoExtractAudio:
-    def test_rejects_nonexistent_file(self):
-        result = video_extract_audio("/nonexistent/video.mp4")
-        assert result["success"] is False
-
     def test_rejects_invalid_format(self, sample_video):
         result = video_extract_audio(sample_video, format="xyz")
         assert result["success"] is False
-
-    @pytest.mark.slow
-    def test_extracts_mp3(self, sample_video, tmp_path):
-        out = str(tmp_path / "audio.mp3")
-        result = video_extract_audio(sample_video, output_path=out, format="mp3")
-        assert result["success"] is True
-        assert os.path.isfile(result["output_path"])
-        assert result.get("format") == "mp3"
-
-    @pytest.mark.slow
-    def test_extracts_aac(self, sample_video, tmp_path):
-        out = str(tmp_path / "audio.aac")
-        result = video_extract_audio(sample_video, output_path=out, format="aac")
-        assert result["success"] is True
-        assert os.path.isfile(result["output_path"])

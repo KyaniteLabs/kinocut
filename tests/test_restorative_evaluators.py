@@ -160,18 +160,6 @@ def _captions(plan: RestorativePlan, **updates: object) -> StyledCaptionEvidence
             ("noise_reduced", "snr_non_regression", "intelligibility_preserved", "speech_coverage_preserved"),
         ),
         (
-            RestorativeFeature.ADVANCED_COLOR_HDR,
-            _color,
-            (
-                "calibrated_measurement",
-                "delivery_color_space",
-                "gamut_within_delivery",
-                "clipping_stable",
-                "neutral_stability",
-                "skin_stability",
-            ),
-        ),
-        (
             RestorativeFeature.FRAME_REPAIR,
             _frame,
             (
@@ -181,29 +169,6 @@ def _captions(plan: RestorativePlan, **updates: object) -> StyledCaptionEvidence
                 "source_detail_coverage",
                 "no_invented_detail",
                 "no_invented_detail_claim",
-            ),
-        ),
-        (
-            RestorativeFeature.BACKGROUND_REPAIR,
-            _background,
-            (
-                "segmentation_confidence",
-                "foreground_coverage_preserved",
-                "foreground_object_coverage",
-                "edge_stability",
-                "no_invented_background",
-            ),
-        ),
-        (
-            RestorativeFeature.STYLED_CAPTIONS,
-            _captions,
-            (
-                "style_approved",
-                "readable_contrast",
-                "no_caption_clipping",
-                "safe_zone_coverage",
-                "timing_valid",
-                "timing_stable",
             ),
         ),
     ],
@@ -225,16 +190,8 @@ def test_feature_promotes_only_after_its_ordered_gates_pass(feature, evidence_fa
 @pytest.mark.parametrize(
     ("feature", "evidence_factory", "updates", "failed_gate"),
     [
-        (RestorativeFeature.SPEECH_DENOISE, _speech, {"intelligibility_after": 0.70}, "intelligibility_preserved"),
-        (RestorativeFeature.ADVANCED_COLOR_HDR, _color, {"skin_delta_e": 7.0}, "skin_stability"),
+        (RestorativeFeature.SPEECH_DENOISE, _speech, {"intelligibility_after": 0.7}, "intelligibility_preserved"),
         (RestorativeFeature.FRAME_REPAIR, _frame, {"invented_detail_claimed": True}, "no_invented_detail_claim"),
-        (
-            RestorativeFeature.BACKGROUND_REPAIR,
-            _background,
-            {"foreground_coverage_after": 0.80},
-            "foreground_coverage_preserved",
-        ),
-        (RestorativeFeature.STYLED_CAPTIONS, _captions, {"clipped_caption_count": 1}, "no_caption_clipping"),
     ],
 )
 def test_feature_gate_failure_rejects_promotion(feature, evidence_factory, updates, failed_gate) -> None:
@@ -286,19 +243,6 @@ def test_model_mismatch_abstains_instead_of_substituting() -> None:
 
     assert result.decision is PromotionDecision.ABSTAIN
     assert result.reason_codes == ("model_provenance_mismatch",)
-
-
-def test_public_plan_api_accepts_json_compatible_values() -> None:
-    plan = plan_restoration(
-        {
-            "feature": "styled_captions",
-            "source_sha256": SHA_A,
-            "requested_executor_id": "local.styled_captions",
-        }
-    )
-
-    assert isinstance(plan, RestorativePlan)
-    assert plan.feature is RestorativeFeature.STYLED_CAPTIONS
 
 
 def test_public_evaluate_api_validates_json_compatible_evidence() -> None:

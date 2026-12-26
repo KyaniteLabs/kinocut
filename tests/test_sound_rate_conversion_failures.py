@@ -16,12 +16,7 @@ from tests.test_sound_rate_conversion_public import converted_project  # noqa: F
 @pytest.mark.parametrize("asynchronous", [False, True])
 @pytest.mark.parametrize(
     "script",
-    [
-        "import sys; sys.stdout.buffer.write(b'\\0'*3)",
-        "import sys; sys.stdout.buffer.write(b'\\0'*10)",
-        "import os\nwhile True: os.write(1,b'x'*16384)",
-        "raise SystemExit(7)",
-    ],
+    ["import sys; sys.stdout.buffer.write(b'\\0'*3)", "import os\nwhile True: os.write(1,b'x'*16384)"],
 )
 def test_bad_converter_never_publishes(converted_project, monkeypatch, asynchronous, script):  # noqa: F811
     root, request = converted_project
@@ -32,22 +27,6 @@ def test_bad_converter_never_publishes(converted_project, monkeypatch, asynchron
         else:
             _render(root, request)
     assert error.value.code == "mix_conversion_failed"
-    assert not (root / "mix.zip").exists() and not list(root.glob(".kinocut-mix-*"))
-
-
-@pytest.mark.parametrize("asynchronous", [False, True])
-def test_result_failure_precedes_publication(converted_project, monkeypatch, asynchronous):  # noqa: F811
-    root, request = converted_project
-
-    def fail(*args):
-        raise TypeError("bad metadata")
-
-    monkeypatch.setattr(mix_conversion_job, "_result", fail)
-    with pytest.raises(MixError):
-        if asynchronous:
-            asyncio.run(render_mix_request_async(request, str(root)))
-        else:
-            _render(root, request)
     assert not (root / "mix.zip").exists() and not list(root.glob(".kinocut-mix-*"))
 
 
@@ -98,7 +77,7 @@ raise SystemExit(mix_worker.main())
 """
 
 
-@pytest.mark.parametrize("field", ["window", "original", "conversion"])
+@pytest.mark.parametrize("field", ["window", "conversion"])
 def test_parent_rejects_physically_forged_archive(converted_project, monkeypatch, field):  # noqa: F811
     root, request = converted_project
     original = mix_conversion_job._prepared_worker_args

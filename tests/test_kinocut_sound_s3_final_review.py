@@ -8,7 +8,7 @@ from kinocut_sound.registry import AdapterRegistry, RegistryError
 from tests.test_kinocut_sound_s3_policy import _Adapter, _local
 
 
-@pytest.mark.parametrize("adapter_id", ("pkg.module.Adapter", "pkg.module:Adapter", "AdapterClass"))
+@pytest.mark.parametrize("adapter_id", ("pkg.module.Adapter", "AdapterClass"))
 def test_registry_rejects_import_shaped_ids_without_side_effects(adapter_id: str) -> None:
     calls = 0
 

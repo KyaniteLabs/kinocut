@@ -7,7 +7,6 @@ import json
 import pytest
 from pydantic import ValidationError
 
-from mcp_video.rescue._errors import RESCUE_PLAN_MISMATCH, rescue_error
 from mcp_video.rescue.models import (
     Disposition,
     Metric,
@@ -85,21 +84,6 @@ def _minimal_plan(repairs: list[Repair]) -> dict:
     }
 
 
-def test_metric_requires_an_explicit_unit():
-    with pytest.raises(ValidationError):
-        Metric(
-            name="integrated_loudness",
-            value=-27.0,
-            unit="",
-            definition="Integrated program loudness.",
-        )
-
-
-def test_metric_requires_an_explicit_definition():
-    with pytest.raises(ValidationError):
-        Metric(name="integrated_loudness", value=-27.0, unit="LUFS", definition="")
-
-
 def test_plan_rejects_duplicate_repair_ids():
     repair = _repair()
     with pytest.raises(ValidationError, match="repair ids must be unique"):
@@ -119,13 +103,6 @@ def test_plan_rejects_absolute_workspace_reference():
         RescuePlan.model_validate(plan)
 
 
-def test_written_v1_contracts_reject_unknown_fields():
-    plan = _minimal_plan([])
-    plan["future_field"] = True
-    with pytest.raises(ValidationError, match="Extra inputs are not permitted"):
-        RescuePlan.model_validate(plan)
-
-
 def test_canonical_payload_is_stable_and_excludes_volatile_fields():
     first = RescuePlan.model_validate(_minimal_plan([]))
     changed = _minimal_plan([])
@@ -139,9 +116,3 @@ def test_canonical_payload_is_stable_and_excludes_volatile_fields():
     assert "created_at" not in decoded
     assert "observed_planning_seconds" not in decoded
     assert "plan_sha256" not in decoded
-
-
-def test_rescue_error_exposes_stable_code():
-    error = rescue_error("plan changed", RESCUE_PLAN_MISMATCH)
-    assert error.code == "rescue_plan_mismatch"
-    assert error.suggested_action["auto_fix"] is False

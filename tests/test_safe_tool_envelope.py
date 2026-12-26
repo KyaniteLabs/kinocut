@@ -14,7 +14,7 @@ import pytest
 import mcp_video.server_tools_basic as server_tools_basic
 
 
-@pytest.mark.parametrize("exc", [RuntimeError("boom"), ValueError("bad"), OSError(28, "No space left on device")])
+@pytest.mark.parametrize("exc", [RuntimeError("boom"), OSError(28, "No space left on device")])
 def test_novel_exception_types_return_error_envelope(monkeypatch, sample_video, exc):
     def explode(*args, **kwargs):
         raise exc

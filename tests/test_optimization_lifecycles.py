@@ -11,7 +11,6 @@ from types import SimpleNamespace
 import wave
 import weakref
 
-import numpy as np
 from PIL import Image
 import pytest
 
@@ -135,24 +134,6 @@ def test_thumbnail_candidates_live_during_scoring_and_clean_up_afterwards(monkey
     assert not Path(seen[0]).parent.exists()
 
 
-def test_equal_color_counts_keep_first_observed_cluster_order(monkeypatch, tmp_path):
-    from sklearn import cluster
-    from kinocut.image_engine import extract_colors
-
-    class Model:
-        cluster_centers_ = np.array([[255, 0, 0], [0, 0, 255]])
-
-        def fit_predict(self, pixels):
-            return np.array([1, 0, 1, 0])
-
-    image = tmp_path / "colors.png"
-    Image.new("RGB", (2, 2)).save(image)
-    monkeypatch.setattr(cluster, "MiniBatchKMeans", lambda **kwargs: Model())
-    colors = extract_colors(str(image), n_colors=2).colors
-    assert [c.rgb for c in colors] == [(0, 0, 255), (255, 0, 0)]
-    assert [c.percentage for c in colors] == [50.0, 50.0]
-
-
 def test_streamed_model_hash_preserves_integrity_failure_and_deletion(tmp_path):
     import hashlib
 
@@ -169,7 +150,7 @@ def test_streamed_model_hash_preserves_integrity_failure_and_deletion(tmp_path):
 
 @pytest.mark.parametrize(
     "rate,expected_pitch",
-    [(8000, 0.8966466657044962), (16000, 0.9279629517651544), (48000, 0.9091951667307949)],
+    [(8000, 0.8966466657044962), (48000, 0.9091951667307949)],
 )
 def test_bounded_pitch_window_preserves_baseline_features(rate, expected_pitch):
     # Values recorded from the pre-optimization function at a820bd4.

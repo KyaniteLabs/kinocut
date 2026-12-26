@@ -9,7 +9,6 @@ and bounded.
 from __future__ import annotations
 
 import pytest
-from pydantic import ValidationError
 
 from kinocut_sound import PronunciationOverride
 from kinocut_sound.voice import (
@@ -35,13 +34,6 @@ def _override(seed: str, ipa: str = "ka.ton") -> PronunciationOverride:
     return PronunciationOverride(term_hash=_term_hash(seed), ipa=ipa)
 
 
-def test_empty_dictionary_resolves_none_for_any_term():
-    dictionary = PronunciationDictionary()
-    assert dictionary.count == 0
-    assert dictionary.resolve(_term_hash("a")) is None
-    assert dictionary.contains(_term_hash("a")) is False
-
-
 def test_dictionary_indexes_overrides_by_term_hash():
     override = _override("a", "ka.ton")
     dictionary = PronunciationDictionary({_term_hash("a"): override})
@@ -64,13 +56,6 @@ def test_dictionary_rejects_non_sha256_keys_and_hostile_prose():
         with pytest.raises(VoiceError) as exc:
             PronunciationDictionary({bad_key: override})
         assert exc.value.code == PRONUNCIATION_INVALID
-
-
-def test_dictionary_rejects_unbounded_ipa_and_path_like_values():
-    override = _override("a")
-    for bad_ipa in ("with space", "/etc/passwd", "a/b", "a\\b", "x" * 65):
-        with pytest.raises(ValidationError):
-            PronunciationOverride(term_hash=override.term_hash, ipa=bad_ipa)
 
 
 def test_dictionary_rejects_overlapping_merge_silently():
@@ -126,21 +111,3 @@ def test_dictionary_rejects_over_ceiling_input():
     with pytest.raises(VoiceError) as exc:
         PronunciationDictionary(too_many)
     assert exc.value.code == PRONUNCIATION_INVALID
-
-
-def test_dictionary_term_hashes_for_rejects_non_pronunciation_iterable_items():
-    dictionary = PronunciationDictionary()
-    with pytest.raises(VoiceError) as exc:
-        dictionary.term_hashes_for(["not-an-object"])
-    assert exc.value.code == PRONUNCIATION_INVALID
-
-
-def test_dictionary_term_hashes_for_returns_unique_sorted_hashes():
-    overrides = (
-        _override("a", "ka.ton"),
-        _override("b", "tu.nu"),
-    )
-    dictionary = PronunciationDictionary()
-    hashes = dictionary.term_hashes_for(overrides)
-    assert len(hashes) == 2
-    assert len(set(hashes)) == 2

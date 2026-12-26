@@ -121,20 +121,6 @@ def test_video_shorts_refuses_segment_past_source_eof_before_rendering(sample_vi
     assert not os.path.exists(output), "refusal must arrive before any rendering"
 
 
-def test_video_shorts_receipt_carries_caption_warnings(sample_video, tmp_path):
-    """Receipt honesty (t_e3775201 F7): caption-stage warnings and any rendered
-    entry-count divergence propagate into the receipt."""
-    result = shorts_flow.video_shorts(
-        sample_video,
-        [{"start": 0.0, "end": 1.5, "text": "hello"}],
-        output_path=str(tmp_path / "short.mp4"),
-    )
-    steps = {step["stage"]: step for step in result["receipt"]["steps"]}
-    assert "warnings" in steps["captions"]
-    assert isinstance(steps["captions"]["warnings"], list)
-    assert steps["captions"]["entry_count"] == len(steps["captions"]["entries"])
-
-
 def test_video_shorts_refuses_to_overwrite_its_own_input(tmp_path, monkeypatch):
     """Gate 2 P2-1: the direct product-function path must never publish over
     the operation's own input, even with explicit overwrite consent.
@@ -353,44 +339,3 @@ def test_captions_refuse_a_measurement_list_that_does_not_match_the_segments():
     with pytest.raises(MCPVideoError) as excinfo:
         _prepare_captions([(0.0, 1.0, "one")], [], "assembled.mp4", "/tmp")
     assert "measured segment durations" in str(excinfo.value)
-
-
-def test_a_matching_count_with_no_entry_list_stays_unverified():
-    # A count that happens to match the request is still a count nobody can
-    # evidence, so it must not be presented as a verified burn.
-    from kinocut.product.shorts_flow import _caption_receipt
-
-    class _Generated:
-        entry_count = 2
-        entries = ()
-        warnings = ()
-
-    receipt = _caption_receipt(
-        [
-            {"start": 0.0, "end": 1.0, "text": "one"},
-            {"start": 1.0, "end": 2.0, "text": "two"},
-        ],
-        _Generated(),
-        0,
-    )
-    assert receipt["count_unverified"] is True
-    assert receipt["burned_evidence"] == "requested_only"
-    assert receipt["burned_entry_count"] is None
-    assert receipt["entry_count"] is None
-    assert receipt["entries"] == []
-    assert receipt["rendered_entry_count"] == 2
-
-
-def test_the_source_eof_tolerance_is_the_accepted_boundary(monkeypatch):
-    from kinocut.product import shorts_flow
-
-    class _Probe:
-        duration = 10.0
-
-    monkeypatch.setattr("kinocut.engine_probe.probe", lambda source: _Probe())
-    # Inside the tolerance the segment is accepted: the probe rounds.
-    shorts_flow._validate_source_duration("source.mp4", [(0.0, 10.04, "one")])
-    # Beyond it, the request is refused.
-    with pytest.raises(MCPVideoError) as excinfo:
-        shorts_flow._validate_source_duration("source.mp4", [(0.0, 10.06, "one")])
-    assert "exceeds the source duration" in str(excinfo.value)

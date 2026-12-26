@@ -30,6 +30,37 @@ import re
 from dataclasses import dataclass
 from pathlib import Path
 
+_SNAPSHOT_KEY: tuple[tuple[Path, int, int], ...] | None = None
+_SNAPSHOT_TREES: tuple[tuple[Path, ast.Module], ...] = ()
+_LEAKS_CACHE_KEY: tuple[tuple[Path, int, int], ...] | None = None
+_LEAKS_CACHE: list[Finding] = []
+
+
+def _package_snapshot() -> tuple[tuple[tuple[Path, int, int], ...], tuple[tuple[Path, ast.Module], ...]]:
+    """Parse every shipped Python file once per unchanged mtime/size snapshot."""
+    global _SNAPSHOT_KEY, _SNAPSHOT_TREES
+    paths = [path for package in PACKAGES for path in sorted(package.rglob("*.py"))]
+    key_items: list[tuple[Path, int, int]] = []
+    for path in paths:
+        try:
+            st = path.stat()
+            key_items.append((path, st.st_mtime_ns, st.st_size))
+        except OSError:
+            continue
+    key = tuple(key_items)
+    if key == _SNAPSHOT_KEY:
+        return key, _SNAPSHOT_TREES
+    trees: list[tuple[Path, ast.Module]] = []
+    for path, _mtime, _size in key:
+        try:
+            trees.append((path, ast.parse(path.read_text(encoding="utf-8"))))
+        except (OSError, SyntaxError):  # pragma: no cover - defensive
+            continue
+    _SNAPSHOT_KEY = key
+    _SNAPSHOT_TREES = tuple(trees)
+    return key, _SNAPSHOT_TREES
+
+
 ROOT = Path(__file__).resolve().parents[1]
 PACKAGE = ROOT / "kinocut"
 
@@ -337,26 +368,22 @@ def type_aliases() -> dict[str, list[str]]:
     type is judged.
     """
     aliases: dict[str, list[str]] = {}
-    for package in PACKAGES:
-        for path in sorted(package.rglob("*.py")):
-            try:
-                tree = ast.parse(path.read_text(encoding="utf-8"))
-            except (OSError, SyntaxError):  # pragma: no cover - defensive
+    _key, trees = _package_snapshot()
+    for _path, tree in trees:
+        for node in tree.body:
+            if not isinstance(node, ast.Assign) or len(node.targets) != 1:
                 continue
-            for node in tree.body:
-                if not isinstance(node, ast.Assign) or len(node.targets) != 1:
-                    continue
-                target = node.targets[0]
-                if not isinstance(target, ast.Name):
-                    continue
-                base = base_annotation(node.value)
-                if base == "?" or base == "None":
-                    continue
-                if not TYPE_WORDS.search(base) and not base.isidentifier():
-                    continue
-                bases = aliases.setdefault(target.id, [])
-                if base not in bases:
-                    bases.append(base)
+            target = node.targets[0]
+            if not isinstance(target, ast.Name):
+                continue
+            base = base_annotation(node.value)
+            if base == "?" or base == "None":
+                continue
+            if not TYPE_WORDS.search(base) and not base.isidentifier():
+                continue
+            bases = aliases.setdefault(target.id, [])
+            if base not in bases:
+                bases.append(base)
     return aliases
 
 
@@ -640,17 +667,13 @@ def package_functions() -> tuple[dict[str, list[Function]], list[Function]]:
     """Every function in the shipped packages, indexed by its bare name."""
     by_name: dict[str, list[Function]] = {}
     all_functions: list[Function] = []
-    for package in PACKAGES:
-        for path in sorted(package.rglob("*.py")):
-            try:
-                tree = ast.parse(path.read_text(encoding="utf-8"))
-            except (OSError, SyntaxError):  # pragma: no cover - defensive
-                continue
-            for node in ast.walk(tree):
-                if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef):
-                    function = Function(path, node)
-                    by_name.setdefault(function.name, []).append(function)
-                    all_functions.append(function)
+    _key, trees = _package_snapshot()
+    for path, tree in trees:
+        for node in ast.walk(tree):
+            if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef):
+                function = Function(path, node)
+                by_name.setdefault(function.name, []).append(function)
+                all_functions.append(function)
     return by_name, all_functions
 
 
@@ -774,19 +797,15 @@ def _module_vocabularies() -> dict[str, set[str]]:
     global _VOCABULARIES
     if _VOCABULARIES is None:
         vocabularies: dict[str, set[str]] = {}
-        for package in PACKAGES:
-            for path in sorted(package.rglob("*.py")):
-                try:
-                    tree = ast.parse(path.read_text(encoding="utf-8"))
-                except (OSError, SyntaxError):  # pragma: no cover - defensive
+        _key, trees = _package_snapshot()
+        for path, tree in trees:
+            names = vocabularies.setdefault(path.name, set())
+            for statement in tree.body:
+                _collect_vocabulary_name(statement, names)
+                if not isinstance(statement, ast.ClassDef):
                     continue
-                names = vocabularies.setdefault(path.name, set())
-                for statement in tree.body:
-                    _collect_vocabulary_name(statement, names)
-                    if not isinstance(statement, ast.ClassDef):
-                        continue
-                    for member in statement.body:
-                        _collect_vocabulary_name(member, names)
+                for member in statement.body:
+                    _collect_vocabulary_name(member, names)
         _VOCABULARIES = vocabularies
     return _VOCABULARIES
 
@@ -1324,6 +1343,10 @@ EXEMPT: dict[tuple[str, str], str] = {
 
 def _collect_leaks() -> list[Finding]:
     """Every finding, including the ones an exemption covers."""
+    global _LEAKS_CACHE_KEY, _LEAKS_CACHE
+    key, _trees = _package_snapshot()
+    if key == _LEAKS_CACHE_KEY:
+        return list(_LEAKS_CACHE)
     labels = label_parameters()
     vocabularies = vocabulary_parameters()
     findings: list[Finding] = []
@@ -1351,7 +1374,9 @@ def _collect_leaks() -> list[Finding]:
                     findings.extend(_action_leaks(keyword.value, function))
                     continue
                 findings.extend(_argument_leaks(keyword.value, call, function))
-    return findings
+    _LEAKS_CACHE_KEY = key
+    _LEAKS_CACHE = findings
+    return list(findings)
 
 
 def raw_leaks() -> list[Finding]:
@@ -1397,26 +1422,22 @@ def unused_exemptions(findings: list[Finding]) -> list[tuple[str, str]]:
 def _error_classes() -> dict[str, tuple[Path, ast.ClassDef, ast.FunctionDef | ast.AsyncFunctionDef]]:
     """Every shipped error class, with the ``__init__`` that builds its message."""
     classes: dict[str, tuple[Path, ast.ClassDef, ast.FunctionDef | ast.AsyncFunctionDef]] = {}
-    for package in PACKAGES:
-        for path in sorted(package.rglob("*.py")):
-            try:
-                tree = ast.parse(path.read_text(encoding="utf-8"))
-            except (OSError, SyntaxError):  # pragma: no cover - defensive
+    _key, trees = _package_snapshot()
+    for path, tree in trees:
+        for node in ast.walk(tree):
+            if not isinstance(node, ast.ClassDef) or node.name not in ERROR_CALLS:
                 continue
-            for node in ast.walk(tree):
-                if not isinstance(node, ast.ClassDef) or node.name not in ERROR_CALLS:
-                    continue
-                initialiser = next(
-                    (
-                        member
-                        for member in node.body
-                        if isinstance(member, ast.FunctionDef | ast.AsyncFunctionDef) and member.name == "__init__"
-                    ),
-                    None,
-                )
-                if initialiser is None:
-                    continue
-                classes.setdefault(node.name, (path, node, initialiser))
+            initialiser = next(
+                (
+                    member
+                    for member in node.body
+                    if isinstance(member, ast.FunctionDef | ast.AsyncFunctionDef) and member.name == "__init__"
+                ),
+                None,
+            )
+            if initialiser is None:
+                continue
+            classes.setdefault(node.name, (path, node, initialiser))
     return classes
 
 

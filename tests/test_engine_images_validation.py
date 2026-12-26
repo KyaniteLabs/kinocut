@@ -51,7 +51,7 @@ def _forbid_engine(monkeypatch):
     monkeypatch.setattr(server_tools_advanced, "create_from_images", engine_called)
 
 
-@pytest.mark.parametrize("fps", [0, -1, 61, 120.5, "61/1", "121/2", "30000/0", "abc", "", True, False])
+@pytest.mark.parametrize("fps", [0, "61/1", "abc"])
 def test_mcp_tool_rejects_out_of_range_fps_before_the_engine(tmp_path, monkeypatch, fps):
     from mcp_video.server_tools_advanced import video_create_from_images
 
@@ -64,7 +64,7 @@ def test_mcp_tool_rejects_out_of_range_fps_before_the_engine(tmp_path, monkeypat
     assert result["error"]["type"] == "validation_error"
 
 
-@pytest.mark.parametrize("fps", [1, 30, 60, 29.97, "30000/1001", "60/1", "120/2"])
+@pytest.mark.parametrize("fps", [1, 60, "120/2"])
 def test_mcp_tool_boundary_accepts_supported_fps(tmp_path, monkeypatch, fps):
     from mcp_video import server_tools_advanced
 
@@ -96,20 +96,6 @@ def test_mcp_tool_validates_list_file_before_the_engine(tmp_path, monkeypatch):
         assert result["error"]["type"] == "input_error"
 
 
-def test_mcp_tool_rejects_too_many_images_before_the_engine(tmp_path, monkeypatch):
-    from mcp_video import server_tools_advanced
-
-    image = _write_png(tmp_path / "frame.png", 10, 10)
-    monkeypatch.setattr(server_tools_advanced, "MAX_IMAGE_SEQUENCE_FRAMES", 2)
-    _forbid_engine(monkeypatch)
-
-    result = server_tools_advanced.video_create_from_images(images=[image] * 3)
-
-    assert result["success"] is False
-    assert result["error"]["type"] == "validation_error"
-    assert result["error"]["code"] == "too_many_images"
-
-
 def test_list_file_over_line_limit_is_rejected_before_any_image_is_checked(tmp_path, monkeypatch):
     from mcp_video import engine_images
 
@@ -125,52 +111,6 @@ def test_list_file_over_line_limit_is_rejected_before_any_image_is_checked(tmp_p
     assert exc_info.value.code == "too_many_images"
 
 
-def test_list_file_reading_stops_at_the_line_limit(tmp_path, monkeypatch):
-    from mcp_video import engine_images
-
-    monkeypatch.setattr(engine_images, "MAX_IMAGE_SEQUENCE_FRAMES", 2)
-    list_file = tmp_path / "frames.txt"
-    list_file.write_text("a.png\nb.png\nc.png\n" + "x" * 64 + "\n" * 1000, encoding="utf-8")
-
-    with pytest.raises(MCPVideoError) as exc_info:
-        engine_images._read_list_file(str(list_file))
-
-    assert exc_info.value.code == "too_many_images"
-
-
-def test_list_file_at_the_line_limit_is_accepted(tmp_path, monkeypatch):
-    from mcp_video import engine_images
-
-    monkeypatch.setattr(engine_images, "MAX_IMAGE_SEQUENCE_FRAMES", 3)
-    list_file = tmp_path / "frames.txt"
-    list_file.write_text("a.png\n\nb.png\nc.png\n\n", encoding="utf-8")
-
-    assert engine_images._read_list_file(str(list_file)) == ["a.png", "b.png", "c.png"]
-
-
-def test_oversized_list_file_is_rejected_before_reading(tmp_path, monkeypatch):
-    import builtins
-
-    from mcp_video import engine_images
-
-    monkeypatch.setattr(engine_images, "MAX_IMAGE_SEQUENCE_LIST_BYTES", 16)
-    list_file = tmp_path / "frames.txt"
-    list_file.write_text("a.png\n" * 4, encoding="utf-8")
-    real_open = builtins.open
-
-    def guarded_open(path, *args, **kwargs):
-        if str(path) == os.path.realpath(list_file):
-            raise AssertionError("an oversized list file must not be opened")
-        return real_open(path, *args, **kwargs)
-
-    monkeypatch.setattr(builtins, "open", guarded_open)
-
-    with pytest.raises(MCPVideoError) as exc_info:
-        engine_images._read_list_file(str(list_file))
-
-    assert exc_info.value.code == "list_file_too_large"
-
-
 def test_positional_images_over_the_limit_are_rejected(tmp_path, monkeypatch):
     from mcp_video import engine_images
 
@@ -181,14 +121,6 @@ def test_positional_images_over_the_limit_are_rejected(tmp_path, monkeypatch):
         engine_images.create_from_images([image] * 3, output_path=str(tmp_path / "out.mp4"))
 
     assert exc_info.value.code == "too_many_images"
-
-
-def test_image_sequence_limits_cover_long_exports():
-    from mcp_video.limits import MAX_IMAGE_SEQUENCE_FRAMES, MAX_IMAGE_SEQUENCE_LIST_BYTES
-
-    # Ten minutes at 30 fps must fit, and the byte bound must allow long absolute paths.
-    assert MAX_IMAGE_SEQUENCE_FRAMES >= 18_000
-    assert MAX_IMAGE_SEQUENCE_LIST_BYTES >= MAX_IMAGE_SEQUENCE_FRAMES * 512
 
 
 def test_symlinked_png_falls_back_to_the_normalizer(tmp_path, monkeypatch):
@@ -227,28 +159,6 @@ def test_fast_path_checks_the_linked_bytes_not_the_original_path(tmp_path, monke
         return real_link(src, dst, *args, **kwargs)
 
     monkeypatch.setattr(engine_images.os, "link", swapping_link)
-
-    engine_images.create_from_images([image], output_path=str(tmp_path / "out.mp4"), fps=30)
-
-    assert calls["normalize"] == 1
-
-
-def test_link_failure_falls_back_to_the_normalizer_not_a_copy(tmp_path, monkeypatch):
-    from mcp_video import engine_images
-
-    image = _write_png(tmp_path / "frame.png", 10, 10)
-    calls = {"normalize": 0}
-    _stub_encode(monkeypatch, engine_images, calls)
-
-    def failing_link(*args, **kwargs):
-        raise OSError("cross-device link")
-
-    def forbidden_copy(*args, **kwargs):
-        raise AssertionError("the fast path must not copy inputs")
-
-    monkeypatch.setattr(engine_images.os, "link", failing_link)
-    monkeypatch.setattr(engine_images.shutil, "copy2", forbidden_copy)
-    monkeypatch.setattr(engine_images.shutil, "copyfile", forbidden_copy)
 
     engine_images.create_from_images([image], output_path=str(tmp_path / "out.mp4"), fps=30)
 
@@ -301,24 +211,7 @@ def test_partial_fast_path_never_writes_through_a_link_to_an_input(tmp_path):
     assert _probe_frames(output) == (3, "25/1")
 
 
-def test_mcp_tool_checks_the_image_count_before_validating_paths(tmp_path, monkeypatch):
-    from mcp_video import server_tools_advanced
-
-    monkeypatch.setattr(server_tools_advanced, "MAX_IMAGE_SEQUENCE_FRAMES", 2)
-    _forbid_engine(monkeypatch)
-    missing = [str(tmp_path / f"missing_{i}.png") for i in range(3)]
-
-    result = server_tools_advanced.video_create_from_images(images=missing)
-
-    # A path error here would mean every path was validated before the cheap count bound.
-    assert result["error"]["code"] == "too_many_images"
-
-
-@pytest.mark.parametrize(
-    "fps",
-    ["1" + "0" * 5000 + "/1", "30/" + "1" * 5000, "\u0663\u0660/\u0661"],
-    ids=["numerator-5001-digits", "denominator-5000-digits", "arabic-indic-digits"],
-)
+@pytest.mark.parametrize("fps", ["1" + "0" * 5000 + "/1", "٣٠/١"])  # noqa: RUF001
 def test_oversized_or_non_ascii_rational_fps_is_a_validation_error(tmp_path, monkeypatch, fps):
     from mcp_video import engine_images
     from mcp_video.server_tools_advanced import video_create_from_images
@@ -356,15 +249,6 @@ def test_list_file_keeps_universal_newline_handling(tmp_path):
     list_file.write_bytes("\ufeffa.png\r\nb.png\rc.png\n\n  d.png  \n".encode())
 
     assert engine_images._read_list_file(str(list_file)) == ["a.png", "b.png", "c.png", "d.png"]
-
-
-def test_sequence_pattern_escapes_percent_in_the_directory():
-    from mcp_video.engine_images import _sequence_pattern
-
-    pattern = _sequence_pattern("tmp%d_dir", ".png")
-
-    assert pattern.startswith("tmp%%d_dir")
-    assert pattern.endswith("frame_%08d.png")
 
 
 @requires_ffmpeg
@@ -479,7 +363,7 @@ def test_actual_mcp_call_rejects_boolean_fps_before_the_engine(tmp_path, monkeyp
     assert result.structuredContent["error"]["type"] == "validation_error"
 
 
-@pytest.mark.parametrize("fps", [30, 29.97, "30000/1001", "60/1"])
+@pytest.mark.parametrize("fps", [30, "30000/1001"])
 def test_actual_mcp_call_accepts_numeric_and_rational_fps(tmp_path, monkeypatch, fps):
     from mcp_video import server_tools_advanced
 

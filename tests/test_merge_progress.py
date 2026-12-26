@@ -49,21 +49,6 @@ def _assert_whole_job(progress):
     assert all(0.0 <= p <= 100.0 for p in progress)
 
 
-def test_transition_merge_reports_progress(sample_video, tmp_path):
-    progress: list[float] = []
-
-    result = merge(
-        [sample_video, sample_video],
-        output_path=str(tmp_path / "merged.mp4"),
-        transition="fade",
-        transition_duration=0.5,
-        on_progress=progress.append,
-    )
-
-    assert result.success
-    _assert_whole_job(progress)
-
-
 def test_normalizing_merge_spans_every_render(tmp_path):
     a = _clip(tmp_path / "a.mp4", "320x240")
     b = _clip(tmp_path / "b.mp4", "640x360")

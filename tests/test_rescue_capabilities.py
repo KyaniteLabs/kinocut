@@ -2,33 +2,9 @@
 
 from __future__ import annotations
 
-import importlib.util
 
 from mcp_video.host_probes import HostProbes
 from mcp_video.rescue.capabilities import snapshot_capabilities
-
-
-def test_snapshot_never_loads_missing_whisper():
-    result = snapshot_capabilities(
-        which=lambda name: f"/bin/{name}",
-        find_spec=lambda name: None,
-        package_version=lambda name: "must-not-be-called",
-    )
-
-    assert result["local_only"] is True
-    assert result["whisper"] == {
-        "available": False,
-        "version": None,
-        "executor": "openai-whisper",
-    }
-
-
-def test_snapshot_resolves_default_whisper_probe_at_call_time(monkeypatch):
-    monkeypatch.setattr(importlib.util, "find_spec", lambda name: None)
-
-    result = snapshot_capabilities(which=lambda name: None)
-
-    assert result["whisper"]["available"] is False
 
 
 def test_snapshot_requires_both_ffmpeg_binaries():

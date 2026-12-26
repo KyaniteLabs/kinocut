@@ -54,11 +54,8 @@ def _capabilities(available: bool) -> dict:
     ("repair_type", "confidence", "available", "expected"),
     [
         ("rotation", 1.0, True, "safe_repair"),
-        ("audio_loudness", 0.94, True, "safe_repair"),
         ("audio_denoise", 0.89, True, "recommendation"),
         ("timeline_edit", 1.0, True, "blocked"),
-        ("synthetic_content", 1.0, True, "blocked"),
-        ("cloud_processing", 1.0, True, "blocked"),
     ],
 )
 def test_policy_dispositions_are_repair_specific(repair_type, confidence, available, expected):

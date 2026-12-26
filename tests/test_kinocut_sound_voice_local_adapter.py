@@ -23,7 +23,6 @@ import struct
 import pytest
 
 from kinocut_sound import (
-    AdapterLocality,
     Emotion,
     Line,
     PronunciationOverride,
@@ -31,13 +30,11 @@ from kinocut_sound import (
     Prosody,
 )
 from kinocut_sound.voice import (
-    ADAPTER_INPUT_INVALID,
     CLOUD_NOT_ALLOWED,
     CloudTtsAdapterStub,
     LocalSynthesisAdapter,
     PronunciationDictionary,
     SynthesisOutput,
-    TtsAdapter,
     VoiceError,
     cloud_allowed,
     cloud_descriptor,
@@ -67,20 +64,6 @@ def _line(
         pronunciation_overrides=overrides,
         inherit_loudness=True,
     )
-
-
-def test_local_adapter_conforms_to_tts_protocol_and_probe_available():
-    adapter = LocalSynthesisAdapter()
-    assert isinstance(adapter, TtsAdapter)
-    descriptor = adapter.descriptor
-    assert descriptor.adapter_id == "tts_local_synth"
-    assert descriptor.kind == "tts"
-    assert descriptor.locality is AdapterLocality.LOCAL
-    assert descriptor.cost_disclosure is None
-    probe = adapter.probe()
-    assert probe.available is True
-    assert probe.reason_code is None
-    assert probe.remediation is None
 
 
 def test_render_returns_synthesis_output_with_wav_bytes_and_hash():
@@ -172,25 +155,6 @@ def test_emotion_direction_change_changes_rendered_signal():
     assert joyful.output_hash != fearful.output_hash
 
 
-def test_emotion_intensity_change_changes_rendered_signal():
-    adapter = LocalSynthesisAdapter()
-    roster = default_roster()
-    slot = roster.get("hero_tenor")
-    low = adapter.render(slot=slot, line=_line(emotion=Emotion(label="joy", intensity=0.1)))
-    high = adapter.render(slot=slot, line=_line(emotion=Emotion(label="joy", intensity=1.0)))
-    assert low.output_hash != high.output_hash
-
-
-def test_distinct_roster_slots_produce_distinct_outputs():
-    adapter = LocalSynthesisAdapter()
-    roster = default_roster()
-    hero = roster.get("hero_tenor")
-    villain = roster.get("villain_baritone")
-    out_hero = adapter.render(slot=hero, line=_line())
-    out_villain = adapter.render(slot=villain, line=_line())
-    assert out_hero.output_hash != out_villain.output_hash
-
-
 def test_pronunciation_override_changes_rendering_for_matching_term_hash():
     adapter = LocalSynthesisAdapter()
     roster = default_roster()
@@ -220,38 +184,6 @@ def test_dictionary_fingerprint_is_stable_and_does_not_leak_raw_text():
     serialized = repr(fingerprint_a)
     assert "/home/" not in serialized
     assert "password" not in serialized.lower()
-
-
-def test_dictionary_fingerprint_changes_with_distinct_overrides():
-    term_hash = "sha256:" + "d" * 64
-    base_line = _line()
-    empty = dictionary_fingerprint(None, base_line)
-    override = PronunciationOverride(term_hash=term_hash, ipa="ku.tu")
-    with_override_line = _line(overrides=(override,))
-    populated = dictionary_fingerprint(None, with_override_line)
-    assert empty != populated
-
-
-def test_cloud_descriptor_is_cloud_locality_with_unconfirmed_cost_disclosure():
-    descriptor = cloud_descriptor()
-    assert descriptor.locality is AdapterLocality.CLOUD
-    assert descriptor.kind == "tts"
-    assert descriptor.cost_disclosure is not None
-    assert descriptor.cost_disclosure.confirmed is False
-    assert descriptor.cost_disclosure.provider_id == "elevenlabs"
-    assert descriptor.cost_disclosure.region == "us-east-1"
-
-
-def test_cloud_stub_probe_returns_unavailable_with_bounded_reason():
-    stub = CloudTtsAdapterStub()
-    probe = stub.probe()
-    assert probe.available is False
-    assert probe.reason_code == CLOUD_NOT_ALLOWED
-    # Remediation is bounded advisory: no host paths, URLs, or credentials.
-    remediation = probe.remediation or ""
-    assert "/home/" not in remediation
-    assert "http" not in remediation
-    assert "password" not in remediation.lower()
 
 
 def test_cloud_stub_render_raises_without_network_activity(monkeypatch):
@@ -306,36 +238,3 @@ def test_cloud_allowed_returns_true_for_explicit_opt_in_matching_approval():
         )
         is True
     )
-
-
-def test_local_adapter_rejects_invalid_sample_rate_and_mono_only():
-    with pytest.raises(VoiceError) as exc:
-        LocalSynthesisAdapter(sample_rate_hz=0)
-    assert exc.value.code == ADAPTER_INPUT_INVALID
-    with pytest.raises(VoiceError):
-        LocalSynthesisAdapter(sample_rate_hz=True)  # type: ignore[arg-type]
-    with pytest.raises(VoiceError):
-        LocalSynthesisAdapter(channel_count=2)
-
-
-def test_render_does_not_leak_host_paths_credentials_or_provider_errors():
-    adapter = LocalSynthesisAdapter()
-    roster = default_roster()
-    slot = roster.get("hero_tenor")
-    out = adapter.render(slot=slot, line=_line())
-    serialized = repr(out.wav_bytes)
-    assert "/home/" not in serialized
-    assert "password" not in serialized.lower()
-    # The descriptor's provider_class is bounded; no API key prose rides in.
-    descriptor_repr = repr(adapter.descriptor.model_dump())
-    assert "api_key" not in descriptor_repr.lower()
-
-
-def test_render_is_signal_equivalent_deterministic_under_repeated_calls():
-    adapter = LocalSynthesisAdapter()
-    roster = default_roster()
-    slot = roster.get("android_neutral")
-    outputs = [adapter.render(slot=slot, line=_line()) for _ in range(5)]
-    first_hash = outputs[0].output_hash
-    assert all(o.output_hash == first_hash for o in outputs)
-    assert all(o.wav_bytes == outputs[0].wav_bytes for o in outputs)

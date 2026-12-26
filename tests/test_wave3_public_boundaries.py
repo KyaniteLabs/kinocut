@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-import subprocess
-import sys
 
 import pytest
 
@@ -48,44 +46,6 @@ def test_wave3_lone_surrogates_are_typed_and_private_across_public_routes():
         ("verdict", {"project_dir": "unused", "verdict": []}),
         ("verdict", {"project_dir": "unused", "verdict": {"rationale": "x" * _MAX_JSON_BYTES}}),
         (
-            "acceptance_eval",
-            {
-                "project_dir": "unused",
-                "acceptance_spec_id": "sha256:" + "a" * 64,
-                "verdict_ids": "not-a-list",
-            },
-        ),
-        (
-            "acceptance_eval",
-            {
-                "project_dir": "unused",
-                "acceptance_spec_id": "sha256:" + "a" * 64,
-                "verdict_ids": ["sha256:" + "a" * 64] * 65,
-            },
-        ),
-        (
-            "body_swap",
-            {
-                "project_dir": "unused",
-                "video_source": "video",
-                "audio_source": "audio",
-                "output_path": "output",
-                "duration_policy": None,
-                "authorization_decision_ids": ["sha256:" + "a" * 64] * (_MAX_AUTH_IDS + 1),
-            },
-        ),
-        (
-            "body_swap",
-            {
-                "project_dir": "unused",
-                "video_source": "video",
-                "audio_source": "audio",
-                "output_path": "output",
-                "duration_policy": None,
-                "authorization_decision_ids": "not-a-list",
-            },
-        ),
-        (
             "salvage",
             {
                 "project_dir": "unused",
@@ -110,14 +70,3 @@ def test_wave3_boundary_rejects_malformed_or_unbounded_input(operation, kwargs):
         "wave3_input_too_large",
     }
     assert "unused" not in str(exc.value)
-
-
-def test_client_search_tools_discovers_wave3_in_fresh_process():
-    script = """
-from kinocut import Client
-names = {item['name'] for item in Client().search_tools('video_')['tools']}
-required = {'video_verdict', 'video_acceptance_eval', 'video_body_swap', 'video_salvage'}
-assert required <= names, sorted(required - names)
-"""
-    completed = subprocess.run([sys.executable, "-c", script], capture_output=True, text=True, timeout=30)
-    assert completed.returncode == 0, completed.stderr

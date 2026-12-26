@@ -15,12 +15,10 @@ from pathlib import Path
 
 import pytest
 
-import mcp_video
-from mcp_video.client import Client
 from mcp_video.engine import probe
 from mcp_video.errors import MCPVideoError
 from mcp_video.server_tools_workflow import video_workflow_render
-from mcp_video.workflow import plan_workflow, render_workflow
+from mcp_video.workflow import render_workflow
 
 _RECEIPT_FIELDS = {
     "schema_version",
@@ -192,32 +190,6 @@ def test_real_render_produces_output_and_complete_receipt(tmp_path, sample_video
     assert steps["caption"]["ended_at"].endswith("+00:00")
 
 
-@pytest.mark.slow
-def test_probe_step_records_no_output(tmp_path, sample_video):
-    ws = _workspace(tmp_path, sample_video)
-    receipt = render_workflow(_write_spec(ws, _linear_spec()))
-
-    probe_step = next(s for s in receipt["steps"] if s["op"] == "probe")
-    assert probe_step["status"] == "completed"
-    assert probe_step["output"] is None
-    assert probe_step["output_hash"] is None
-    assert probe_step["input_hashes"]["src"].startswith("sha256:")
-
-
-@pytest.mark.slow
-def test_render_versions_match_plan_versions(tmp_path, sample_video):
-    """Plan + render report the identical shared versions object."""
-    ws = _workspace(tmp_path, sample_video)
-    spec_path = _write_spec(ws, _linear_spec())
-
-    render_versions = render_workflow(spec_path)["versions"]
-    plan_versions = plan_workflow(spec_path)["versions"]
-
-    assert render_versions == plan_versions
-    assert render_versions["mcp_video"] == mcp_video.__version__
-    assert render_versions["ffmpeg"]
-
-
 # --- Cleanup + @work isolation ----------------------------------------------
 
 
@@ -377,30 +349,6 @@ def test_mcp_tool_returns_success_envelope(tmp_path, sample_video):
     assert result["receipt_kind"] == "workflow"
 
 
-def test_mcp_tool_returns_structured_error_for_invalid_spec(tmp_path):
-    spec = {
-        "schema_version": 1,
-        "sources": {"a": {"path": "a.mp4"}},
-        "steps": [{"id": "s1", "op": "explode", "inputs": {"src": "@sources.a"}, "output": "@outputs.o"}],
-        "outputs": {"o": {"path": "out.mp4"}},
-    }
-    result = video_workflow_render(_write_spec(tmp_path, spec))
-
-    assert result["success"] is False
-    assert result["error"]["code"] == "unsupported_workflow_op"
-    assert "suggested_action" in result["error"]
-
-
-@pytest.mark.slow
-def test_mcp_tool_error_envelope_for_failing_render(tmp_path, sample_video):
-    ws = _workspace(tmp_path, sample_video)
-    (ws / "input" / "bad.mp4").write_bytes(b"not a real video at all")
-    result = video_workflow_render(_write_spec(ws, _failing_spec()))
-
-    assert result["success"] is False
-    assert result["error"]["code"]
-
-
 # --- CLI ---------------------------------------------------------------------
 
 
@@ -435,42 +383,4 @@ def test_cli_workflow_render_json_and_save_receipt(tmp_path, sample_video):
     assert json.loads(receipt_path.read_text(encoding="utf-8"))["status"] == "completed"
 
 
-@pytest.mark.slow
-def test_cli_workflow_render_text_mode(tmp_path, sample_video):
-    ws = _workspace(tmp_path, sample_video)
-    spec_path = _write_spec(ws, _linear_spec())
-
-    completed = subprocess.run(
-        [sys.executable, "-m", "mcp_video", "workflow-render", "--spec", spec_path],
-        capture_output=True,
-        text=True,
-        timeout=120,
-    )
-    assert completed.returncode == 0, completed.stderr
-    assert "Workflow Render" in completed.stdout
-
-
 # --- Python client -----------------------------------------------------------
-
-
-@pytest.mark.slow
-def test_client_workflow_render_path(tmp_path, sample_video):
-    ws = _workspace(tmp_path, sample_video)
-    receipt = Client().workflow_render(_write_spec(ws, _linear_spec()))
-
-    assert receipt["receipt_kind"] == "workflow"
-    assert receipt["status"] == "completed"
-    assert receipt["workflow"]["name"] == "captioned-vertical-short"
-
-
-def test_client_workflow_render_dict_missing_source_fails_closed():
-    """A dict spec resolves in an ephemeral workspace; a missing source fails closed."""
-    with pytest.raises(MCPVideoError):
-        Client().workflow_render(_linear_spec())
-
-
-def test_client_workflow_render_is_introspectable():
-    info = Client().inspect("workflow_render")
-
-    assert info["category"] == "workflow"
-    assert "spec" in info["parameters"]

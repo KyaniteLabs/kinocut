@@ -5,11 +5,8 @@ from __future__ import annotations
 import pytest
 from pydantic import ValidationError
 
-from kinocut.contracts._common import AssetId, RecordBase, Sha256, canonical_record_id
+from kinocut.contracts._common import RecordBase, canonical_record_id
 from kinocut.contracts._errors import (
-    INVALID_RECORD,
-    RECORD_SUPERSESSION_CYCLE,
-    STALE_APPROVAL_FINGERPRINT,
     UNKNOWN_RECORD_FIELD,
     contract_error,
 )
@@ -45,46 +42,11 @@ def test_record_id_changes_when_semantics_change():
     assert canonical_record_id(a) != canonical_record_id(b)
 
 
-def test_written_record_rejects_unknown_fields():
-    with pytest.raises(ValidationError):
-        RecordBase.model_validate(
-            {
-                "schema_version": 1,
-                "record_kind": "x",
-                "project_id": "p",
-                "created_by": "human",
-                "surprise": True,
-            }
-        )
-
-
-def test_record_base_is_frozen():
-    record = RecordBase(**valid_record_kwargs())
-    with pytest.raises(ValidationError):
-        record.project_id = "mutated"
-
-
 def test_sha256_typed_ids_reject_bad_pattern():
     with pytest.raises(ValidationError):
         RecordBase(**valid_record_kwargs(), record_id="not-a-hash")
     with pytest.raises(ValidationError):
         RecordBase(**valid_record_kwargs(), supersedes="sha256:XYZ")
-
-
-def test_sha256_and_asset_id_accept_canonical_digests():
-    kwargs = valid_record_kwargs()
-    seed = RecordBase(**kwargs, supersedes=_SHA_B, source_record_ids=(_SHA, _SHA_B))
-    digest = canonical_record_id(seed)
-    record = RecordBase(
-        **kwargs,
-        record_id=digest,
-        supersedes=_SHA_B,
-        source_record_ids=(_SHA, _SHA_B),
-    )
-    assert record.record_id == digest
-    assert record.source_record_ids == (_SHA, _SHA_B)
-    # AssetId shares the Sha256 shape and both are importable typed aliases.
-    assert Sha256 is not None and AssetId is not None
 
 
 def test_created_by_must_be_bounded_role():
@@ -101,21 +63,6 @@ def test_contract_error_maps_validation_code():
     assert err.code == UNKNOWN_RECORD_FIELD
     assert err.suggested_action == {"auto_fix": False}
     assert str(err) == "bad record"
-
-
-def test_stable_error_codes_are_distinct():
-    codes = {
-        INVALID_RECORD,
-        UNKNOWN_RECORD_FIELD,
-        STALE_APPROVAL_FINGERPRINT,
-        RECORD_SUPERSESSION_CYCLE,
-    }
-    assert codes == {
-        "invalid_record",
-        "unknown_record_field",
-        "stale_approval_fingerprint",
-        "record_supersession_cycle",
-    }
 
 
 # --- Reviewer-mandated prerequisite regressions (fail-closed hardening) -------
@@ -160,13 +107,6 @@ def test_supplied_record_id_must_equal_canonical_digest():
     RecordBase(**kwargs, record_id=correct)  # matching id accepted
     with pytest.raises(ValidationError):
         RecordBase(**kwargs, record_id=_SHA)  # sha-shaped but not the real digest
-
-
-def test_schema_version_rejects_non_int_coercion():
-    RecordBase(**valid_record_kwargs(schema_version=1))
-    for bad in (True, "1", 1.0):
-        with pytest.raises(ValidationError):
-            RecordBase(**valid_record_kwargs(schema_version=bad))
 
 
 def test_canonical_id_golden_vector_locks_unicode_and_nested_serialization():

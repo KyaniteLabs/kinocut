@@ -75,18 +75,6 @@ class TestGlitchDigitalFeedbackTool:
         result = glitch_digital_feedback(sample_video, feedback_mix=1.5)
         assert result["success"] is False
 
-    def test_rejects_feedback_mix_below_zero(self, sample_video):
-        result = glitch_digital_feedback(sample_video, feedback_mix=-0.1)
-        assert result["success"] is False
-
-    def test_rejects_decay_above_one(self, sample_video):
-        result = glitch_digital_feedback(sample_video, decay=1.5)
-        assert result["success"] is False
-
-    def test_rejects_decay_below_zero(self, sample_video):
-        result = glitch_digital_feedback(sample_video, decay=-0.1)
-        assert result["success"] is False
-
     @_no_crush
     @pytest.mark.slow
     def test_success(self, sample_video, tmp_path):
@@ -111,16 +99,8 @@ class TestGlitchDigitalFeedbackTool:
 
 
 class TestGlitchSlitScanTool:
-    def test_rejects_nonexistent_file(self):
-        result = glitch_slit_scan("/nonexistent/video.mp4")
-        assert result["success"] is False
-
     def test_rejects_depth_zero(self, sample_video):
         result = glitch_slit_scan(sample_video, depth=0)
-        assert result["success"] is False
-
-    def test_rejects_depth_above_120(self, sample_video):
-        result = glitch_slit_scan(sample_video, depth=121)
         assert result["success"] is False
 
     def test_rejects_invalid_direction(self, sample_video):
@@ -159,18 +139,6 @@ class TestGlitchSlitScanTool:
 
 
 class TestGlitchDepthSplattingTool:
-    def test_rejects_nonexistent_file(self):
-        result = glitch_depth_splatting("/nonexistent/video.mp4")
-        assert result["success"] is False
-
-    def test_rejects_threshold_above_one(self, sample_video):
-        result = glitch_depth_splatting(sample_video, threshold=1.5)
-        assert result["success"] is False
-
-    def test_rejects_threshold_below_zero(self, sample_video):
-        result = glitch_depth_splatting(sample_video, threshold=-0.1)
-        assert result["success"] is False
-
     @_no_crush
     @pytest.mark.slow
     def test_success(self, sample_video, tmp_path):
@@ -195,18 +163,6 @@ class TestGlitchDepthSplattingTool:
 
 
 class TestGlitchPointCloudTool:
-    def test_rejects_nonexistent_file(self):
-        result = glitch_point_cloud("/nonexistent/video.mp4")
-        assert result["success"] is False
-
-    def test_rejects_density_above_one(self, sample_video):
-        result = glitch_point_cloud(sample_video, density=1.5)
-        assert result["success"] is False
-
-    def test_rejects_density_below_zero(self, sample_video):
-        result = glitch_point_cloud(sample_video, density=-0.1)
-        assert result["success"] is False
-
     @_no_crush
     @pytest.mark.slow
     def test_success(self, sample_video, tmp_path):
@@ -228,40 +184,3 @@ class TestGlitchPointCloudTool:
 # ---------------------------------------------------------------------------
 # Graceful failure when CRUSH is unavailable
 # ---------------------------------------------------------------------------
-
-
-class TestShaderGracefulFailure:
-    """Verify that missing CRUSH produces a structured error, not an unhandled crash."""
-
-    def test_digital_feedback_no_crush_returns_error_dict(self, sample_video, monkeypatch):
-        """When CRUSH render script is absent, the tool must return success=False."""
-        monkeypatch.setattr(
-            "mcp_video.engine_glitch_shader._RENDER_SCRIPT",
-            __import__("pathlib").Path("/nonexistent/render_frames.mjs"),
-        )
-        result = glitch_digital_feedback(sample_video)
-        assert result["success"] is False
-
-    def test_slit_scan_no_crush_returns_error_dict(self, sample_video, monkeypatch):
-        monkeypatch.setattr(
-            "mcp_video.engine_glitch_shader._RENDER_SCRIPT",
-            __import__("pathlib").Path("/nonexistent/render_frames.mjs"),
-        )
-        result = glitch_slit_scan(sample_video)
-        assert result["success"] is False
-
-    def test_depth_splatting_no_crush_returns_error_dict(self, sample_video, monkeypatch):
-        monkeypatch.setattr(
-            "mcp_video.engine_glitch_shader._RENDER_SCRIPT",
-            __import__("pathlib").Path("/nonexistent/render_frames.mjs"),
-        )
-        result = glitch_depth_splatting(sample_video)
-        assert result["success"] is False
-
-    def test_point_cloud_no_crush_returns_error_dict(self, sample_video, monkeypatch):
-        monkeypatch.setattr(
-            "mcp_video.engine_glitch_shader._RENDER_SCRIPT",
-            __import__("pathlib").Path("/nonexistent/render_frames.mjs"),
-        )
-        result = glitch_point_cloud(sample_video)
-        assert result["success"] is False

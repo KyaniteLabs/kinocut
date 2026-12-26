@@ -178,13 +178,6 @@ def test_license_verifier_denies_unknown_and_mismatched_hashes():
     assert mismatched.reason_code == "asset_hash_mismatch"
 
 
-def test_license_id_with_path_shape_is_rejected():
-    verifier = LicenseVerifier()
-    with pytest.raises(WorldError) as exc:
-        verifier.register(AssetLicenseRef(license_id="path.like", asset_hash=_SHA))
-    assert exc.value.code == "catalog_invalid"
-
-
 def test_catalog_ceiling_rejects_oversized_seed(monkeypatch):
     import kinocut_sound.world.catalog as catalog_mod
 

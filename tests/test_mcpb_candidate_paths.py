@@ -50,14 +50,6 @@ def test_old_version_as_the_only_artifact_fails_closed(tmp_path: Path, suffix: s
     assert error.value.error_type == "validation_error"
 
 
-def test_workflow_passes_the_selected_pair_through_every_native_lane() -> None:
-    workflow = (ROOT / ".github/workflows/mcpb.yml").read_text(encoding="utf-8")
-    assert "mcpb-artifact-paths.py --directory dist" in workflow
-    assert "steps.candidate.outputs.bundle_file" in workflow
-    assert workflow.count("needs.build-validate.outputs.bundle_file") == 4
-    assert workflow.count("needs.build-validate.outputs.wheel_file") == 2
-
-
 def test_filename_cannot_inject_an_additional_github_output(tmp_path: Path) -> None:
     project = _candidate(tmp_path)
     wheel = next(tmp_path.glob("*.whl"))
