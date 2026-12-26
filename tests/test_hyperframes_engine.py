@@ -1782,6 +1782,11 @@ class TestPreviewLifecycle:
 class TestHyperframesIntegration:
     """Integration tests that require a real Node.js/Hyperframes installation."""
 
+    def test_require_hyperframes_deps_with_real_node(self):
+        """Verify deps check passes with a real Node.js install."""
+        _require_hyperframes_deps()
+        assert _has_real_hyperframes_cli()
+
     def test_validate_real_project(self, tmp_path):
         """Validate a well-formed project structure."""
         (tmp_path / "index.html").write_text("<!DOCTYPE html><html><div data-composition-id='test'></div></html>")
