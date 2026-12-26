@@ -1052,7 +1052,7 @@ const PANE_STYLE = `
 .kinocut-film-rail.rail-l{left:0;border-right-width:1px}
 .kinocut-film-rail.rail-r{right:0;border-left-width:1px;background:linear-gradient(270deg,color-mix(in srgb,black 96%,var(--kc-void)),color-mix(in srgb,black 94%,var(--kc-void)))}
 .kinocut-pane[data-kc-mode='light'] .kinocut-film-rail,.kinocut-media-card-wrap[data-kc-mode='light'] .kinocut-film-rail{background:color-mix(in srgb,var(--kc-surface) 95%,tan)}
-.kinocut-sprocket-track{position:absolute;top:0;bottom:0;width:14px;overflow:hidden;display:flex;flex-direction:column;align-items:center;gap:14px;padding-top:8px}
+.kinocut-sprocket-track{position:absolute;top:8px;bottom:8px;width:14px;overflow:hidden;display:flex;flex-direction:column;align-items:center;justify-content:space-between}
 .kinocut-film-rail.rail-l .kinocut-sprocket-track{left:2px}
 .kinocut-film-rail.rail-r .kinocut-sprocket-track{right:2px}
 .kinocut-sprocket-slot{flex:0 0 11px;width:8px;border-radius:2px;background:color-mix(in srgb,black 72%,transparent);border:1px solid color-mix(in srgb,white 28%,transparent)}
@@ -1074,6 +1074,7 @@ const PANE_STYLE = `
 .kinocut-vp-bar::-moz-range-thumb{width:16px;height:16px;border-radius:50%;background:radial-gradient(circle,var(--kc-accent) 28%,var(--kc-void) 32%);border:1.5px solid var(--kc-accent);cursor:grab}
 .kinocut-vp-time{font-family:'JetBrains Mono','SF Mono',ui-monospace,'Menlo','Consolas',monospace;font-weight:400;font-size:11px;font-variant-numeric:tabular-nums;-webkit-font-smoothing:antialiased;color:var(--kc-ink);background:color-mix(in srgb,var(--kc-void) 66%,transparent);padding:4px 8px;border-radius:var(--kc-radius-sm);min-width:142px;text-align:center;white-space:nowrap}
 .kinocut-side-dock{display:flex;flex-direction:column;gap:9px;min-width:0;padding:4px 2px 2px;border:0;background:transparent;box-shadow:none}
+.kinocut-section{display:flex;flex-direction:column;gap:8px}
 .kinocut-deck-bottom{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px}
 .kinocut-facts{display:flex;flex-wrap:wrap;gap:6px}
 .kinocut-fact-chip{padding:4px 8px;border-radius:var(--kc-radius-sm);border:1px solid var(--kc-line);background:color-mix(in srgb,var(--kc-surface) 38%,transparent);font-family:var(--ui-font-sans,-apple-system,BlinkMacSystemFont,sans-serif);font-weight:500;font-variant-numeric:tabular-nums;font-size:11px;color:var(--kc-ink);white-space:nowrap}
@@ -1283,7 +1284,7 @@ function guideFrameBox(targetRatio, videoAspect) {
 }
 
 function StudioFilmRail({ side, code }) {
-  const slots = Array.from({ length: 24 }, (_, idx) => jsx('span', { className: 'kinocut-sprocket-slot' }, `sp-${idx}`))
+  const slots = Array.from({ length: 16 }, (_, idx) => jsx('span', { className: 'kinocut-sprocket-slot' }, `sp-${idx}`))
   return jsxs('div', {
     className: `kinocut-film-rail rail-${side}`,
     'aria-hidden': 'true',
@@ -1542,7 +1543,7 @@ function KinocutToolMediaCard({ file, toolName, result, sessionId, fallback, ctx
                 children: url
                   ? [
                       jsx(StudioFilmRail, { side: 'l', code: activeFilmMeta.edge }, 'rail-l'),
-                      jsx(StudioFilmRail, { side: 'r', code: '24 FPS · 35MM · 24A' }, 'rail-r'),
+                      jsx(StudioFilmRail, { side: 'r', code: '24 FPS · 35MM ◆ 24A' }, 'rail-r'),
                       jsxs('div', {
                         className: 'kinocut-video-fit',
                         children: [
@@ -1880,9 +1881,9 @@ function RecentList({ items, row, ctx, saveFile }) {
 const FILM_THEME_STORAGE_KEY = 'film-chemistry-theme-v1'
 const FILM_THEME_LOCAL_KEY = 'kinocut.desktop.film-theme-v2'
 const FILM_THEMES = [
-  { id: 'silver-halide', code: '01', label: '01 Halide', formula: 'AgBr · Gelatin-Silver', edge: '01 · AG-BR GELATIN · 24A' },
-  { id: 'ecn2-bath', code: '02', label: '02 ECN-2', formula: '500T · Remjet', edge: '02 · KODAK 5219 500T · 24A' },
-  { id: 'safelight-fixer', code: '03', label: '03 Safelight', formula: '650nm Ortho · Ruby', edge: '03 · ORTHO 650NM · 24A' }
+  { id: 'silver-halide', code: '01', label: '01 Halide', formula: 'AgBr · Gelatin-Silver', edge: '01 · AG-BR GELATIN ◆ 24A' },
+  { id: 'ecn2-bath', code: '02', label: '02 ECN-2', formula: '500T · Remjet', edge: '02 · KODAK 5219 500T ◆ 24A' },
+  { id: 'safelight-fixer', code: '03', label: '03 Safelight', formula: '650nm Ortho · Ruby', edge: '03 · ORTHO 650NM ◆ 24A' }
 ]
 const DENSITY_PRESETS = [
   { id: 'translucent', label: 'Translucent' },
@@ -2091,10 +2092,8 @@ function RendersPane({ store, ctx, saveFile, filmThemeStore }) {
           a.message ? jsx('div', { className: 'break-words opacity-75', children: a.message }, 'm') : null
         ], 0, !a.stale)
       }),
-      done.length > 0 && heading('Renders'),
-      ...RecentList({ items: done, row, ctx, saveFile }),
-      lookups.length > 0 && heading('Activity'),
-      ...RecentList({ items: lookups, row, ctx, saveFile })
+      done.length > 0 && jsxs('section', { className: 'kinocut-section flex flex-col gap-2', children: [heading('Renders'), ...RecentList({ items: done, row, ctx, saveFile })] }, 'sec-renders'),
+      lookups.length > 0 && jsxs('section', { className: 'kinocut-section flex flex-col gap-2', children: [heading('Activity'), ...RecentList({ items: lookups, row, ctx, saveFile })] }, 'sec-activity')
     ]
   })
 }

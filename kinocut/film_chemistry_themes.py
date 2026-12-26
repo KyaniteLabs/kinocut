@@ -643,7 +643,7 @@ def build_bath_inspector_html(
     cards = "".join(
         f'<button type="button" class="kc-system-card" data-theme-id="{s.id}" aria-pressed="{"true" if s.id == active_system else "false"}">'
         f'{get_lab_crest_svg(s.id, 22)}<span class="kc-system-meta"><span class="kc-system-name">{s.code} {html.escape(s.short_label)}</span>'
-        f'<span class="kc-system-formula">{html.escape(s.title)} · {html.escape(s.chemistry_formula)}</span></span>{_swatch_strip_html(s.modes[active_polarity].swatches)}</button>'
+        f'<span class="kc-system-formula">{html.escape(s.chemistry_formula)}</span></span>{_swatch_strip_html(s.modes[active_polarity].swatches)}</button>'
         for s in FILM_CHEMISTRY_SYSTEM_LIST
     )
     return (
