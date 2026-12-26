@@ -1,0 +1,33 @@
+{
+  "linkset": [
+    {
+      "anchor": "https://kinocut.dev/",
+      "service-desc": [
+        {
+          "href": "https://kinocut.dev/llms.txt",
+          "type": "text/plain"
+        },
+        {
+          "href": "https://kinocut.dev/server.json",
+          "type": "application/json"
+        }
+      ],
+      "service-doc": [
+        {
+          "href": "https://kinocut.dev/llms-full.txt",
+          "type": "text/plain"
+        },
+        {
+          "href": "https://github.com/KyaniteLabs/kinocut#readme",
+          "type": "text/html"
+        }
+      ],
+      "status": [
+        {
+          "href": "https://registry.modelcontextprotocol.io/v0/servers/tech.kyanitelabs%2Fkinocut/versions/latest",
+          "type": "application/json"
+        }
+      ]
+    }
+  ]
+}

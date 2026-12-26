@@ -1,0 +1,13 @@
+{
+  "name": "tech.kyanitelabs/kinocut",
+  "title": "Kinocut",
+  "description": "Guardrailed local video editing MCP server, Python library, and kino CLI for AI agents.",
+  "websiteUrl": "https://kinocut.dev/",
+  "repositoryUrl": "https://github.com/KyaniteLabs/kinocut",
+  "documentationUrl": "https://kinocut.dev/llms.txt",
+  "registryUrl": "https://registry.modelcontextprotocol.io/v0/servers/tech.kyanitelabs%2Fkinocut/versions/latest",
+  "license": "Apache-2.0",
+  "transport": {
+    "type": "stdio"
+  }
+}

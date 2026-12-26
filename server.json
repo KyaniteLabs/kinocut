@@ -18,6 +18,22 @@
       "transport": {
         "type": "stdio"
       }
+    },
+    {
+      "registryType": "npm",
+      "identifier": "kinocut",
+      "version": "2.5.0",
+      "runtimeHint": "npx",
+      "transport": {
+        "type": "stdio"
+      }
+    },
+    {
+      "registryType": "oci",
+      "identifier": "ghcr.io/kyanitelabs/kinocut:2.5.0",
+      "transport": {
+        "type": "stdio"
+      }
     }
   ]
 }
