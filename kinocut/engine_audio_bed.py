@@ -181,7 +181,7 @@ def _render_args(
         args.extend(["-map", "[aout]"])
     if map_video and voice_has_video:
         args.extend(["-c:v", "copy"])
-    args.extend(["-c:a", "aac", "-b:a", DEFAULT_AUDIO_BITRATE])
+    args.extend(["-c:a", "aac", "-aac_tns", "0", "-b:a", DEFAULT_AUDIO_BITRATE])
     args.extend(["-t", _n(target_duration, "target_duration")])
     args.extend([*_movflags_args(output), output])
     return args

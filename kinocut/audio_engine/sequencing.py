@@ -48,7 +48,7 @@ from .core import (
     write_wav,
 )
 from .presets import get_preset_config
-from .synthesis import audio_preset, validate_effect_items
+from .synthesis import _SWEEP_DEFAULT_TO, _apply_lowpass_sweep, audio_preset, validate_effect_items
 
 try:
     import numpy as _np
@@ -230,6 +230,10 @@ def _validate_audio_sequence(sequence: list[dict[str, Any]]) -> None:
                     error_type="validation_error",
                     code="invalid_parameter",
                 )
+            if event.get("freq") is not None:
+                _require_finite_number(event["freq"], f"sequence[{i}].freq", minimum=0, exclusive=True)
+            elif event.get("frequency") is not None:
+                _require_finite_number(event["frequency"], f"sequence[{i}].frequency", minimum=0, exclusive=True)
     span = max(float(event.get("at", 0)) + float(event.get("duration", 1.0)) for event in sequence)
     if span > MAX_AUDIO_DURATION:
         raise MCPVideoError(
@@ -309,7 +313,12 @@ def audio_sequence(
         event_type = event.get("type", "tone")
         start_sample = int(event.get("at", 0) * sample_rate)
         if event_type == "tone":
-            freq = event.get("freq") or event.get("frequency", 440)
+            raw_freq = (
+                event["freq"]
+                if event.get("freq") is not None
+                else (event["frequency"] if event.get("frequency") is not None else 440)
+            )
+            freq = float(raw_freq)
             samples = _pcm_to_float(
                 _generate_waveform(event.get("waveform", "sine"), freq, duration, sample_rate, event.get("volume", 0.3))
             )
@@ -449,7 +458,7 @@ def _apply_dsp_effect(effect_type: str, effect: dict[str, Any], samples: Any, sa
         )
     if effect_type == "distortion":
         return apply_distortion(
-            samples, effect.get("drive", 0.5), effect.get("tone", 0.5), effect.get("type", "soft"), sample_rate
+            samples, effect.get("drive", 0.5), effect.get("tone", 0.5), effect.get("mode", "soft"), sample_rate
         )
     if effect_type == "compressor":
         return apply_compressor(
@@ -482,7 +491,11 @@ def _apply_audio_effect(effect: dict[str, Any], samples: Any, sample_rate: int) 
     """Dispatch a single effect from the chain to its processor."""
     effect_type = effect.get("type")
     if effect_type == "lowpass":
-        return apply_lowpass(samples, effect.get("frequency", 2000), sample_rate)
+        cutoff = effect.get("frequency", 2000)
+        sweep = effect.get("mode")
+        if sweep in _SWEEP_DEFAULT_TO:
+            return _apply_lowpass_sweep(samples, cutoff, effect.get("to", _SWEEP_DEFAULT_TO[sweep]), sample_rate)
+        return apply_lowpass(samples, cutoff, sample_rate)
     if effect_type == "highpass":
         return apply_highpass(samples, effect.get("frequency", 200), sample_rate)
     if effect_type == "reverb":
@@ -503,7 +516,14 @@ def _apply_audio_effect(effect: dict[str, Any], samples: Any, sample_rate: int) 
 
 
 def audio_effects(input_path: str, output: str, effects: list[dict[str, Any]]) -> str:
-    """Apply audio effects chain."""
+    """Apply audio effects chain.
+
+    Each effect dict accepts ``type`` plus effect-specific parameters:
+    ``lowpass``/``highpass`` take ``frequency`` (Hz); ``lowpass`` also accepts
+    ``mode`` (``"static" | "sweep_up" | "sweep_down"``) and optional ``to`` Hz;
+    ``distortion`` takes ``drive`` (0-1), ``tone`` (0-1), and ``mode``
+    (``"soft" | "tube" | "bit"``).
+    """
     _validate_audio_effects(effects)
     samples, sample_rate = _read_audio_input(input_path)
     validate_effect_items(effects, sample_rate)

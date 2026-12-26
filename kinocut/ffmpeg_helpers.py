@@ -384,6 +384,8 @@ def _append_audio_and_output_args(
     if audio_codec is not None:
         cmd.extend(["-c:a", audio_codec])
         if audio_codec == "aac":
+            if not extra or "-aac_tns" not in extra:
+                cmd.extend(["-aac_tns", "0"])
             cmd.extend(["-b:a", audio_bitrate or DEFAULT_AUDIO_BITRATE])
     if extra:
         cmd.extend(extra)
