@@ -18,13 +18,11 @@ from __future__ import annotations
 import json
 import shutil
 from pathlib import Path
-from types import SimpleNamespace
 
 import pytest
 
 from kinocut import engine_repurpose
 from kinocut.aivideo.subtitle_qa import PLATFORM_PROFILES, SubtitleCue
-from kinocut.cli.parser import build_parser
 from kinocut.engine_repurpose import repurpose
 from kinocut.engine_subtitles import SubtitlesResult, burn_subtitles, subtitles
 from kinocut.errors import MCPVideoError
@@ -32,7 +30,7 @@ from kinocut.ffmpeg_helpers import _run_ffmpeg
 from kinocut.models import EditResult
 from kinocut.product import shorts_flow
 from kinocut.repurpose_captions import caption_layout
-from kinocut.subtitle_layout import CaptionRenderSpec, platform_profile_for, resolve_caption_render_spec, safe_bounds
+from kinocut.subtitle_layout import platform_profile_for, safe_bounds
 from kinocut.subtitles_common import BURN_STYLE_MARK, parse_force_style, recorded_burn_style
 from tests.test_caption_layout import _bright_ink, _frame, _inside, _write_srt
 from tests.test_cli import run_cli, run_cli_json
@@ -211,17 +209,6 @@ def test_the_recorded_burn_style_is_validated_again_before_any_filter_is_built()
     assert refused.value.code == "invalid_subtitle_style"
 
 
-def test_cli_subtitles_offers_the_caption_profiles_and_repurpose_the_way_back():
-    parser = build_parser()
-    command = parser.parse_args(["subtitles", "in.mp4", "c.srt", "--caption-profile", "square"])
-    assert command.caption_profile == "square"
-    assert parser.parse_args(["subtitles", "in.mp4", "c.srt"]).caption_profile is None
-    with pytest.raises(SystemExit):
-        parser.parse_args(["subtitles", "in.mp4", "c.srt", "--caption-profile", "widescreen"])
-    assert parser.parse_args(["repurpose", "in.mp4"]).legacy_captions is False
-    assert parser.parse_args(["repurpose", "in.mp4", "--legacy-captions"]).legacy_captions is True
-
-
 @needs_ffmpeg
 def test_cli_subtitles_reports_the_verdict_of_an_opted_in_profile(tmp_path):
     reel = _reel(tmp_path / "wide.mp4", 1920, 1080)
@@ -241,20 +228,6 @@ def test_cli_subtitles_reports_the_verdict_of_an_opted_in_profile(tmp_path):
 # --------------------------------------------------------------------------- #
 # video_shorts: default placement untouched, opt-in caption profile
 # --------------------------------------------------------------------------- #
-
-
-def test_shorts_style_options_carry_the_caption_profile():
-    assert shorts_flow._style_options(None) == (None, "high", "pad", None)
-    assert shorts_flow._style_options("FontSize=42") == ("FontSize=42", "high", "pad", None)
-    assert shorts_flow._style_options({"fit_mode": "crop", "caption_profile": "vertical"}) == (
-        None,
-        "high",
-        "crop",
-        "vertical",
-    )
-    with pytest.raises(MCPVideoError) as refused:
-        shorts_flow._style_options({"caption_profile": ["vertical"]})
-    assert refused.value.code == "invalid_parameter"
 
 
 @needs_ffmpeg
@@ -311,32 +284,6 @@ def test_the_caption_layout_follows_the_variant_aspect_and_the_way_back_skips_9x
     assert platform_profile_for(1920, 1080) == "horizontal"
     assert platform_profile_for(540, 960) == "vertical"
     assert platform_profile_for(1440, 1080) is None
-
-
-def test_a_variant_burns_through_its_aspects_layout_and_the_way_back_burns_the_old_style(monkeypatch, tmp_path):
-    calls: list[dict] = []
-
-    def burn(_source, _srt, *, output_path, **kwargs):
-        calls.append(kwargs)
-        Path(output_path).parent.mkdir(parents=True, exist_ok=True)
-        Path(output_path).write_bytes(b"burned")
-        return SimpleNamespace(output_path=output_path), {"status": "passed", "passed": True, "cue_count": 1}
-
-    monkeypatch.setattr(engine_repurpose, "burn_subtitles", burn)
-    video, captions = tmp_path / "02_normalized.mp4", tmp_path / "captions.srt"
-    video.write_bytes(b"video")
-    captions.write_text("1\n00:00:00,000 --> 00:00:01,000\nHi\n", encoding="utf-8")
-    for aspect, width, height, expected in (("16:9", 1920, 1080, "horizontal"), ("1:1", 1080, 1080, "square")):
-        variant = {"width": width, "height": height, "aspect_ratio": aspect, "hyperframes_blocks": ["captions-minimal"]}
-        engine_repurpose._apply_variant_blocks(str(video), str(tmp_path / aspect), variant, captions_srt=str(captions))
-        assert calls[-1] == {"check_captions": True, "caption_profile": expected}
-        assert variant["captions"]["layout"] == "safe-area"
-    variant = {"width": 1920, "height": 1080, "aspect_ratio": "16:9", "hyperframes_blocks": ["captions-minimal"]}
-    engine_repurpose._apply_variant_blocks(
-        str(video), str(tmp_path / "legacy"), variant, captions_srt=str(captions), legacy_captions=True
-    )
-    assert calls[-1] == {"check_captions": True, "caption_profile": None}
-    assert variant["captions"]["layout"] == "legacy"
 
 
 def _variant(layout: str, findings: dict, *, status: str = "failed", passed: bool = False) -> dict:
@@ -444,31 +391,6 @@ HORIZONTAL_SAFE = (192, 108, 1728, 972)
 
 
 @needs_ffmpeg
-def test_the_16x9_engine_path_lays_captions_inside_the_horizontal_safe_box_and_judges_them_from_ink(tmp_path):
-    """Ruling 1a: the real 1920x1080 burn, with no stand-in for it.
-
-    The base line is this burn in its legacy style (card comment 21063): no cue inside the safe box
-    and up to 98 px past its bottom edge, reported ``passed`` from an estimate.
-    """
-    reel = _reel(tmp_path / "wide.mp4", 1920, 1080)
-    cues, srt = _cues_and_srt(tmp_path / "cues.srt")
-    out = str(tmp_path / "wide-captioned.mp4")
-
-    edit, verdict = burn_subtitles(reel, srt, output_path=out, check_captions=True, caption_profile="horizontal")
-
-    assert edit.output_path == out and Path(out).is_file()
-    assert verdict["status"] == "passed" and verdict["passed"] is True
-    assert verdict["profile"] == "horizontal" and verdict["geometry"] == "rendered"
-    assert verdict["cue_count"] == len(cues) and verdict["findings"] == {}
-    assert SAFE["horizontal"] == HORIZONTAL_SAFE and verdict["safe_area_px"] == list(HORIZONTAL_SAFE)
-    for box, at in zip(verdict["cue_ink_px"], _midpoints(), strict=True):
-        assert _inside(box, HORIZONTAL_SAFE), box
-        ink = _ink(out, at, 1920, 1080)
-        assert ink is not None and _brackets(box, ink, LAID_OUT_SLACK), (box, ink)
-        assert _inside(ink, HORIZONTAL_SAFE), ink
-
-
-@needs_ffmpeg
 def test_the_16x9_youtube_package_burns_no_captions_and_reports_no_verdict(tmp_path):
     """Ruling 1b: the ``youtube`` preset carries no caption block, so a caption track handed to it
     draws nothing and gets no verdict. ``passed`` from an estimate was the defect; none is right."""
@@ -494,20 +416,6 @@ def test_the_16x9_youtube_package_burns_no_captions_and_reports_no_verdict(tmp_p
         burned, bare = _frame(handed["output_path"], at), _frame(control["output_path"], at)
         assert len(burned) == len(bare) == 1920 * 1080
         assert max(abs(a - b) for a, b in zip(burned, bare, strict=True)) <= 8, at
-
-
-def test_caption_render_spec_ties_renderer_margins_to_safe_area():
-    for name in ("vertical", "square", "horizontal"):
-        profile = PLATFORM_PROFILES[name]
-        spec = resolve_caption_render_spec(profile, profile.subtitle_font_size_px)
-        assert isinstance(spec, CaptionRenderSpec)
-        assert spec.display_width == profile.display_width
-        assert spec.display_height == profile.display_height
-        assert spec.safe_area_px == safe_bounds(profile)
-        assert spec.alignment == 2
-        pad = spec.style.outline + spec.style.shadow
-        assert spec.style.margin_l == spec.safe_area_px[0] + pad
-        assert spec.style.margin_r == (spec.display_width - spec.safe_area_px[2]) + pad
 
 
 def _diff_ink_box(

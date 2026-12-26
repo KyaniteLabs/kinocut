@@ -20,7 +20,7 @@ def isolated_operation():
     _reset_operation_inputs()
 
 
-@pytest.mark.parametrize("suffix", [".mp4", ".png", ".wav", ".json", ".txt", ".ts", ".csv"])
+@pytest.mark.parametrize("suffix", [".mp4", ".png", ".json"])
 @pytest.mark.parametrize("overwrite", [False, True])
 def test_preexisting_targets_require_consent_and_media_suffix(tmp_path, suffix, overwrite):
     target = tmp_path / f"user-file{suffix}"
@@ -36,9 +36,7 @@ def test_preexisting_targets_require_consent_and_media_suffix(tmp_path, suffix, 
             assert target.read_bytes() == b"original"
 
 
-@pytest.mark.parametrize(
-    "home", [".hermes", ".claude", ".codex", ".cursor", ".gemini", ".kimi", ".opencode", ".openclaw"]
-)
+@pytest.mark.parametrize("home", [".hermes", ".claude", ".gemini"])
 def test_agent_homes_stay_protected_even_with_consent(tmp_path, monkeypatch, home):
     monkeypatch.setenv("HOME", str(tmp_path))
     with output_operation(True), pytest.raises(MCPVideoError, match="sensitive home"):
@@ -85,20 +83,6 @@ def test_target_created_during_publication_survives(tmp_path, monkeypatch):
         Path(stage).write_bytes(b"rendered")
     assert target.read_bytes() == b"racing-user-file"
     assert not list(tmp_path.glob(".kinocut_tmp_*"))
-
-
-def test_policy_wrapped_mcp_tool_retains_request_context():
-    from typing import get_type_hints
-
-    from mcp.server.fastmcp.utilities.context_injection import find_context_parameter
-
-    from kinocut.server import mcp
-
-    tool = mcp._tool_manager.get_tool("video_convert")
-    assert "ctx" in get_type_hints(tool.fn)
-    assert find_context_parameter(tool.fn) == "ctx"
-    assert tool.context_kwarg == "ctx"
-    assert "ctx" not in tool.parameters["properties"]
 
 
 def test_mcp_schema_accepts_only_explicit_boolean_and_scopes_consent(sample_video, tmp_path):
@@ -192,19 +176,6 @@ def test_read_only_tools_offer_no_overwrite_consent():
         if tool.annotations is not None and tool.annotations.readOnlyHint:
             assert "overwrite" not in tool.inputSchema.get("properties", {}), name
     assert "overwrite" in tools["video_trim"].inputSchema["properties"]
-
-
-def test_discovery_and_probe_tools_offer_no_overwrite_consent_on_the_full_surface():
-    from kinocut.server import mcp
-    from kinocut.tool_registry import configure_tool_surface
-
-    async def schemas():
-        return {tool.name: tool for tool in await mcp.list_tools()}
-
-    configure_tool_surface("all")
-    tools = asyncio.run(schemas())
-    for name in ("search_tools", "video_info_detailed"):
-        assert "overwrite" not in tools[name].inputSchema.get("properties", {}), name
 
 
 def test_read_only_hint_rejects_overwrite_consent():

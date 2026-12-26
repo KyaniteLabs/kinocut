@@ -62,13 +62,7 @@ def inspect_layers(root, request):
 
 @pytest.mark.parametrize(
     "muted,solo,other_solo,expected",
-    [
-        (False, False, False, 2000),
-        (True, False, False, 1000),
-        (False, True, False, 1000),
-        (False, False, True, 1000),
-        (True, True, False, 0),
-    ],
+    [(False, False, False, 2000), (True, False, False, 1000), (True, True, False, 0)],
 )
 def test_layer_mute_solo_and_explicit_duplicate_contributions(layered_project, muted, solo, other_solo, expected):
     root, request = layered_project

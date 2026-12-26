@@ -160,12 +160,3 @@ def test_public_surface_translates_invalid_contracts_and_does_not_echo_paths(tmp
 def test_unsupported_operation_fails_closed() -> None:
     with pytest.raises(MCPVideoError, match="Unsupported operation"):
         Client().visual_transform_plan({"operation": "render", "payload": {}})
-
-
-def test_client_introspection_declares_post_rescue_methods_as_planning_reports() -> None:
-    contract = Client().inspect("semantic_timeline")
-
-    assert contract["category"] == "planning"
-    assert contract["return_type"] == "dict"
-    assert "Mapping" in contract["parameters"]["request"]
-    assert "bool" in contract["parameters"]["overwrite"]

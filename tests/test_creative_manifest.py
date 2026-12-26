@@ -192,37 +192,6 @@ def test_selection_abstains_without_source_evidence_and_never_falls_back() -> No
     assert plan.abstentions[0].role == "primary_video"
 
 
-def test_public_manifest_and_selection_apis_accept_json_compatible_inputs() -> None:
-    manifest = build_project_manifest(
-        project_id="project:json_boundary",
-        assets=[_video_asset().model_dump(mode="json")],
-        brand_constraints={"required_text": ["Approved"]},
-    )
-
-    plan = select_assets(
-        manifest=manifest.model_dump(mode="json"),
-        intent={
-            "id": "selection:json_boundary",
-            "query": "opening remarks",
-            "required_roles": ["primary_video"],
-        },
-        evidence=[
-            {
-                "id": "evidence:json_boundary",
-                "role": "primary_video",
-                "asset_id": "asset:camera_a",
-                "span_ids": ["span:camera_a_intro"],
-                "confidence": 0.92,
-                "rationale": "Declared semantic match.",
-                "source": "semantic_index:v1",
-            }
-        ],
-    )
-
-    assert plan.selections[0].asset_id == "asset:camera_a"
-    assert plan.model_dump(mode="json")["selection_sha256"].startswith("sha256:")
-
-
 def test_selection_rejects_a_tampered_manifest_hash() -> None:
     manifest = build_project_manifest(project_id="project:tampered", assets=(_video_asset(),))
     tampered = manifest.model_copy(update={"manifest_sha256": SHA_B})

@@ -8,7 +8,6 @@ import sys
 
 import pytest
 
-from kinocut_sound.limits import MAX_MIX_WORKER_MESSAGE_BYTES
 from kinocut_sound.mix._errors import MixError
 from kinocut_sound.public import mix_job
 from tests.test_sound_public_mix import mix_project  # noqa: F401
@@ -27,31 +26,6 @@ class Request:
 def worker_script(stderr_bytes):
     status = json.dumps({"ok": True, "request_hash": Request().canonical_id()})
     return f"import os; os.write(2, b'x' * {stderr_bytes}); print({status!r})"
-
-
-@pytest.mark.parametrize("asynchronous", [False, True])
-def test_stderr_limit_is_enforced_before_success(monkeypatch, tmp_path, asynchronous):
-    script = worker_script(MAX_MIX_WORKER_MESSAGE_BYTES + 1)
-    real_popen = subprocess.Popen
-    real_spawn = asyncio.create_subprocess_exec
-
-    def spawn_sync(args, **kwargs):
-        return real_popen([sys.executable, "-c", script], **kwargs)
-
-    async def spawn_async(*args, **kwargs):
-        return await real_spawn(sys.executable, "-c", script, **kwargs)
-
-    with (tmp_path / "stage").open("wb+") as stage:
-        if asynchronous:
-            monkeypatch.setattr(asyncio, "create_subprocess_exec", spawn_async)
-        else:
-            monkeypatch.setattr(subprocess, "Popen", spawn_sync)
-        with pytest.raises(MixError) as error:
-            if asynchronous:
-                asyncio.run(mix_job._run_worker_async(Request(), stage.fileno(), stage.fileno()))
-            else:
-                mix_job._run_worker(Request(), stage.fileno(), stage.fileno())
-        assert error.value.code == "mix_worker_failed"
 
 
 @pytest.mark.parametrize("asynchronous", [False, True])

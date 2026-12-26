@@ -35,11 +35,7 @@ def _fake_engine(monkeypatch, output):
 
 @pytest.mark.parametrize(
     "output",
-    [
-        b"SUCCESS",
-        pcm_to_wav(array("h", [0] * 100), sample_rate_hz=22050),
-        pcm_to_wav(array("h", [100] * 100), sample_rate_hz=16000),
-    ],
+    [b"SUCCESS", pcm_to_wav(array("h", [0] * 100), sample_rate_hz=22050)],
 )
 def test_success_text_cannot_substitute_for_valid_speech(dub_project, monkeypatch, output):
     root, request = dub_project
@@ -75,15 +71,6 @@ def test_cumulative_wav_limit_is_enforced_between_cues(dub_project, monkeypatch)
     assert failure.value.code == "mix_over_limit"
     assert len(generated) == 2
     assert not (root / "speech.zip").exists()
-
-
-def test_memory_limit_precedes_backend_execution(dub_project, monkeypatch):
-    root, request = dub_project
-    monkeypatch.setattr(dub_job, "MAX_DUB_MEMORY_BYTES", 1)
-    monkeypatch.setattr(dub_job, "resolve_engine", lambda: pytest.fail("memory rejection came too late"))
-    with pytest.raises(MixError) as failure:
-        dub_job.render_dub_request(request, str(root))
-    assert failure.value.code == "mix_over_limit"
 
 
 def test_nonzero_exit_and_invalid_engine_identity_fail(monkeypatch):

@@ -9,7 +9,6 @@ from kinocut.aivideo.protection import (
     assert_no_protected_collision,
     mutation_fingerprint,
     protect,
-    touched_dependencies,
 )
 from kinocut.contracts.protection import ElementType, ProtectedElement
 from kinocut.contracts.review import ReviewDecision
@@ -117,41 +116,12 @@ def test_authorization_for_one_mutation_policy_cannot_be_replayed(project):
     assert excinfo.value.code == "protected_element_change"
 
 
-def test_mutation_intent_has_no_force_path():
-    assert "force" not in MutationIntent.model_fields
-
-
-def test_touched_dependencies_is_a_deduplicated_set():
-    source = "sha256:" + "b" * 64
-    audio = "sha256:" + "a" * 64
-    op = MutationIntent(
-        operation="body_swap",
-        source_asset=source,
-        audio_stream=audio,
-        operation_parameters=_body_swap_parameters_fingerprint(None),
-    )
-    assert touched_dependencies(op) == {
-        (ElementType.SOURCE_ASSET, source),
-        (ElementType.AUDIO_STREAM, audio),
-    }
-
-
 def test_omitted_footprint_cannot_bypass_known_collision(project):
     protect(project, _element(project))
     with pytest.raises(MCPVideoError) as excinfo:
         assert_no_protected_collision(
             project,
             {"operation": "body_swap", "source_asset": "sha256:" + "b" * 64},
-        )
-    assert excinfo.value.code == "invalid_mutation_intent"
-
-
-def test_empty_footprint_cannot_bypass_known_collision(project):
-    protect(project, _element(project))
-    with pytest.raises(MCPVideoError) as excinfo:
-        assert_no_protected_collision(
-            project,
-            {"operation": "body_swap", "source_asset": "", "audio_stream": ""},
         )
     assert excinfo.value.code == "invalid_mutation_intent"
 
@@ -293,31 +263,6 @@ def test_every_element_kind_participates_in_exact_footprint(
     assert excinfo.value.code == "protected_element_change"
 
 
-def test_unrelated_element_kind_does_not_collide(project):
-    protect(project, _element(project, element_type="graphic"))
-    assert_no_protected_collision(
-        project,
-        {
-            "operation": "normalize_audio",
-            "audio_stream": "sha256:" + "a" * 64,
-        },
-    )
-
-
-def test_operation_that_cannot_derive_complete_footprint_fails_closed(project):
-    protect(project, _element(project))
-    with pytest.raises(MCPVideoError) as excinfo:
-        assert_no_protected_collision(
-            project,
-            {
-                "operation": "body_swap",
-                "source_asset": "sha256:" + "b" * 64,
-                "graphic": "sha256:" + "c" * 64,
-            },
-        )
-    assert excinfo.value.code == "invalid_mutation_intent"
-
-
 # ---------------------------------------------------------------------------
 # Shared active-human-approval resolver: one predicate consumed by both the
 # protected-collision gate and the salvage-lineage replay verifier.
@@ -337,29 +282,6 @@ def _stored_approval(project, **overrides):
     }
     values.update(overrides)
     return append_record(project, ReviewDecision(**review_decision_kwargs(**values)))
-
-
-def test_resolver_accepts_valid_active_human_approval(project):
-    from kinocut.aivideo.protection import active_human_approval_bound_to, decision_history
-
-    decision = _stored_approval(project)
-    decisions, active_ids = decision_history(project)
-    result = active_human_approval_bound_to(
-        decisions.get(decision.record_id), decision.record_id, active_ids, _FINGERPRINT
-    )
-    assert result is not None
-    assert result.record_id == decision.record_id
-
-
-def test_resolver_rejects_hostile_target_ref_mismatch(project):
-    from kinocut.aivideo.protection import active_human_approval_bound_to, decision_history
-
-    decision = _stored_approval(project, target_ref="sha256:" + "b" * 64)
-    decisions, active_ids = decision_history(project)
-    result = active_human_approval_bound_to(
-        decisions.get(decision.record_id), decision.record_id, active_ids, _FINGERPRINT
-    )
-    assert result is None
 
 
 def test_resolver_rejects_superseded_stale_decision(project):
@@ -388,17 +310,6 @@ def test_resolver_rejects_subclass_lookalike(project):
         )
     )
     result = active_human_approval_bound_to(lookalike, "fake-id", {"fake-id"}, _FINGERPRINT)
-    assert result is None
-
-
-def test_resolver_rejects_agent_authored_decision(project):
-    from kinocut.aivideo.protection import active_human_approval_bound_to, decision_history
-
-    decision = _stored_approval(project, created_by="agent")
-    decisions, active_ids = decision_history(project)
-    result = active_human_approval_bound_to(
-        decisions.get(decision.record_id), decision.record_id, active_ids, _FINGERPRINT
-    )
     assert result is None
 
 

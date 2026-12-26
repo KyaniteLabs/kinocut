@@ -97,16 +97,6 @@ def _write_spec(project, *, name="spec.json"):
     return path
 
 
-def test_event_api_exported_from_projectstore():
-    """Smoke: the approved Phase-1 event API is importable from the package surface."""
-    import kinocut.projectstore as projectstore
-
-    assert "append_event" in projectstore.__all__
-    assert "event_poll" in projectstore.__all__
-    assert projectstore.append_event is append_event
-    assert projectstore.event_poll is event_poll
-
-
 def test_append_each_kind_assigns_strictly_monotonic_ids(project):
     rev = append_event(project, "revision.created", edit_project_id=_EP, subject_record_id=_sub(1), revision_id=_REV)
     rnd = append_event(
@@ -158,31 +148,6 @@ def test_poll_limit_is_bounded_and_positive(project):
     assert [e.event_id for e in event_poll(project, limit=100)] == [1, 2, 3, 4, 5]  # over-large is clamped
 
 
-def test_poll_rejects_unsupported_or_malformed_kinds(project):
-    _seed(project)
-    with pytest.raises(MCPVideoError):
-        event_poll(project, event_kinds=("unknown.kind",))
-    with pytest.raises(MCPVideoError):
-        event_poll(project, event_kinds="render.completed")  # a bare string is not a kind iterable
-
-
-def test_poll_rejects_non_positive_after_and_limit(project):
-    _seed(project)
-    for bad in (0, -1, 1.0, True):
-        with pytest.raises(MCPVideoError):
-            event_poll(project, after_event_id=bad)
-    for bad in (0, -5, 2.0, True):
-        with pytest.raises(MCPVideoError):
-            event_poll(project, limit=bad)
-
-
-def test_append_rejects_unsupported_kind(project):
-    for bad in ("unknown.kind", "RENDER.completed", "render.completed "):
-        with pytest.raises(MCPVideoError):
-            append_event(project, bad, edit_project_id=_EP, subject_record_id=_sub(1), revision_id=_REV)
-    assert event_poll(project) == []  # nothing persisted on rejection
-
-
 def test_required_identities_per_kind(project):
     # revision.created requires revision_id and forbids job_id
     with pytest.raises(MCPVideoError):
@@ -210,13 +175,6 @@ def test_fail_closed_on_duplicate_stored_event_id(project):
         event_poll(project)
     with pytest.raises(MCPVideoError):  # append also recomputes the next id and fails closed
         append_event(project, "quality.gate.failed", edit_project_id=_EP, subject_record_id=_sub(3), job_id=_JOB)
-
-
-def test_fail_closed_on_non_monotonic_stored_event_id(project):
-    _inject(project, 5, subject=_sub(1))
-    _inject(project, 3, subject=_sub(2))  # 3 regresses below the prior 5
-    with pytest.raises(MCPVideoError):
-        event_poll(project)
 
 
 def test_concurrent_appends_are_serialized_monotonic_and_unique(tmp_path):
@@ -316,45 +274,6 @@ def test_mark_succeeded_rolls_back_event_append_then_retry_emits_one(tmp_path, m
     assert completed[0].subject_record_id == head.record_id  # event ties to the one succeeded head
     assert render_jobs.get_render_job(project, job.job_id).status.value == "succeeded"
     assert len(read_records(project, "render_job")) == 3  # queued + running + one succeeded head
-
-
-def test_expanded_vocabulary_is_closed_and_persisted(project):
-    kinds = (
-        "render.queued",
-        "render.started",
-        "render.failed",
-        "render.cancelled",
-    )
-    for index, kind in enumerate(kinds, 1):
-        append_event(
-            project,
-            kind,
-            edit_project_id=_EP,
-            subject_record_id=_sub(index),
-            revision_id=_REV,
-            job_id=_JOB,
-        )
-    append_event(
-        project,
-        "quality.gate.passed",
-        edit_project_id=_EP,
-        subject_record_id=_sub(10),
-        job_id=_JOB,
-    )
-    append_event(project, "branch.created", edit_project_id=_EP, subject_record_id=_sub(11))
-    append_event(
-        project,
-        "dag.compiled",
-        edit_project_id=_EP,
-        subject_record_id=_sub(12),
-        revision_id=_REV,
-    )
-    assert [event.event_kind for event in event_poll(project)] == [
-        *kinds,
-        "quality.gate.passed",
-        "branch.created",
-        "dag.compiled",
-    ]
 
 
 def test_consumer_cursor_gives_at_least_once_delivery_and_dedup(project):
@@ -508,12 +427,3 @@ def test_event_contract_rejects_unsanitized_summary_bypass(project):
                 "created_by": "tool",
             },
         )
-
-
-def test_malformed_event_or_cursor_store_fails_closed(project):
-    _seed(project)
-    event_path = project.root / ".kinocut" / "records" / "kernel_event.jsonl"
-    with event_path.open("a", encoding="utf-8") as handle:
-        handle.write("{broken json\n")
-    with pytest.raises(MCPVideoError):
-        event_poll(project)

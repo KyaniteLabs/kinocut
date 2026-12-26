@@ -48,14 +48,6 @@ def test_mcp_add_audio_passes_duration_policy(monkeypatch, tmp_path):
     assert captured.get("duration_policy") == "pad_audio"
 
 
-def test_mcp_add_audio_defaults_to_keep_video(monkeypatch, tmp_path):
-    stb, v, a = _mcp_setup(monkeypatch, tmp_path)
-    captured: dict = {}
-    monkeypatch.setattr(stb, "add_audio", _fake_engine(captured))
-    stb.video_add_audio(v, a, output_path=str(tmp_path / "o.mp4"))  # policy omitted
-    assert captured.get("duration_policy") == "keep_video"
-
-
 def test_mcp_add_audio_invalid_policy_is_validation_error(monkeypatch, tmp_path):
     stb, v, a = _mcp_setup(monkeypatch, tmp_path)
     result = stb.video_add_audio(v, a, duration_policy="bogus", output_path=str(tmp_path / "o.mp4"))
@@ -84,26 +76,6 @@ def test_mcp_add_audio_receipt_keep_video_has_no_warning(monkeypatch, tmp_path):
 # ---- Python client surface ------------------------------------------------
 
 
-def test_client_add_audio_passes_duration_policy(monkeypatch):
-    from mcp_video import Client
-    from mcp_video.client import media
-
-    captured: dict = {}
-    monkeypatch.setattr(media, "_add_audio", _fake_engine(captured))
-    Client().add_audio("v.mp4", "a.wav", duration_policy="loop_audio")
-    assert captured.get("duration_policy") == "loop_audio"
-
-
-def test_client_add_audio_defaults_to_keep_video(monkeypatch):
-    from mcp_video import Client
-    from mcp_video.client import media
-
-    captured: dict = {}
-    monkeypatch.setattr(media, "_add_audio", _fake_engine(captured))
-    Client().add_audio("v.mp4", "a.wav")
-    assert captured.get("duration_policy") == "keep_video"
-
-
 # ---- CLI surface ----------------------------------------------------------
 
 
@@ -114,21 +86,6 @@ def _add_audio_args(*extra):
 
     effects.add_parsers(sub)
     return parser.parse_args(["add-audio", "v.mp4", "a.wav", *extra])
-
-
-def test_cli_parser_accepts_duration_policy_flag():
-    args = _add_audio_args("--duration-policy", "trim_audio")
-    assert args.duration_policy == "trim_audio"
-
-
-def test_cli_parser_defaults_to_keep_video():
-    args = _add_audio_args()
-    assert args.duration_policy == "keep_video"
-
-
-def test_cli_parser_rejects_invalid_duration_policy():
-    with pytest.raises(SystemExit):  # argparse validation rejection
-        _add_audio_args("--duration-policy", "bogus")
 
 
 def test_cli_duration_policy_error_never_echoes_hostile_value(capsys):

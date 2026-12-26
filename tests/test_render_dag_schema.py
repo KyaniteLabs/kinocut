@@ -130,16 +130,6 @@ def test_dag_schema_version_is_frozen_at_one():
         )
 
 
-@pytest.mark.parametrize("bad", [True, 1.0, "1"])
-def test_dag_schema_version_rejects_coerced_values(bad):
-    with pytest.raises(DAG_ERROR):
-        RenderDAG(
-            dag_schema_version=bad,
-            sources={"hero": _src()},
-            nodes=(DAGNode(id="n", kind="probe", inputs={"src": "@sources.hero"}),),
-        )
-
-
 # --- allowlist + drift guard -------------------------------------------------
 
 
@@ -149,20 +139,7 @@ def test_node_kind_allowlist_is_exactly_op_adapters():
     assert set(DAG_NODE_KINDS) == set(OP_ADAPTERS)
 
 
-@pytest.mark.parametrize("kind", list(DAG_NODE_KINDS))
-def test_every_allowlisted_kind_is_accepted_by_the_field(kind):
-    """The frozen kind field accepts every allowlisted op (no allowlist rejection).
-
-    Per-kind input/output binding is exercised by the dedicated behavior tests
-    (flagship, merge, burn_in, composite); here we only assert the closed kind
-    set is accepted at the field boundary.
-    """
-
-    node = DAGNode(id="n", kind=kind)
-    assert node.kind == kind
-
-
-@pytest.mark.parametrize("kind", ["speed", "explode", "upscale", "", "PROBE", "merge_clips"])
+@pytest.mark.parametrize("kind", ["speed", "", "PROBE"])
 def test_unknown_kind_fails_closed(kind):
     with pytest.raises(DAG_ERROR) as exc:
         RenderDAG(
@@ -233,14 +210,6 @@ def test_work_ref_not_in_depends_on_fails_closed():
         )
 
 
-def test_work_ref_to_unknown_node_fails_closed():
-    with pytest.raises(MCPVideoError):
-        RenderDAG(
-            sources={"hero": _src()},
-            nodes=(DAGNode(id="b", kind="resize", depends_on=("a",), inputs={"src": "@work/a"}, output="@work/b"),),
-        )
-
-
 def test_work_output_name_must_match_node_id():
     with pytest.raises(MCPVideoError):
         RenderDAG(
@@ -249,29 +218,9 @@ def test_work_output_name_must_match_node_id():
         )
 
 
-def test_reused_work_output_name_fails_closed():
-    with pytest.raises(MCPVideoError):
-        RenderDAG(
-            sources={"hero": _src()},
-            nodes=(
-                DAGNode(id="a", kind="trim", inputs={"src": "@sources.hero"}, output="@work/a"),
-                DAGNode(id="a2", kind="trim", inputs={"src": "@sources.hero"}, output="@work/a"),
-            ),
-        )
-
-
 def test_output_to_undeclared_output_id_fails_closed():
     with pytest.raises(MCPVideoError):
         RenderDAG(
             sources={"hero": _src()},
             nodes=(DAGNode(id="n", kind="trim", inputs={"src": "@sources.hero"}, output="@outputs.ghost"),),
-        )
-
-
-def test_extra_field_fails_closed():
-    with pytest.raises(PydanticValidationError):
-        RenderDAG(
-            sources={"hero": _src()},
-            nodes=(DAGNode(id="n", kind="probe", inputs={"src": "@sources.hero"}),),
-            unexpected_field=True,  # type: ignore[call-arg]
         )

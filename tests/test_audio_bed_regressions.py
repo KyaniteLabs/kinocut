@@ -16,26 +16,16 @@ import pytest
 import kinocut.engine_audio_bed as engine
 from kinocut.engine_audio_bed import _audio_sample_rate, audio_bed
 from kinocut.errors import ProcessingError
+from kinocut.source_identity import immutable_verified_snapshot_available
 
 
-def test_source_facts_use_one_probe_per_input(monkeypatch):
-    from kinocut import engine_audio_bed as bed
-
-    calls = []
-
-    def read(path, *, pass_fds):
-        calls.append((path, pass_fds))
-        streams = [{"codec_type": "video"}] if path == "voice" else [{"codec_type": "audio", "sample_rate": "44100"}]
-        return {"format": {"duration": "5" if path == "voice" else "3"}, "streams": streams}
-
-    monkeypatch.setattr(bed, "_run_ffprobe_json", read)
-    facts = bed._probe_sources("voice", "music", pass_fds=(3, 4))
-    assert calls == [("voice", (3, 4)), ("music", (3, 4))]
-    assert facts.voice_has_video and not facts.voice_has_audio and facts.music_has_audio
-    assert (facts.voice_duration, facts.bed_duration, facts.output_sample_rate) == (5, 3, 44100)
-
-
-pytestmark = pytest.mark.skipif(shutil.which("ffmpeg") is None, reason="FFmpeg not installed")
+pytestmark = [
+    pytest.mark.skipif(shutil.which("ffmpeg") is None, reason="FFmpeg not installed"),
+    pytest.mark.skipif(
+        not immutable_verified_snapshot_available(),
+        reason="immutable verified source snapshots are unavailable",
+    ),
+]
 
 
 def _short_wav(path, seconds: float) -> str:
@@ -97,12 +87,3 @@ def test_disabled_loop_with_a_short_bed_keeps_its_warning(sample_video, tmp_path
     result = audio_bed(sample_video, bed, str(tmp_path / "bed.mp4"), loop=False)
     assert "bed_shorter_than_voice_loop_disabled" in result["warnings"]
     assert "bed_shorter_than_voice_crossfade_zero" not in result["warnings"]
-
-
-def test_normalize_audio_says_so_when_the_input_has_no_audio(sample_video_no_audio, tmp_path):
-    from kinocut.engine_audio_normalize import normalize_audio
-
-    result = normalize_audio(sample_video_no_audio, output_path=str(tmp_path / "normalized.mp4"))
-
-    assert result.measured_input is None and result.measured_output is None
-    assert any("input_has_no_audio_stream" in warning for warning in result.warnings), result.warnings

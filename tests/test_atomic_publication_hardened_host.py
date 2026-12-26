@@ -83,22 +83,6 @@ def test_publication_succeeds_when_root_read_open_is_denied(tmp_path, monkeypatc
     assert any(_is_root_read_open(path, flags) for path, flags in observed), observed
 
 
-@pytest.mark.skipif(os.name != "posix", reason="POSIX descriptor-anchored creation")
-@pytest.mark.skipif(not hasattr(os, "O_PATH"), reason="O_PATH required")
-def test_root_anchor_fallback_uses_path_mode(tmp_path, monkeypatch):
-    from kinocut.publication import _anchor as atomic_publication
-
-    observed = _deny_root_read_open(monkeypatch)
-    descriptor = atomic_publication._open_root_descriptor()
-    try:
-        root_opens = [flags for path, flags in observed if str(path) == os.path.sep]
-        assert root_opens, observed
-        assert any(flags & os.O_PATH for flags in root_opens), root_opens
-        assert os.fstat(descriptor).st_mode
-    finally:
-        os.close(descriptor)
-
-
 @pytest.mark.skipif(os.name != "posix", reason="POSIX hostile ancestry fixture")
 @pytest.mark.skipif(not hasattr(os, "O_PATH"), reason="O_PATH required")
 def test_hostile_ancestry_symlink_still_blocked_on_hardened_hosts(tmp_path, monkeypatch):

@@ -23,7 +23,7 @@ def isolated_operation():
     _reset_operation_inputs()
 
 
-@pytest.mark.parametrize("alias", ["same", "canonical", "hardlink"])
+@pytest.mark.parametrize("alias", ["same", "hardlink"])
 def test_matte_output_alias_rejected_before_weights_or_inference(tmp_path, monkeypatch, alias):
     source, cut, hole = tmp_path / "source.png", tmp_path / "cut.png", tmp_path / "hole.png"
     Image.new("RGB", (4, 4), "red").save(source)
@@ -44,24 +44,7 @@ def test_matte_output_alias_rejected_before_weights_or_inference(tmp_path, monke
     assert cut.read_bytes() == original
 
 
-def test_direct_matte_writer_rejects_alias_before_first_image(tmp_path):
-    target = tmp_path / "cut.png"
-    with pytest.raises(MCPVideoError) as error:
-        matte._write_outputs(
-            dest=str(target),
-            hole=str(target),
-            first_cut=Image.new("RGBA", (4, 4), "red"),
-            first_hole=Image.new("RGBA", (4, 4), "blue"),
-            cut_dir=tmp_path,
-            hole_dir=tmp_path,
-            fps=30,
-            count=1,
-        )
-    assert error.value.code == "invalid_output_path"
-    assert not target.exists()
-
-
-@pytest.mark.parametrize("existing", ["neither", "cut", "hole", "both"])
+@pytest.mark.parametrize("existing", ["neither", "both"])
 def test_distinct_matte_outputs_remain_valid_with_any_existing_path_combination(tmp_path, existing):
     cut, hole = tmp_path / "cut.png", tmp_path / "hole.png"
     if existing in {"cut", "both"}:

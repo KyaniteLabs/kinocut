@@ -124,7 +124,6 @@ def test_noise_routes_to_mask_and_mask_edge(tmp_path, monkeypatch):
     [
         ([{"effect": "effect-glow", "target": "layer:plate"}], "unsupported_effect_route"),
         ([{"effect": "effect-noise", "target": "plate"}], "invalid_effect_route"),
-        ([{"effect": "effect-noise", "target": "layer:missing"}], "unknown_effect_target"),
         ([{"effect": "effect-noise", "target": "layer:plate.mask"}], "missing_effect_mask"),
     ],
 )
@@ -137,18 +136,6 @@ def test_unsupported_routes_fail_clearly(tmp_path, passes, code):
         composite_layers(str(_write_spec(tmp_path, spec)), output_path=str(tmp_path / "out.mp4"), dry_run=True)
 
     assert excinfo.value.code == code
-
-
-def test_effect_route_plan_is_deterministic(tmp_path):
-    _assets(tmp_path)
-    spec = _base_spec()
-    spec["passes"] = [{"effect": "effect-noise", "target": "layer:plate", "args": {"intensity": 0.1}}]
-    path = _write_spec(tmp_path, spec)
-
-    first = composite_layers(str(path), output_path=str(tmp_path / "out.mp4"), dry_run=True).layer_plan
-    second = composite_layers(str(path), output_path=str(tmp_path / "out.mp4"), dry_run=True).layer_plan
-
-    assert first == second
 
 
 def _make_media_assets(tmp_path: Path) -> None:

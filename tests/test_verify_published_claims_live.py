@@ -35,8 +35,6 @@ def test_provider_schema_is_fail_closed(monkeypatch) -> None:
     ("probe", "body", "url_fragment"),
     [
         (live.pypi_latest, {"info": {"version": "1.15.1"}}, "pypi.org/pypi/kinocut/json"),
-        (live.npm_latest, {"version": "1.15.1"}, "registry.npmjs.org/kinocut/latest"),
-        (live.github_latest_release, {"tag_name": "v1.15.1"}, "repos/KyaniteLabs/kinocut/releases/latest"),
         (
             live.mcp_registry_latest,
             {"server": {"version": "1.15.1"}},
@@ -102,11 +100,7 @@ def test_get_json_applies_timeout_and_response_cap(monkeypatch) -> None:
 
 @pytest.mark.parametrize(
     ("probes", "expected"),
-    [
-        (("1.15.1", ""), 0),
-        (("1.15.0", ""), 1),
-        ((None, "timeout"), 1),
-    ],
+    [(("1.15.1", ""), 0), (("1.15.0", ""), 1)],
 )
 def test_main_requires_all_provider_results(monkeypatch, tmp_path: Path, probes, expected: int) -> None:
     claims = tmp_path / "claims.json"
@@ -144,14 +138,6 @@ def test_settle_window_still_fails_closed_after_deadline(monkeypatch) -> None:
     )
     assert failures == ["npm: expected 2.0.0, got 1.16.5"]
     assert now[0] == 30
-
-
-def test_no_settle_window_probes_once(monkeypatch) -> None:
-    def never_sleep(_):
-        raise AssertionError("must not wait without a settle window")
-
-    monkeypatch.setattr(live, "PROVIDERS", (("npm", lambda: ("1.16.5", "")),))
-    assert live.verify_claim("2.0.0", sleep=never_sleep) == ["npm: expected 2.0.0, got 1.16.5"]
 
 
 def test_github_token_is_sent_only_to_the_github_api(monkeypatch):

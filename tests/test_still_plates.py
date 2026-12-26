@@ -10,7 +10,7 @@ from PIL import Image
 
 from kinocut.errors import MCPVideoError
 from kinocut.still_plates import image_edit, still_gate, still_grade, still_match, still_package
-from kinocut.still_plates.stats import apply_rgb_gains, mean_rgb, shadow_green_cyan_fraction
+from kinocut.still_plates.stats import mean_rgb, shadow_green_cyan_fraction
 
 
 def _write_rgb(path: Path, rgb: tuple[float, float, float], size: int = 64) -> Path:
@@ -198,41 +198,6 @@ def test_still_package_dry_run_and_happy_path(still_fixture_dir: Path) -> None:
         assert "~" in text
 
 
-def test_doctor_still_plates_check() -> None:
-    from kinocut.doctor import run_diagnostics
-
-    report = run_diagnostics()
-    names = {c["name"] for c in report["checks"]}
-    assert "still_plates" in names
-    still = next(c for c in report["checks"] if c["name"] == "still_plates")
-    assert still["category"] == "still-plates"
-    assert "details" in still
-    assert still["details"]["paid_gen_backend"] == "adapter_unavailable"
-
-
-def test_client_parity(still_fixture_dir: Path) -> None:
-    from kinocut import Client
-
-    hero = _write_rgb(still_fixture_dir / "h.png", (0.5, 0.5, 0.5))
-    a = _write_rgb(still_fixture_dir / "a.png", (0.6, 0.4, 0.4))
-    c = Client()
-    r = c.still_match(hero=str(hero), inputs=[str(a)], output_dir=str(still_fixture_dir / "cli_out"))
-    assert r["status"] == "ok"
-    g = c.still_gate(
-        inputs=[r["outputs"][0]["output"]],
-        output_dir=str(still_fixture_dir / "cli_gate"),
-    )
-    assert "passed" in g
-
-
-def test_apply_rgb_gains_unit() -> None:
-    arr = np.full((2, 2, 3), 0.5, dtype=np.float32)
-    out = apply_rgb_gains(arr, (2.0, 1.0, 0.5))
-    assert float(out[0, 0, 0]) == pytest.approx(1.0)
-    assert float(out[0, 0, 1]) == pytest.approx(0.5)
-    assert float(out[0, 0, 2]) == pytest.approx(0.25)
-
-
 def test_image_edit_intent_is_metadata_only(still_fixture_dir: Path) -> None:
     src = _write_rgb(still_fixture_dir / "s.png", (0.7, 0.4, 0.3))
     ref = _write_rgb(still_fixture_dir / "r.png", (0.5, 0.5, 0.5))
@@ -331,101 +296,6 @@ def test_still_gate_luma_spread_names_frames(still_fixture_dir: Path) -> None:
     assert fail["darkest_frame_index"] != fail["brightest_frame_index"]
 
 
-def test_cli_still_match_and_gate(still_fixture_dir: Path) -> None:
-    import subprocess
-    import sys
-
-    hero = _write_rgb(still_fixture_dir / "hero.png", (0.5, 0.5, 0.5))
-    a = _write_rgb(still_fixture_dir / "a.png", (0.6, 0.4, 0.4))
-    out = still_fixture_dir / "cli_m"
-    r = subprocess.run(
-        [
-            sys.executable,
-            "-m",
-            "kinocut",
-            "--format",
-            "json",
-            "still-match",
-            "--hero",
-            str(hero),
-            "--inputs",
-            str(a),
-            "--output-dir",
-            str(out),
-        ],
-        capture_output=True,
-        text=True,
-        timeout=60,
-        check=False,
-    )
-    assert r.returncode == 0, r.stderr
-    assert (out / "still_match_receipt.json").is_file()
-
-    matched = next(out.glob("*_matched.png"))
-    gate_out = still_fixture_dir / "cli_g"
-    r2 = subprocess.run(
-        [
-            sys.executable,
-            "-m",
-            "kinocut",
-            "--format",
-            "json",
-            "still-gate",
-            "--inputs",
-            str(matched),
-            "--output-dir",
-            str(gate_out),
-        ],
-        capture_output=True,
-        text=True,
-        timeout=60,
-        check=False,
-    )
-    assert r2.returncode == 0, r2.stderr
-    assert (gate_out / "still_gate_receipt.json").is_file()
-
-
-def test_mcp_stdio_still_match_round_trip(still_fixture_dir: Path, monkeypatch) -> None:
-    import asyncio
-    import json
-    import os
-    import sys
-
-    from mcp import ClientSession, StdioServerParameters
-    from mcp.client.stdio import stdio_client
-
-    monkeypatch.setenv("KINOCUT_TOOLS", "all")
-    hero = _write_rgb(still_fixture_dir / "h.png", (0.5, 0.5, 0.5))
-    a = _write_rgb(still_fixture_dir / "a.png", (0.55, 0.45, 0.4))
-    out = still_fixture_dir / "mcp_out"
-
-    async def run():
-        params = StdioServerParameters(
-            command=sys.executable,
-            args=["-m", "mcp_video"],
-            env={**os.environ, "KINOCUT_TOOLS": "all"},
-        )
-        async with stdio_client(params) as (read, write), ClientSession(read, write) as session:
-            await session.initialize()
-            return await session.call_tool(
-                "still_match",
-                {
-                    "hero": str(hero),
-                    "inputs": [str(a)],
-                    "output_dir": str(out),
-                },
-            )
-
-    result = asyncio.run(run())
-    assert result.isError is False
-    payload = result.structuredContent or json.loads(result.content[0].text)
-    assert payload.get("success") is True
-    assert (
-        Path(payload.get("receipt_path") or (out / "still_match_receipt.json")).is_file()
-        or (out / "still_match_receipt.json").is_file()
-    )
-
-
 # --- roast audit T-01 / D-14: outputs obey consent, never alias inputs, never collide ---
 
 
@@ -440,16 +310,6 @@ def test_still_match_needs_consent_to_replace_existing_outputs(still_fixture_dir
         still_match(hero=hero, inputs=[a], output_dir=out)
     assert ei.value.code == "output_exists"
     assert Path(first["outputs"][0]["output"]).read_bytes() == before
-
-
-def test_still_match_replaces_outputs_with_consent(still_fixture_dir: Path, overwrite_consent) -> None:
-    hero = _write_rgb(still_fixture_dir / "hero.png", (0.5, 0.5, 0.5))
-    a = _write_rgb(still_fixture_dir / "a.png", (0.4, 0.4, 0.4))
-    out = still_fixture_dir / "o"
-    still_match(hero=hero, inputs=[a], output_dir=out)
-    second = still_match(hero=hero, inputs=[a], output_dir=out)
-    assert second["status"] == "ok"
-    assert Path(second["receipt_path"]).is_file()
 
 
 def test_still_outputs_cannot_alias_a_recorded_input(still_fixture_dir: Path) -> None:

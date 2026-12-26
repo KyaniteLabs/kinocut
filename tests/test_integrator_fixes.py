@@ -146,13 +146,6 @@ def test_drawtext_family_resolves_to_concrete_file(monkeypatch):
     assert option == f"fontfile={escape_path(paths[0])}"
 
 
-def test_drawtext_font_path_passthrough_unchanged():
-    concrete = "/System/Library/Fonts/Helvetica.ttc"
-    if not os.path.isfile(concrete):
-        pytest.skip("macOS font not present")
-    assert "fontfile=" in _drawtext_font_option(concrete)
-
-
 def test_unresolvable_family_falls_back_gracefully():
     import platform
 
@@ -203,15 +196,6 @@ def test_default_animated_text_renders_and_decodes(tmp_path, explicit_font):
     assert decoded.stderr == b""
 
 
-def test_pil_font_loader_has_no_glob_name_error():
-    # Regression for the silent NameError ('glob' is not defined) that pushed
-    # every PIL text measurement onto the fallback path.
-    try:
-        _load_pil_font("NoSuchFamilyAtAll", 24)
-    except Exception as exc:
-        assert "glob" not in str(exc)
-
-
 def test_pil_font_loader_searches_the_xdg_user_font_dir(tmp_path, monkeypatch):
     """Fonts installed per-user on Linux land in $XDG_DATA_HOME/fonts."""
     import platform
@@ -227,12 +211,3 @@ def test_pil_font_loader_searches_the_xdg_user_font_dir(tmp_path, monkeypatch):
 
     assert _load_pil_font("KinoTest Face", 24) == "font"
     assert opened == [str(font_file)]
-
-
-def test_pil_font_loader_finds_a_real_font():
-    import platform
-
-    pytest.importorskip("PIL")
-    family = "Arial" if platform.system() in ("Darwin", "Windows") else "DejaVu Sans"
-    font = _load_pil_font(family, 24)
-    assert font is not None

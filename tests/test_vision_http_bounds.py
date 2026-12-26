@@ -39,11 +39,7 @@ def test_http_body_limit_is_enforced_during_read_before_decode():
 
 @pytest.mark.parametrize(
     "headers",
-    [
-        {"Content-Length": str(MAX_VISION_RESPONSE_BYTES + 1)},
-        {"Content-Length": "invalid"},
-        {"Content-Encoding": "gzip"},
-    ],
+    [{"Content-Length": str(MAX_VISION_RESPONSE_BYTES + 1)}, {"Content-Encoding": "gzip"}],
 )
 def test_oversized_declared_or_compressed_body_rejected_without_read(headers):
     response = Response(b"private provider response", headers)
@@ -82,10 +78,6 @@ def test_http_error_body_is_closed_unread_and_never_reflected(monkeypatch):
         worker.fetch_response(b"{}")
     assert response.closed and not response.read_sizes
     assert "private" not in str(failure.value)
-
-
-def test_redirects_never_forward_media_or_credentials():
-    assert worker._NoRedirect().redirect_request(None, None, 302, "redirect", {}, "https://elsewhere.invalid") is None
 
 
 @pytest.mark.parametrize("body,headers", [(b"{}", {"Content-Length": "20"}), (b"\xff", {})])

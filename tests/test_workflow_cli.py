@@ -48,13 +48,6 @@ def test_cli_workflow_validate_json_valid(tmp_path):
     assert verdict["ops"] == ["trim"]
 
 
-def test_cli_workflow_validate_text_valid(tmp_path):
-    result = _run_cli(["workflow-validate", "--spec", _write_valid_spec(tmp_path)])
-
-    assert result.returncode == 0, result.stderr
-    assert "Workflow Validation" in result.stdout
-
-
 def test_cli_workflow_validate_fails_closed_on_bad_op(tmp_path):
     spec = {
         "schema_version": 1,

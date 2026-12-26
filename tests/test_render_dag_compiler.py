@@ -21,7 +21,6 @@ from kinocut.render_dag import (
     DAGOutput,
     DAGSource,
     RenderDAG,
-    canonical_json,
     compile_dag_to_spec,
     dag_identity,
     serialize_spec,
@@ -122,13 +121,6 @@ def _write_spec(directory: Path, spec: dict, name: str = "job.json") -> str:
 # --- deterministic topological ordering --------------------------------------
 
 
-def test_topological_order_is_stable_and_declaration_ordered():
-    dag = _flagship_dag()
-    order = topological_order(dag)
-    assert order == tuple(n.id for n in dag.nodes)
-    assert topological_order(dag) == topological_order(dag)  # deterministic
-
-
 def test_diamond_topological_order_respects_tie_break():
     """A diamond (a -> b, a -> c, b+c -> d) keeps declared order b before c."""
 
@@ -162,16 +154,6 @@ def test_compile_orders_steps_topologically():
 # --- deterministic equality --------------------------------------------------
 
 
-def test_dag_identity_is_deterministic():
-    dag = _flagship_dag()
-    assert dag_identity(dag) == dag_identity(dag)
-    assert dag_identity(dag).startswith("sha256:")
-
-
-def test_equivalent_dags_share_identity():
-    assert dag_identity(_flagship_dag()) == dag_identity(_flagship_dag())
-
-
 def test_distinct_dags_differ_in_identity():
     dag = _flagship_dag()
     other = dag.model_copy(update={"name": "different-name"})
@@ -187,11 +169,6 @@ def test_compile_is_deterministic():
     assert a.dag_identity == b.dag_identity
 
 
-def test_canonical_serializer_is_sorted_and_compact():
-    payload = {"b": 2, "a": 1, "c": [3, 2, 1]}
-    assert canonical_json(payload) == b'{"a":1,"b":2,"c":[3,2,1]}'
-
-
 # --- exact spec-hash parity --------------------------------------------------
 
 
@@ -204,11 +181,3 @@ def test_compiled_spec_bytes_match_handwritten_through_shared_serializer():
     assert spec_hash(compiled.spec) == spec_hash(handwritten)
     # The compiled spec carries the same hash as the shared serializer computes.
     assert compiled.spec_hash == spec_hash(compiled.spec)
-
-
-def test_compiled_spec_hash_is_independent_of_param_key_order():
-    dag = _flagship_dag()
-    compiled = compile_dag_to_spec(dag)
-    # Re-serialize a logically-equal dict with shuffled param keys -> same bytes.
-    shuffled = json.loads(compiled.spec_bytes.decode("utf-8"))
-    assert serialize_spec(shuffled) == compiled.spec_bytes

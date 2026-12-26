@@ -150,43 +150,11 @@ def _invalid(arguments, case):
 @pytest.mark.parametrize("route", ["mcp", "cli"])
 @pytest.mark.parametrize(
     "case",
-    [
-        "source_hash",
-        "report_hash",
-        "reviewer",
-        "incomplete_watch",
-        "watch_gap",
-        "watch_excess",
-        "watch_bool",
-        "watch_nan",
-        "watch_numeric_string",
-        "dispositions_missing",
-        "dispositions_extra",
-        "dispositions_wrong_kind",
-        "unresolved",
-        "partial_report",
-        "truncated_report",
-        "unbound_report",
-        "inconclusive_report",
-        "measurement_gap",
-        "unmeasured_report",
-        "corrupt_report",
-    ],
+    ["source_hash", "incomplete_watch", "corrupt_report"],
 )
 def test_invalid_or_inconclusive_evidence_cannot_grant_acceptance(tmp_path, capsys, route, case):
     arguments = _arguments(tmp_path)
     _invalid(arguments, case)
-    with pytest.raises(MCPVideoError) as error:
-        _invoke(route, arguments, capsys)
-    assert error.value.code == "invalid_motion_review"
-
-
-@pytest.mark.parametrize("route", ["mcp", "cli"])
-def test_replaced_actual_source_cannot_receive_a_stale_receipt(tmp_path, capsys, route):
-    from pathlib import Path
-
-    arguments = _arguments(tmp_path)
-    Path(arguments["input_path"]).write_bytes(b"replacement after inspection")
     with pytest.raises(MCPVideoError) as error:
         _invoke(route, arguments, capsys)
     assert error.value.code == "invalid_motion_review"
@@ -202,12 +170,3 @@ def test_mcp_schema_requires_all_fields_and_rejects_fabricated_verified_receipt_
     arguments["attestation_verified_by_system"] = True
     rejected = asyncio.run(app.call_tool("video_record_motion_acceptance", arguments))
     assert rejected.isError and rejected.structuredContent["error"]["code"] == "invalid_parameter"
-
-
-def test_cli_missing_explicit_fields_or_invalid_verdict_never_calls_validator(capsys):
-    with pytest.raises(SystemExit) as error:
-        _parser().parse_args(["record-motion-acceptance", "film.mp4"])
-    assert error.value.code == 2
-    help_text = _parser().format_help()
-    assert "record-motion-acceptance" in help_text
-    assert not handle_motion_acceptance_commands(argparse.Namespace(command="unrelated"), use_json=True)

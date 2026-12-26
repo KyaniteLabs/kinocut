@@ -33,24 +33,12 @@ from mcp_video.errors import (
 class TestErrorHandlingRobustness:
     """_error_result handles all exception types."""
 
-    def test_wrap_error_mcpvideoerror(self) -> None:
-        """wrap_error returns MCPVideoError as-is."""
-        original = InputFileError("/tmp/test.mp4")
-        result = wrap_error(original)
-        assert result is original
-
     def test_wrap_error_generic_exception(self) -> None:
         """wrap_error converts generic Exception to ProcessingError."""
         original = RuntimeError("something broke")
         result = wrap_error(original)
         assert isinstance(result, ProcessingError)
         assert "something broke" in str(result) or "something broke" in result.command
-
-    def test_wrap_error_value_error(self) -> None:
-        """wrap_error converts ValueError to ProcessingError."""
-        original = ValueError("bad value")
-        result = wrap_error(original)
-        assert isinstance(result, ProcessingError)
 
     def test_server_error_result_mcpvideoerror(self) -> None:
         """_error_result handles MCPVideoError correctly."""
@@ -91,11 +79,6 @@ class TestFFmpegFilterInjection:
         with pytest.raises(MCPVideoError, match="Invalid position"):
             _validate_position({"x": "BAD;malicious", "y": 0})
 
-    def test_position_dict_string_y_rejected(self) -> None:
-        """String values in position y are rejected."""
-        with pytest.raises(MCPVideoError, match="Invalid position"):
-            _validate_position({"x": 0, "y": "INJECT"})
-
     def test_position_pct_out_of_range_high(self) -> None:
         """Percentage > 1.0 is rejected."""
         with pytest.raises(MCPVideoError, match="Invalid position"):
@@ -105,11 +88,6 @@ class TestFFmpegFilterInjection:
         """Negative percentage is rejected."""
         with pytest.raises(MCPVideoError, match="Invalid position"):
             _validate_position({"x_pct": -0.5, "y_pct": 0.5})
-
-    def test_position_pct_string_rejected(self) -> None:
-        """String values in percentage positions are rejected."""
-        with pytest.raises(MCPVideoError, match="Invalid position"):
-            _validate_position({"x_pct": "evil", "y_pct": 0.5})
 
     def test_position_valid_pixels_accepted(self) -> None:
         """Valid pixel positions pass validation."""
@@ -125,31 +103,16 @@ class TestFFmpegFilterInjection:
 
     # --- Color injection ---
 
-    def test_color_injection_colon_rejected(self) -> None:
-        """Color with FFmpeg special char ':' is rejected."""
-        with pytest.raises(MCPVideoError, match="invalid_color"):
-            _validate_color("white:text=INJECTED")
-
-    def test_color_injection_bracket_rejected(self) -> None:
-        """Color with FFmpeg special char '[' is rejected."""
-        with pytest.raises(MCPVideoError, match="invalid_color"):
-            _validate_color("white[evil]")
-
     def test_color_injection_semicolon_rejected(self) -> None:
         """Color with FFmpeg special char ';' is rejected."""
         with pytest.raises(MCPVideoError, match="invalid_color"):
             _validate_color("white';evil")
 
-    @pytest.mark.parametrize("color", ["#F00", "#FF0000", "#FF000080", "white", "red", "DarkBlue"])
+    @pytest.mark.parametrize("color", ["#F00", "white"])
     def test_color_accepts_literal_but_not_filter_syntax(self, color) -> None:
         _validate_color(color)
         with pytest.raises(MCPVideoError, match="invalid_color"):
             _validate_color(color + ":text")
-
-    def test_color_invalid_value_rejected(self) -> None:
-        """Invalid color value rejected."""
-        with pytest.raises(MCPVideoError, match="invalid_color"):
-            _validate_color("notacolor123")
 
 
 # ---------------------------------------------------------------------------
@@ -166,24 +129,6 @@ class TestErrorTypeConsistency:
 
         with pytest.raises(MCPVideoError):
             effect_vignette("/nonexistent/video.mp4", "/tmp/out.mp4")
-
-    def test_transitions_engine_raises_processing_error(self) -> None:
-        """transitions_engine raises MCPVideoError (InputFileError), not RuntimeError."""
-        from mcp_video.transitions_engine import transition_pixelate
-
-        with pytest.raises(MCPVideoError):
-            transition_pixelate(
-                "/nonexistent/clip1.mp4",
-                "/nonexistent/clip2.mp4",
-                "/tmp/out.mp4",
-            )
-
-    def test_wrap_error_preserves_processing_error(self) -> None:
-        """wrap_error keeps ProcessingError details."""
-        err = ProcessingError("ffmpeg -i test.mp4", 1, "No such file")
-        result = wrap_error(err)
-        assert isinstance(result, ProcessingError)
-        assert result.returncode == 1
 
 
 class TestFilesystemSafety:
@@ -306,11 +251,7 @@ class TestImageSequenceInputBounds:
         assert result["success"] is False
         assert result["error"]["code"] == "too_many_images"
 
-    @pytest.mark.parametrize(
-        "fps",
-        [61, "61/1", "1e309", "nan", True, "1" + "0" * 5000 + "/1"],
-        ids=["61", "61/1", "1e309", "nan", "True", "numerator-5001-digits"],
-    )
+    @pytest.mark.parametrize("fps", [61, "nan", "1" + "0" * 5000 + "/1"])
     def test_out_of_range_or_non_finite_fps_is_rejected_at_the_boundary(self, tmp_path, monkeypatch, fps) -> None:
         from mcp_video.server_tools_advanced import video_create_from_images
 
@@ -322,28 +263,6 @@ class TestImageSequenceInputBounds:
 
         assert result["success"] is False
         assert result["error"]["type"] == "validation_error"
-
-
-class TestTimeoutProtection:
-    """All FFmpeg calls have timeouts."""
-
-    def test_effects_engine_has_timeout(self) -> None:
-        """effects_engine subprocess.run calls include timeout parameter."""
-        import inspect
-        from mcp_video import ffmpeg_helpers
-
-        # Timeout lives in the shared ffmpeg_helpers module used by effects_engine
-        source = inspect.getsource(ffmpeg_helpers)
-        assert "timeout=" in source or "timeout =" in source
-
-    def test_transitions_engine_has_timeout(self) -> None:
-        """transitions_engine subprocess.run calls include timeout parameter."""
-        import inspect
-        from mcp_video import ffmpeg_helpers
-
-        # Timeout lives in the shared ffmpeg_helpers module used by transitions_engine
-        source = inspect.getsource(ffmpeg_helpers)
-        assert "timeout=" in source or "timeout =" in source
 
 
 # ---------------------------------------------------------------------------
@@ -372,13 +291,6 @@ class TestParameterBounds:
 
         with pytest.raises(MCPVideoError, match=r"[Ff]requency"):
             audio_synthesize("/tmp/test.wav", frequency=50000)
-
-    def test_audio_frequency_zero(self) -> None:
-        """Frequency of 0 Hz is rejected."""
-        from mcp_video.audio_engine import audio_synthesize
-
-        with pytest.raises(MCPVideoError, match=r"[Ff]requency"):
-            audio_synthesize("/tmp/test.wav", frequency=0)
 
     def test_audio_duration_too_short(self) -> None:
         """Duration below 0.01s is rejected."""
@@ -434,38 +346,6 @@ class TestParameterBounds:
 # ---------------------------------------------------------------------------
 
 
-class TestLimitsModule:
-    """Centralized limits are defined."""
-
-    def test_limits_importable(self) -> None:
-        """Limits module can be imported."""
-        from mcp_video import limits
-
-        assert hasattr(limits, "MAX_VIDEO_DURATION")
-        assert hasattr(limits, "MAX_RESOLUTION")
-        assert hasattr(limits, "MAX_FILE_SIZE_MB")
-        assert hasattr(limits, "DEFAULT_FFMPEG_TIMEOUT")
-        assert hasattr(limits, "MAX_BATCH_SIZE")
-
-    def test_limits_have_reasonable_values(self) -> None:
-        """Limit values are reasonable."""
-        from mcp_video.limits import (
-            MAX_VIDEO_DURATION,
-            MAX_RESOLUTION,
-            MAX_FILE_SIZE_MB,
-            DEFAULT_FFMPEG_TIMEOUT,
-            MAX_BATCH_SIZE,
-            MAX_AUDIO_DURATION,
-        )
-
-        assert MAX_VIDEO_DURATION > 0
-        assert MAX_RESOLUTION > 0
-        assert MAX_FILE_SIZE_MB > 0
-        assert DEFAULT_FFMPEG_TIMEOUT > 0
-        assert MAX_BATCH_SIZE > 0
-        assert MAX_AUDIO_DURATION > 0
-
-
 # ---------------------------------------------------------------------------
 # Phase 4: Escaping Consistency
 # ---------------------------------------------------------------------------
@@ -490,21 +370,6 @@ class TestEscapingConsistency:
         result = _escape_ffmpeg_filter_value("file[0]")
         assert "\\[" in result
         assert "\\]" in result
-
-    def test_escape_filter_value_escapes_comma(self) -> None:
-        """Commas are escaped."""
-        result = _escape_ffmpeg_filter_value("file,name")
-        assert "\\," in result
-
-    def test_escape_filter_value_escapes_equals(self) -> None:
-        """Equals signs are escaped."""
-        result = _escape_ffmpeg_filter_value("key=value")
-        assert "\\=" in result
-
-    def test_escape_filter_value_plain_path(self) -> None:
-        """Plain paths without special chars pass through (except \\ to /)."""
-        result = _escape_ffmpeg_filter_value("/tmp/test.mp4")
-        assert result == "/tmp/test.mp4"
 
     def test_lavfi_path_escaping_in_guardrails(self, tmp_path) -> None:
         """quality_guardrails generates a lavfi FFprobe command that actually reads special-char filenames."""

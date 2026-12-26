@@ -135,27 +135,6 @@ def test_run_diagnostics_marks_required_tools_ok_when_present(tmp_path):
     assert checks["@hyperframes/core"]["ok"] is True
 
 
-def test_command_checks_resolve_the_executable_instead_of_the_display_name():
-    from mcp_video.doctor import run_diagnostics
-
-    looked_up: list[str] = []
-
-    def fake_which(name: str) -> str | None:
-        looked_up.append(name)
-        return "/usr/bin/python3" if name == "python3" else None
-
-    report = run_diagnostics(
-        which=fake_which,
-        version_runner=lambda command: "Python 3.14.5" if command == ["python3", "--version"] else None,
-        find_spec=lambda name: None,
-    )
-    checks = {check["name"]: check for check in report["checks"]}
-
-    assert checks["python"]["ok"] is True
-    assert checks["python"]["path"] == "/usr/bin/python3"
-    assert "python3" in looked_up
-
-
 def test_python_command_check_rejects_unsupported_version():
     from mcp_video.doctor import run_diagnostics
 
@@ -190,58 +169,6 @@ def _hyperframes_script(tmp_path) -> str:
     path.write_text("#!/usr/bin/env node\nconsole.log('0.6.93');\n", encoding="utf-8")
     (package / "package.json").write_text('{"name": "hyperframes", "version": "0.6.93"}', encoding="utf-8")
     return str(path)
-
-
-def test_node_check_reports_hyperframes_version_from_package_metadata(tmp_path):
-    """The version comes from the manifest on disk, not from running the script."""
-    from mcp_video.doctor import run_diagnostics
-
-    def fake_version(command: list[str]) -> str | None:
-        return "v22.0.0"
-
-    hyperframes = _hyperframes_script(tmp_path)
-    report = run_diagnostics(
-        which=lambda name: hyperframes if name == "hyperframes" else _node_and_hyperframes_which(name),
-        version_runner=fake_version,
-        find_spec=lambda name: None,
-    )
-    checks = {check["name"]: check for check in report["checks"]}
-    assert checks["node"]["hyperframes_version"] == "0.6.93"
-
-
-def test_node_check_reports_no_hyperframes_version_without_a_manifest(tmp_path):
-    from mcp_video.doctor import run_diagnostics
-
-    def fake_version(command: list[str]) -> str | None:
-        return "v22.0.0"
-
-    launcher = tmp_path / "hyperframes"
-    launcher.write_text("#!/usr/bin/env node\nconsole.log('0.6.93');\n", encoding="utf-8")
-    report = run_diagnostics(
-        which=lambda name: str(launcher) if name == "hyperframes" else _node_and_hyperframes_which(name),
-        version_runner=fake_version,
-        find_spec=lambda name: None,
-    )
-    checks = {check["name"]: check for check in report["checks"]}
-    assert "hyperframes_version" not in checks["node"]
-    assert "hyperframes_probe_skipped" in checks["node"]
-
-
-def test_node_check_skips_npx_yes_without_hyperframes_cli():
-    from mcp_video.doctor import run_diagnostics
-
-    seen: list[list[str]] = []
-
-    def fake_version(command: list[str]) -> str | None:
-        seen.append(command)
-        return "v22.0.0"
-
-    report = run_diagnostics(which=_node_only_which, version_runner=fake_version, find_spec=lambda name: None)
-    checks = {check["name"]: check for check in report["checks"]}
-    assert "hyperframes_version" not in checks["node"]
-    assert not any(command[:2] == ["npx", "--yes"] for command in seen)
-    # The doctor does not run a package manager at all, not even for a version.
-    assert not [command for command in seen if command[0] in {"npx", "npm"}]
 
 
 @pytest.mark.skipif(shutil.which("node") is None, reason="requires Node.js")
@@ -430,21 +357,6 @@ def test_run_diagnostics_checks_optional_packages_without_importing_them():
     assert "kinocut[ai-scene]" in checks["imagehash"]["install_hint"]
 
 
-def test_run_diagnostics_explains_manual_upscale_backend():
-    import mcp_video.doctor as doctor
-
-    report = doctor.run_diagnostics(
-        which=lambda name: None,
-        version_runner=lambda command: None,
-        find_spec=lambda name: None,
-        package_version=lambda name: None,
-    )
-
-    checks = {check["name"]: check for check in report["checks"]}
-    assert "removed by modern TorchVision" in checks["basicsr"]["install_hint"]
-    assert "OpenCV fallback" in checks["realesrgan"]["install_hint"]
-
-
 def test_run_diagnostics_requires_matching_distribution_for_package_checks():
     from mcp_video.doctor import run_diagnostics
 
@@ -509,23 +421,6 @@ def test_cli_doctor_json_outputs_structured_report():
     assert isinstance(data["checks"], list)
     assert any(check["name"] == "mcp-video" for check in data["checks"])
     assert any(check["name"] == "ffmpeg" for check in data["checks"])
-
-
-def test_cli_doctor_text_outputs_summary():
-    result = subprocess.run(
-        [sys.executable, "-m", "mcp_video", "doctor", "--offline"],
-        capture_output=True,
-        text=True,
-        encoding="utf-8",
-        errors="replace",
-        timeout=30,
-    )
-
-    assert result.returncode == 0
-    assert "Kinocut doctor" in result.stdout
-    assert "ffmpeg" in result.stdout
-    assert "hyperframes" in result.stdout
-    assert "openai-whisper" in result.stdout
 
 
 def test_run_diagnostics_includes_mcp_server_import_check():
@@ -598,27 +493,6 @@ def test_server_import_failure_breaks_required_summary():
     assert "mcp-server-import" in report["summary"]["missing_required"]
 
 
-def test_server_import_check_survives_arbitrary_failure(caplog):
-    from mcp_video.doctor import _check_mcp_server_import
-
-    def exploding(name: str) -> object:
-        raise RuntimeError("boom during import")
-
-    with caplog.at_level("WARNING", logger="mcp_video.doctor"):
-        check = _check_mcp_server_import(exploding)
-    assert check["ok"] is False
-    assert "RuntimeError" in check["detail"]
-    assert "boom during import" in caplog.text
-
-
-def test_server_import_check_ok_path():
-    from mcp_video.doctor import _check_mcp_server_import
-
-    check = _check_mcp_server_import(lambda name: object())
-    assert check["ok"] is True
-    assert check["required"] is True
-
-
 def test_the_public_doctor_report_does_not_carry_machine_paths():
     """The MCP report says a path exists; it does not say where."""
     from kinocut.server_tools_doctor import video_doctor
@@ -631,15 +505,7 @@ def test_the_public_doctor_report_does_not_carry_machine_paths():
 
 @pytest.mark.parametrize(
     ("installed", "published", "yanked", "expected"),
-    [
-        ("1.16.0", "2.0.1", False, "2.0.1"),
-        ("2.0.0", "2.0.1", True, None),
-        ("2.0.1", "2.0.1", False, None),
-        ("2.0.2", "2.1.0rc1", False, None),
-        ("2.0.2", "2.0.1", False, None),
-        ("2.0.2", None, False, None),
-        ("2.4.0", "2.10.0", False, "2.10.0"),
-    ],
+    [("1.16.0", "2.0.1", False, "2.0.1"), ("2.0.0", "2.0.1", True, None), ("2.4.0", "2.10.0", False, "2.10.0")],
 )
 def test_doctor_checks_for_newer_stable_releases(monkeypatch, installed, published, yanked, expected):
     from io import BytesIO

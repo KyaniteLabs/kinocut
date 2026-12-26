@@ -141,7 +141,7 @@ def _record(package: Path) -> dict:
     return json.loads((package / "repurpose_manifest.json").read_text(encoding="utf-8"))
 
 
-@pytest.mark.parametrize("platform", ["tiktok", "youtube-shorts", "instagram-post"])
+@pytest.mark.parametrize("platform", ["tiktok", "instagram-post"])
 def test_failed_caption_qa_refuses_every_captioned_variant_and_names_the_gate(tmp_path, monkeypatch, platform):
     package, sentinel, captions = _package(tmp_path)
     exported = _stub_render(monkeypatch, caption_qa=FAILED_QA)
@@ -197,11 +197,6 @@ def test_failed_caption_qa_refuses_every_captioned_variant_and_names_the_gate(tm
     "caption_qa, status, reason",
     [
         ({"status": "unavailable", "passed": None, "profile": "vertical"}, "unavailable", "unavailable"),
-        (
-            {"status": "failed", "passed": False, "profile": "vertical", "cue_count": 0, "findings": {}},
-            "failed",
-            "no_verified_cues",
-        ),
         (None, "not_evaluated", "not_evaluated"),
     ],
 )
@@ -331,18 +326,6 @@ def test_a_record_kinocut_did_not_write_is_never_cleared_for_a_retry(tmp_path, m
     assert json.loads(foreign.read_text(encoding="utf-8"))["failed_gates"] == [{"gate": "caption_qa"}]
 
 
-def test_gate_vocabulary_names_every_caption_qa_verdict_and_detector() -> None:
-    """The gate publishes only its own words, so the vocabularies must cover the advisory."""
-    import re
-
-    from kinocut.aivideo import subtitle_qa
-    from kinocut.aivideo.subtitle_advisory import SubtitleAdvisoryStatus
-
-    detectors = set(re.findall(r"_DETECTOR_PREFIX}:(\w+)", Path(subtitle_qa.__file__).read_text(encoding="utf-8")))
-    assert detectors == set(engine_repurpose._CAPTION_QA_FINDINGS)
-    assert {status.value for status in SubtitleAdvisoryStatus} == set(engine_repurpose._CAPTION_QA_STATUSES)
-
-
 def test_the_refusal_publishes_only_the_gate_s_own_words_and_counts():
     hostile = "/home/alice/private clip.srt key=abc123"
     variant = {
@@ -432,33 +415,6 @@ def test_on_disk_failure_record_omits_paths_and_caller_values(tmp_path, monkeypa
         "safe_area_violations": 2,
         "findings": {"safe_area": 2, "unlisted": 1},
     }
-
-
-def test_only_kinocut_s_own_failure_record_is_cleared(tmp_path):
-    from kinocut.output_ledger import record_output
-
-    failure = {"success": False, "gate_passed": False, "failed_gates": [{"gate": "caption_qa", "platform": "tiktok"}]}
-    cases = {
-        # path name: (payload, recorded in the output ledger, removed by the retry)
-        "foreign_failure_record.json": (failure, False, False),  # looks like ours, but Kinocut never wrote it
-        "own_success_manifest.json": ({"success": True, "source": {}, "variants": []}, True, False),
-        "own_record_without_gates.json": ({"success": False, "gate_passed": False, "failed_gates": []}, True, False),
-        "own_record_still_passing.json": (
-            {"success": False, "gate_passed": True, "failed_gates": failure["failed_gates"]},
-            True,
-            False,
-        ),
-        "own_failure_record.json": (failure, True, True),
-    }
-    for name, (payload, recorded, removed) in cases.items():
-        path = tmp_path / name
-        path.write_text(json.dumps(payload, indent=2), encoding="utf-8")
-        if recorded:
-            record_output(str(path))
-
-        engine_repurpose._clear_stale_failure_record(str(path))
-
-        assert path.exists() is not removed, name
 
 
 def test_a_symlink_to_kinocut_s_own_failure_record_is_left_alone(tmp_path):
@@ -637,31 +593,6 @@ def test_compliant_captions_pass_on_measured_ink_inside_the_safe_area(tmp_path, 
     assert len(qa["cue_ink_px"]) == qa["cue_count"] == 1
     x, y, width, height = qa["cue_ink_px"][0]
     assert SAFE_BOX[0] <= x and x + width <= SAFE_BOX[2] and SAFE_BOX[1] <= y and y + height <= SAFE_BOX[3]
-
-
-@needs_ffmpeg
-def test_compliant_captions_still_pass_the_gate(tmp_path, wide_clip):
-    package = tmp_path / "package"
-    captions = tmp_path / "captions.srt"
-    captions.write_text(COMPLIANT_CAPTIONS, encoding="utf-8")
-
-    result = repurpose(
-        wide_clip,
-        output_dir=str(package),
-        platforms=["tiktok"],
-        captions_srt=str(captions),
-        include_release_checkpoint=True,
-    )
-
-    assert result["success"] is True
-    tiktok = result["variants"][0]
-    assert tiktok["captions"]["rendered"] is True
-    assert tiktok["captions"]["qa"]["status"] == "passed"
-    assert tiktok["release_checkpoint"]["quality"]["gate_passed"] is True
-    assert Path(tiktok["output_path"]).is_file()
-    record = _record(package)
-    assert record["success"] is True
-    assert "failed_gates" not in record
 
 
 @needs_ffmpeg

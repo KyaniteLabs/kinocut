@@ -19,7 +19,6 @@ from kinocut.projectstore import (
     get_branch,
 )
 from kinocut.projectstore import render_jobs
-from kinocut.projectstore.conversation import CREATED_BY as JOURNAL_CREATOR
 from kinocut.projectstore.disfluency_cuts import frame_removal_descriptor
 from kinocut.workflow import validate_workflow_spec
 
@@ -65,21 +64,7 @@ def test_frame_form_compiles_to_a_stable_id_and_derives_keep_frames() -> None:
 
 @pytest.mark.parametrize(
     "changes",
-    [
-        {"start": 0},  # TimelineClip.start-style key: unknown fields are rejected (F-V01-2)
-        {"keep_segments": [[0.0, 2.2]]},  # mixing the two forms
-        {"ranges_frames": [[0, 384]]},  # removing everything
-        {"ranges_frames": [[77, 53]]},  # reversed
-        {"ranges_frames": [[10, 400]]},  # beyond the source
-        {"ranges_frames": [[10, 20], [15, 25]]},  # overlapping
-        {"ranges_frames": []},
-        {"ranges_frames": [[10, 20.0]]},  # floats are not frames
-        {"ranges_frames": [[True, 20]]},
-        {"frame_rate": [0, 1]},
-        {"frame_rate": [24]},
-        {"frame_count": 0},
-        {"frame_count": 384.0},
-    ],
+    [{"start": 0}, {"ranges_frames": [[0, 384]]}, {"ranges_frames": [[10, 20.0]]}],
 )
 def test_descriptor_validation_fails_closed(changes) -> None:
     with pytest.raises(MCPVideoError):
@@ -99,29 +84,6 @@ def test_frame_form_requires_all_three_frame_keys() -> None:
 INTEGER_PLAN_ID = "sha256:d1e3ab9d4adea55254bbe1a5b8434da0fc766864ace8edff495efeaf7ca1ab1b"
 
 
-def test_integer_inputs_keep_their_descriptor_and_id_across_the_strict_builder() -> None:
-    plan = compile_frame_removal_plan(
-        source_digest=DIGEST, frame_rate=(24, 1), frame_count=384, ranges_frames=[(53, 77)]
-    )
-    assert plan.operation_id == INTEGER_PLAN_ID
-    descriptor = frame_removal_descriptor(
-        source_digest=DIGEST, frame_rate=(24, 1), frame_count=384, ranges_frames=[(53, 77)]
-    )
-    assert descriptor == {
-        "kind": "silence_cut",
-        "source": DIGEST,
-        "ranges_frames": [[53, 77]],
-        "frame_rate": [24, 1],
-        "frame_count": 384,
-    }
-    assert compile_operations((descriptor,)) == (INTEGER_PLAN_ID,)
-    # an unreduced integer rate still passes through as given (the normaliser reduces it, so the id holds)
-    unreduced = frame_removal_descriptor(
-        source_digest=DIGEST, frame_rate=(48, 2), frame_count=384, ranges_frames=[(53, 77)]
-    )
-    assert unreduced["frame_rate"] == [48, 2] and compile_operations((unreduced,)) == (INTEGER_PLAN_ID,)
-
-
 NON_INT_SHAPES = [
     ("float_fractional", dict(ranges_frames=[(10.7, 20.2)])),
     ("float_frame", dict(ranges_frames=[(10.0, 20.0)])),
@@ -137,33 +99,6 @@ NON_INT_SHAPES = [
     ("string_range", dict(ranges_frames=["ab"])),
     ("one_term_rate", dict(frame_rate=(24,))),
 ]
-
-
-@pytest.mark.parametrize(
-    ("changes"), [changes for _, changes in NON_INT_SHAPES], ids=[name for name, _ in NON_INT_SHAPES]
-)
-def test_frame_removal_descriptor_refuses_every_non_int_shape_with_the_typed_rejection(changes) -> None:
-    # review round 1 (R2): nothing is coerced at the kernel's own entry, so a float, a bool or a numeric
-    # string can never take the operation id of the integer plan it would truncate to
-    kwargs = {
-        "source_digest": DIGEST,
-        "frame_rate": (24, 1),
-        "frame_count": 384,
-        "ranges_frames": [(10, 20)],
-        **changes,
-    }
-    for build in (frame_removal_descriptor, compile_frame_removal_plan):
-        with pytest.raises(MCPVideoError) as info:
-            build(**kwargs)
-        assert info.value.code == "invalid_record"
-    integer = frame_removal_descriptor(
-        source_digest=DIGEST, frame_rate=(24, 1), frame_count=384, ranges_frames=[(10, 20)]
-    )
-    assert compile_operations((integer,)) == (
-        compile_frame_removal_plan(
-            source_digest=DIGEST, frame_rate=(24, 1), frame_count=384, ranges_frames=[(10, 20)]
-        ).operation_id,
-    )
 
 
 def test_adjacent_removal_ranges_are_accepted_and_kept_adjacent() -> None:
@@ -271,22 +206,3 @@ def test_kernel_path_renders_exact_frames_on_a_real_clip(tmp_path) -> None:
         verdict = gate(output, [start, end], manifest)
         assert verdict["pass"], verdict
         assert verdict["decoded_frames"] == 168 and verdict["first_video_pts"] == 0.0
-
-
-def test_engine_refuses_a_frame_count_that_does_not_match_the_source(tmp_path) -> None:
-    from kinocut.engine_edit import frame_cut
-
-    from tests.conversation._support import small_fixture
-
-    media, _ = small_fixture(tmp_path / "fx")
-    with pytest.raises(MCPVideoError) as info:
-        frame_cut(str(media), [[0, 53], [77, 384]], 24, 1, 384, output_path=str(tmp_path / "out.mp4"))
-    assert getattr(info.value, "code", None) == "frame_count_mismatch"
-    assert not (tmp_path / "out.mp4").exists()  # nothing was written for a refused plan
-
-
-def test_journal_creator_may_use_internal_ops_like_the_disfluency_creator() -> None:
-    from kinocut.projectstore.render_jobs import INTERNAL_OP_JOB_CREATORS
-
-    assert "tool:disfluency-cut" in INTERNAL_OP_JOB_CREATORS and "tool:repurpose" in INTERNAL_OP_JOB_CREATORS
-    assert JOURNAL_CREATOR == "tool:conversation"

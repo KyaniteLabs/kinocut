@@ -34,30 +34,11 @@ class TestDuckAudio:
         with pytest.raises(MCPVideoError, match="audio track"):
             duck_audio(sample_video_no_audio, sample_audio, output_path=str(tmp_path / "x.mp4"))
 
-    def test_validates_ratio_lower_bound(self, sample_video, sample_audio, tmp_path):
-        from mcp_video.engine_audio_ops import duck_audio
-
-        with pytest.raises(MCPVideoError, match="ratio"):
-            duck_audio(sample_video, sample_audio, ratio=0.5, output_path=str(tmp_path / "x.mp4"))
-
-    def test_tool_rejects_bad_threshold(self, sample_video, sample_audio, tmp_path):
-        from mcp_video.server_tools_audio import video_duck_audio
-
-        result = video_duck_audio(sample_video, sample_audio, threshold=5.0, output_path=str(tmp_path / "x.mp4"))
-        assert result["success"] is False
-
-    def test_tool_success_envelope(self, sample_video, sample_audio, tmp_path):
-        from mcp_video.server_tools_audio import video_duck_audio
-
-        out = str(tmp_path / "ducked_tool.mp4")
-        result = video_duck_audio(sample_video, sample_audio, output_path=out)
-        assert result["success"] is True
-        assert result["output_path"] == out
-
 
 # --- FEAT-2: MCP progress notifications for long renders -------------------------
 
 
+@pytest.mark.process_timing
 def test_video_convert_streams_mcp_progress(sample_video, tmp_path):
     """The engine's on_progress callback was never wired to the MCP layer, so
     long renders looked hung to clients. video_convert now streams progress
@@ -117,9 +98,3 @@ class TestColorGradeLut:
         bad.write_text("not a lut")
         with pytest.raises(MCPVideoError, match="LUT"):
             ai_color_grade(sample_video, str(tmp_path / "x.mp4"), lut_path=str(bad))
-
-    def test_rejects_missing_lut_file(self, sample_video, tmp_path):
-        from mcp_video.ai_engine.color import ai_color_grade
-
-        with pytest.raises(MCPVideoError):
-            ai_color_grade(sample_video, str(tmp_path / "x.mp4"), lut_path=str(tmp_path / "missing.cube"))

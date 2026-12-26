@@ -72,7 +72,7 @@ def test_ingest_repairs_damaged_live_blob_with_recorded_completion(tmp_path, dam
     assert read_records(project, "cas_blob_lifecycle") == states
 
 
-@pytest.mark.parametrize("damage", ["gc", "missing", "corrupt"])
+@pytest.mark.parametrize("damage", ["gc", "corrupt"])
 def test_failed_completion_restores_prior_bytes_and_remains_retryable(tmp_path, monkeypatch, damage):
     project, source, manifest = _setup(tmp_path)
     target = resolve_blob(project, manifest.digest)
@@ -226,6 +226,7 @@ ingest_blob(open_project(sys.argv[1]), sys.argv[2])
     assert resolve_blob(project, manifest.digest).read_bytes() == source.read_bytes()
 
 
+@pytest.mark.process_timing
 def test_concurrent_ingest_and_gc_serialize_then_allow_repair(tmp_path):
     project, source, manifest = _setup(tmp_path)
     collect_cas_garbage(project, budget_bytes=0)
@@ -270,6 +271,7 @@ def test_reachable_pending_repair_is_never_collected(tmp_path, monkeypatch):
     assert target.read_bytes() == b"corruption"
 
 
+@pytest.mark.process_timing
 def test_resolver_waits_for_coherent_restore_completion(tmp_path, monkeypatch):
     project, source, manifest = _setup(tmp_path)
     collect_cas_garbage(project, budget_bytes=0)

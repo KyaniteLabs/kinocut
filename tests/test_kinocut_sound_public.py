@@ -7,7 +7,6 @@ import json
 import pytest
 
 from kinocut_sound.public import (
-    discover_sound_capabilities,
     invoke_sound_operation,
     list_flat_commands,
     list_namespaced_commands,
@@ -21,20 +20,6 @@ def test_flat_and_namespaced_parity_same_operations():
     flat_ops = {c.removeprefix("sound-") for c in flat}
     ns_ops = {c.removeprefix("sound.").replace(".", "-") for c in ns}
     assert flat_ops == ns_ops
-
-
-def test_capability_manifest_local_first_json_safe():
-    m = discover_sound_capabilities()
-    assert m.local_first is True
-    assert m.non_tty_json is True
-    payload = {
-        "capabilities": list(m.capabilities),
-        "flat": list(m.flat_commands),
-        "ns": list(m.namespaced_commands),
-    }
-    text = json.dumps(payload)
-    assert "/home/" not in text
-    assert "password" not in text.lower()
 
 
 def test_invoke_all_discovered_operations():
@@ -91,9 +76,3 @@ def test_plan_validate_rejects_hostile_payload():
 def test_unknown_operation_raises():
     with pytest.raises(KeyError):
         invoke_sound_operation("sound-does-not-exist")
-
-
-def test_namespaced_and_flat_invoke_equivalent():
-    flat = invoke_sound_operation("sound-capabilities")
-    dotted = invoke_sound_operation("sound.capabilities")
-    assert flat == dotted

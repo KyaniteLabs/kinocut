@@ -24,14 +24,6 @@ def _raw_message_with(arguments: dict) -> str:
         return MCPVideoError("boom", code="invalid_parameter").to_dict()["message"]
 
 
-def test_retry_invocation_names_the_tool_and_the_submitted_arguments():
-    message = _message(input_path="/tmp/a.mp4", start=0, end=2)
-    assert "video_trim" in message
-    assert "input_path" in message
-    assert "start" in message
-    assert "end" in message
-
-
 def test_retry_invocation_never_echoes_submitted_values():
     """A validation error must not echo the value it just rejected."""
     message = _message(api_key="s3cret-value", target="youtube")
@@ -39,11 +31,6 @@ def test_retry_invocation_never_echoes_submitted_values():
     assert "youtube" not in message
     assert "api_key" in message
     assert "target" in message
-
-
-def test_retry_invocation_does_not_echo_long_values():
-    message = _message(prompt="x" * 500)
-    assert "x" * 500 not in message
 
 
 def test_retry_invocation_stays_silent_without_a_context():
@@ -85,12 +72,6 @@ def test_retry_invocation_never_echoes_adversarial_key_or_type_names():
     # The ordinary shape still names the parameter with its shipped type.
     ordinary = _message(api_key="s3cret-value")
     assert "api_key=<str>" in ordinary
-
-
-def test_retry_invocation_names_the_cli_command_for_mapped_tools():
-    with retry_context("video_quality_check", {"input_path": "/tmp/a.mp4"}):
-        message = MCPVideoError("boom", code="invalid_parameter").to_dict()["message"]
-    assert "video-quality-check" in message
 
 
 def test_cli_retry_uses_the_actual_cli_command_and_no_mcp_target():

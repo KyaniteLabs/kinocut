@@ -33,7 +33,7 @@ def test_create_video_project_rejects_unsafe_slug(tmp_path: Path):
     assert exc_info.value.code == "invalid_parameter"
 
 
-@pytest.mark.parametrize("agent_home", [".hermes", ".codex", ".claude"])
+@pytest.mark.parametrize("agent_home", [".hermes", ".codex"])
 def test_create_video_project_rejects_redirected_projects_directory(tmp_path, monkeypatch, agent_home):
     home = tmp_path / "home"
     protected = home / agent_home

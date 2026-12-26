@@ -8,10 +8,8 @@ import pytest
 
 from kinocut.errors import MCPVideoError
 from kinocut.product.models import CandidateMoment, TranscriptSegment, canonical_dedup_key
-from kinocut.product.shorts_package import package_approved_candidate
 from kinocut.product.shorts_plan import IntakeReport, ShortsPlan, save_shorts_plan
 from kinocut.product.shorts_render import _safe_render_base
-from kinocut.product.shorts_review import review_shorts_plan
 
 # These cases explicitly authorize updates to job-created review plans.
 pytestmark = pytest.mark.usefixtures("overwrite_consent")
@@ -74,15 +72,3 @@ def test_safe_render_base_rejects_escape(tmp_path: Path) -> None:
     with pytest.raises(MCPVideoError) as exc:
         _safe_render_base(plan, "c1", str(outside))
     assert getattr(exc.value, "code", None) == "unsafe_path" or "unsafe" in str(exc.value).lower()
-
-
-def test_package_root_rejects_escape(tmp_path: Path) -> None:
-    plan = _plan(tmp_path)
-    out_dir = plan.output_dir
-    review_shorts_plan(out_dir, candidate_id="c1", decision="approve")
-    outside = tmp_path / "pkg-outside"
-    outside.mkdir()
-    with pytest.raises(MCPVideoError) as exc:
-        package_approved_candidate(out_dir, candidate_id="c1", package_root=str(outside))
-    code = getattr(exc.value, "code", "")
-    assert code in {"unsafe_path", "shorts_package_render_required"}

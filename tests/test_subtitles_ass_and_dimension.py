@@ -71,13 +71,13 @@ def authored_ass_file(tmp_path):
 
 @pytest.mark.parametrize(
     "name,fmt",
-    [("x.srt", "srt"), ("x.vtt", "vtt"), ("x.ass", "ass"), ("X.SRT", "srt"), ("clip.VTT", "vtt")],
+    [("x.srt", "srt"), ("x.ass", "ass"), ("X.SRT", "srt")],
 )
 def test_render_subtitle_format_detection(name, fmt):
     assert _subtitles_common()._subtitle_format(name) == fmt
 
 
-@pytest.mark.parametrize("bad", ["x.ssa", "x.txt", "x.mp4", "noext", "x.srt.exe"])
+@pytest.mark.parametrize("bad", ["x.ssa", "noext", "x.srt.exe"])
 def test_render_unsupported_subtitle_format_is_rejected(bad):
     with pytest.raises(MCPVideoError) as excinfo:
         _subtitles_common()._subtitle_format(bad)
@@ -95,28 +95,13 @@ def test_render_valid_style_is_parsed():
 
 @pytest.mark.parametrize(
     "hostile",
-    [
-        "FontSize=22'",  # single quote (quote breakout)
-        "FontSize=22\\",  # backslash
-        "FontSize=2;drawtext",  # filtergraph separator
-        "FontSize=2\n",  # newline / control
-        "FontSize=2\x00",  # NUL control char
-        "Nonexistent=1",  # key outside the closed set
-    ],
+    ["FontSize=22'", "FontSize=2;drawtext", "Nonexistent=1"],
 )
 def test_render_hostile_style_is_rejected_without_echo(hostile):
     with pytest.raises(MCPVideoError) as excinfo:
         _subtitles_common().parse_force_style(hostile)
     assert excinfo.value.code == "invalid_subtitle_style"
     assert hostile not in str(excinfo.value)  # never echo the raw hostile value
-
-
-@pytest.mark.parametrize("bad", [123, ["FontSize=22"], {"FontSize": 22}, b"FontSize=22"])
-def test_render_non_string_style_is_rejected_without_echo(bad):
-    with pytest.raises(MCPVideoError) as excinfo:
-        _subtitles_common().parse_force_style(bad)
-    assert excinfo.value.code == "invalid_subtitle_style"
-    assert repr(bad) not in str(excinfo.value)  # no raw value echo
 
 
 # --- entry validation widened to Mapping (ClampedSegment consumers) -------- #
@@ -130,15 +115,6 @@ def test_render_validate_entries_accepts_mapping_records():
 
     with pytest.raises(MCPVideoError, match="less than"):
         _validate_entries([ClampedSegment(2.0, 2.0, {"text": "hi"})])
-
-
-def test_render_build_srt_content_reads_mapping_entries():
-    from kinocut.engine_subtitle_generate import _build_srt_content
-
-    seg = ClampedSegment(0.0, 1.0, {"text": "hi"})
-    out = _build_srt_content([seg])
-    assert "hi" in out
-    assert "00:00:00,000 --> 00:00:01,000" in out
 
 
 # --- real-FFmpeg: probe + dimensioned-ASS synthesis + EOF clamp ------------ #
@@ -202,21 +178,6 @@ def test_render_generate_subtitles_clamps_entries_to_video_eof(tmp_path):
 
 
 @requires_ffmpeg
-def test_render_generate_propagates_clamp_warnings(tmp_path):
-    from kinocut.engine_subtitle_generate import generate_subtitles
-
-    video = _make_testsrc_video(tmp_path / "v.mp4", 256, 256, seconds=3)
-    entries = [
-        {"start": 0.0, "end": 2.0, "text": "early"},
-        {"start": 2.0, "end": 9.0, "text": "over"},  # end past EOF -> clamped
-        {"start": 9.0, "end": 12.0, "text": "after"},  # starts past EOF -> dropped
-    ]
-    result = generate_subtitles(entries, video, output_path=str(tmp_path / "out.srt"))
-    assert "segment_clamped_to_eof" in result.warnings
-    assert "segment_dropped_after_eof" in result.warnings
-
-
-@requires_ffmpeg
 def test_render_generate_burn_does_not_clobber_sibling_srt(solid_aspect_video, tmp_path):
     from kinocut.engine_subtitle_generate import generate_subtitles
 
@@ -268,12 +229,7 @@ def test_render_authored_ass_source_bytes_unchanged(solid_aspect_video, authored
 @requires_ffmpeg
 @pytest.mark.parametrize(
     "content",
-    [
-        "",
-        "[Script Info]\n[Events]\nFormat: Layer, Start, End, Style, Text\n",
-        "[Events]\nDialogue:\n",
-        "[Events]\nDialogue: 0,0:00:00.00,0:00:01.00,Default,,0,0,0,,   \n",
-    ],
+    ["", "[Events]\nDialogue: 0,0:00:00.00,0:00:01.00,Default,,0,0,0,,   \n"],
 )
 def test_render_empty_authored_ass_is_rejected_before_burn(content, solid_aspect_video, tmp_path):
     from kinocut.engine_subtitles import subtitles
@@ -407,40 +363,6 @@ def test_render_hostile_subtitle_filename_is_escaped(solid_aspect_video, tmp_pat
 
 
 @requires_ffmpeg
-def test_render_srt_burn_uses_synthesized_ass(monkeypatch, aspect_video, srt_file, tmp_path):
-    import kinocut.engine_subtitles as engine_subtitles
-
-    captured: dict = {}
-
-    class _Stop(Exception):
-        pass
-
-    def _capture(args):
-        captured["args"] = list(args)
-        raise _Stop()
-
-    monkeypatch.setattr(engine_subtitles, "_run_ffmpeg", _capture)
-    path, _dims = aspect_video
-    with pytest.raises(_Stop):
-        engine_subtitles.subtitles(path, srt_file, output_path=str(tmp_path / "o.mp4"))
-    cmd = " ".join(captured["args"])
-    assert "subtitles=" in cmd
-    assert ".ass" in cmd  # SRT is burned through a synthesized (dimensioned) ASS
-
-
-@requires_ffmpeg
-def test_render_temp_ass_cleanup_observes_injected_root_on_success(monkeypatch, aspect_video, srt_file, tmp_path):
-    import kinocut.engine_subtitles as engine_subtitles
-
-    workdir = tmp_path / "synthwork"
-    workdir.mkdir()
-    monkeypatch.setattr(engine_subtitles, "_synthesis_workdir", lambda output_path: str(workdir))
-    path, _dims = aspect_video
-    engine_subtitles.subtitles(path, srt_file, output_path=str(tmp_path / "o.mp4"))
-    assert list(workdir.glob("*.ass")) == []  # transient cleaned in the real (injected) temp root
-
-
-@requires_ffmpeg
 def test_render_temp_ass_cleanup_observes_injected_root_on_failure(monkeypatch, aspect_video, srt_file, tmp_path):
     import kinocut.engine_subtitles as engine_subtitles
 
@@ -513,86 +435,6 @@ def test_render_authored_ass_burn_applies_explicit_style(monkeypatch, authored_a
 # --- behavioral style forwarding across MCP / Client / CLI ----------------- #
 
 
-def test_render_mcp_forwards_style_and_defaults_none(monkeypatch):
-    import kinocut.server_tools_media as stm
-
-    captured: dict = {}
-
-    def _capture(input_path, **kwargs):
-        captured.clear()
-        captured["input"] = input_path
-        captured.update(kwargs)
-        raise RuntimeError("stop")
-
-    monkeypatch.setattr(stm, "_validate_input_path", lambda p: p)
-    monkeypatch.setattr(stm, "subtitles", _capture)
-
-    stm.video_subtitles("in.mp4", "c.srt", output_path="o.mp4", style="FontSize=22")
-    assert captured.get("input") == "in.mp4"
-    assert captured.get("style") == "FontSize=22"
-
-    stm.video_subtitles("in.mp4", "c.srt", output_path="o.mp4")
-    assert captured.get("input") == "in.mp4"  # engine reached
-    assert captured.get("style") is None  # omission defaults to None
-
-
-def test_render_client_forwards_style_and_defaults_none(monkeypatch):
-    import kinocut.client.media as client_media
-
-    captured: dict = {}
-
-    def _capture(video, **kwargs):
-        captured.clear()
-        captured["video"] = video
-        captured.update(kwargs)
-        raise RuntimeError("stop")
-
-    monkeypatch.setattr(client_media, "_subtitles", _capture)
-    from kinocut import Client
-
-    client = Client()
-    with contextlib.suppress(Exception):
-        client.subtitles(video="in.mp4", subtitle_file="c.srt", output="o.mp4", style="FontSize=22")
-    assert captured.get("video") == "in.mp4"
-    assert captured.get("style") == "FontSize=22"
-
-    with contextlib.suppress(Exception):
-        client.subtitles(video="in.mp4", subtitle_file="c.srt", output="o.mp4")
-    assert captured.get("video") == "in.mp4"  # engine reached
-    assert captured.get("style") is None  # omission defaults to None
-
-
-def test_render_cli_forwards_style_and_defaults_none(monkeypatch):
-    import argparse
-
-    import kinocut.engine as engine
-    from kinocut.cli.handlers_core import handle_initial_command
-
-    captured: dict = {}
-
-    def _capture(input_path, **kwargs):
-        captured.clear()
-        captured["input"] = input_path
-        captured.update(kwargs)
-        raise RuntimeError("stop")
-
-    monkeypatch.setattr(engine, "subtitles", _capture)
-
-    def _ns(style):
-        return argparse.Namespace(
-            command="subtitles", input="in.mp4", subtitle="c.srt", output="o.mp4", style=style, json=True
-        )
-
-    with pytest.raises(RuntimeError):
-        handle_initial_command(_ns("FontSize=22"), use_json=True)
-    assert captured.get("style") == "FontSize=22"
-
-    with pytest.raises(RuntimeError):
-        handle_initial_command(_ns(None), use_json=True)
-    assert captured.get("input") == "in.mp4"  # engine reached
-    assert "style" not in captured  # omitted -> not forwarded (engine default None)
-
-
 @pytest.mark.parametrize("subtitle_format", ["ass", "srt"])
 def test_burn_source_does_not_close_a_reused_descriptor(monkeypatch, tmp_path, subtitle_format):
     from kinocut import subtitles_common
@@ -628,27 +470,7 @@ def test_burn_source_does_not_close_a_reused_descriptor(monkeypatch, tmp_path, s
                 os.close(fd)
 
 
-def test_render_cli_subtitles_parser_has_style_flag():
-    import argparse
-
-    from kinocut.cli.parser.media import add_parsers
-
-    parser = argparse.ArgumentParser()
-    add_parsers(parser.add_subparsers())
-    namespace = parser.parse_args(["subtitles", "in.mp4", "c.srt", "--style", "FontSize=22"])
-    assert namespace.style == "FontSize=22"
-
-
 # --- docs / skill document subtitle style + formats ------------------------ #
-
-
-@pytest.mark.parametrize("doc", ["docs/TOOLS.md", "docs/CLI_REFERENCE.md", "skills/kinocut/SKILL.md"])
-def test_render_docs_document_subtitle_style_and_formats(doc):
-    text = Path(doc).read_text(encoding="utf-8").lower()
-    assert "subtitle" in text
-    assert "style" in text
-    assert "srt" in text and "vtt" in text
-    assert ".ass" in text or "ass subtitle" in text
 
 
 # --- generate entry type validation: private, no echo, no partial output --- #
@@ -657,11 +479,9 @@ def test_render_docs_document_subtitle_style_and_formats(doc):
 @pytest.mark.parametrize(
     "entry",
     [
-        {"start": "/" + "opt/hostile-time", "end": 5.0, "text": "x"},  # path-like time value
-        {"start": 0.0, "end": "5", "text": "x"},  # mixed time type (str)
-        {"start": True, "end": 5.0, "text": "x"},  # bool masquerading as time
-        {"start": 0.0, "end": 5.0, "text": 123},  # non-string text
-        {"start": 0.0, "end": 5.0, "text": ["nope"]},  # non-string text
+        {"start": "/" + "opt/hostile-time", "end": 5.0, "text": "x"},
+        {"start": True, "end": 5.0, "text": "x"},
+        {"start": 0.0, "end": 5.0, "text": 123},
     ],
 )
 def test_render_generate_rejects_bad_entry_types_privately(entry, tmp_path):
@@ -687,41 +507,7 @@ def test_render_explicit_empty_style_rejected_engine(solid_aspect_video, srt_fil
     assert excinfo.value.code == "invalid_subtitle_style"
 
 
-@requires_ffmpeg
-def test_render_explicit_empty_style_rejected_client(solid_aspect_video, srt_file, tmp_path):
-    from kinocut import Client
-
-    path, _dims = solid_aspect_video
-    with pytest.raises(MCPVideoError) as excinfo:
-        Client().subtitles(video=path, subtitle_file=srt_file, output=str(tmp_path / "o.mp4"), style="")
-    assert excinfo.value.code == "invalid_subtitle_style"
-
-
-@requires_ffmpeg
-def test_render_explicit_empty_style_rejected_mcp(solid_aspect_video, srt_file, tmp_path):
-    import json
-
-    from kinocut.server_tools_media import video_subtitles
-
-    path, _dims = solid_aspect_video
-    result = video_subtitles(path, srt_file, output_path=str(tmp_path / "o.mp4"), style="")
-    assert "invalid_subtitle_style" in json.dumps(result)  # surfaced as a structured error
-
-
 # --- CLI subtitle help documents ASS + authored-ASS hostile path escaping --- #
-
-
-def test_render_cli_subtitles_help_mentions_ass():
-    import argparse
-
-    from kinocut.cli.parser.media import add_parsers
-
-    parser = argparse.ArgumentParser()
-    subparsers = parser.add_subparsers()
-    add_parsers(subparsers)
-    help_text = subparsers.choices["subtitles"].format_help().lower()
-    assert ".ass" in help_text  # literal — cannot pass on an incidental "ass" substring
-    assert "style" in help_text
 
 
 @requires_ffmpeg

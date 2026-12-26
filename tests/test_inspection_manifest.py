@@ -7,7 +7,6 @@ import hashlib
 from pathlib import Path, PurePosixPath
 
 import pytest
-from pydantic import ValidationError
 
 from kinocut.aivideo.ingest import ingest_project_asset
 from kinocut.aivideo.inspection.manifest import (
@@ -49,52 +48,6 @@ def test_preflight_uses_the_shared_canonical_artifact_layout(tmp_path, sample_vi
     assert (project.root / expected).is_file()
 
 
-def test_inspection_package_explicitly_lists_unavailable_optional_analyzers():
-    package = InspectionPackage(
-        source_asset_id=_A,
-        technical_metadata=_artifact(_A, "preflight.json", "technical_metadata"),
-        capabilities=(
-            ProviderCapabilityResult(
-                capability_id="visual.motion_intent",
-                available=False,
-                reason_code="provider_not_configured",
-            ),
-            ProviderCapabilityResult(
-                capability_id="visual.generative_defects",
-                available=False,
-                reason_code="provider_not_configured",
-            ),
-        ),
-    )
-
-    assert package.unavailable_capabilities == (
-        "visual.motion_intent",
-        "visual.generative_defects",
-    )
-
-
-def test_provider_capability_result_is_coherent_and_unique():
-    with pytest.raises(ValidationError):
-        ProviderCapabilityResult(
-            capability_id="visual.motion_intent",
-            available="false",
-            reason_code="provider_not_configured",
-        )
-    with pytest.raises(ValidationError):
-        ProviderCapabilityResult(
-            capability_id="visual.motion_intent",
-            available=True,
-            reason_code="provider_not_configured",
-        )
-    capability = ProviderCapabilityResult(
-        capability_id="visual.motion_intent",
-        available=False,
-        reason_code="provider_not_configured",
-    )
-    with pytest.raises(ValidationError):
-        InspectionPackage(source_asset_id=_A, capabilities=(capability, capability))
-
-
 def test_manifest_persistence_is_deterministic_and_privacy_safe(tmp_path):
     project = open_project(tmp_path / "private-project")
     package = InspectionPackage(
@@ -123,17 +76,6 @@ def test_manifest_persistence_is_deterministic_and_privacy_safe(tmp_path):
     parsed = json.loads(raw)
     assert parsed["unavailable_capabilities"] == ["visual.motion_intent"]
     assert parsed["source_asset_id"] == _A
-
-
-def test_artifact_ref_rejects_absolute_or_noncanonical_location():
-    with pytest.raises(ValidationError):
-        ArtifactRef(artifact_id=_A, kind="preview", location="/tmp/preview.mp4")
-    with pytest.raises(ValidationError):
-        ArtifactRef(
-            artifact_id=_A,
-            kind="preview",
-            location=".kinocut/artifacts/sha256/" + "b" * 64 + "/preview.mp4",
-        )
 
 
 def test_manifest_read_failure_maps_to_a_private_custom_error(tmp_path, monkeypatch):

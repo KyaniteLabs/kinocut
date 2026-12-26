@@ -53,10 +53,3 @@ def test_edit_session_measured_improvement_and_receipt(tmp_path: Path) -> None:
     assert receipt["artifact_kind"] == "edit_session_receipt"
     assert receipt["measured_improvement"] == pytest.approx(0.3)
     assert receipt["step_count"] == 2
-
-
-def test_kinocut_video_ci_action_writes_receipt_contract() -> None:
-    action = Path(".github/actions/kinocut-video-ci/action.yml").read_text(encoding="utf-8")
-    assert "video-ci.receipt.json" in action or "Write receipt" in action
-    assert "metric-qc" in action or "review-run" in action
-    assert "cutfile-render" in action

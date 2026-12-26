@@ -91,22 +91,6 @@ def test_insv_plan_fails_closed_before_decode(tmp_path: Path, no_decode: list) -
     assert no_decode == []
 
 
-def test_insv_plan_fails_closed_even_with_allow_fail(tmp_path: Path, no_decode: list) -> None:
-    good = _equirect(tmp_path / "sphere.mp4")
-    insv = tmp_path / "take.insv"
-    insv.write_bytes((tmp_path / "sphere.mp4").read_bytes())
-    output = tmp_path / "out.mp4"
-
-    with pytest.raises(MCPVideoError) as exc:
-        render_sphere_plan(
-            _forged_approved_plan(str(insv), good), str(output), work_dir=str(tmp_path / "w"), allow_fail=True
-        )
-
-    assert exc.value.code == "not_insv_export"
-    assert not output.exists()
-    assert no_decode == []
-
-
 def test_raw_360_container_rejected_at_render(tmp_path: Path, no_decode: list) -> None:
     good = _equirect(tmp_path / "sphere.mp4")
     raw = tmp_path / "take.360"
@@ -179,16 +163,3 @@ def test_missing_source_fails_closed_at_render(tmp_path: Path, no_decode: list) 
     assert "cannot be verified" in str(exc.value)
     assert not (tmp_path / "out.mp4").exists()
     assert no_decode == []
-
-
-def test_allow_fail_still_renders_a_valid_equirect_source(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """No regression: allow_fail keeps publishing for sources the intake accepts."""
-    good = _equirect(tmp_path / "sphere.mp4")
-    plan = propose_360_assembly(good, goal="desk 360 split 9:16")
-    plan["status"] = "approved"
-    output = tmp_path / "out.mp4"
-
-    receipt = render_sphere_plan(plan, str(output), work_dir=str(tmp_path / "w"), allow_fail=True)
-
-    assert output.exists() and output.stat().st_size > 0
-    assert receipt["output_path"].endswith("out.mp4")

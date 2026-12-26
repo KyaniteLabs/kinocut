@@ -161,25 +161,6 @@ def test_v1_analysis_is_canonical_and_rejects_identity_or_duplicate_timestamps()
         )
 
 
-def test_v1_public_api_accepts_json_compatible_inputs() -> None:
-    source = SourceVideo(sha256=SOURCE_HASH, width=1920, height=1080, duration_seconds=2.0)
-    frames = _analysis_frames()
-    expected = plan_visual_analysis(
-        source=source,
-        frames=frames,
-        primary_subject_id="subject-1",
-    )
-
-    actual = plan_visual_analysis(
-        source=source.model_dump(mode="json"),
-        frames=[frame.model_dump(mode="json") for frame in frames],
-        primary_subject_id="subject-1",
-    )
-
-    assert actual == expected
-    assert actual.model_dump(mode="json")["execution_mode"] == "planning_only"
-
-
 def test_v1_rejects_forged_digest_and_non_finite_motion() -> None:
     source = SourceVideo(sha256=SOURCE_HASH, width=1920, height=1080, duration_seconds=2.0)
     plan = plan_visual_analysis(

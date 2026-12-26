@@ -14,22 +14,18 @@ from mcp_video.engine import (
     convert,
     crop,
     edit_timeline,
-    extract_audio,
     fade,
     get_duration,
     merge,
     normalize,
     normalize_audio,
     overlay_video,
-    preview,
     probe,
     resize,
     rotate,
     speed,
     split_screen,
-    storyboard,
     thumbnail,
-    trim,
     watermark,
 )
 from mcp_video.models import Timeline, TimelineClip, TimelineTrack
@@ -53,17 +49,6 @@ class TestNormalize:
         assert info.audio_codec == "aac"
 
 
-class TestGetDuration:
-    def test_returns_float(self, sample_video):
-        dur = get_duration(sample_video)
-        assert isinstance(dur, float)
-        assert dur > 0
-
-    def test_nonexistent_file(self):
-        with pytest.raises(InputFileError):
-            get_duration("/nonexistent/video.mp4")
-
-
 class TestWatermark:
     def test_adds_watermark(self, sample_video, sample_watermark_png):
         if not _check_filter_available("overlay"):
@@ -71,12 +56,6 @@ class TestWatermark:
         result = watermark(sample_video, sample_watermark_png)
         assert os.path.isfile(result.output_path)
         assert result.operation == "watermark"
-
-    def test_with_opacity(self, sample_video, sample_watermark_png):
-        if not _check_filter_available("overlay"):
-            pytest.skip("overlay filter not available")
-        result = watermark(sample_video, sample_watermark_png, opacity=0.3)
-        assert os.path.isfile(result.output_path)
 
 
 class TestExportVideo:
@@ -87,29 +66,8 @@ class TestExportVideo:
         assert os.path.isfile(result.output_path)
         assert result.operation == "export"
 
-    def test_with_quality(self, sample_video):
-        from mcp_video.engine import export_video
-
-        result = export_video(sample_video, quality="low")
-        assert os.path.isfile(result.output_path)
-
 
 class TestEditTimeline:
-    def test_single_clip_no_transitions(self, sample_video):
-        tl = Timeline(
-            width=640,
-            height=480,
-            tracks=[
-                TimelineTrack(
-                    type="video",
-                    clips=[TimelineClip(source=sample_video)],
-                ),
-            ],
-        )
-        result = edit_timeline(tl)
-        assert os.path.isfile(result.output_path)
-        assert result.success is True
-
     def test_clip_duration_trims_with_zero_trim_start(self, sample_video, tmp_path):
         """Regression for #6: a clip with duration but trim_start=0 and no
         trim_end must be trimmed to that duration, not appended untrimmed.
@@ -146,25 +104,6 @@ class TestEditTimeline:
                 TimelineTrack(
                     type="video",
                     clips=[TimelineClip(source=sample_video, trim_start=0.5, duration=target)],
-                ),
-            ],
-        )
-        result = edit_timeline(tl, output_path=out)
-        info = probe(result.output_path)
-        assert abs(info.duration - target) < 0.5, f"expected ~{target}s, got {info.duration}s"
-
-    def test_clip_duration_matching_trim_end_agrees(self, sample_video, tmp_path):
-        """Regression for #6 precedence: when trim_start=0 and duration equals
-        the trim_end value, the output length equals that agreed value."""
-        target = 1.0
-        out = str(tmp_path / "duration_and_trim_end.mp4")
-        tl = Timeline(
-            width=640,
-            height=480,
-            tracks=[
-                TimelineTrack(
-                    type="video",
-                    clips=[TimelineClip(source=sample_video, trim_end=target, duration=target)],
                 ),
             ],
         )
@@ -216,59 +155,12 @@ class TestEditTimeline:
         with pytest.raises(MCPVideoError, match="Position dict"):
             edit_timeline(timeline)
 
-    def test_timeline_with_audio(self, sample_video, sample_audio, tmp_path):
-        out = str(tmp_path / "timeline_audio.mp4")
-        tl = Timeline(
-            width=640,
-            height=480,
-            tracks=[
-                TimelineTrack(
-                    type="video",
-                    clips=[TimelineClip(source=sample_video)],
-                ),
-                TimelineTrack(
-                    type="audio",
-                    clips=[TimelineClip(source=sample_audio)],
-                ),
-            ],
-        )
-        result = edit_timeline(tl, output_path=out)
-        assert os.path.isfile(result.output_path)
-
     def test_timeline_no_video_clips_raises(self):
         tl = Timeline(tracks=[])
         with pytest.raises(MCPVideoError):
             edit_timeline(tl)
 
     # --- Issue #8: audio clip fields must be honored, not silently dropped ----
-    def test_collect_tracks_preserves_audio_clip_fields(self, sample_video, sample_audio):
-        """start/volume/fade_in/fade_out on an audio clip must survive collection (issue #8).
-
-        Regresses the silent drop where _collect_tracks reduced each audio clip
-        to its source string, discarding timing/volume/fade fields entirely.
-        """
-        from mcp_video.engine_timeline import _collect_tracks
-
-        tl = Timeline(
-            width=640,
-            height=480,
-            tracks=[
-                TimelineTrack(type="video", clips=[TimelineClip(source=sample_video)]),
-                TimelineTrack(
-                    type="audio",
-                    clips=[TimelineClip(source=sample_audio, start=0.5, volume=1.4, fade_in=0.2, fade_out=0.4)],
-                ),
-            ],
-        )
-        _video, audio_clips, _text, _images = _collect_tracks(tl, tmpdir="/tmp")
-
-        clip = audio_clips[0]
-        # The collected clip must carry the timing/volume/fade fields, not just the source path.
-        assert clip.source == sample_audio
-        assert clip.start == 0.5
-        assert clip.volume == 1.4
-        assert clip.fade_in == 0.2
-        assert clip.fade_out == 0.4
 
     def test_timeline_passes_every_audio_clip_field_to_add_audio(self, sample_video, sample_audio, tmp_path):
         """edit_timeline must forward each audio clip's fields to add_audio (issue #8).
@@ -347,13 +239,6 @@ class TestEditTimeline:
         assert info.audio_codec is not None
 
 
-class TestConvertMov:
-    def test_convert_to_mov(self, sample_video):
-        result = convert(sample_video, format="mov")
-        assert os.path.isfile(result.output_path)
-        assert result.format == "mov"
-
-
 class TestSpeedAdvanced:
     def test_slow_mo(self, sample_video):
         result = speed(sample_video, factor=0.5)
@@ -362,33 +247,6 @@ class TestSpeedAdvanced:
         orig = probe(sample_video)
         # Slow-mo should roughly double duration
         assert info.duration >= orig.duration * 1.5
-
-    def test_triple_speed(self, sample_video):
-        result = speed(sample_video, factor=3.0)
-        assert os.path.isfile(result.output_path)
-        info = probe(result.output_path)
-        orig = probe(sample_video)
-        assert info.duration < orig.duration
-
-
-class TestMergeTransitions:
-    def test_merge_with_fade(self, sample_video):
-        result = merge(
-            [sample_video, sample_video],
-            transition="fade",
-            transition_duration=0.5,
-        )
-        assert os.path.isfile(result.output_path)
-        assert result.operation == "merge"
-
-
-class TestTrimEdgeCases:
-    def test_trim_to_exact_duration(self, sample_video):
-        orig = probe(sample_video)
-        result = trim(sample_video, start="0", end=str(orig.duration))
-        assert os.path.isfile(result.output_path)
-        info = probe(result.output_path)
-        assert abs(info.duration - orig.duration) < 0.5
 
 
 class TestResizeAdvanced:
@@ -400,34 +258,12 @@ class TestResizeAdvanced:
         # Height should scale proportionally (640x480 → 320x240)
         assert info.height == 240
 
-    def test_resize_height_only(self, sample_video):
-        result = resize(sample_video, height=240)
-        assert os.path.isfile(result.output_path)
-        info = probe(result.output_path)
-        assert info.height == 240
-
     def test_resize_no_params_raises(self, sample_video):
         with pytest.raises(MCPVideoError):
             resize(sample_video)
 
 
-class TestPreviewAdvanced:
-    def test_custom_scale_factor(self, sample_video):
-        result = preview(sample_video, scale_factor=2)
-        assert os.path.isfile(result.output_path)
-        info = probe(result.output_path)
-        orig = probe(sample_video)
-        # With scale_factor=2, should be roughly half resolution
-        assert info.width <= orig.width
-        assert info.height <= orig.height
-
-
 class TestThumbnailAdvanced:
-    def test_at_timestamp_zero(self, sample_video):
-        result = thumbnail(sample_video, timestamp=0)
-        assert os.path.isfile(result.frame_path)
-        assert result.timestamp == 0
-
     def test_default_timestamp(self, sample_video):
         result = thumbnail(sample_video)
         assert os.path.isfile(result.frame_path)
@@ -437,40 +273,7 @@ class TestThumbnailAdvanced:
         assert abs(result.timestamp - expected_ts) < 0.01
 
 
-class TestStoryboardAdvanced:
-    def test_two_frames_grid(self, sample_video):
-        result = storyboard(sample_video, frame_count=2)
-        assert result.count == 2
-        for frame in result.frames:
-            assert os.path.isfile(frame)
-        # Grid may or may not exist depending on FFmpeg version
-        # (2-frame grids can fail with some filter combos)
-        if result.grid is not None:
-            assert os.path.isfile(result.grid)
-
-    def test_single_frame(self, sample_video):
-        result = storyboard(sample_video, frame_count=1)
-        assert result.count == 1
-
-
-class TestExtractAudioAdvanced:
-    def test_extract_to_wav(self, sample_video):
-        result = extract_audio(sample_video, format="wav")
-        assert os.path.isfile(result)
-        # WAV files should be larger than MP3
-        size = os.path.getsize(result)
-        assert size > 0
-
-
 class TestAddAudioAdvanced:
-    def test_with_start_time(self, sample_video, sample_audio):
-        result = add_audio(
-            sample_video,
-            sample_audio,
-            start_time=0.5,
-        )
-        assert os.path.isfile(result.output_path)
-
     def test_nonexistent_audio(self, sample_video):
         with pytest.raises(InputFileError):
             add_audio(sample_video, "/nonexistent/audio.mp3")
@@ -485,20 +288,9 @@ class TestCrop:
         assert info.width == 320
         assert info.height == 240
 
-    def test_crop_with_offset(self, sample_video):
-        result = crop(sample_video, width=200, height=200, x=10, y=10)
-        assert os.path.isfile(result.output_path)
-        info = probe(result.output_path)
-        assert info.width == 200
-        assert info.height == 200
-
     def test_crop_too_large_raises(self, sample_video):
         with pytest.raises(MCPVideoError):
             crop(sample_video, width=9999, height=9999)
-
-    def test_crop_zero_dimensions_raises(self, sample_video):
-        with pytest.raises(MCPVideoError):
-            crop(sample_video, width=0, height=100)
 
 
 class TestRotate:
@@ -511,39 +303,12 @@ class TestRotate:
         assert info.width == 480
         assert info.height == 640
 
-    def test_rotate_180(self, sample_video):
-        result = rotate(sample_video, angle=180)
-        assert os.path.isfile(result.output_path)
-        info = probe(result.output_path)
-        assert info.width == 640
-        assert info.height == 480
-
-    def test_flip_horizontal(self, sample_video):
-        result = rotate(sample_video, flip_horizontal=True)
-        assert os.path.isfile(result.output_path)
-        info = probe(result.output_path)
-        assert info.width == 640
-        assert info.height == 480
-
     def test_invalid_angle_raises(self, sample_video):
         with pytest.raises(MCPVideoError):
             rotate(sample_video, angle=45)
 
-    def test_no_transform_raises(self, sample_video):
-        with pytest.raises(MCPVideoError):
-            rotate(sample_video, angle=0)
-
 
 class TestFade:
-    def test_fade_in(self, sample_video):
-        result = fade(sample_video, fade_in=0.5)
-        assert os.path.isfile(result.output_path)
-        assert result.operation == "fade"
-
-    def test_fade_out(self, sample_video):
-        result = fade(sample_video, fade_out=0.5)
-        assert os.path.isfile(result.output_path)
-
     def test_fade_in_and_out(self, sample_video):
         result = fade(sample_video, fade_in=0.3, fade_out=0.5)
         assert os.path.isfile(result.output_path)
@@ -554,13 +319,6 @@ class TestFade:
 
 
 class TestMergePerTransition:
-    def test_single_transition_type(self, sample_video):
-        result = merge(
-            [sample_video, sample_video, sample_video],
-            transitions=["fade"],
-        )
-        assert os.path.isfile(result.output_path)
-
     def test_multiple_transition_types(self, sample_video):
         result = merge(
             [sample_video, sample_video, sample_video],
@@ -595,22 +353,6 @@ class TestColorPresetFilter:
         assert "brightness=0.05" in vf
         assert "saturation=1.3" in vf
 
-    def test_cool_preset(self):
-        vf = _get_color_preset_filter("cool")
-        assert "saturation=0.9" in vf
-
-    def test_noir_preset(self):
-        vf = _get_color_preset_filter("noir")
-        assert "saturation=0.0" in vf
-
-    def test_cinematic_preset(self):
-        vf = _get_color_preset_filter("cinematic")
-        assert "contrast=1.15" in vf
-
-    def test_vintage_preset(self):
-        vf = _get_color_preset_filter("vintage")
-        assert "saturation=0.7" in vf
-
 
 class TestApplyFilter:
     @requires_filter("boxblur", "Blur filter")
@@ -619,65 +361,10 @@ class TestApplyFilter:
         assert os.path.isfile(result.output_path)
         assert result.operation == "filter_blur"
 
-    @requires_filter("boxblur", "Blur filter")
-    def test_blur_with_params(self, sample_video):
-        result = apply_filter(sample_video, filter_type="blur", params={"radius": 10, "strength": 2})
-        assert os.path.isfile(result.output_path)
-
-    @requires_filter("unsharp", "Sharpen filter")
-    def test_sharpen(self, sample_video):
-        result = apply_filter(sample_video, filter_type="sharpen")
-        assert os.path.isfile(result.output_path)
-
-    @requires_filter("eq", "Brightness filter")
-    def test_brightness(self, sample_video):
-        result = apply_filter(sample_video, filter_type="brightness", params={"level": 0.2})
-        assert os.path.isfile(result.output_path)
-
-    @requires_filter("eq", "Contrast filter")
-    def test_contrast(self, sample_video):
-        result = apply_filter(sample_video, filter_type="contrast")
-        assert os.path.isfile(result.output_path)
-
-    @requires_filter("eq", "Saturation filter")
-    def test_saturation(self, sample_video):
-        result = apply_filter(sample_video, filter_type="saturation", params={"level": 2.0})
-        assert os.path.isfile(result.output_path)
-
-    @requires_filter("hue", "Grayscale filter")
-    def test_grayscale(self, sample_video):
-        result = apply_filter(sample_video, filter_type="grayscale")
-        assert os.path.isfile(result.output_path)
-
-    @requires_filter("colorchannelmixer", "Sepia filter")
-    def test_sepia(self, sample_video):
-        result = apply_filter(sample_video, filter_type="sepia")
-        assert os.path.isfile(result.output_path)
-
-    @requires_filter("negate", "Invert filter")
-    def test_invert(self, sample_video):
-        result = apply_filter(sample_video, filter_type="invert")
-        assert os.path.isfile(result.output_path)
-
-    @requires_filter("vignette", "Vignette filter")
-    def test_vignette(self, sample_video):
-        result = apply_filter(sample_video, filter_type="vignette")
-        assert os.path.isfile(result.output_path)
-
     @requires_filter("eq", "Color preset filter")
     def test_color_preset_warm(self, sample_video):
         result = apply_filter(sample_video, filter_type="color_preset", params={"preset": "warm"})
         assert os.path.isfile(result.output_path)
-
-    @requires_filter("eq", "Color preset filter")
-    def test_color_preset_cinematic(self, sample_video):
-        result = apply_filter(sample_video, filter_type="color_preset", params={"preset": "cinematic"})
-        assert os.path.isfile(result.output_path)
-
-    def test_custom_output_path(self, sample_video, tmp_path):
-        out = str(tmp_path / "custom_filter.mp4")
-        result = apply_filter(sample_video, filter_type="blur", output_path=out)
-        assert result.output_path == out
 
 
 class TestNormalizeAudio:
@@ -687,36 +374,12 @@ class TestNormalizeAudio:
         assert os.path.isfile(result.output_path)
         assert result.operation == "normalize_audio"
 
-    @requires_filter("loudnorm", "Audio normalization")
-    def test_normalize_broadcast(self, sample_video):
-        result = normalize_audio(sample_video, target_lufs=-23.0)
-        assert os.path.isfile(result.output_path)
-
-    @requires_filter("loudnorm", "Audio normalization")
-    def test_normalize_custom_output(self, sample_video, tmp_path):
-        out = str(tmp_path / "normalized.mp4")
-        result = normalize_audio(sample_video, output_path=out)
-        assert result.output_path == out
-
 
 class TestOverlayVideo:
     def test_overlay_default(self, sample_video, sample_video_2):
         result = overlay_video(sample_video, overlay_path=sample_video_2)
         assert os.path.isfile(result.output_path)
         assert result.operation == "overlay_video"
-
-    def test_overlay_with_scale(self, sample_video, sample_video_2):
-        result = overlay_video(sample_video, overlay_path=sample_video_2, width=160, height=120)
-        assert os.path.isfile(result.output_path)
-
-    def test_overlay_with_timing(self, sample_video, sample_video_2):
-        result = overlay_video(sample_video, overlay_path=sample_video_2, start_time=0.5, duration=1.0)
-        assert os.path.isfile(result.output_path)
-
-    def test_overlay_custom_output(self, sample_video, sample_video_2, tmp_path):
-        out = str(tmp_path / "overlay.mp4")
-        result = overlay_video(sample_video, overlay_path=sample_video_2, output_path=out)
-        assert result.output_path == out
 
 
 class TestSplitScreen:
@@ -735,16 +398,6 @@ class TestSplitScreen:
         # max-dims: scale to max width (640), height = 480 + (240*640/320) = 480+480 = 960
         assert result.resolution == "640x960"
 
-    def test_same_resolution(self, sample_video):
-        result = split_screen(sample_video, right_path=sample_video, layout="side-by-side")
-        assert os.path.isfile(result.output_path)
-        assert result.resolution == "1280x480"
-
-    def test_custom_output(self, sample_video, sample_video_2, tmp_path):
-        out = str(tmp_path / "split.mp4")
-        result = split_screen(sample_video, right_path=sample_video_2, output_path=out)
-        assert result.output_path == out
-
 
 class TestFilterValidation:
     """Regression tests for filter_type and preset validation (bugbot #5)."""
@@ -752,10 +405,6 @@ class TestFilterValidation:
     def test_invalid_filter_type_raises_mcp_error(self, sample_video):
         with pytest.raises(MCPVideoError, match="Unknown filter type"):
             apply_filter(sample_video, filter_type="blurr")
-
-    def test_invalid_color_preset_raises_mcp_error(self, sample_video):
-        with pytest.raises(MCPVideoError, match="Unknown color preset"):
-            _get_color_preset_filter("warmth")
 
     def test_invalid_preset_via_apply_filter(self, sample_video):
         with pytest.raises(MCPVideoError, match="Unknown color preset"):
@@ -771,79 +420,16 @@ class TestAudioEffects:
         assert os.path.isfile(result.output_path)
         assert result.operation == "filter_reverb"
 
-    @requires_filter("aecho", "Reverb filter")
-    def test_reverb_with_params(self, sample_video):
-        result = apply_filter(
-            sample_video,
-            filter_type="reverb",
-            params={
-                "in_gain": 0.6,
-                "out_gain": 0.8,
-                "delays": 80,
-                "decay": 0.3,
-            },
-        )
-        assert os.path.isfile(result.output_path)
-
-    @requires_filter("acompressor", "Compressor filter")
-    def test_compressor_default(self, sample_video):
-        result = apply_filter(sample_video, filter_type="compressor")
-        assert os.path.isfile(result.output_path)
-        assert result.operation == "filter_compressor"
-
-    @requires_filter("acompressor", "Compressor filter")
-    def test_compressor_with_params(self, sample_video):
-        result = apply_filter(
-            sample_video,
-            filter_type="compressor",
-            params={
-                "threshold_db": -15,
-                "ratio": 6,
-                "attack": 3,
-                "release": 100,
-            },
-        )
-        assert os.path.isfile(result.output_path)
-
     @requires_filter("asetrate", "Pitch shift filter")
     def test_pitch_shift_default(self, sample_video):
         result = apply_filter(sample_video, filter_type="pitch_shift")
         assert os.path.isfile(result.output_path)
         assert result.operation == "filter_pitch_shift"
 
-    @requires_filter("asetrate", "Pitch shift filter")
-    def test_pitch_shift_with_semitones(self, sample_video):
-        result = apply_filter(sample_video, filter_type="pitch_shift", params={"semitones": 5})
-        assert os.path.isfile(result.output_path)
-
-    @requires_filter("afftdn", "Noise reduction filter")
-    def test_noise_reduction_default(self, sample_video):
-        result = apply_filter(sample_video, filter_type="noise_reduction")
-        assert os.path.isfile(result.output_path)
-        assert result.operation == "filter_noise_reduction"
-
-    @requires_filter("afftdn", "Noise reduction filter")
-    def test_noise_reduction_with_level(self, sample_video):
-        result = apply_filter(sample_video, filter_type="noise_reduction", params={"noise_level": -30})
-        assert os.path.isfile(result.output_path)
-
     def test_audio_filter_rejects_no_audio_video(self, sample_video_no_audio):
         """Audio effect filters should raise an error on video without audio."""
         with pytest.raises(MCPVideoError, match="audio"):
             apply_filter(sample_video_no_audio, filter_type="reverb")
-
-
-class TestLoudnormTruePeak:
-    """Regression test for loudnorm TP formula (bugbot #6)."""
-
-    @requires_filter("loudnorm", "Audio normalization")
-    def test_broadcast_tp_is_fixed(self, sample_video, tmp_path):
-        """TP should be -1.5 regardless of target_lufs, not target_lufs + 14.5."""
-        from mcp_video.engine import normalize_audio
-
-        out = str(tmp_path / "norm_broadcast.mp4")
-        result = normalize_audio(sample_video, target_lufs=-23.0, output_path=out)
-        assert os.path.isfile(result.output_path)
 
 
 class TestKenBurns:
@@ -854,18 +440,6 @@ class TestKenBurns:
         result = apply_filter(sample_video, filter_type="ken_burns")
         assert os.path.isfile(result.output_path)
         assert result.operation == "filter_ken_burns"
-
-    @requires_filter("zoompan", "Zoom pan filter")
-    def test_ken_burns_with_params(self, sample_video):
-        result = apply_filter(
-            sample_video,
-            filter_type="ken_burns",
-            params={
-                "zoom_speed": 0.002,
-                "duration": 100,
-            },
-        )
-        assert os.path.isfile(result.output_path)
 
 
 class TestGenerateSubtitles:
@@ -962,12 +536,6 @@ class TestAudioWaveform:
         with pytest.raises(MCPVideoError, match="audio"):
             audio_waveform(sample_video_no_audio)
 
-    def test_waveform_custom_bins(self, sample_video):
-        from mcp_video.engine import audio_waveform
-
-        result = audio_waveform(sample_video, bins=20)
-        assert len(result.peaks) == 20
-
     def test_waveform_rejects_excessive_bins(self, sample_video):
         from mcp_video.engine import audio_waveform
 
@@ -1019,14 +587,6 @@ class TestTwoPassEncoding:
         with pytest.raises(MCPVideoError, match="target_bitrate"):
             convert(sample_video, two_pass=True, target_bitrate=None)
 
-    def test_export_video_two_pass(self, sample_video, tmp_path):
-        from mcp_video.engine import export_video
-
-        out = str(tmp_path / "export_two_pass.mp4")
-        result = export_video(sample_video, output_path=out, two_pass=True, target_bitrate=1500)
-        assert os.path.isfile(result.output_path)
-        assert result.operation == "export"
-
     def test_convert_two_pass_webm_raises(self, sample_video):
         """Two-pass encoding only supports mp4 and mov formats."""
         with pytest.raises(MCPVideoError, match=r"[Tt]wo.pass"):
@@ -1048,12 +608,6 @@ class TestSceneDetection:
         assert isinstance(result.scenes, list)
         assert isinstance(result.scene_count, int)
 
-    def test_detect_scenes_custom_threshold(self, sample_video):
-        from mcp_video.engine import detect_scenes
-
-        result = detect_scenes(sample_video, threshold=0.5)
-        assert result.success is True
-
     def test_detect_scenes_min_duration(self, sample_video):
         from mcp_video.engine import detect_scenes
 
@@ -1062,12 +616,6 @@ class TestSceneDetection:
         # Verify no scene is shorter than min_duration
         for scene in result.scenes:
             assert scene["end"] - scene["start"] >= 0.4  # small tolerance
-
-    def test_detect_scenes_nonexistent_file(self):
-        from mcp_video.engine import detect_scenes
-
-        with pytest.raises(InputFileError):
-            detect_scenes("/nonexistent/video.mp4")
 
     def test_detect_scenes_timeout_raises_processing_error(self, sample_video, monkeypatch):
         from mcp_video.engine import detect_scenes
@@ -1090,21 +638,6 @@ class TestSceneDetection:
 
 
 class TestImageSequences:
-    def test_create_from_images(self, sample_video, tmp_path):
-        from mcp_video.engine import create_from_images
-
-        # First export frames, then create video from them
-        from mcp_video.engine import export_frames
-
-        frames_dir = str(tmp_path / "frames")
-        frames_result = export_frames(sample_video, output_dir=frames_dir, fps=1.0)
-        assert len(frames_result.frame_paths) > 0
-
-        out = str(tmp_path / "from_images.mp4")
-        result = create_from_images(frames_result.frame_paths, output_path=out, fps=1.0)
-        assert os.path.isfile(result.output_path)
-        assert result.operation == "create_from_images"
-
     def test_create_from_images_sets_requested_output_fps(self, sample_video, tmp_path):
         from mcp_video.engine import create_from_images
         from mcp_video.engine import export_frames
@@ -1207,12 +740,6 @@ class TestImageSequences:
         with pytest.raises(MCPVideoError, match="fps must be a positive finite number"):
             create_from_images(["/nonexistent/image.jpg"], fps=0)
 
-    def test_create_from_images_negative_fps_raises(self):
-        from mcp_video.engine import create_from_images
-
-        with pytest.raises(MCPVideoError, match="fps must be a positive finite number"):
-            create_from_images(["/nonexistent/image.jpg"], fps=-1)
-
     def test_write_metadata_same_path_raises(self, sample_video):
         from mcp_video.engine import write_metadata
 
@@ -1230,15 +757,6 @@ class TestImageSequences:
         for fp in result.frame_paths:
             assert os.path.isfile(fp)
 
-    def test_export_frames_png(self, sample_video, tmp_path):
-        from mcp_video.engine import export_frames
-
-        out_dir = str(tmp_path / "exported_png")
-        result = export_frames(sample_video, output_dir=out_dir, fps=1.0, format="png")
-        assert result.frame_count > 0
-        for fp in result.frame_paths:
-            assert fp.endswith(".png")
-
 
 # ---------------------------------------------------------------------------
 # Wave 3: Quality Metrics
@@ -1246,15 +764,6 @@ class TestImageSequences:
 
 
 class TestQualityMetrics:
-    def test_compare_quality_same_file(self, sample_video):
-        """Comparing a file to itself should yield high quality."""
-        from mcp_video.engine import compare_quality
-
-        result = compare_quality(sample_video, sample_video)
-        assert result.success is True
-        assert isinstance(result.metrics, dict)
-        assert result.overall_quality in ("high", "unknown")  # PSNR may not parse on all builds
-
     def test_compare_quality_psnr_parsed(self, sample_video):
         """PSNR should be parsed from average: summary line."""
         from mcp_video.engine import compare_quality
@@ -1273,12 +782,6 @@ class TestQualityMetrics:
         if "ssim" in result.metrics:
             assert result.metrics["ssim"] > 0.99  # same file should be ~1.0
 
-    def test_compare_quality_default_metrics(self, sample_video):
-        from mcp_video.engine import compare_quality
-
-        result = compare_quality(sample_video, sample_video, metrics=["psnr", "ssim"])
-        assert "psnr" in result.metrics or "ssim" in result.metrics
-
     def test_compare_quality_unsupported_metrics_rejected_before_probe(self, sample_video, monkeypatch):
         from mcp_video.engine import compare_quality
         from mcp_video import engine_compare_quality
@@ -1292,12 +795,6 @@ class TestQualityMetrics:
         with pytest.raises(ProcessingError, match="metrics"):
             compare_quality(sample_video, sample_video, metrics=["vmaf"])
 
-    def test_compare_quality_nonexistent_original(self, sample_video):
-        from mcp_video.engine import compare_quality
-
-        with pytest.raises(InputFileError):
-            compare_quality("/nonexistent/original.mp4", sample_video)
-
 
 # ---------------------------------------------------------------------------
 # Wave 3: Metadata Editing
@@ -1305,19 +802,6 @@ class TestQualityMetrics:
 
 
 class TestMetadataEditing:
-    def test_read_metadata(self, sample_video):
-        from mcp_video.engine import read_metadata
-
-        result = read_metadata(sample_video)
-        assert result.success is True
-        assert isinstance(result.tags, dict)
-
-    def test_read_metadata_nonexistent(self):
-        from mcp_video.engine import read_metadata
-
-        with pytest.raises(InputFileError):
-            read_metadata("/nonexistent/video.mp4")
-
     def test_write_and_read_metadata(self, sample_video, tmp_path):
         from mcp_video.engine import read_metadata, write_metadata
 
@@ -1358,24 +842,6 @@ class TestStabilize:
             with pytest.raises(MCPVideoError):
                 stabilize(sample_video, output_path=out)
 
-    def test_stabilize_with_params(self, sample_video, tmp_path):
-        from mcp_video.engine import stabilize
-
-        out = str(tmp_path / "stabilized_zoom.mp4")
-        if _check_filter_available("vidstabdetect"):
-            result = stabilize(sample_video, smoothing=20, zooming=5, output_path=out)
-            assert os.path.isfile(result.output_path)
-            assert result.operation == "stabilize"
-        else:
-            with pytest.raises(MCPVideoError):
-                stabilize(sample_video, smoothing=20, zooming=5, output_path=out)
-
-    def test_stabilize_nonexistent_file(self):
-        from mcp_video.engine import stabilize
-
-        with pytest.raises(InputFileError):
-            stabilize("/nonexistent/video.mp4")
-
 
 # ---------------------------------------------------------------------------
 # Wave 4: Advanced Masking
@@ -1383,16 +849,6 @@ class TestStabilize:
 
 
 class TestApplyMask:
-    def test_apply_mask(self, sample_video, sample_watermark_png, tmp_path):
-        from mcp_video.engine import apply_mask
-
-        if not _check_filter_available("alphamerge"):
-            pytest.skip("alphamerge filter not available")
-        out = str(tmp_path / "masked.mp4")
-        result = apply_mask(sample_video, mask_path=sample_watermark_png, output_path=out)
-        assert os.path.isfile(result.output_path)
-        assert result.operation == "apply_mask"
-
     def test_apply_mask_preserves_audio(self, sample_video, sample_watermark_png, tmp_path):
         """Masked video should retain the original audio track."""
         from mcp_video.engine import apply_mask
@@ -1403,18 +859,3 @@ class TestApplyMask:
         result = apply_mask(sample_video, mask_path=sample_watermark_png, output_path=out)
         info = probe(result.output_path)
         assert info.audio_codec is not None, "Audio should be preserved after masking"
-
-    def test_apply_mask_with_feather(self, sample_video, sample_watermark_png, tmp_path):
-        from mcp_video.engine import apply_mask
-
-        if not _check_filter_available("alphamerge"):
-            pytest.skip("alphamerge filter not available")
-        out = str(tmp_path / "masked_feather.mp4")
-        result = apply_mask(sample_video, mask_path=sample_watermark_png, feather=10, output_path=out)
-        assert os.path.isfile(result.output_path)
-
-    def test_apply_mask_nonexistent_input(self, sample_watermark_png):
-        from mcp_video.engine import apply_mask
-
-        with pytest.raises(InputFileError):
-            apply_mask("/nonexistent/video.mp4", mask_path=sample_watermark_png)

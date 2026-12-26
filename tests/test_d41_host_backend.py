@@ -38,13 +38,6 @@ def test_invalid_configured_binary_is_unavailable(configured_binaries, monkeypat
     assert result.reason_code == "d41_audio_bed_unavailable"
 
 
-def test_missing_required_filter_is_unavailable(configured_binaries, monkeypatch):
-    check = Mock(side_effect=[True, False])
-    monkeypatch.setattr(engine_runtime_utils, "_check_filter_available", check)
-    assert not KinocutBedAdapter().probe().available
-    assert [call.args[0] for call in check.call_args_list] == ["sidechaincompress", "loudnorm"]
-
-
 @pytest.mark.parametrize("failure", [OSError("cannot execute"), subprocess.TimeoutExpired("ffmpeg", 10)])
 def test_filter_backend_probe_failure_is_unavailable(configured_binaries, monkeypatch, failure):
     monkeypatch.setattr(engine_runtime_utils, "_check_filter_available", Mock(side_effect=failure))

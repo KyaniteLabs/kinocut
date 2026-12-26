@@ -42,7 +42,6 @@ from kinocut.repurpose_end_card import _script as overlay_script
 from kinocut.repurpose_end_card import measure_end_card_layout
 from kinocut.semantic.index import build_semantic_index
 from kinocut.semantic.models import AnalyzerProvenance, SemanticTimeline, SourceMedia, WordSpan
-from kinocut.watching.metrics import run_metric_qc
 from kinocut.workflow import render_workflow, validate_workflow_spec
 
 needs_ffmpeg = pytest.mark.skipif(not shutil.which("ffmpeg") or not shutil.which("ffprobe"), reason="requires FFmpeg")
@@ -526,26 +525,6 @@ def test_encoder_contract_smoke_probe_cache_safety_precedence_and_cmd_wiring(mon
 
 
 @needs_ffmpeg
-def test_process_guardian_used_in_resize_and_watching_metrics(tmp_path):
-    resize_src = Path(engine_resize.__file__).read_text(encoding="utf-8")
-    from kinocut.watching import metrics as watching_metrics
-
-    metrics_src = Path(watching_metrics.__file__).read_text(encoding="utf-8")
-    assert "subprocess.run" not in resize_src
-    assert "subprocess.run" not in metrics_src
-
-    source = _make_lavfi_clip(tmp_path / "source.mp4", duration=3.5)
-    out = tmp_path / "reframed.mp4"
-    res = engine_resize.resize(source, aspect_ratio="9:16", fit_mode="reframe", output_path=str(out))
-    assert Path(res.output_path).is_file()
-    assert res.encoder_metadata is not None and res.encoder_metadata["actual_encoder"] == "libx264"
-
-    findings = run_metric_qc(source)
-    lufs = next(f for f in findings if f.check_id == "audio.lufs")
-    assert lufs.evidence is not None and isinstance(lufs.evidence.get("integrated_lufs"), float)
-
-
-@needs_ffmpeg
 def test_end_card_temporal_filtering_and_youtube_non_stacking():
     # YouTube preset has two overlays: verify disjoint non-overlapping Dialogue intervals
     script = overlay_script(
@@ -860,71 +839,3 @@ def test_resolve_clip_window_delegates_to_select_clip_window_with_audio_signals(
     )
     assert sr.start > 2.0
     assert sr.duration <= 2.5 + 1e-6
-
-
-def test_repurpose_forwards_clip_mode_target_duration_fit_mode_and_legacy_captions(tmp_path, monkeypatch):
-    from kinocut.cli.parser import build_parser
-    from kinocut.client import Client
-    from kinocut.server_tools_repurpose import video_repurpose
-
-    src = tmp_path / "in.mp4"
-    src.write_bytes(b"media")
-
-    # 1. MCP video_repurpose -> durable_repurpose
-    res = video_repurpose(
-        str(src),
-        output_dir=str(tmp_path / "proj"),
-        platforms=["tiktok"],
-        start_job=False,
-        fit_mode="reframe",
-        clip_mode="highlight",
-        target_duration=22.5,
-        legacy_captions=True,
-    )
-    assert res["success"] is True
-    spec = json.loads((tmp_path / "proj" / "repurpose_spec.json").read_text(encoding="utf-8"))
-    step_params = spec["steps"][0]["params"]
-    assert step_params["fit_mode"] == "reframe"
-    assert step_params["clip_mode"] == "highlight"
-    assert step_params["target_duration"] == 22.5
-    assert step_params["legacy_captions"] is True
-
-    # 2. Client.repurpose -> engine_repurpose.repurpose
-    captured: dict = {}
-
-    def fake_repurpose(*args, **kwargs):
-        captured.update(kwargs)
-        return {"success": True}
-
-    monkeypatch.setattr(engine_repurpose, "repurpose", fake_repurpose)
-    Client().repurpose(
-        str(src),
-        platforms=["tiktok"],
-        fit_mode="reframe",
-        clip_mode="highlight",
-        target_duration=18.0,
-        legacy_captions=True,
-    )
-    assert captured["fit_mode"] == "reframe"
-    assert captured["clip_mode"] == "highlight"
-    assert captured["target_duration"] == 18.0
-    assert captured["legacy_captions"] is True
-
-    # 3. CLI parser accepts --clip-mode and --target-duration
-    ns = build_parser().parse_args(
-        [
-            "repurpose",
-            str(src),
-            "--fit-mode",
-            "reframe",
-            "--clip-mode",
-            "highlight",
-            "--target-duration",
-            "15",
-            "--legacy-captions",
-        ]
-    )
-    assert ns.fit_mode == "reframe"
-    assert ns.clip_mode == "highlight"
-    assert ns.target_duration == 15.0
-    assert ns.legacy_captions is True

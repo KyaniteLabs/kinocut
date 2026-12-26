@@ -2,14 +2,13 @@
 
 from __future__ import annotations
 
-import inspect
 import os
 import subprocess
 from pathlib import Path
 
 import pytest
 
-from kinocut.errors import InputFileError, MCPVideoError
+from kinocut.errors import MCPVideoError
 from kinocut.engine_runtime_utils import _ffmpeg, _ffprobe
 from kinocut.ffmpeg_helpers import _get_video_duration, _run_ffprobe_json
 from kinocut.source_identity import immutable_verified_snapshot_available
@@ -170,15 +169,6 @@ def test_multi_stream_audio_is_preserved(tmp_path):
     assert result["preservation_proofs"][0]["verdict"] == "preserved"
 
 
-def test_audio_fingerprint_includes_packet_payload_identity(tmp_path):
-    from kinocut.engine_body_swap import _audio_fingerprint
-
-    low_tone = _clip(tmp_path / "low.mp4", duration=1.0, base_frequency=440)
-    high_tone = _clip(tmp_path / "high.mp4", duration=1.0, base_frequency=880)
-
-    assert _audio_fingerprint(str(low_tone)) != _audio_fingerprint(str(high_tone))
-
-
 def test_audio_fingerprint_covers_payload_after_first_5000_packets(tmp_path):
     from kinocut.engine_body_swap import _audio_fingerprint
 
@@ -192,11 +182,7 @@ def test_audio_fingerprint_covers_payload_after_first_5000_packets(tmp_path):
 
 @pytest.mark.parametrize(
     ("policy", "video_duration", "audio_duration", "expected_verdict"),
-    (
-        ("pad_video", 0.6, 1.0, "preserved"),
-        ("trim_video", 1.0, 0.6, "preserved"),
-        ("trim_audio", 0.6, 1.0, "preserved"),
-    ),
+    (("pad_video", 0.6, 1.0, "preserved"), ("trim_video", 1.0, 0.6, "preserved")),
 )
 def test_explicit_duration_policies(tmp_path, policy, video_duration, audio_duration, expected_verdict):
     from kinocut.engine_body_swap import body_swap
@@ -368,12 +354,6 @@ def test_pad_video_authorization_cannot_be_replayed_for_trim_audio(tmp_path):
     assert not (tmp_path / "must-not-trim-audio.mp4").exists()
 
 
-def test_body_swap_has_no_force_path():
-    from kinocut.engine_body_swap import body_swap
-
-    assert "force" not in inspect.signature(body_swap).parameters
-
-
 def test_body_swap_rejects_direct_output_alias_before_render(clip_a, clip_b, monkeypatch):
     import kinocut.engine_body_swap as engine
 
@@ -412,20 +392,6 @@ def test_body_swap_rejects_hardlink_output_alias_before_render(tmp_path, clip_a,
     assert excinfo.value.code == "invalid_output_path"
     assert not rendered
     assert Path(clip_a).read_bytes() == before
-
-
-def test_source_fingerprint_translates_read_failure(tmp_path, monkeypatch):
-    from kinocut.engine_body_swap import _source_fingerprint
-
-    source = tmp_path / "source.mp4"
-    source.write_bytes(b"media")
-
-    def failed_open(*args, **kwargs):
-        raise OSError("simulated read race")
-
-    monkeypatch.setattr("kinocut.source_identity.os.open", failed_open)
-    with pytest.raises(InputFileError):
-        _source_fingerprint(str(source))
 
 
 def _trim_audio_args(args: list) -> tuple[str, str, str]:

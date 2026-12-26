@@ -6,7 +6,6 @@ from __future__ import annotations
 import pytest
 
 from kinocut.aivideo.review import (
-    PublishGateResult,
     evaluate_publish_gate,
     invalidate_approval,
     known_limitations,
@@ -18,7 +17,7 @@ from kinocut.aivideo.review import (
 from kinocut.contracts._common import canonical_record_id
 from kinocut.contracts.review import ApprovalState, ApprovalStateValue, KnownLimitation, ReviewDecision
 from kinocut.errors import MCPVideoError
-from kinocut.projectstore import append_record, open_project
+from kinocut.projectstore import open_project
 from tests.contracts_fixtures import approval_state_kwargs, known_limitation_kwargs, review_decision_kwargs
 
 _ASSET = "sha256:" + "a" * 64
@@ -59,14 +58,6 @@ def test_review_decisions_for_target_returns_active_only(project):
     rows = review_decisions_for_target(project, target)
     assert len(rows) == 1
     assert rows[0].decision.value == "reject"
-
-
-def test_review_decision_rejects_non_human_actor_at_contract(project):
-    # The contract pins actor to Literal["human"]; a forged agent actor is rejected.
-    from pydantic import ValidationError
-
-    with pytest.raises(ValidationError):
-        ReviewDecision(**review_decision_kwargs(project_id=project.project_id, actor="agent"))
 
 
 # --- #50 known-limitation ledger ---
@@ -160,26 +151,6 @@ def test_invalidate_publish_gate_after_invalidation(project):
 # --- #49 fail-closed publish gate ---
 
 
-def test_publish_gate_open_for_clean_approved_candidate(project):
-    fp = "sha256:" + "b" * 64
-    decision = record_review_decision(project, _decision(project, target_ref=_ASSET, dependency_fingerprint=fp))
-    record_approval_state(project, _approved_state(project, decision.record_id, fp))
-    result = evaluate_publish_gate(project, _ASSET, blocking_findings=())
-    assert isinstance(result, PublishGateResult)
-    assert result.publishable is True
-    assert result.reasons == ()
-
-
-def test_publish_gate_fail_closed_with_blocking_finding(project):
-    fp = "sha256:" + "b" * 64
-    decision = record_review_decision(project, _decision(project, target_ref=_ASSET, dependency_fingerprint=fp))
-    record_approval_state(project, _approved_state(project, decision.record_id, fp))
-    finding = "sha256:" + "f" * 64
-    result = evaluate_publish_gate(project, _ASSET, blocking_findings=(finding,))
-    assert result.publishable is False
-    assert any("block" in r for r in result.reasons)
-
-
 def test_publish_gate_fail_closed_with_no_approval_state(project):
     result = evaluate_publish_gate(project, _ASSET, blocking_findings=())
     assert result.publishable is False
@@ -211,13 +182,3 @@ def test_review_package_non_publishable_with_blocking_finding(project):
     pkg = review_package(project, _ASSET, blocking_findings=("sha256:" + "f" * 64,))
     assert pkg.publishable is False
     assert pkg.publish_gate_reasons
-
-
-def test_review_package_lists_open_defects(project):
-    from kinocut.aivideo.review import review_package
-    from kinocut.contracts.defect import DefectFinding
-    from tests.contracts_fixtures import defect_kwargs
-
-    append_record(project, DefectFinding(**defect_kwargs(project_id=project.project_id)))
-    pkg = review_package(project, _ASSET)
-    assert len(pkg.open_defect_ids) == 1

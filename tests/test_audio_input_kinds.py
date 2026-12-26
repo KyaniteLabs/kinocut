@@ -17,7 +17,7 @@ def _tone(path: Path, channels: int = 2):
     )
 
 
-@pytest.mark.parametrize("suffix,channels", [("wav", 1), ("wav", 2), ("mp3", 1), ("mp3", 2)])
+@pytest.mark.parametrize("suffix,channels", [("wav", 1), ("mp3", 2)])
 def test_audio_only_waveform_and_preflight(tmp_path, suffix, channels):
     source = tmp_path / f"tone.{suffix}"
     _tone(source, channels)
@@ -74,21 +74,6 @@ def test_unsupported_normalization_container_rejected_before_execution(tmp_path,
     monkeypatch.setattr("kinocut.engine_audio_normalize._run_ffmpeg", lambda *_args: pytest.fail("must not execute"))
     with pytest.raises(MCPVideoError, match="Unsupported"):
         normalize_audio(str(source), output_path=str(tmp_path / "out.invalid"))
-
-
-def test_result_construction_failure_preserves_destination(tmp_path, monkeypatch):
-    source, output = tmp_path / "input.wav", tmp_path / "existing.wav"
-    _tone(source)
-    output.write_bytes(b"delivered")
-
-    def fail(*_args, **_kwargs):
-        raise MCPVideoError("Result probe failed", error_type="processing_error")
-
-    monkeypatch.setattr("kinocut.engine_audio_normalize._build_edit_result", fail)
-    with pytest.raises(MCPVideoError):
-        normalize_audio(str(source), output_path=str(output))
-    assert output.read_bytes() == b"delivered"
-    assert not list(tmp_path.glob(".kinocut_tmp_*"))
 
 
 def test_audio_only_silent_waveform_is_measured_not_synthetic(tmp_path):

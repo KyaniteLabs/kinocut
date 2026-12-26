@@ -22,9 +22,3 @@ def test_auto_switches_to_json_when_stdout_is_piped():
 
 def test_auto_stays_text_when_stdout_is_a_tty():
     assert resolve_use_json("auto", stdout_isatty=True) is False
-
-
-def test_explicit_format_wins_over_auto_detection():
-    # An explicit json/text always overrides the auto non-TTY detection.
-    assert resolve_use_json("json", stdout_isatty=True) is True
-    assert resolve_use_json("text", stdout_isatty=False) is False

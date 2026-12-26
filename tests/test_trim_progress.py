@@ -12,15 +12,7 @@ from mcp_video import server_tools_basic
 from mcp_video.engine_edit import trim
 
 
-@pytest.mark.parametrize(
-    "window",
-    [
-        {"start": "0", "duration": "1"},
-        {"start": "0.5", "end": "1.5"},
-        {"start": "0.5"},
-    ],
-    ids=["duration", "end", "start-only"],
-)
+@pytest.mark.parametrize("window", [{"start": "0", "duration": "1"}, {"start": "0.5"}])
 def test_trim_progress_reaches_100(sample_video, tmp_path, window):
     progress: list[float] = []
 

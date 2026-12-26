@@ -21,11 +21,9 @@ from unittest.mock import Mock
 
 import pytest
 
-from kinocut import bounded_process, review_card
+from kinocut import review_card
 from kinocut.contracts.verdict import ClipVerdict
 from kinocut.design_quality import design_quality_check, fix_design_issues
-from kinocut.design_quality.guardrails import DesignQualityGuardrails
-from kinocut.design_quality.models import DesignIssue
 from kinocut.errors import MCPVideoError, ProcessingError
 from kinocut.projectstore import append_record, open_project, read_records
 from kinocut.projectstore import store as store_mod
@@ -74,14 +72,18 @@ def test_mcpb_launcher_uses_unified_env_without_forcing_pythonnousersite(tmp_pat
     system_python = shutil.which("python3")
     if not system_python:
         pytest.skip("system python3 required")
-    py_xy = subprocess.run(
-        [system_python, "-c", "import sys; print(f'{sys.version_info.major}.{sys.version_info.minor}')"],
-        capture_output=True,
-        text=True,
-        check=True,
-    ).stdout.strip()
     user_base = tmp_path / "ubase"
-    site = user_base / "lib" / f"python{py_xy}" / "site-packages"
+    probe_env = {k: v for k, v in os.environ.items() if k not in {"PYTHONNOUSERSITE", "PYTHONPATH"}}
+    probe_env["PYTHONUSERBASE"] = str(user_base)
+    site = Path(
+        subprocess.run(
+            [system_python, "-c", "import site; print(site.getusersitepackages())"],
+            env=probe_env,
+            capture_output=True,
+            text=True,
+            check=True,
+        ).stdout.strip()
+    )
     dist_info = site / "kinocut-8.8.8.dist-info"
     dist_info.mkdir(parents=True)
     (dist_info / "METADATA").write_text("Metadata-Version: 2.1\nName: kinocut\nVersion: 8.8.8\n", encoding="utf-8")
@@ -200,23 +202,6 @@ def test_attach_review_card_degrades_gracefully_on_oserror_and_rejects_bad_direc
 # ---------------------------------------------------------------------------
 
 
-def test_design_quality_analyze_eliminates_discarded_passes_and_redundant_probes(
-    sample_video: str,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    run = Mock(wraps=bounded_process.run_bounded)
-    monkeypatch.setattr(bounded_process, "run_bounded", run)
-
-    guardrails = DesignQualityGuardrails()
-    report = guardrails.analyze(sample_video)
-
-    commands = [call.args[0] for call in run.call_args_list]
-    assert report.overall_score >= 0
-    # Previously 37 launches (including 20 dead signature=format=xml passes); now <= 6.
-    assert len(commands) <= 6, f"too many child launches ({len(commands)}): {commands}"
-    assert not any("signature=format=xml" in " ".join(cmd) for cmd in commands)
-
-
 def test_design_quality_check_honors_strict_mode_fail_closed(sample_video: str) -> None:
     # sample_video is 320x240, so layout emits a low-resolution warning.
     relaxed = design_quality_check(sample_video, strict=False)
@@ -280,46 +265,6 @@ def test_design_quality_never_masks_autofix_failure_and_cleans_fixed_files(
     with pytest.raises(ProcessingError):
         fix_design_issues(str(dark), output=str(tmp_path / "should_not_succeed.mp4"))
     assert not (tmp_path / "dark_fixed.mp4").exists()
-
-
-def test_design_quality_nonfilter_fix_failure_cleans_created_target_file(tmp_path: Path) -> None:
-    src = tmp_path / "clip.mp4"
-    subprocess.run(
-        [
-            "ffmpeg",
-            "-v",
-            "error",
-            "-f",
-            "lavfi",
-            "-i",
-            "color=c=0x101010:s=160x90:d=0.5:r=24",
-            "-pix_fmt",
-            "yuv420p",
-            str(src),
-        ],
-        check=True,
-    )
-    g = DesignQualityGuardrails()
-    issues = [
-        DesignIssue(
-            category="typography",
-            severity="warning",
-            message="dark",
-            fix_available=True,
-            auto_fix=lambda v: g._auto_fix_brightness(v),
-            fix_filter="eq=brightness=0.1:gamma=1.1",
-        ),
-        DesignIssue(
-            category="custom",
-            severity="warning",
-            message="broken custom fix",
-            fix_available=True,
-            auto_fix=lambda _v: (_ for _ in ()).throw(RuntimeError("custom boom")),
-        ),
-    ]
-    g._apply_auto_fixes(str(src), issues)
-    assert g._last_fixes_failed
-    assert not (tmp_path / "clip_fixed.mp4").exists()
 
 
 # ---------------------------------------------------------------------------

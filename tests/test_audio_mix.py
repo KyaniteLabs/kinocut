@@ -81,6 +81,27 @@ def _rms(path, start: float, length: float, highpass: bool = False) -> float:
     return -200.0 if level == "-inf" else float(level)
 
 
+def _residual_rms(path, reference, start: float, length: float, highpass: bool = False) -> float:
+    """Measure coding noise added relative to ``reference`` so source harmonics cancel out."""
+    end = start + length
+    chain = "highpass=f=5000,highpass=f=5000," if highpass else ""
+    report = _ffmpeg(
+        "-i",
+        str(path),
+        "-i",
+        str(reference),
+        "-filter_complex",
+        f"[0:a]atrim={start}:{end},asetpts=PTS-STARTPTS[a];"
+        f"[1:a]atrim={start}:{end},asetpts=PTS-STARTPTS,volume=-1[b];"
+        f"[a][b]amix=inputs=2:normalize=0,{chain}astats=measure_perchannel=none",
+        "-f",
+        "null",
+        "-",
+    )
+    level = re.search(r"RMS level dB: (-inf|-?[\d.]+)", report).group(1)
+    return -200.0 if level == "-inf" else float(level)
+
+
 def test_one_encode_adds_less_hiss_than_one_encode_per_sound(media, tmp_path):
     video, tick = media
     ticks = [{"path": str(tick), "start": 3.0 + k * 0.05, "volume": 0.5} for k in range(10)]
@@ -99,9 +120,11 @@ def test_one_encode_adds_less_hiss_than_one_encode_per_sound(media, tmp_path):
             )
             .output_path
         )
-    # Before the ticks only the drone plays: its highs grow with each lossy generation (about 7 dB after ten).
-    once_highs, stacked_highs = _rms(once.output_path, 0.5, 2, True), _rms(current, 0.5, 2, True)
-    assert once_highs < stacked_highs - 4, (once_highs, stacked_highs)
+    # Before the ticks only the drone plays. Measure the residual relative to the source bed so the
+    # sawtooth's own -60 dB harmonics do not mask the lossy coding noise added by each generation.
+    once_hiss = _residual_rms(once.output_path, video, 0.5, 2, True)
+    stacked_hiss = _residual_rms(current, video, 0.5, 2, True)
+    assert once_hiss < stacked_hiss - 4, (once_hiss, stacked_hiss)
 
 
 def test_sounds_land_on_the_timeline_at_unity_and_the_video_length_is_kept(media, tmp_path):

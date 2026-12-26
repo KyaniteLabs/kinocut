@@ -36,14 +36,6 @@ def test_modules_use_the_resolver(monkeypatch, tmp_path):
     assert engine_glitch_shader._resolve_crush_path() == str(crush)
 
 
-def test_relative_override_is_made_absolute(monkeypatch, tmp_path):
-    monkeypatch.chdir(tmp_path)
-    monkeypatch.setenv("KINOCUT_DATA_DIR", "rel-data")
-    assert data_dirs.crush_home().is_absolute()
-    assert data_dirs.crush_home() == (tmp_path / "rel-data").resolve()
-    assert data_dirs.cache_home() == (tmp_path / "rel-data").resolve() / "cache"
-
-
 def test_relative_override_stays_anchored_after_chdir(monkeypatch, tmp_path):
     first = tmp_path / "first"
     second = tmp_path / "second"

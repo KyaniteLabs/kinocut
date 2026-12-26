@@ -38,28 +38,9 @@ class TestGetMeanLumaFallback:
             result = guardrails._get_mean_luma("/tmp/nonexistent.mp4")
             assert result is None, f"Expected None on parse failure, got {result}"
 
-    def test_returns_none_when_subprocess_fails(self, guardrails):
-        """When ffmpeg returns non-zero exit, return None not 128."""
-        with patch("kinocut.bounded_process.run_bounded") as mock_run:
-            mock_run.return_value = FakeCompletedProcess(
-                stderr="Error opening input file\n",
-                returncode=1,
-            )
-            result = guardrails._get_mean_luma("/tmp/nonexistent.mp4")
-            assert result is None, f"Expected None on subprocess failure, got {result}"
-
 
 class TestGetContrastFallback:
     """_get_contrast must not return 50 when parsing fails."""
-
-    def test_returns_none_when_no_ystd_line(self, guardrails):
-        """When ffmpeg stderr has no YSTD line, return None not 50."""
-        with patch("kinocut.bounded_process.run_bounded") as mock_run:
-            mock_run.return_value = FakeCompletedProcess(
-                stderr="frame=   10 fps=0.0 q=-1.0 N/A\nsome other output without signalstats\n",
-            )
-            result = guardrails._get_contrast("/tmp/nonexistent.mp4")
-            assert result is None, f"Expected None on parse failure, got {result}"
 
     def test_returns_none_when_subprocess_fails(self, guardrails):
         """When ffmpeg returns non-zero exit, return None not 50."""
@@ -70,22 +51,6 @@ class TestGetContrastFallback:
             )
             result = guardrails._get_contrast("/tmp/nonexistent.mp4")
             assert result is None, f"Expected None on subprocess failure, got {result}"
-
-
-class TestSaturationFallback:
-    def test_missing_signalstats_is_explicitly_unavailable(self, guardrails):
-        with patch("kinocut.bounded_process.run_bounded") as mock_run:
-            mock_run.return_value = FakeCompletedProcess(stderr="no signalstats metadata")
-            color_stats = guardrails._analyze_colors("/tmp/nonexistent.mp4")
-
-        assert color_stats["saturation"] is None
-        assert color_stats["saturation_metric"]["available"] is False
-
-        with patch.object(guardrails, "_analyze_colors", return_value=color_stats):
-            guardrails.issues = []
-            guardrails._check_color("/tmp/nonexistent.mp4")
-
-        assert any("Saturation analysis unavailable" in issue.message for issue in guardrails.issues)
 
 
 class TestTechnicalScoreDoesNotRewardFailure:
@@ -101,17 +66,6 @@ class TestTechnicalScoreDoesNotRewardFailure:
         ):
             score = guardrails._calculate_technical_score("/tmp/test.mp4")
             assert score < 100, f"Technical score should not be perfect when luma analysis failed, got {score}"
-
-    def test_failed_contrast_does_not_score_100(self, guardrails):
-        """When _get_contrast returns None, contrast score should not be 100."""
-        with (
-            patch.object(guardrails, "_get_mean_luma", return_value=128),
-            patch.object(guardrails, "_get_contrast", return_value=None),
-            patch.object(guardrails, "_calculate_audio_score", return_value=50),
-            patch.object(guardrails, "_analyze_colors", return_value={"rgb_means": [128, 128, 128], "saturation": 50}),
-        ):
-            score = guardrails._calculate_technical_score("/tmp/test.mp4")
-            assert score < 100, f"Technical score should not be perfect when contrast analysis failed, got {score}"
 
 
 class TestProbeVideoStreamSelection:

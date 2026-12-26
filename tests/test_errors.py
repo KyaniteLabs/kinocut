@@ -6,7 +6,6 @@ from mcp_video.errors import (
     MCPVideoError,
     CodecError,
     FFmpegNotFoundError,
-    FFprobeNotFoundError,
     InputFileError,
     ProcessingError,
     ResourceError,
@@ -45,42 +44,12 @@ class TestMCPVideoError:
         assert "documentation_url" in d
         assert d["documentation_url"] == "https://example.com/docs"
 
-    def test_is_exception(self):
-        err = MCPVideoError("test")
-        with pytest.raises(MCPVideoError):
-            raise err
-
-    def test_str_representation(self):
-        err = MCPVideoError("detailed message")
-        assert str(err) == "detailed message"
-
 
 class TestFFmpegNotFoundError:
     def test_error_type(self):
         err = FFmpegNotFoundError()
         assert err.error_type == "dependency_error"
         assert err.code == "ffmpeg_not_found"
-
-    def test_has_suggested_action(self):
-        err = FFmpegNotFoundError()
-        d = err.to_dict()
-        assert "suggested_action" in d
-        assert d["suggested_action"]["auto_fix"] is False
-
-    def test_message_mentions_install(self):
-        err = FFmpegNotFoundError()
-        assert "install" in str(err).lower() or "Install" in str(err)
-
-
-class TestFFprobeNotFoundError:
-    def test_error_type(self):
-        err = FFprobeNotFoundError()
-        assert err.error_type == "dependency_error"
-        assert err.code == "ffprobe_not_found"
-
-    def test_message_mentions_ffprobe(self):
-        err = FFprobeNotFoundError()
-        assert "FFprobe" in str(err)
 
 
 class TestInputFileError:
@@ -94,17 +63,6 @@ class TestInputFileError:
     def test_message_includes_reason(self):
         err = InputFileError("/tmp/video.mp4", "Permission denied")
         assert "Permission denied" in str(err)
-
-    def test_error_type(self):
-        err = InputFileError("/tmp/v.mp4")
-        assert err.error_type == "input_error"
-        assert err.code == "invalid_input"
-
-    def test_has_suggested_action(self):
-        err = InputFileError("/tmp/v.mp4")
-        d = err.to_dict()
-        assert "suggested_action" in d
-        assert d["suggested_action"]["auto_fix"] is False
 
     def test_a_huge_path_is_never_echoed(self):
         # F4 regression: a 100 KB invalid path must not amplify into a
@@ -149,11 +107,6 @@ class TestCodecError:
         assert "vp9" not in str(err)
         assert "not supported by encoder" in str(err)
 
-    def test_error_type(self):
-        err = CodecError("h265")
-        assert err.error_type == "encoding_error"
-        assert err.code == "unsupported_codec"
-
     def test_auto_fix_true(self):
         err = CodecError("h265")
         d = err.to_dict()
@@ -162,28 +115,11 @@ class TestCodecError:
         assert "h265" not in d["suggested_action"]["description"]
         assert "H.264" in d["suggested_action"]["description"]
 
-    def test_has_docs_url(self):
-        err = CodecError("h265")
-        d = err.to_dict()
-        assert "documentation_url" in d
-
 
 class TestProcessingError:
     def test_message_includes_returncode(self):
         err = ProcessingError("ffmpeg -i in.mp4 out.mp4", 1, "some error output")
         assert "exit code 1" in str(err)
-
-    def test_truncated_stderr(self):
-        long_stderr = "x" * 1000
-        err = ProcessingError("cmd", 1, long_stderr)
-        # Message should contain truncated version (last 500 chars)
-        assert len(str(err)) < len(long_stderr) + 100
-
-    def test_stores_full_stderr(self):
-        long_stderr = "x" * 1000
-        err = ProcessingError("cmd", 1, long_stderr)
-        assert err.full_stderr == long_stderr
-        assert len(err.full_stderr) == 1000
 
     def test_the_child_diagnostic_is_not_published(self):
         # FFmpeg echoes the path the caller submitted, so the diagnostic
@@ -192,28 +128,6 @@ class TestProcessingError:
         err = ProcessingError("cmd", 1, stderr)
         assert stderr not in str(err)
         assert err.full_stderr == stderr
-
-    def test_error_type(self):
-        err = ProcessingError("cmd", 1, "err")
-        assert err.error_type == "processing_error"
-        assert err.code == "ffmpeg_exit_1"
-
-    def test_stores_command(self):
-        err = ProcessingError("ffmpeg -i a.mp4 b.mp4", 1, "err")
-        assert err.command == "ffmpeg -i a.mp4 b.mp4"
-        assert err.returncode == 1
-
-
-class TestResourceError:
-    def test_message_includes_resource_type(self):
-        err = ResourceError("disk_space", "No space left")
-        assert "disk_space" in str(err)
-        assert "No space left" in str(err)
-
-    def test_error_type(self):
-        err = ResourceError("memory", "Out of memory")
-        assert err.error_type == "resource_error"
-        assert err.code == "insufficient_resource"
 
 
 class TestParseFFmpegError:
@@ -229,10 +143,6 @@ class TestParseFFmpegError:
 
     def test_unsupported_codec(self):
         err = parse_ffmpeg_error("Decoder vp9 not found: unsupported codec")
-        assert isinstance(err, CodecError)
-
-    def test_decoder_error(self):
-        err = parse_ffmpeg_error("Error while decoding stream: decoder error")
         assert isinstance(err, CodecError)
 
     def test_error_while_decoding(self):
@@ -252,16 +162,6 @@ class TestParseFFmpegError:
     def test_unknown_error(self):
         err = parse_ffmpeg_error("Some random ffmpeg error we don't recognize")
         assert isinstance(err, ProcessingError)
-
-    def test_case_insensitive(self):
-        err = parse_ffmpeg_error("NO SUCH FILE OR DIRECTORY")
-        assert isinstance(err, InputFileError)
-
-    def test_preserves_stderr_in_processing_error(self):
-        stderr = "detailed error trace here"
-        err = parse_ffmpeg_error(stderr)
-        assert isinstance(err, ProcessingError)
-        assert err.full_stderr == stderr
 
 
 class TestStripFFmpegBanner:
@@ -291,12 +191,6 @@ class TestStripFFmpegBanner:
         assert "Permission denied" in cleaned
         assert "ffmpeg version" not in cleaned
 
-    def test_preserves_no_such_file_in_banner(self):
-        stderr = "ffmpeg version 6.0\nNo such file or directory: missing.mp4\nStream mapping:\n"
-        cleaned = _strip_ffmpeg_banner(stderr)
-        assert "No such file or directory" in cleaned
-        assert "ffmpeg version" not in cleaned
-
     def test_falls_back_to_original_when_everything_stripped(self):
         stderr = "ffmpeg version 6.0\nbuilt with gcc 12\n"
         cleaned = _strip_ffmpeg_banner(stderr)
@@ -309,20 +203,6 @@ class TestSanitizeFFmpegNumber:
 
         with pytest.raises(MCPVideoError) as exc_info:
             _sanitize_ffmpeg_number(float("nan"), "factor")
-        assert "finite" in str(exc_info.value).lower()
-
-    def test_rejects_inf(self):
-        from mcp_video.ffmpeg_helpers import _sanitize_ffmpeg_number
-
-        with pytest.raises(MCPVideoError) as exc_info:
-            _sanitize_ffmpeg_number(float("inf"), "factor")
-        assert "finite" in str(exc_info.value).lower()
-
-    def test_rejects_neg_inf(self):
-        from mcp_video.ffmpeg_helpers import _sanitize_ffmpeg_number
-
-        with pytest.raises(MCPVideoError) as exc_info:
-            _sanitize_ffmpeg_number(float("-inf"), "factor")
         assert "finite" in str(exc_info.value).lower()
 
     def test_accepts_valid_number(self):

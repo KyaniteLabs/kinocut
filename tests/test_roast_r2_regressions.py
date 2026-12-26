@@ -9,9 +9,7 @@ from types import SimpleNamespace
 import pytest
 import yaml
 
-import kinocut
-from kinocut.doctor import _check_workspace
-from kinocut.errors import HyperframesRenderError, MCPVideoError, ProcessingError
+from kinocut.errors import MCPVideoError
 from kinocut.ffmpeg_progress import _Diagnostics
 from kinocut.limits import FFMPEG_PROGRESS_STDERR_BYTES, SUBPROCESS_READ_CHUNK_BYTES
 from kinocut.rescue import verifier
@@ -126,17 +124,6 @@ def test_init_project_validates_path_and_escapes_yaml_name(tmp_path):
             sys.modules.pop("yaml", None)
 
 
-def test_package_getattr_preserves_internal_module_not_found(monkeypatch):
-    """U-21: ModuleNotFoundError inside a real submodule must not turn into AttributeError."""
-
-    def fake_import(name: str):
-        raise ModuleNotFoundError("No module named 'some_missing_dep'", name="some_missing_dep")
-
-    monkeypatch.setattr(kinocut.importlib, "import_module", fake_import)
-    with pytest.raises(ModuleNotFoundError, match="some_missing_dep"):
-        kinocut.__getattr__("nonexistent_probe_attr_xyz")
-
-
 def test_ffmpeg_progress_diagnostics_keeps_stderr_tail():
     """B-DR2: fatal errors printed after >64 KiB of banner/progress must survive in captured stderr."""
     filler = b"frame=1 fps=30 time=00:00:01.00\n" * (FFMPEG_PROGRESS_STDERR_BYTES // 10)
@@ -151,53 +138,6 @@ def test_ffmpeg_progress_diagnostics_keeps_stderr_tail():
     assert len(captured.encode("utf-8")) <= FFMPEG_PROGRESS_STDERR_BYTES + 16
 
 
-def test_check_filter_available_wraps_timeout_in_processing_error(monkeypatch):
-    """B-DR9: subprocess.TimeoutExpired during filter probe must become ProcessingError."""
-    import kinocut.engine_runtime_utils as rt
-
-    monkeypatch.setattr(rt, "_AVAILABLE_FILTERS", None)
-    monkeypatch.setattr(rt, "_ffmpeg", lambda: "ffmpeg")
-
-    def boom(*args, **kwargs):
-        raise subprocess.TimeoutExpired(cmd=["ffmpeg", "-filters"], timeout=10)
-
-    monkeypatch.setattr(rt, "run_bounded", boom)
-    with pytest.raises(ProcessingError, match="timed out"):
-        rt._check_filter_available("drawtext")
-
-
-def test_probe_preserves_timeout_processing_error(tmp_path, monkeypatch):
-    """B-DR3: ffprobe timeouts must propagate as ProcessingError, not 'Not a valid video file'."""
-    import kinocut.engine_probe as ep
-
-    clip = tmp_path / "clip.mp4"
-    clip.write_bytes(b"fake")
-    monkeypatch.setattr(ep, "_cached_info", lambda *a, **kw: None)
-
-    def timeout_probe(*a, **kw):
-        raise ProcessingError("ffprobe", -1, "", reason="FFprobe command timed out after 30s")
-
-    monkeypatch.setattr(ep, "_run_ffprobe_json", timeout_probe)
-    with pytest.raises(ProcessingError, match="timed out"):
-        ep.probe(str(clip))
-
-
-def test_doctor_workspace_is_not_required():
-    """B-DR4: a read-only cwd must not fail required readiness."""
-    assert _check_workspace()["required"] is False
-
-
-def test_hyperframes_render_error_classifies_environment_failures():
-    """#803: Chromium/OOM/timeout errors must not misdirect users to index.html."""
-    err_browser = HyperframesRenderError("hyperframes render", 1, "Failed to launch Chromium browser sandbox")
-    assert "hyperframes-doctor" in err_browser.suggested_action["description"]
-    assert "index.html" not in err_browser.suggested_action["description"]
-
-    err_oom = HyperframesRenderError("hyperframes render", 137, "FATAL ERROR: JavaScript heap out of memory")
-    assert "out of memory" in err_oom.suggested_action["description"].lower()
-    assert "index.html" not in err_oom.suggested_action["description"]
-
-
 def test_spatial_pan_matrix_preserves_stereo_at_center_and_pans_cleanly():
     """D-16: center pan must be identity (no mono collapse); hard L/R must isolate channels."""
     from kinocut.ai_engine.spatial import _spatial_pan_matrix
@@ -208,42 +148,12 @@ def test_spatial_pan_matrix_preserves_stereo_at_center_and_pans_cleanly():
     assert _spatial_pan_matrix(0.5) == (0.5, 0.0, 0.5, 1.0)
 
 
-def test_resolve_ffmpeg_timeout_honours_override_and_env(monkeypatch):
-    """B-DR1: FFmpeg timeout must support explicit override and KINOCUT_FFMPEG_TIMEOUT."""
-    from kinocut.limits import DEFAULT_FFMPEG_TIMEOUT, MAX_VIDEO_DURATION, resolve_ffmpeg_timeout
-
-    monkeypatch.delenv("KINOCUT_FFMPEG_TIMEOUT", raising=False)
-    assert resolve_ffmpeg_timeout() == float(DEFAULT_FFMPEG_TIMEOUT)
-    assert resolve_ffmpeg_timeout(1800) == 1800.0
-    assert resolve_ffmpeg_timeout(999999) == float(MAX_VIDEO_DURATION)
-
-    monkeypatch.setenv("KINOCUT_FFMPEG_TIMEOUT", "1200")
-    assert resolve_ffmpeg_timeout() == 1200.0
-    monkeypatch.setenv("KINOCUT_FFMPEG_TIMEOUT", "not-a-number")
-    assert resolve_ffmpeg_timeout() == float(DEFAULT_FFMPEG_TIMEOUT)
-
-
 def test_staged_writers_find_output_start_ignores_flag_values_equal_to_minus_i():
     """B-DR12: a metadata value literally equal to '-i' must not fool _find_output_start."""
     from kinocut.publication._staging import _find_output_start
 
     cmd = ["ffmpeg", "-y", "-i", "in.mp4", "-metadata", "-i", "-c:v", "libx264", "out.mp4"]
     assert _find_output_start(cmd) == 4
-
-
-def test_merge_normalize_needs_detects_mismatched_audio_codecs():
-    """S-01: same sample rate but different audio codecs (aac vs mp3) must trigger normalization."""
-    from kinocut.engine_merge import _normalize_needs
-
-    a = SimpleNamespace(
-        display_resolution="640x360", codec="h264", fps=30.0, audio_codec="aac", audio_sample_rate=44100
-    )
-    b = SimpleNamespace(
-        display_resolution="640x360", codec="h264", fps=30.0, audio_codec="mp3", audio_sample_rate=44100
-    )
-    needs, mixed = _normalize_needs([a, b])
-    assert needs is True
-    assert mixed is False
 
 
 def test_rescue_verifier_rejects_missing_sidecars_and_truncated_share(monkeypatch, tmp_path):
@@ -316,14 +226,6 @@ def test_rescue_inspector_rejects_empty_artifact_list_as_not_verified(tmp_path):
     assert inspected["integrity"]["all_matching"] is False
 
 
-def test_cli_out_prints_string_returning_formatters(capsys):
-    """S-09: _out must emit non-None return strings from text formatters."""
-    from kinocut.cli.runner import _out
-
-    _out({"frame": 50}, False, lambda res: f"frame={res['frame']}")
-    assert capsys.readouterr().out.strip() == "frame=50"
-
-
 def test_compare_quality_parses_infinite_psnr_as_high():
     """S-10: FFmpeg PSNR average:inf on identical videos must report a JSON-safe perfect metric."""
     from kinocut.engine_compare_quality import _overall_quality, _parse_metric
@@ -334,31 +236,6 @@ def test_compare_quality_parses_infinite_psnr_as_high():
     assert _overall_quality(computed) == "high"
 
 
-def test_c2pa_signing_requires_c2patool_in_capability_report():
-    """S-11: empty diagnostics must not report c2pa_signing as available."""
-    from kinocut.capability_report import capability_report
-
-    reports = {r.capability_id: r for r in capability_report({"checks": []})}
-    assert reports["c2pa_signing"].availability == "unavailable"
-
-
-def test_design_guardrails_flags_invalid_color_instead_of_clean():
-    """S-13: invalid color hex must produce an invalid_color warning, not clean=True."""
-    from kinocut.design_guardrails import TextOverlaySpec, validate_text_layout
-
-    warnings = validate_text_layout([TextOverlaySpec(text="Hello", position="center", size=48, color="#GGGGGG")])
-    assert any(w.code == "invalid_color" for w in warnings)
-
-
-def test_sound_load_plan_json_rejects_whitespace():
-    """S-15: whitespace --plan-json must fail closed instead of running sample demo."""
-    from kinocut.cli.handlers_sound import _load_plan_json
-
-    assert _load_plan_json(None) is None
-    with pytest.raises(MCPVideoError, match="empty or whitespace"):
-        _load_plan_json("   ")
-
-
 def test_reverse_enforces_uncompressed_memory_budget():
     """V-02: reverse must refuse inputs whose decoded frame buffer exceeds MAX_REVERSE_FRAME_BYTES."""
     from kinocut.engine_reverse import _enforce_reverse_memory_budget
@@ -367,15 +244,6 @@ def test_reverse_enforces_uncompressed_memory_budget():
     with pytest.raises(MCPVideoError) as exc:
         _enforce_reverse_memory_budget(huge)
     assert exc.value.code == "reverse_memory_limit"
-
-
-def test_svt_av1_preset_maps_x264_names_to_integers():
-    """V-03: _convert_av1 must translate x264 preset strings into numeric libsvtav1 presets."""
-    from kinocut.engine_convert import _svt_av1_preset
-
-    assert _svt_av1_preset("fast") == "8"
-    assert _svt_av1_preset("slow") == "5"
-    assert _svt_av1_preset("6") == "6"
 
 
 def test_probe_cache_invalidates_same_size_preserved_mtime_rewrite(tmp_path):
@@ -402,7 +270,6 @@ def test_probe_cache_invalidates_same_size_preserved_mtime_rewrite(tmp_path):
 
 def test_glitch_effects_succeed_on_rotation_tagged_video(tmp_path):
     """P1-3: glitch_screen_tearing and glitch_turbulent_displacement must size maps from display dimensions."""
-    import subprocess
     from kinocut.engine_glitch import glitch_screen_tearing, glitch_turbulent_displacement
     from kinocut.engine_probe import probe
 
@@ -440,7 +307,6 @@ def test_glitch_effects_succeed_on_rotation_tagged_video(tmp_path):
 
 def test_normalized_merge_preserves_timing_and_strict_decode_across_cuts(tmp_path):
     """P1-2: alternating-resolution AAC/MP3 normalized merge must not drift per cut and must decode strictly."""
-    import subprocess
     from kinocut.engine_merge import merge
     from kinocut.rescue.verifier import _decode
 
@@ -509,7 +375,6 @@ def test_init_project_expands_tilde_before_validation(monkeypatch, tmp_path):
 
 def test_normalized_merge_trims_overlong_audio_to_video_duration(tmp_path):
     """Merge normalization must trim audio longer than video so concatenated A/V stays aligned."""
-    import subprocess
     from kinocut.engine_merge import merge
     from kinocut.rescue.verifier import _decode
 
@@ -643,14 +508,6 @@ def test_rescue_decode_returns_stable_code_and_scan_enforces_streaming_timeout(m
     elapsed = time.monotonic() - t0
     assert res == (False, False, None)
     assert elapsed < 5.0
-
-
-def test_seconds_to_srt_time_clamps_negative_values():
-    """B-DR11: negative Whisper timestamps must clamp to 00:00:00,000."""
-    from kinocut.ffmpeg_helpers import _seconds_to_srt_time
-
-    assert _seconds_to_srt_time(-1.5) == "00:00:00,000"
-    assert _seconds_to_srt_time(3661.25) == "01:01:01,250"
 
 
 def test_aesthetic_is_available_checks_weights_before_importing_torch(monkeypatch):

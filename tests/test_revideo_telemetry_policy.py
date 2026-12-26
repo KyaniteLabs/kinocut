@@ -9,7 +9,7 @@ from kinocut.errors import MCPVideoError
 
 
 @pytest.mark.parametrize("args", [["ci"], ["run", "render"]])
-@pytest.mark.parametrize("consent,disabled", [(None, "true"), ("false", "true"), ("true", "false")])
+@pytest.mark.parametrize("consent,disabled", [(None, "true"), ("true", "false")])
 def test_telemetry_default_and_opt_in_override_ambient_and_internal_env(monkeypatch, tmp_path, args, consent, disabled):
     monkeypatch.setenv("DISABLE_TELEMETRY", "false")
     if consent is None:

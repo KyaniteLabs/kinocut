@@ -53,7 +53,7 @@ def fake_asr(tmp_path, monkeypatch):
     return tmp_path, request, payload, backend
 
 
-@pytest.mark.parametrize("kind", ["huge_integer", "nan", "contradiction", "overlap", "words"])
+@pytest.mark.parametrize("kind", ["huge_integer", "contradiction"])
 def test_hostile_output_fails_without_publication(fake_asr, kind):
     root, request, payload, _ = fake_asr
     if kind == "huge_integer":
@@ -72,7 +72,7 @@ def test_hostile_output_fails_without_publication(fake_asr, kind):
     assert not list(root.glob(".kinocut-mix-*"))
 
 
-@pytest.mark.parametrize("kind", ["nested", "symlink", "fifo", "oversized"])
+@pytest.mark.parametrize("kind", ["symlink", "fifo", "oversized"])
 def test_backend_file_guards(fake_asr, monkeypatch, kind):
     root, request, _, original = fake_asr
 

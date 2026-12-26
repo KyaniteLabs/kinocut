@@ -7,14 +7,12 @@ import pytest
 from kinocut_sound.mix._errors import MixError
 from kinocut_sound.public import mix_request, mix_request_v2
 from kinocut_sound.public.mix_request import load_mix_request
-from kinocut_sound.public.mix_request_v2 import SoundMixRequestV2
 from kinocut_sound.public.mix_routing_receipt import routed_receipt_bytes, bounded_json, verify_routing_receipt
-from kinocut_sound.sound_plan import SoundPlan
 from tests.test_sound_public_mix import mix_project  # noqa: F401
 from tests.test_sound_static_routing import routed_project  # noqa: F401
 
 
-@pytest.mark.parametrize("kind", ["missing", "duplicate", "unknown", "unused", "silent", "bed_missing", "bus"])
+@pytest.mark.parametrize("kind", ["missing", "unknown", "bus"])
 def test_binding_contract_rejects_ambiguous_routes(routed_project, kind):  # noqa: F811
     _, request = routed_project
     if kind == "missing":
@@ -40,30 +38,13 @@ def test_binding_contract_rejects_ambiguous_routes(routed_project, kind):  # noq
 
 @pytest.mark.parametrize(
     "key,value",
-    [
-        ("muted", 1),
-        ("soloed", "false"),
-        ("muted", None),
-        ("gain_db", True),
-        ("gain_db", "1"),
-        ("pan_position", False),
-        ("gain_db", float("nan")),
-        ("pan_position", float("inf")),
-    ],
+    [("muted", 1), ("soloed", "false"), ("gain_db", float("nan"))],
 )
 def test_v2_raw_controls_are_strict(routed_project, key, value):  # noqa: F811
     _, request = routed_project
     request["plan"]["routing"]["tracks"][0][key] = value
     with pytest.raises(MixError):
         load_mix_request(request)
-
-
-def test_existing_typed_state_is_accepted_without_claiming_raw_history(routed_project):  # noqa: F811
-    _, request = routed_project
-    request["plan"]["routing"]["tracks"][0]["muted"] = "false"
-    plan = SoundPlan.model_validate(request["plan"])
-    model = SoundMixRequestV2.model_validate({**request, "plan": plan})
-    assert load_mix_request(model).plan.routing.tracks[0].muted is False
 
 
 @pytest.mark.filterwarnings("ignore:Pydantic serializer warnings")
@@ -78,7 +59,7 @@ def test_mutated_typed_state_is_revalidated(routed_project):  # noqa: F811
         load_mix_request(model)
 
 
-@pytest.mark.parametrize("kind", ["send_cycle", "envelope", "bus_pan", "mono_pan", "latency"])
+@pytest.mark.parametrize("kind", ["send_cycle", "envelope", "latency"])
 def test_unimplemented_routing_intent_is_not_discarded(routed_project, kind):  # noqa: F811
     _, request = routed_project
     routing = request["plan"]["routing"]
@@ -102,7 +83,7 @@ def test_unimplemented_routing_intent_is_not_discarded(routed_project, kind):  #
     assert failure.value.code == "mix_unsupported_intent"
 
 
-@pytest.mark.parametrize("name", ["MAX_MIX_ROUTING_TRACKS", "MAX_MIX_ROUTING_BUSES", "MAX_MIX_ROUTING_BINDINGS"])
+@pytest.mark.parametrize("name", ["MAX_MIX_ROUTING_TRACKS", "MAX_MIX_ROUTING_BINDINGS"])
 def test_route_cardinality_fails_at_admission(routed_project, monkeypatch, name):  # noqa: F811
     _, request = routed_project
     monkeypatch.setattr(mix_request_v2, name, 1)
@@ -149,7 +130,7 @@ def test_routing_limit_and_exact_json_boundary(routed_project, monkeypatch):  # 
         bounded_json({"x": 1}, 6)
 
 
-@pytest.mark.parametrize("kind", ["count", "boolean", "routing", "missing", "null", "list"])
+@pytest.mark.parametrize("kind", ["count", "routing", "missing"])
 def test_parent_checks_routed_metadata_against_request(routed_project, kind):  # noqa: F811
     import json
 

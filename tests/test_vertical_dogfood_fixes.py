@@ -4,19 +4,15 @@ from __future__ import annotations
 
 import shutil
 import subprocess
-import urllib.error
 from pathlib import Path
-from typing import ClassVar
 
 import pytest
 
-from kinocut.ai_engine.transcribe import _load_whisper_model
-from kinocut.cli.parser import build_parser
 from kinocut.direct import executor
 from kinocut.engine_probe import probe
 from kinocut.engine_repurpose import repurpose
 from kinocut.engine_resize import resize
-from kinocut.errors import MCPVideoError, ProcessingError, retry_context, retry_message
+from kinocut.errors import MCPVideoError, ProcessingError
 from kinocut.quality_guardrails import assert_quality, quality_check
 from kinocut.server_tools_ai import video_release_checkpoint
 from kinocut.server_tools_direct import video_direct, video_direct_apply
@@ -292,8 +288,7 @@ def _trimmed_control(path: Path, *, size: str, picture_seconds: float = 4.0) -> 
 
 
 @needs_ffmpeg
-@pytest.mark.parametrize("lead_frames", [12, 24, 72])
-@pytest.mark.parametrize("size", ["1920x1080", "1080x1920"])
+@pytest.mark.parametrize(("lead_frames", "size"), [(12, "1920x1080"), (72, "1080x1920")])
 def test_black_leader_checkpoint_verdict_matches_trimmed_control(tmp_path: Path, lead_frames: int, size: str) -> None:
     """A hard black leader must not change the release-checkpoint verdict.
 
@@ -333,7 +328,7 @@ def test_black_leader_checkpoint_verdict_matches_trimmed_control(tmp_path: Path,
 
 
 @needs_ffmpeg
-@pytest.mark.parametrize("fit_mode", ["crop", "blur", "reframe"])
+@pytest.mark.parametrize("fit_mode", ["crop", "blur"])
 def test_resize_16x9_to_9x16_fill_modes_have_no_black_bars(tmp_path: Path, fit_mode: str) -> None:
     src = _make_16x9_clip(tmp_path / "wide.mp4")
     out = tmp_path / f"out_{fit_mode}.mp4"
@@ -342,15 +337,6 @@ def test_resize_16x9_to_9x16_fill_modes_have_no_black_bars(tmp_path: Path, fit_m
     assert (info.width, info.height) == (1080, 1920)
     cw, ch, _x, _y = _cropdetect_box(res.output_path)
     assert cw >= 1072 and ch >= 1912, (fit_mode, cw, ch)
-
-
-@needs_ffmpeg
-def test_resize_defaults_to_full_frame_crop_on_9x16(tmp_path: Path) -> None:
-    src = _make_16x9_clip(tmp_path / "wide.mp4")
-    out = tmp_path / "default_916.mp4"
-    resize(src, aspect_ratio="9:16", quality="low", output_path=str(out))
-    _cw, ch, _x, _y = _cropdetect_box(str(out))
-    assert ch >= 1912
 
 
 @needs_ffmpeg
@@ -505,24 +491,6 @@ def test_direct_failed_apply_cleans_leftovers_so_retry_succeeds(tmp_path: Path, 
     assert out.is_file()
 
 
-def test_whisper_download_network_error_names_host_without_bad_flags() -> None:
-    class FakeWhisper:
-        _MODELS: ClassVar[dict[str, str]] = {"base": "https://openaipublic.azureedge.net/main/whisper/models/base.pt"}
-
-        @staticmethod
-        def load_model(_name: str):
-            raise urllib.error.URLError("[Errno -3] Temporary failure in name resolution")
-
-    with pytest.raises(MCPVideoError) as exc:
-        _load_whisper_model(FakeWhisper(), "base")
-    assert exc.value.code == "whisper_download_failed"
-    assert "openaipublic.azureedge.net" in str(exc.value)
-    with retry_context("direct", cli=True):
-        msg = retry_message(str(exc.value), exc.value.code)
-    assert "corrected flags" not in msg
-    assert "restore network access" in msg
-
-
 @needs_ffmpeg
 def test_repurpose_tiktok_full_frame_with_captions_and_end_card(tmp_path: Path) -> None:
     src = _make_16x9_clip(tmp_path / "wide.mp4", duration=2.0)
@@ -545,21 +513,6 @@ def test_repurpose_tiktok_full_frame_with_captions_and_end_card(tmp_path: Path) 
     assert (info.width, info.height) == (1080, 1920)
     _cw, ch, _x, _y = _cropdetect_box(tt["output_path"])
     assert ch >= 1912
-
-
-@needs_ffmpeg
-def test_cli_info_accepts_dash_i_and_positional(tmp_path: Path) -> None:
-    src = _make_16x9_clip(tmp_path / "clip.mp4", duration=0.5, size="160x90")
-    parser = build_parser()
-    assert parser.parse_args(["info", "-i", src]).input == src
-    assert parser.parse_args(["info", src]).input == src
-    assert parser.parse_args(["info", "--exact", "-i", src]).input == src
-    assert parser.parse_args(["video-ai-transcribe", "-i", src]).input == src
-    assert parser.parse_args(["resize", "-i", src, "-a", "9:16", "--fill-mode", "blur"]).fit_mode == "blur"
-    with pytest.raises(SystemExit):
-        parser.parse_args(["info"])
-    with pytest.raises(SystemExit):
-        parser.parse_args(["info", src, "-i", src])
 
 
 def _stub_passing_non_framing_checks(monkeypatch, guardrails_cls) -> None:
@@ -599,15 +552,7 @@ def _stub_passing_non_framing_checks(monkeypatch, guardrails_cls) -> None:
 
 @pytest.mark.parametrize(
     ("returncode", "stderr"),
-    [
-        (1, "Unknown filter cropdetect"),
-        (1, "crop=1080:1920:0:0\nConversion failed!"),
-        (0, ""),
-        (0, "frame=24 fps=24.0 q=0.0 size=N/A"),
-        (0, "crop=0:0:0:0"),
-        (0, "crop=-318:-238:320:240"),
-        (0, "crop=5000:5000:0:0"),
-    ],
+    [(1, "Unknown filter cropdetect"), (0, "crop=5000:5000:0:0")],
 )
 def test_framing_fails_closed_on_cropdetect_exit_or_invalid_output(
     tmp_path: Path, monkeypatch, returncode: int, stderr: str

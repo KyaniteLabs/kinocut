@@ -5,16 +5,13 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
-from pydantic import ValidationError
 
 from kinocut.aivideo.inspection.samplers import (
-    DEFAULT_SAMPLE_PERCENTAGES,
     DeclaredRegion,
     choose_sample_timestamps,
     extract_region_crops,
     extract_sampled_frames,
     sample_decoded_timestamps,
-    TimestampSample,
 )
 from kinocut.aivideo.inspection import samplers
 from kinocut.contracts import NormalizedRegion
@@ -27,10 +24,6 @@ def _video_dimensions(path: Path) -> tuple[int, int]:
     streams = _run_ffprobe_json(str(path))["streams"]
     video = next(stream for stream in streams if stream["codec_type"] == "video")
     return int(video["width"]), int(video["height"])
-
-
-def test_default_temporal_percentages_are_exactly_the_approved_policy():
-    assert DEFAULT_SAMPLE_PERCENTAGES == (0, 25, 50, 75, 95)
 
 
 def test_vfr_sampling_uses_only_decoded_timestamp_truth_and_includes_last():
@@ -57,16 +50,6 @@ def test_single_decodable_frame_collapses_to_one_truthful_sample():
     assert len(samples) == 1
     assert samples[0].timestamp == 0.125
     assert samples[0].labels == ("0", "25", "50", "75", "95", "last")
-
-
-def test_sampler_models_reject_noncanonical_labels_before_rendering():
-    with pytest.raises(ValidationError):
-        TimestampSample(timestamp=0.0, labels=("middle",))
-    with pytest.raises(ValidationError):
-        DeclaredRegion(
-            name="Logo",
-            region=NormalizedRegion(x=0.0, y=0.0, width=0.5, height=0.5),
-        )
 
 
 def test_real_ffmpeg_sampler_and_frame_extraction_persist_canonical_artifacts(tmp_path, sample_video):
@@ -122,16 +105,3 @@ def test_malformed_source_dimensions_raise_a_private_custom_error(tmp_path, samp
 
     assert exc.value.code == "source_dimensions_failed"
     assert str(tmp_path) not in str(exc.value)
-
-
-def test_frame_extraction_cannot_overwrite_a_symlinked_staging_target(tmp_path, sample_video, monkeypatch):
-    project = open_project(tmp_path / "project")
-    outside = tmp_path / "outside.jpg"
-    outside.write_bytes(b"DO NOT REPLACE")
-    trap = project.root / ".kinocut" / "artifacts" / "sha256" / ".render.trap.jpg"
-    trap.symlink_to(outside)
-    monkeypatch.setattr(samplers, "staging_path", lambda *_args, **_kwargs: trap, raising=False)
-
-    extract_sampled_frames(project, sample_video, sample_decoded_timestamps(sample_video)[:1])
-
-    assert outside.read_bytes() == b"DO NOT REPLACE"

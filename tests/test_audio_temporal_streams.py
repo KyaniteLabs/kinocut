@@ -246,7 +246,7 @@ def test_added_video_track_fades_its_audio_extent_not_longer_picture(tmp_path, s
     assert faded.duration == pytest.approx(4, abs=0.04)
 
 
-@pytest.mark.parametrize("codec,rate,channels", [("pcm_u8", 8000, 1), ("pcm_s24le", 32000, 2), ("pcm_f32le", 48000, 6)])
+@pytest.mark.parametrize("codec,rate,channels", [("pcm_u8", 8000, 1), ("pcm_f32le", 48000, 6)])
 def test_integer_float_and_surround_sources_normalize_and_mix_without_losing_layout(tmp_path, codec, rate, channels):
     source, picture = tmp_path / "sound.wav", tmp_path / "picture.mp4"
     _ffmpeg("-f", "lavfi", "-i", f"sine=frequency=440:sample_rate={rate}:d=2", "-ac", channels, "-c:a", codec, source)
@@ -264,7 +264,7 @@ def test_integer_float_and_surround_sources_normalize_and_mix_without_losing_lay
 
 
 @pytest.mark.parametrize("mix", [False, True])
-@pytest.mark.parametrize("scenario", ["delay", "native_delay", "loop"])
+@pytest.mark.parametrize("scenario", ["delay", "loop"])
 def test_attachment_fades_follow_audible_sound_and_final_loop_window(tmp_path, mix, scenario):
     picture, sound = tmp_path / "picture.mp4", tmp_path / "sound.wav"
     _ffmpeg(

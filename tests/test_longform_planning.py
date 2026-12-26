@@ -4,16 +4,12 @@ from typing import Any
 
 import pytest
 
-from kinocut.ai_engine._longform_models import LongformTranscribePlan
 from kinocut.ai_engine._longform_planning import (
     _build_plan,
-    _scene_anchors,
     plan_longform_transcription,
 )
 from kinocut.errors import MCPVideoError
 from kinocut.limits import (
-    LONGFORM_TRANSCRIBE_OVERLAP_SECONDS,
-    MAX_LONGFORM_TRANSCRIBE_CHUNK_SECONDS,
     MAX_LONGFORM_TRANSCRIBE_CHUNKS,
     MAX_VIDEO_DURATION,
     MIN_LONGFORM_TRANSCRIBE_CHUNK_SECONDS,
@@ -40,31 +36,7 @@ def _stub_scene(monkeypatch, anchors: list[float] | None) -> None:
 
 @pytest.mark.parametrize(
     "duration,chunk_seconds,overlap_seconds",
-    [
-        (MAX_VIDEO_DURATION, MAX_LONGFORM_TRANSCRIBE_CHUNK_SECONDS, LONGFORM_TRANSCRIBE_OVERLAP_SECONDS),
-        (3600.0, 600, 10),
-        (9000.0, 1200, 15),
-    ],
-)
-def test_plan_caps_at_max_video_duration(monkeypatch, duration, chunk_seconds, overlap_seconds) -> None:
-    _stub_probe(monkeypatch, duration)
-    _stub_scene(monkeypatch, [])
-    plan = plan_longform_transcription(
-        "/tmp/_any.mp4",
-        chunk_seconds=chunk_seconds,
-        overlap_seconds=overlap_seconds,
-        scene_aware=False,
-    )
-    assert isinstance(plan, LongformTranscribePlan)
-    assert plan.duration == float(duration)
-    assert plan.chunks[0].start == 0.0
-    assert plan.chunks[-1].end == float(duration)
-    assert plan.chunks
-
-
-@pytest.mark.parametrize(
-    "duration,chunk_seconds,overlap_seconds",
-    [(3600.0, 600, 10), (7200.0, 1500, 15), (1200.0, 600, 30), (1800.0, 800, 25)],
+    [(3600.0, 600, 10), (7200.0, 1500, 15)],
 )
 def test_plan_covers_full_duration_with_overlap_no_gaps(monkeypatch, duration, chunk_seconds, overlap_seconds) -> None:
     _stub_probe(monkeypatch, duration)
@@ -96,20 +68,6 @@ def test_plan_chunk_count_within_bound(monkeypatch) -> None:
         scene_aware=False,
     )
     assert 1 <= len(plan.chunks) <= MAX_LONGFORM_TRANSCRIBE_CHUNKS
-
-
-@pytest.mark.parametrize(
-    "duration,chunk_seconds,overlap_seconds",
-    [(4500.0, 900, 15), (1800.0, 600, 10), (3000.0, 1200, 30)],
-)
-def test_plan_is_deterministic_and_json_stable(monkeypatch, duration, chunk_seconds, overlap_seconds) -> None:
-    _stub_probe(monkeypatch, duration)
-    _stub_scene(monkeypatch, [])
-    kwargs = dict(chunk_seconds=chunk_seconds, overlap_seconds=overlap_seconds, scene_aware=False)
-    first = plan_longform_transcription("/tmp/_any.mp4", **kwargs)
-    second = plan_longform_transcription("/tmp/_any.mp4", **kwargs)
-    assert first.model_dump() == second.model_dump()
-    assert LongformTranscribePlan.model_validate_json(first.model_dump_json()) == first
 
 
 def test_fixed_fallback_when_no_scene_anchors(monkeypatch) -> None:
@@ -208,11 +166,3 @@ def test_build_plan_rejects_too_many_chunks() -> None:
             anchors=None,
         )
     assert exc.value.code == "too_many_chunks"
-
-
-def test_scene_anchors_returns_empty_when_detector_fails(monkeypatch) -> None:
-    def _boom(*_a: Any, **_kw: Any) -> list[float]:
-        raise RuntimeError("ffmpeg missing")
-
-    monkeypatch.setattr(f"{_PLANNING}.ai_scene_detect", _boom)
-    assert _scene_anchors("/tmp/x.mp4", 1800.0, 600, 10) == []

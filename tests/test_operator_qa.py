@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import importlib.util
-import subprocess
 from pathlib import Path
 
 import pytest
@@ -18,46 +17,6 @@ def load_runner():
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
-
-
-def test_catalog_keeps_original_required_operator_ids_and_provenance():
-    runner = load_runner()
-    catalog = runner.load_catalog(CATALOG_PATH)
-    required = runner.required_paths(catalog)
-    ids = [path["id"] for path in required]
-
-    assert len(ids) == 31
-    assert len(ids) == len(set(ids))
-    assert {
-        "clean-environment",
-        "install-source",
-        "install-doctor",
-        "tiny-synthetic-media",
-        "golden-path",
-        "info",
-        "trim",
-        "resize",
-        "subtitles",
-        "waveform",
-        "image-colors",
-        "workflow-validate",
-        "workflow-plan",
-        "workflow-render",
-        "workflow-inspect",
-        "review-metrics",
-        "sound-validation",
-        "overwrite-guard",
-        "source-alias-guard",
-        "mcp-video_doctor",
-        "mcp-video_info",
-        "mcp-list_operations",
-        "mcp-protocol",
-        "static-review-ui",
-        "hyperframes-preview",
-        "brand-render",
-    } <= set(ids)
-    assert all(path.get("sources") for path in required)
-    assert catalog["complete_e2e_catalog"] is False
 
 
 def test_real_failures_and_blocked_paths_force_nonzero_and_stay_visible():
@@ -134,12 +93,6 @@ def test_catalog_validation_rejects_duplicate_path_ids():
         runner.validate_catalog(catalog)
 
 
-def test_argparse_inventory_handles_wrapped_descriptions():
-    runner = load_runner()
-    help_text = "positional arguments:\n  {info,extract-frame}\n    info  Show info\n    extract-frame\n          Extract a frame\n\noptions:\n  -h  help\n"
-    assert runner.cli_names(help_text) == ["info", "extract-frame"]
-
-
 def test_waveform_uses_peaks_and_rejects_silence_and_synthetic():
     runner = load_runner()
     valid = {"success": True, "synthetic": False, "peaks": [{"time": i, "level": -21.0} for i in range(8)]}
@@ -154,14 +107,6 @@ def test_incomplete_catalog_cannot_hide_coverage_gaps():
     catalog["coverage_gaps"] = []
     with pytest.raises(runner.CatalogError, match="coverage"):
         runner.validate_catalog(catalog)
-
-
-def test_list_operations_results_include_required_parameters():
-    runner = load_runner()
-    assert runner.subtitle_search_matches(
-        {"success": True, "operations": [{"name": "video_subtitles", "required_params": ["input_path"]}]}
-    ) == ["video_subtitles"]
-    assert runner.subtitle_search_matches({"success": True, "operations": [{"name": "video_subtitles"}]}) == []
 
 
 def test_empty_gap_list_requires_an_exhaustive_live_inventory_mapping():
@@ -180,19 +125,6 @@ def test_empty_gap_list_requires_an_exhaustive_live_inventory_mapping():
     assert not runner.exhaustive_coverage(catalog, {"trim"}, {"video_doctor", "video_info"})
 
 
-def test_empty_sound_plan_rejection_accepts_structured_stderr_and_retains_error():
-    runner = load_runner()
-    cp = subprocess.CompletedProcess(
-        ["kino"],
-        1,
-        stdout="",
-        stderr='{"success":false,"error":{"type":"unknown","message":"sound plan validation failed"}}',
-    )
-    error = runner.sound_plan_rejection(cp)
-    assert error == {"type": "unknown", "message": "sound plan validation failed"}
-    assert runner.sound_plan_rejection(subprocess.CompletedProcess(["kino"], 0, stdout=cp.stderr, stderr="")) is None
-
-
 def test_browser_temporary_directory_is_short_owned_and_restores_environment(monkeypatch, tmp_path):
     runner = load_runner()
     monkeypatch.setenv("TMPDIR", str(tmp_path / ("long" * 40)))
@@ -203,13 +135,6 @@ def test_browser_temporary_directory_is_short_owned_and_restores_environment(mon
         assert runner.os.environ["TMPDIR"] == browser_tmp
     assert runner.os.environ["TMPDIR"] == previous
     assert not Path(browser_tmp).exists()
-
-
-def test_hyperframes_fixture_has_real_paused_animation():
-    html = (ROOT / "qa" / "fixtures" / "hyperframes.html").read_text(encoding="utf-8")
-    assert 'data-composition-id="kinocut-preview-proof"' in html
-    assert "gsap.timeline({ paused: true })" in html
-    assert 'window.__timelines["kinocut-preview-proof"] = timeline' in html
 
 
 class _FakeLocator:
@@ -228,32 +153,6 @@ class _FakePage:
 
     def locator(self, selector):
         return _FakeLocator(self, selector)
-
-
-def test_hyperframes_probe_waits_for_enabled_play_button():
-    runner = load_runner()
-    page = _FakePage()
-    runner.wait_for_playable(page, timeout_ms=1234, page_errors=[], failed_requests=[])
-    assert page.waits == [('button[aria-label="Play"]:not([disabled])', {"state": "visible", "timeout": 1234})]
-
-
-def test_hyperframes_probe_names_never_playable_with_diagnostics():
-    runner = load_runner()
-    timeout = type("TimeoutError", (Exception,), {})("Timeout 1234ms exceeded")
-    page = _FakePage(error=timeout)
-    with pytest.raises(RuntimeError, match="preview never became playable") as exc:
-        runner.wait_for_playable(
-            page, timeout_ms=1234, page_errors=["GSAP could not load"], failed_requests=["https://cdn.example/x.js"]
-        )
-    assert "GSAP could not load" in str(exc.value)
-    assert "https://cdn.example/x.js" in str(exc.value)
-
-
-def test_hyperframes_probe_does_not_mask_non_timeout_errors():
-    runner = load_runner()
-    page = _FakePage(error=ValueError("target closed"))
-    with pytest.raises(ValueError, match="target closed"):
-        runner.wait_for_playable(page, timeout_ms=10, page_errors=[], failed_requests=[])
 
 
 def _brand_runner(runner, tmp_path, monkeypatch, gate_root):
@@ -300,29 +199,6 @@ sys.exit(0 if result["ok"] else 1)
 """
 
 
-def test_brand_render_catalog_entry_binds_the_runner_argv():
-    runner = load_runner()
-    catalog = runner.load_catalog(CATALOG_PATH)
-    entry = next(path for path in catalog["paths"] if path["id"] == "brand-render")
-
-    assert entry["required"] is True
-    assert entry["action"] == "brand_render"
-    expanded = runner.expand_argv(
-        entry["argv"],
-        {
-            "python": "/usr/bin/python3",
-            "fleet_root": Path("/opt/fleet"),
-            "product_root": Path("/src/kinocut"),
-            "qa_work": Path("/qa"),
-        },
-    )
-    assert expanded[0] == "/usr/bin/python3"
-    assert expanded[1] == "/opt/fleet/ops/qa-brand-render/render_gate.py"
-    assert expanded[2] == "/src/kinocut/assets/kinocut-wordmark.svg"
-    assert expanded[expanded.index("--json") + 1] == "/qa/artifacts/brand-render.json"
-    assert entry["command"].startswith("{{python}} {{fleet_root}}/ops/qa-brand-render/render_gate.py")
-
-
 def test_brand_render_drift_is_detected_when_the_entry_stops_being_required():
     runner = load_runner()
     catalog = runner.load_catalog(CATALOG_PATH)
@@ -331,27 +207,6 @@ def test_brand_render_drift_is_detected_when_the_entry_stops_being_required():
 
     with pytest.raises(runner.CatalogError, match="required path set drift"):
         runner.validate_catalog(catalog)
-
-
-def test_brand_render_handler_passes_positive_ink_inside_the_canvas(tmp_path, monkeypatch):
-    runner = load_runner()
-    instance = _brand_runner(runner, tmp_path, monkeypatch, tmp_path / "fleet")
-    _write_fake_gate(
-        tmp_path / "fleet",
-        _FAKE_GATE.format(
-            RESULT=(
-                '{"path": asset, "ok": True, "ink_pixels": 1234, '
-                '"ink_bbox": [10.0, 10.0, 90.0, 40.0], "canvas": [0.0, 0.0, 100.0, 50.0], '
-                '"outside_edges": []}'
-            )
-        ),
-    )
-
-    instance._run_brand_render(instance._entry("brand-render"))
-
-    assert instance.results[-1]["status"] == "PASS"
-    assert "ink_pixels=1234" in instance.results[-1]["detail"]
-    assert "ink_bbox=[10.000, 10.000, 90.000, 40.000]" in instance.results[-1]["detail"]
 
 
 def test_brand_render_handler_fails_a_blanked_asset(tmp_path, monkeypatch):

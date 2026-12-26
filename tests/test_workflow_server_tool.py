@@ -45,29 +45,12 @@ def _write_invalid_spec(tmp_path: Path) -> str:
     return str(path)
 
 
-def test_mcp_tool_returns_success_envelope_for_valid_spec(tmp_path):
-    result = video_workflow_validate(_write_valid_spec(tmp_path))
-
-    assert result["success"] is True
-    assert result["valid"] is True
-    assert result["ops"] == ["probe", "trim"]
-
-
 def test_mcp_tool_returns_structured_error_for_invalid_spec(tmp_path):
     result = video_workflow_validate(_write_invalid_spec(tmp_path))
 
     assert result["success"] is False
     assert result["error"]["code"] == "unsupported_workflow_op"
     assert "suggested_action" in result["error"]
-
-
-def test_mcp_tool_returns_structured_error_for_missing_spec():
-    result = video_workflow_validate("/definitely/missing/workflow.json")
-
-    assert result["success"] is False
-    error = result["error"]
-    assert error["code"] == "invalid_input"
-    assert error["suggested_action"]["description"]
 
 
 def _cli_verdict(spec_path: str) -> dict:

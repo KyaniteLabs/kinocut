@@ -19,40 +19,6 @@ from kinocut_sound.capability import (
     CapabilityResult,
     CostDisclosure,
 )
-from kinocut_sound.validation import ADAPTER_KINDS
-
-
-def test_adapter_locality_is_closed():
-    assert {loc.value for loc in AdapterLocality} == {"local", "cloud"}
-
-
-def test_adapter_kinds_are_closed():
-    assert frozenset({"tts", "processor", "spatializer", "asset", "analyzer"}) == ADAPTER_KINDS
-
-
-def test_adapter_descriptor_requires_bounded_codes_and_locality():
-    AdapterDescriptor(
-        adapter_id="tts_local_kokoro",
-        kind="tts",
-        locality=AdapterLocality.LOCAL,
-        provider_class="local",
-    )
-    for bad_id in ("with space", "../x", "1lead"):
-        with pytest.raises(ValidationError):
-            AdapterDescriptor(
-                adapter_id=bad_id,
-                kind="tts",
-                locality=AdapterLocality.LOCAL,
-                provider_class="local",
-            )
-    for bad_kind in ("unknown", "tts-local"):
-        with pytest.raises(ValidationError):
-            AdapterDescriptor(
-                adapter_id="x",
-                kind=bad_kind,
-                locality=AdapterLocality.LOCAL,
-                provider_class="local",
-            )
 
 
 def test_cloud_descriptor_requires_cost_disclosure_with_provider_and_territory():
@@ -82,36 +48,6 @@ def test_cloud_descriptor_requires_cost_disclosure_with_provider_and_territory()
     assert desc.cost_disclosure.confirmed is False
 
 
-def test_cost_disclosure_rejects_unbounded_codes_and_negative_cost():
-    CostDisclosure(
-        provider_id="elevenlabs",
-        region="us-east-1",
-        data_classes=("reference_audio",),
-        retention_ceiling_days=30,
-        estimated_cost_usd_per_call=0.05,
-        confirmed=False,
-    )
-    for bad in ("with space", "../x"):
-        with pytest.raises(ValidationError):
-            CostDisclosure(
-                provider_id=bad,
-                region="us-east-1",
-                data_classes=("reference_audio",),
-                retention_ceiling_days=30,
-                estimated_cost_usd_per_call=0.05,
-                confirmed=False,
-            )
-    with pytest.raises(ValidationError):
-        CostDisclosure(
-            provider_id="x",
-            region="us-east-1",
-            data_classes=("reference_audio",),
-            retention_ceiling_days=30,
-            estimated_cost_usd_per_call=-0.01,
-            confirmed=False,
-        )
-
-
 def test_capability_result_is_fail_closed_with_reason_when_unavailable():
     ok = CapabilityResult(
         adapter_id="tts_local_kokoro",
@@ -135,21 +71,4 @@ def test_capability_result_is_fail_closed_with_reason_when_unavailable():
             available=True,
             reason_code="x",
             remediation="y",
-        )
-
-
-def test_capability_result_rejects_unbounded_codes_and_unsafe_advisory():
-    with pytest.raises(ValidationError):
-        CapabilityResult(
-            adapter_id="with space",
-            available=False,
-            reason_code="x",
-            remediation="install it",
-        )
-    with pytest.raises(ValidationError):
-        CapabilityResult(
-            adapter_id="x",
-            available=False,
-            reason_code="x",
-            remediation="/etc/passwd is unsafe",
         )

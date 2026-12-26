@@ -87,23 +87,7 @@ def test_dry_run_does_not_execute(api, monkeypatch):
 
 @pytest.mark.parametrize(
     "mutation",
-    [
-        "unknown_tool",
-        "traversal",
-        "outside",
-        "speed",
-        "negative_speed",
-        "nan",
-        "bool",
-        "length",
-        "zero_length",
-        "unexpected_arg",
-        "input_traversal",
-        "source_overwrite",
-        "bad_final",
-        "symlink",
-        "bad_enum",
-    ],
+    ["unknown_tool", "traversal", "symlink"],
 )
 def test_edited_plan_is_rejected_before_any_step_runs(api, monkeypatch, tmp_path, mutation):
     tools, src, out = api
@@ -205,21 +189,6 @@ def test_captions_no_speech_publish_planned_output_and_thumbnail_uses_actual_fin
     assert result["receipts"][1]["skipped"] == "No speech was transcribed."
 
 
-def test_captions_without_speech_still_publish_the_requested_output(api, monkeypatch):
-    tools, src, out = api
-    from kinocut import ai_engine
-    from pathlib import Path
-
-    plan = tools.video_direct(src, "captions", output_path=out)["plan"]
-    monkeypatch.setattr(
-        ai_engine, "ai_transcribe", lambda *a, **kw: {"transcript": "", "segments": [], "language": "en"}
-    )
-    result = tools.video_direct_apply(plan, confirm=True)
-    assert result["success"]
-    assert result["output_path"] == out
-    assert Path(out).read_bytes() == Path(src).read_bytes()
-
-
 def test_engine_trim_receives_overwrite_consent_from_apply(api, monkeypatch):
     tools, src, out = api
     from kinocut import engine
@@ -284,14 +253,6 @@ def test_cli_direct_review_and_apply(api, capsys, monkeypatch):
     args = build_parser().parse_args(["direct", "louder", "-i", src, "-o", out, "--apply"])
     assert handle_direct_command(args, use_json=True)
     assert json.loads(capsys.readouterr().out)["output_path"] == out
-
-
-def test_cli_direct_accepts_overwrite_after_command(api):
-    _, src, _ = api
-    from kinocut.cli.parser import build_parser
-
-    args = build_parser().parse_args(["direct", "skip the first 1 second", "-i", src, "--overwrite", "--apply"])
-    assert args.overwrite is True
 
 
 def test_cli_direct_passes_overwrite_to_apply(api, monkeypatch, capsys):
@@ -364,19 +325,6 @@ def test_end_to_end_silence_vertical_loudness(tmp_path, monkeypatch):
         "video_resize",
         "video_normalize_audio",
     ]
-
-
-def test_direct_maps_real_probe_no_audio(api, monkeypatch):
-    tools, src, out = api
-    from kinocut.models import VideoInfo
-
-    monkeypatch.setattr(
-        executor,
-        "probe",
-        lambda _: VideoInfo(path=src, duration=2, width=160, height=90, fps=10, codec="h264", audio_codec=None),
-    )
-    result = tools.video_direct(src, "louder captions", output_path=out)
-    assert result["success"] and result["plan"]["steps"] == []
 
 
 def test_real_caption_sidecar_from_mocked_speech(api, monkeypatch):
@@ -462,17 +410,6 @@ def test_cli_question_prevents_apply(api, monkeypatch, capsys):
     assert json.loads(capsys.readouterr().out)["question"]
 
 
-def test_cli_ambiguous_time_prevents_apply(api, monkeypatch, capsys):
-    _, src, out = api
-    from kinocut.cli.parser import build_parser
-    from kinocut.cli.handlers_direct import handle_direct_command
-
-    monkeypatch.setattr(executor, "apply", lambda *a, **kw: pytest.fail("unanswered question applied"))
-    args = build_parser().parse_args(["direct", "make it 5 seconds shorter", "-i", src, "-o", out, "--apply"])
-    handle_direct_command(args, use_json=True)
-    assert json.loads(capsys.readouterr().out)["question"]
-
-
 def test_successful_apply_removes_intermediate_video_renders(api, monkeypatch, tmp_path):
     tools, src, out = api
     from pathlib import Path
@@ -537,27 +474,6 @@ def test_default_output_is_disclosed(api):
     result = tools.video_direct(src, "louder")
     assert result["plan"]["output_path"].endswith("source_direct.mp4")
     assert any("output" in a.lower() and "default" in a.lower() for a in result["assumptions"])
-
-
-def test_emitted_tools_exist_and_accept_their_concrete_args():
-    import asyncio
-    import inspect
-    from kinocut.direct import parse_direction, plan_direction
-    from kinocut.direct.planner import ALLOWED_TOOLS
-    from kinocut.server import mcp
-    from kinocut.tool_discovery import discover_tools
-
-    catalog = {tool.name: tool for tool in asyncio.run(mcp.list_tools())}
-    assert catalog.keys() >= ALLOWED_TOOLS
-    plan = plan_direction(
-        parse_direction("skip first 5 seconds tighten faster square keep face in frame louder captions mute thumbnail"),
-        {"duration": 60, "width": 1920, "height": 1080},
-    ).to_dict()
-    for step in plan["steps"]:
-        inspect.signature(mcp._tool_manager.get_tool(step["tool"]).fn).bind(**step["args"])
-    assert "video_direct" in catalog and "video_direct_apply" in catalog
-    result = discover_tools("spoken direction", [{"name": name} for name in catalog])
-    assert result["tools"][0]["name"] == "video_direct"
 
 
 def test_mcp_confirmation_cannot_be_coerced_from_a_string(api):

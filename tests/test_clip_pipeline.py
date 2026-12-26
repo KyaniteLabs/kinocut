@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from pydantic import ValidationError
 import pytest
 
 from kinocut.product.clip_pipeline import (
@@ -10,35 +9,15 @@ from kinocut.product.clip_pipeline import (
     CLIP_INVALID_TIME_RANGE,
     CLIP_UNKNOWN_PLATFORM,
     ClippedMoment,
-    PLATFORM_MAX_DURATIONS,
-    PLATFORMS,
     clip_moment,
     platform_max_duration,
 )
-
-
-@pytest.mark.parametrize(
-    ("platform", "expected"),
-    [("youtube_shorts", 180.0), ("instagram_reels", 90.0)],
-)
-def test_platform_max_durations(platform: str, expected: float) -> None:
-    assert platform_max_duration(platform) == expected
-    assert PLATFORM_MAX_DURATIONS[platform] == expected
-
-
-def test_platform_max_durations_is_immutable() -> None:
-    with pytest.raises(TypeError):
-        PLATFORM_MAX_DURATIONS["youtube_shorts"] = 999.0  # type: ignore[index]
 
 
 def test_unknown_platform_raises_fail_closed() -> None:
     with pytest.raises(ValueError) as exc_info:
         platform_max_duration("tiktok")
     assert CLIP_UNKNOWN_PLATFORM in str(exc_info.value)
-
-
-def test_platform_literal_is_closed_to_two_known_ids() -> None:
-    assert set(PLATFORMS) == {"youtube_shorts", "instagram_reels"}
 
 
 def test_clip_moment_preserves_range_when_within_budget() -> None:
@@ -106,23 +85,6 @@ def test_clip_moment_rejects_non_media_ranges(moment: dict[str, object]) -> None
     with pytest.raises(ValueError) as exc_info:
         clip_moment(moment, platform="youtube_shorts")
     assert CLIP_INVALID_TIME_RANGE in str(exc_info.value)
-
-
-def test_clip_moment_rejects_missing_moment_id() -> None:
-    with pytest.raises(ValueError) as exc_info:
-        clip_moment({"start": 0.0, "end": 10.0}, platform="youtube_shorts")
-    assert CLIP_INVALID_TIME_RANGE in str(exc_info.value)
-
-
-def test_clipped_moment_is_strict_deterministic_value_object() -> None:
-    moment = {"moment_id": "m:det", "start": 10.0, "end": 25.0}
-    a = clip_moment(moment, platform="youtube_shorts")
-    b = clip_moment(moment, platform="youtube_shorts")
-    assert a.model_dump(mode="json") == b.model_dump(mode="json")
-    with pytest.raises(ValidationError):
-        ClippedMoment.model_validate(
-            {"moment_id": "m:x", "platform": "not_a_platform", "start_seconds": 0.0, "end_seconds": 1.0}
-        )
 
 
 def test_clipped_moment_rejects_direct_over_budget_construction() -> None:

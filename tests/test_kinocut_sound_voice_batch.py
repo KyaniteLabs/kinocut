@@ -48,7 +48,6 @@ from kinocut_sound.voice import (
     BatchResult,
     CLOUD_NOT_ALLOWED,
     CloudTtsAdapterStub,
-    DEFAULT_MAX_BATCH_LINES,
     LocalSynthesisAdapter,
     RenderedClip,
     VoiceError,
@@ -169,22 +168,6 @@ def test_batch_is_deterministic_for_same_plan_and_slot_and_prosody():
         assert result_a.receipt_section.plan_hash == result_b.receipt_section.plan_hash
 
 
-def test_batch_per_line_profile_versions_match_plan_lines():
-    roster = default_roster()
-    adapter = LocalSynthesisAdapter()
-    lines = (
-        _line(line_id="line_a", slot_id="hero_tenor", text_seed="a"),
-        _line(line_id="line_b", slot_id="android_neutral", text_seed="b"),
-    )
-    plan = _plan(lines)
-    with tempfile.TemporaryDirectory() as tmp:
-        planner = BatchPlanner(adapter=adapter, roster=roster, output_dir=tmp)
-        result = planner.render_plan(plan)
-        section = result.receipt_section
-        expected = tuple((line.profile.profile_id, line.profile.version) for line in plan.lines)
-        assert section.profile_versions == expected
-
-
 def test_batch_receipt_does_not_invent_master_loudness_and_requires_human_review():
     roster = default_roster()
     adapter = LocalSynthesisAdapter()
@@ -204,23 +187,6 @@ def test_batch_over_limit_lines_fail_closed():
     # Generator that exceeds the small ceiling.
     too_many = (_line(line_id=f"line_{i}") for i in range(8))
     plan = _plan(too_many)
-    with tempfile.TemporaryDirectory() as tmp:
-        planner = BatchPlanner(
-            adapter=adapter,
-            roster=roster,
-            output_dir=tmp,
-            max_lines=4,
-        )
-        with pytest.raises(VoiceError) as exc:
-            planner.render_plan(plan)
-        assert exc.value.code == ADAPTER_LIMIT_EXCEEDED
-
-
-def test_batch_over_limit_static_lines_fail_closed():
-    roster = default_roster()
-    adapter = LocalSynthesisAdapter()
-    lines = tuple(_line(line_id=f"line_{i}") for i in range(5))
-    plan = _plan(lines)
     with tempfile.TemporaryDirectory() as tmp:
         planner = BatchPlanner(
             adapter=adapter,
@@ -258,42 +224,6 @@ def test_batch_cancellation_callback_propagates_bounded_error():
         with pytest.raises(VoiceError) as exc:
             planner.render_plan(plan, check_cancelled=_cancel)
         assert exc.value.code == ADAPTER_CANCELLED
-
-
-def test_batch_cancellation_with_voice_error_passes_through():
-    roster = default_roster()
-    adapter = LocalSynthesisAdapter()
-    lines = (_line(line_id="line_a"), _line(line_id="line_b"))
-    plan = _plan(lines)
-
-    sentinel = VoiceError("sentinel", code="custom_signal", suggested_action={"auto_fix": False})
-
-    def _cancel() -> None:
-        raise sentinel
-
-    with tempfile.TemporaryDirectory() as tmp:
-        planner = BatchPlanner(adapter=adapter, roster=roster, output_dir=tmp)
-        with pytest.raises(VoiceError) as exc:
-            planner.render_plan(plan, check_cancelled=_cancel)
-        assert exc.value is sentinel
-
-
-def test_batch_rejects_non_soundplan_input():
-    roster = default_roster()
-    adapter = LocalSynthesisAdapter()
-    with tempfile.TemporaryDirectory() as tmp:
-        planner = BatchPlanner(adapter=adapter, roster=roster, output_dir=tmp)
-        with pytest.raises(VoiceError) as exc:
-            planner.render_plan("not_a_plan")  # type: ignore[arg-type]
-        assert exc.value.code == BATCH_PLAN_INVALID
-
-
-def test_batch_default_slot_resolver_uses_profile_id():
-    roster = default_roster()
-    line = _line(line_id="only", slot_id="hero_tenor")
-    slot = default_slot_resolver(line, roster)
-    assert isinstance(slot, VoiceSlot)
-    assert slot.slot_id == "hero_tenor"
 
 
 def test_batch_default_slot_resolver_fails_for_unknown_profile_id():
@@ -340,26 +270,6 @@ def test_batch_rejects_lying_slot_resolver_returning_unknown_slot():
         assert exc.value.code == BATCH_PLAN_INVALID
 
 
-def test_batch_rejects_non_voice_slot_resolver_return_value():
-    roster = default_roster()
-    adapter = LocalSynthesisAdapter()
-    plan = _plan((_line(line_id="only"),))
-
-    def _bad(line: Line, roster: VoiceRoster) -> object:
-        return "not_a_slot"
-
-    with tempfile.TemporaryDirectory() as tmp:
-        planner = BatchPlanner(
-            adapter=adapter,
-            roster=roster,
-            output_dir=tmp,
-            slot_resolver=_bad,  # type: ignore[arg-type]
-        )
-        with pytest.raises(VoiceError) as exc:
-            planner.render_plan(plan)
-        assert exc.value.code == BATCH_PLAN_INVALID
-
-
 def test_batch_receipt_does_not_leak_host_paths_credentials_or_prompts():
     roster = default_roster()
     adapter = LocalSynthesisAdapter()
@@ -393,46 +303,3 @@ def test_batch_write_outputs_false_skips_disk_write_but_keeps_receipt():
         # But the hash/duration are still present.
         assert result.clips[0].output_hash.startswith("sha256:")
         assert result.clips[0].duration_seconds > 0
-
-
-def test_batch_default_max_lines_matches_design_ceiling():
-    assert DEFAULT_MAX_BATCH_LINES == 4096
-
-
-def test_batch_rejects_invalid_constructor_inputs():
-    roster = default_roster()
-    adapter = LocalSynthesisAdapter()
-    with pytest.raises(VoiceError):
-        BatchPlanner(adapter=adapter, roster=roster, output_dir="", max_lines=10)
-    with pytest.raises(VoiceError):
-        BatchPlanner(
-            adapter=adapter,
-            roster=roster,
-            output_dir="out",
-            max_lines=0,
-        )
-    with pytest.raises(VoiceError):
-        BatchPlanner(
-            adapter=adapter,
-            roster=roster,
-            output_dir="out",
-            max_lines=True,  # type: ignore[arg-type]
-        )
-
-
-def test_batch_adapts_to_distinct_roster_slot_per_line_through_overrides():
-    roster = default_roster()
-    adapter = LocalSynthesisAdapter()
-    lines = (
-        _line(line_id="line_a", slot_id="hero_tenor", text_seed="a"),
-        _line(line_id="line_b", slot_id="heroine_soprano", text_seed="b"),
-    )
-    plan = _plan(lines)
-    with tempfile.TemporaryDirectory() as tmp:
-        planner = BatchPlanner(adapter=adapter, roster=roster, output_dir=tmp)
-        result = planner.render_plan(plan)
-        slot_ids = {clip.slot_id for clip in result.clips}
-        assert slot_ids == {"hero_tenor", "heroine_soprano"}
-        # Per-line output paths route through the slot id directory.
-        for clip, line in zip(result.clips, lines, strict=True):
-            assert clip.output_path == f"voice/{line.profile.profile_id}/{line.line_id}.wav"

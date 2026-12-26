@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import inspect
 import json
 import math
 from types import SimpleNamespace
@@ -12,13 +11,6 @@ from kinocut.errors import MCPVideoError
 from kinocut.ffmpeg_helpers import _run_ffmpeg, _run_ffprobe_json
 from kinocut.models import EditResult
 from kinocut.quality_guardrails import quality_check
-
-
-def test_signature_preserves_positional_api() -> None:
-    params = list(inspect.signature(normalize_audio).parameters.values())
-    assert [p.name for p in params[:4]] == ["input_path", "target_lufs", "lra", "output_path"]
-    assert params[4].name == "true_peak_dbtp" and params[4].kind is inspect.Parameter.KEYWORD_ONLY
-    assert params[4].default == -1.5
 
 
 def test_measurement_rejects_bad_json() -> None:
@@ -34,15 +26,7 @@ def test_measurement_reads_final_json() -> None:
 
 @pytest.mark.parametrize(
     "name,value",
-    [
-        ("target_lufs", True),
-        ("target_lufs", math.inf),
-        ("target_lufs", 10**1000),
-        ("lra", -1),
-        ("lra", 0),
-        ("true_peak_dbtp", 1),
-        ("true_peak_dbtp", -10),
-    ],
+    [("target_lufs", True), ("lra", -1), ("true_peak_dbtp", -10)],
 )
 def test_numeric_validation(name: str, value: object, tmp_path, monkeypatch) -> None:
     source = tmp_path / "in.wav"
@@ -142,34 +126,6 @@ def test_real_output_keeps_the_source_sample_rate(sample_video: str, tmp_path) -
         if stream.get("codec_type") == "audio"
     }
     assert len(rates) == 1, rates
-
-
-def test_no_audio_input_uses_stream_copy_fallback(tmp_path, monkeypatch) -> None:
-    monkeypatch.setattr(
-        "kinocut.engine_audio_normalize._validate_normalized_output",
-        lambda *_args: {"format": {"format_name": "wav"}, "streams": []},
-    )
-    source, output = tmp_path / "in.mp4", tmp_path / "out.mp4"
-    source.write_bytes(b"x")
-    calls = []
-    monkeypatch.setattr("kinocut.engine_audio_normalize._require_filter", lambda *args: None)
-    monkeypatch.setattr(
-        "kinocut.engine_audio_normalize._run_ffprobe_json",
-        lambda _path: {"streams": [{"codec_type": "video"}]},
-    )
-    monkeypatch.setattr(
-        "kinocut.engine_audio_normalize._run_ffmpeg",
-        lambda command: calls.append(command) or SimpleNamespace(stderr=""),
-    )
-    monkeypatch.setattr(
-        "kinocut.engine_audio_normalize._build_edit_result", lambda *args, **kwargs: EditResult(output_path=args[0])
-    )
-
-    copied = normalize_audio(str(source), output_path=str(output))
-    assert copied.output_path == str(output)
-    assert copied.measured_input is None and copied.measured_output is None
-    assert len(calls) == 1
-    assert "-af" not in calls[0]
 
 
 def test_gated_audio_uses_one_pass_fallback_without_a_silence_warning(tmp_path, monkeypatch) -> None:

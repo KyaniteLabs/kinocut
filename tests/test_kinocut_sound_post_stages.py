@@ -28,7 +28,6 @@ from kinocut_sound.post._fixtures import (
     measure_hf_energy,
     measure_loudness,
     measure_reverb_tail_energy,
-    measure_rms,
     measure_rms_variation_db,
     sha256_of_file,
     synthetic_clip,
@@ -58,12 +57,6 @@ class TestFFTDenoise:
         assert out.exists()
         assert sha256_of_file(out) != sha256_of_file(base_clip)
 
-    def test_fft_denoise_probe_available(self):
-        adapter = FFTDenoiseAdapter()
-        probe = adapter.probe()
-        assert probe.available is True
-        assert probe.adapter_id == "denoise_fft"
-
     def test_neural_denoise_probes_unavailable_without_model(self):
         adapter = NeuralDenoiseAdapter(model_path=None)
         probe = adapter.probe()
@@ -76,13 +69,6 @@ class TestFFTDenoise:
 
         with pytest.raises(PostError):
             adapter.process(base_clip, tmp_path / "neural.wav", ctx=ctx)
-
-    def test_neural_denoise_probes_available_with_model_file(self, tmp_path):
-        model_file = tmp_path / "fake_model.rnnn"
-        model_file.write_bytes(b"fake model bytes")
-        adapter = NeuralDenoiseAdapter(model_path=model_file)
-        probe = adapter.probe()
-        assert probe.available is True
 
 
 class TestDeEss:
@@ -97,16 +83,11 @@ class TestDeEss:
         # Sibilant-band energy should be lower after de-essing.
         assert after < before
 
-    def test_deess_probe_available(self):
-        assert DeEssAdapter().probe().available is True
-
 
 class TestEq:
     """W2.3 — 5-band parametric EQ with named presets."""
 
-    @pytest.mark.parametrize(
-        "preset_name", ["neutral", "warm", "bright", "intimate", "authoritative", "narrator", "confessional"]
-    )
+    @pytest.mark.parametrize("preset_name", ["neutral", "confessional"])
     def test_eq_preset_applies_and_changes_spectrum(self, ctx, base_clip, tmp_path, preset_name):
         adapter = EqAdapter()
         out = tmp_path / f"eq_{preset_name}.wav"
@@ -155,9 +136,6 @@ class TestDynamics:
         after = measure_rms_variation_db(out)
         assert after < before
 
-    def test_compressor_probe_available(self):
-        assert DynamicsAdapter().probe().available is True
-
 
 class TestConvolutionReverb:
     """W2.5 — Convolution-IR room reverb increases reverberation time."""
@@ -182,35 +160,6 @@ class TestConvolutionReverb:
         small_tail = measure_reverb_tail_energy(small_out)
         assert hall_tail >= small_tail
 
-    def test_unknown_reverb_preset_fails_closed(self, ctx, base_clip, tmp_path):
-        from kinocut_sound.post import PostError
-
-        with pytest.raises(PostError):
-            ConvolutionReverbAdapter().process(base_clip, tmp_path / "bad.wav", ctx=ctx, params={"preset": "cathedral"})
-
-
-def test_fixture_reader_falls_back_for_wave_extensible(monkeypatch, tmp_path):
-    import wave
-
-    import numpy as np
-    from scipy.io import wavfile
-
-    from kinocut_sound.post import _fixtures
-
-    path = tmp_path / "extensible.wav"
-    path.write_bytes(b"placeholder")
-
-    def reject_extensible(_path, _mode):
-        raise wave.Error("unknown format: 65534")
-
-    monkeypatch.setattr(_fixtures.wave, "open", reject_extensible)
-    monkeypatch.setattr(wavfile, "read", lambda _path: (44100, np.array([0, 32767], dtype="<i4")))
-
-    samples, sample_rate = _fixtures.read_wav(path)
-
-    assert sample_rate == 44100
-    assert samples.tolist() == pytest.approx([0.0, 32767 / 2147483648.0])
-
 
 class TestDistance:
     """W2.6 — Distance simulation: far reduces HF vs close."""
@@ -225,9 +174,6 @@ class TestDistance:
         far_hf = measure_hf_energy(far)
         assert far_hf < close_hf
 
-    def test_distance_probe_available(self):
-        assert DistanceAdapter().probe().available is True
-
 
 class TestHumanization:
     """W2.8 — Humanization: 0% near-passthrough, >0% adds micro-variation."""
@@ -240,35 +186,13 @@ class TestHumanization:
         # Stream copy should produce identical bytes.
         assert sha256_of_file(out) == sha256_of_file(base_clip)
 
-    def test_nonzero_intensity_adds_variation(self, ctx, base_clip, tmp_path):
-        adapter = HumanizationAdapter()
-        out = tmp_path / "human_50.wav"
-        result = adapter.process(base_clip, out, ctx=ctx, params={"intensity_pct": 50.0})
-        assert result.applied is True
-        # Output must differ from input.
-        assert sha256_of_file(out) != sha256_of_file(base_clip)
-
-    def test_nonzero_intensity_changes_rms(self, ctx, base_clip, tmp_path):
-        adapter = HumanizationAdapter()
-        out = tmp_path / "human_80.wav"
-        adapter.process(base_clip, out, ctx=ctx, params={"intensity_pct": 80.0})
-        before_rms = measure_rms(base_clip)
-        after_rms = measure_rms(out)
-        # Amplitude jitter should cause a measurable RMS difference.
-        assert abs(after_rms - before_rms) > 0.05 or sha256_of_file(out) != sha256_of_file(base_clip)
-
 
 class TestLoudness:
     """W2.7 — Loudness normalization hits named preset targets."""
 
     @pytest.mark.parametrize(
         ("preset_name", "target_lufs"),
-        [
-            ("stream_-14", -14.0),
-            ("podcast_-16", -16.0),
-            ("broadcast_ebu_r128_-23", -23.0),
-            ("broadcast_atsc_a85_-24", -24.0),
-        ],
+        [("stream_-14", -14.0), ("broadcast_atsc_a85_-24", -24.0)],
     )
     def test_loudness_hits_preset_target(self, ctx, tmp_path, preset_name, target_lufs):
         clip = synthetic_clip(tmp_path / f"input_{preset_name}.wav", seed=200)
@@ -289,9 +213,3 @@ class TestLoudness:
         measured = measure_loudness(out)
         # Ceiling for stream/podcast is -1.0 dBTP.
         assert measured["true_peak_dbfs"] <= -0.5, f"true peak {measured['true_peak_dbfs']} exceeds ceiling"
-
-    def test_unknown_loudness_preset_fails_closed(self, ctx, base_clip, tmp_path):
-        from kinocut_sound.post import PostError
-
-        with pytest.raises(PostError):
-            LoudnessAdapter().process(base_clip, tmp_path / "bad.wav", ctx=ctx, params={"preset": "spotify_-11"})

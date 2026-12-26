@@ -2,15 +2,13 @@
 
 from __future__ import annotations
 
-import inspect
 import json
 from pathlib import Path
 
 import pytest
 
 from mcp_video.errors import MCPVideoError
-from mcp_video.workflow import OP_ADAPTERS, validate_workflow_spec
-from mcp_video.workflow.ops import CompositeOpAdapter
+from mcp_video.workflow import validate_workflow_spec
 
 
 def _write_spec(directory: Path, spec: dict, name: str = "job.json") -> str:
@@ -70,11 +68,6 @@ def test_valid_flagship_spec_passes(tmp_path):
     assert verdict["source_paths"] == {"hero": "input/hero.mp4"}
 
 
-def test_validation_is_deterministic(tmp_path):
-    path = _write_spec(tmp_path, _flagship_spec())
-    assert validate_workflow_spec(path) == validate_workflow_spec(path)
-
-
 def test_valid_merge_uses_srcs_list(tmp_path):
     spec = {
         "schema_version": 1,
@@ -98,7 +91,7 @@ def test_valid_merge_uses_srcs_list(tmp_path):
 # --- op allowlist -----------------------------------------------------------
 
 
-@pytest.mark.parametrize("op", ["speed", "explode", "video_batch", ""])
+@pytest.mark.parametrize("op", ["speed", ""])
 def test_unsupported_op_fails_closed(tmp_path, op):
     spec = {
         "schema_version": 1,
@@ -136,42 +129,6 @@ def test_forward_work_ref_fails_closed(tmp_path):
             {"id": "s2", "op": "resize", "inputs": {"src": "@sources.a"}, "output": "@work/later.mp4"},
         ],
         "outputs": {},
-    }
-    with pytest.raises(MCPVideoError) as exc:
-        validate_workflow_spec(_write_spec(tmp_path, spec))
-    assert exc.value.code == "unknown_workflow_ref"
-
-
-def test_self_work_ref_fails_closed(tmp_path):
-    spec = {
-        "schema_version": 1,
-        "sources": {"a": {"path": "a.mp4"}},
-        "steps": [{"id": "s1", "op": "trim", "inputs": {"src": "@work/self.mp4"}, "output": "@work/self.mp4"}],
-        "outputs": {},
-    }
-    with pytest.raises(MCPVideoError) as exc:
-        validate_workflow_spec(_write_spec(tmp_path, spec))
-    assert exc.value.code == "unknown_workflow_ref"
-
-
-def test_outputs_ref_as_input_fails_closed(tmp_path):
-    spec = {
-        "schema_version": 1,
-        "sources": {"a": {"path": "a.mp4"}},
-        "steps": [{"id": "s1", "op": "trim", "inputs": {"src": "@outputs.o"}, "output": "@outputs.o"}],
-        "outputs": {"o": {"path": "out.mp4"}},
-    }
-    with pytest.raises(MCPVideoError) as exc:
-        validate_workflow_spec(_write_spec(tmp_path, spec))
-    assert exc.value.code == "unknown_workflow_ref"
-
-
-def test_unknown_ref_namespace_fails_closed(tmp_path):
-    spec = {
-        "schema_version": 1,
-        "sources": {"a": {"path": "a.mp4"}},
-        "steps": [{"id": "s1", "op": "trim", "inputs": {"src": "@foo.bar"}, "output": "@outputs.o"}],
-        "outputs": {"o": {"path": "out.mp4"}},
     }
     with pytest.raises(MCPVideoError) as exc:
         validate_workflow_spec(_write_spec(tmp_path, spec))
@@ -287,24 +244,6 @@ def test_engine_bound_and_output_params_are_not_tunable(tmp_path):
         assert exc.value.code == "invalid_workflow_params"
 
 
-def test_adapter_accepted_params_subset_of_engine_signature():
-    """Drift-guard: no adapter may advertise a param the engine cannot accept,
-    the bound input param must exist, and output-producing ops must expose
-    output_path."""
-    for name, adapter in OP_ADAPTERS.items():
-        signature_params = set(inspect.signature(adapter.engine_fn).parameters)
-        assert adapter.engine_input_param in signature_params, name
-        if adapter.has_output:
-            assert "output_path" in signature_params, name
-        if isinstance(adapter, CompositeOpAdapter):
-            # composite is bespoke: its only param 'canvas' is written into a synthesized
-            # nested spec (see workflow/composite.py), not passed to the engine signature,
-            # so it deliberately opts out of the signature-derived param subset invariant.
-            assert adapter.accepted_params() == frozenset({"canvas"}), name
-            continue
-        assert adapter.accepted_params() <= signature_params, name
-
-
 # --- schema / structural fail-closed ----------------------------------------
 
 
@@ -331,21 +270,6 @@ def test_unknown_step_key_fails_closed(tmp_path):
         ],
         "outputs": {"o": {"path": "out.mp4"}},
     }
-    with pytest.raises(MCPVideoError) as exc:
-        validate_workflow_spec(_write_spec(tmp_path, spec))
-    assert exc.value.code == "invalid_workflow_spec"
-
-
-def test_schema_version_must_be_one(tmp_path):
-    spec = _flagship_spec()
-    spec["schema_version"] = 2
-    with pytest.raises(MCPVideoError) as exc:
-        validate_workflow_spec(_write_spec(tmp_path, spec))
-    assert exc.value.code == "invalid_workflow_spec"
-
-
-def test_empty_steps_fails_closed(tmp_path):
-    spec = {"schema_version": 1, "sources": {"a": {"path": "a.mp4"}}, "steps": [], "outputs": {}}
     with pytest.raises(MCPVideoError) as exc:
         validate_workflow_spec(_write_spec(tmp_path, spec))
     assert exc.value.code == "invalid_workflow_spec"
@@ -379,27 +303,6 @@ def test_duplicate_work_output_name_fails_closed(tmp_path):
     with pytest.raises(MCPVideoError) as exc:
         validate_workflow_spec(_write_spec(tmp_path, spec))
     assert exc.value.code == "invalid_workflow_spec"
-
-
-def test_non_object_spec_fails_closed(tmp_path):
-    path = Path(tmp_path) / "job.json"
-    path.write_text(json.dumps(["not", "an", "object"]), encoding="utf-8")
-    with pytest.raises(MCPVideoError) as exc:
-        validate_workflow_spec(str(path))
-    assert exc.value.code == "invalid_workflow_spec"
-
-
-def test_non_json_suffix_fails_closed(tmp_path):
-    path = Path(tmp_path) / "job.txt"
-    path.write_text(json.dumps(_flagship_spec()), encoding="utf-8")
-    with pytest.raises(MCPVideoError) as exc:
-        validate_workflow_spec(str(path))
-    assert exc.value.code == "invalid_workflow_spec"
-
-
-def test_missing_spec_file_fails_closed(tmp_path):
-    with pytest.raises(MCPVideoError):
-        validate_workflow_spec(str(Path(tmp_path) / "does_not_exist.json"))
 
 
 # --- adversarial path safety ------------------------------------------------

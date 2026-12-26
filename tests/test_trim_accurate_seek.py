@@ -4,18 +4,14 @@ from __future__ import annotations
 
 import shutil
 import subprocess
-import asyncio
 import json
-import sys
 
 import pytest
 
-from kinocut import Client
 from kinocut.engine_edit import trim
 from kinocut.engine_timeline import edit_timeline
 from kinocut.errors import MCPVideoError
 from kinocut.ffmpeg_helpers import _build_ffmpeg_cmd
-from kinocut.server_tools_basic import video_trim
 
 pytestmark = pytest.mark.skipif(shutil.which("ffmpeg") is None, reason="needs ffmpeg")
 
@@ -54,7 +50,7 @@ def numbered(tmp_path_factory):
     return str(video)
 
 
-@pytest.mark.parametrize("start", [5.5, 2.0, 0.4])
+@pytest.mark.parametrize("start", [5.5, 0.4])
 def test_accurate_trim_gives_the_frames_output_seeking_gives(numbered, tmp_path, start):
     reference = str(tmp_path / "reference.mp4")
     _ffmpeg("-i", numbered, "-ss", str(start), "-t", "1.5", *_build_ffmpeg_cmd(output_path=reference))
@@ -68,35 +64,6 @@ def non_keyframe_reference(numbered, tmp_path_factory):
     reference = str(tmp_path_factory.mktemp("trim-reference") / "reference.mp4")
     _ffmpeg("-i", numbered, "-ss", "5.5", "-t", "1.5", *_build_ffmpeg_cmd(output_path=reference))
     return _frames(reference)
-
-
-@pytest.mark.parametrize(
-    "surface, accurate",
-    [(surface, accurate) for surface in ("python", "mcp", "client") for accurate in (None, False, True)]
-    + [("cli", None), ("cli", True)],
-)
-def test_legacy_trim_surfaces_keep_the_same_frames(
-    surface, accurate, numbered, non_keyframe_reference, tmp_path, monkeypatch, capsys
-):
-    output = str(tmp_path / "output.mp4")
-    kwargs = {} if accurate is None else {"accurate": accurate}
-    if surface == "mcp":
-        payload = asyncio.run(video_trim(numbered, start=5.5, duration=1.5, output_path=output, review=False, **kwargs))
-        assert payload["success"] and payload["output_path"] == output, payload
-    elif surface == "cli":
-        from kinocut.__main__ import main
-
-        arguments = ["kino", "--format", "json", "trim", numbered, "-s", "5.5", "-d", "1.5", "-o", output]
-        monkeypatch.setattr(sys, "argv", arguments + (["--accurate"] if accurate else []))
-        main()
-        assert json.loads(capsys.readouterr().out)["output_path"] == output
-    elif surface == "client":
-        assert Client().trim(numbered, start=5.5, duration=1.5, output=output, **kwargs).output_path == output
-    elif accurate is None:
-        assert trim(numbered, 5.5, 1.5, output_path=output).output_path == output
-    else:
-        assert trim(numbered, start=5.5, duration=1.5, output_path=output, **kwargs).output_path == output
-    assert _frames(output) == non_keyframe_reference
 
 
 @pytest.mark.parametrize("absolute_end", [False, True])

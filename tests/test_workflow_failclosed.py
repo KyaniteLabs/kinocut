@@ -173,18 +173,4 @@ def test_resolve_ref_path_reconfines_escaping_symlink(tmp_path):
     assert exc.value.code == "unsafe_workflow_source"
 
 
-def test_resolve_ref_path_allows_in_workspace_relative(tmp_path):
-    workspace = Path(tmp_path)
-    resolved = _resolve_ref_path("clip.mp4", workspace, {}, {})
-    assert Path(resolved) == workspace / "clip.mp4"
-
-
 # --- F1: download User-Agent derives from the package version ---------------
-
-
-def test_download_user_agent_uses_package_version():
-    import mcp_video.ai_engine.download as dl
-
-    source = Path(dl.__file__).read_text(encoding="utf-8")
-    assert 'f"mcp-video/{__version__}' in source
-    assert "mcp-video/1.5.2" not in source

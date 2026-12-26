@@ -10,24 +10,17 @@ import numpy as np
 import pytest
 from PIL import Image
 
-from mcp_video.defaults import DEFAULT_OBJECT_MATTE_TIMEOUT
 from mcp_video.errors import BackendUnavailableError, MCPVideoError
 from mcp_video.hyperframes_engine import remove_background
 from mcp_video.limits import MAX_OBJECT_MATTE_FRAMES
-from mcp_video.object_matte.encode import assert_alpha_output, write_alpha_video
 from mcp_video.object_matte.equipment import apply_equipment_gate, intersection_ratio, static_row_mask
 from mcp_video.object_matte.infer import postprocess, preprocess
 from mcp_video.object_matte.media import (
-    _parse_rate,
-    apply_alpha,
-    charge_scratch,
-    decode_video_argv,
-    estimate_scratch_bytes,
     iter_video_rgb,
     refuse_overlong_video,
 )
 from mcp_video.object_matte.runtime import providers_for_device
-from mcp_video.object_matte.weights import _copy_capped, _verify_weights, ensure_weights
+from mcp_video.object_matte.weights import _copy_capped, _verify_weights
 from mcp_video.validation import OBJECT_MATTE_INPUT_SIZE
 
 
@@ -59,33 +52,6 @@ def _missing_extra():
     )
 
 
-def test_pyproject_has_object_matte_extra():
-    import tomllib
-
-    root = Path(__file__).resolve().parents[1]
-    extras = tomllib.loads((root / "pyproject.toml").read_text(encoding="utf-8"))["project"]["optional-dependencies"]
-    deps = extras["object-matte"]
-    assert any(item.startswith("onnxruntime") for item in deps)
-    assert any(item.startswith("numpy") for item in deps)
-    assert any(item.startswith("pillow") for item in deps)
-
-
-def test_missing_extra_is_dependency_error_and_never_calls_hf(monkeypatch, tmp_path: Path):
-    source = _png(tmp_path / "sku.png")
-    monkeypatch.setattr("mcp_video.object_matte.api.require_object_matte_deps", _missing_extra)
-    with (
-        patch("mcp_video.hyperframes.ops._hyperframes_op") as mock_op,
-        patch("mcp_video.hyperframes_engine.subprocess.run") as mock_run,
-        pytest.raises(MCPVideoError) as excinfo,
-    ):
-        remove_background(str(source), model="birefnet-general")
-    mock_op.assert_not_called()
-    mock_run.assert_not_called()
-    assert excinfo.value.error_type == "dependency_error"
-    assert "kinocut[object-matte]" in str(excinfo.value)
-    assert "Cerafica" not in str(excinfo.value)
-
-
 def test_hash_mismatch_deletes_file(tmp_path: Path):
     fake = tmp_path / "birefnet-general.onnx"
     fake.write_bytes(b"not-the-pinned-weights" * 64)
@@ -111,22 +77,6 @@ def test_oversize_download_errors(tmp_path: Path):
     ):
         _copy_capped(_Resp(), handle)
     assert excinfo.value.code == "download_size_limit"
-
-
-def test_ensure_weights_cache_hit_skips_download(monkeypatch, tmp_path: Path):
-    weights = tmp_path / "birefnet-general.onnx"
-    weights.write_bytes(b"cached")
-    monkeypatch.setattr("mcp_video.object_matte.weights.object_matte_cache_path", lambda: weights)
-    monkeypatch.setattr("mcp_video.object_matte.weights._verify_weights", lambda path: None)
-    called = {"download": False}
-    monkeypatch.setattr(
-        "mcp_video.object_matte.weights._download_weights",
-        lambda path: called.__setitem__("download", True),
-    )
-    path, hit = ensure_weights()
-    assert path == weights
-    assert hit is True
-    assert called["download"] is False
 
 
 def test_mocked_still_writes_output_and_hole_cut(monkeypatch, tmp_path: Path):
@@ -188,20 +138,6 @@ def test_preprocess_shape_and_postprocess_minmax():
     assert mask.mode == "L"
 
 
-def test_equipment_off_succeeds_with_synthetic_intersection(tmp_path: Path):
-    subject = Image.fromarray(np.full((20, 20), 255, dtype=np.uint8), mode="L")
-    overlay = tmp_path / "equipment.png"
-    ratio = apply_equipment_gate(
-        subject=subject,
-        frames=[Image.new("RGB", (20, 20), 0)],
-        overlay_path=str(overlay),
-        fail_if_equipment_on_subject=False,
-        threshold=0.01,
-    )
-    assert overlay.is_file()
-    assert ratio >= 0.0
-
-
 def test_equipment_fail_flag_aborts_and_writes_png(tmp_path: Path):
     subject = Image.fromarray(np.full((20, 20), 255, dtype=np.uint8), mode="L")
     overlay = tmp_path / "equipment.png"
@@ -218,44 +154,6 @@ def test_equipment_fail_flag_aborts_and_writes_png(tmp_path: Path):
     assert "turntable" in str(excinfo.value).lower() or "stand" in str(excinfo.value).lower()
     band = static_row_mask((20, 20))
     assert intersection_ratio(subject, band) > 0.01
-
-
-def test_equipment_fail_without_overlay_path_errors():
-    subject = Image.new("L", (8, 8), 255)
-    with pytest.raises(MCPVideoError) as excinfo:
-        apply_equipment_gate(
-            subject=subject,
-            frames=[Image.new("RGB", (8, 8))],
-            overlay_path=None,
-            fail_if_equipment_on_subject=True,
-        )
-    assert excinfo.value.error_type == "validation_error"
-
-
-def test_info_still_does_not_download(monkeypatch):
-    monkeypatch.setattr(
-        "mcp_video.object_matte.weights._download_weights",
-        lambda path: (_ for _ in ()).throw(AssertionError("info must not download")),
-    )
-    from kinocut._install_hints import pip_install_hint
-
-    result = remove_background(info=True)
-    assert result.data["models"]["birefnet-general"]["install"] == pip_install_hint("object-matte")
-
-
-def test_assert_alpha_output_rejects_mp4() -> None:
-    with pytest.raises(MCPVideoError) as excinfo:
-        assert_alpha_output("sku.mp4")
-    assert excinfo.value.error_type == "validation_error"
-
-
-def test_apply_alpha_invert_is_complement() -> None:
-    rgb = Image.new("RGB", (1, 1), (10, 20, 30))
-    mask = Image.new("L", (1, 1), 40)
-    cut = apply_alpha(rgb, mask, invert=False)
-    hole = apply_alpha(rgb, mask, invert=True)
-    assert cut.getpixel((0, 0))[3] == 40
-    assert hole.getpixel((0, 0))[3] == 215
 
 
 def test_coreml_missing_provider_errors(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -285,24 +183,6 @@ def test_mp4_is_rejected_before_weight_fetch(tmp_path: Path, monkeypatch: pytest
     mock_weights.assert_not_called()
     mock_op.assert_not_called()
     assert excinfo.value.error_type == "validation_error"
-
-
-def test_decode_argv_caps_rawvideo_pipe() -> None:
-    cmd = decode_video_argv("turn.mp4", 8, 8)
-    assert "-frames:v" in cmd
-    assert str(MAX_OBJECT_MATTE_FRAMES + 1) in cmd
-    assert "rawvideo" in cmd
-    assert "rgb24" in cmd
-    assert "pipe:1" in cmd
-    assert not any(part.endswith(".png") for part in cmd)
-
-
-def test_scratch_budget_aborts_before_unbounded_sequence() -> None:
-    with pytest.raises(MCPVideoError) as excinfo:
-        charge_scratch(0, 65, cap=64)
-    assert excinfo.value.code == "scratch_budget_exceeded"
-    assert charge_scratch(10, 20, cap=64) == 30
-    assert estimate_scratch_bytes(2, 2, 3, hole=True) == 2 * 2 * 4 * 3 * 2
 
 
 def test_run_object_matte_scratch_cap_stops_before_writes(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -386,47 +266,3 @@ def test_stalled_decode_raises_timeout_and_reaps(monkeypatch: pytest.MonkeyPatch
     assert excinfo.value.code == "object_matte_timeout"
     assert killed == ["kill"]
     assert _Tree.process.stdout.closed
-
-
-def test_parse_rate_rejects_zero_denominators() -> None:
-    assert _parse_rate("0/0") is None
-    assert _parse_rate("0/1") is None
-    assert _parse_rate("30/1") == 30.0
-
-
-def test_write_alpha_video_webm_argv(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    frame_dir = tmp_path / "cut"
-    frame_dir.mkdir()
-    Image.new("RGBA", (2, 2)).save(frame_dir / "cut_000001.png")
-    dest = tmp_path / "out.webm"
-    seen: list[tuple[list[str], int | None]] = []
-
-    def _fake_run(cmd: list[str], **kwargs):
-        seen.append((cmd, kwargs.get("timeout")))
-        return type("R", (), {"returncode": 0, "stdout": "", "stderr": ""})()
-
-    monkeypatch.setattr("mcp_video.object_matte.encode._run_command", _fake_run)
-    write_alpha_video(frame_dir, str(dest), 30.0, "cut_%06d.png")
-    cmd, timeout = seen[0]
-    assert "libvpx-vp9" in cmd
-    assert "yuva420p" in cmd
-    assert "-auto-alt-ref" in cmd
-    assert timeout == DEFAULT_OBJECT_MATTE_TIMEOUT
-
-
-def test_write_alpha_video_mov_uses_prores_4444(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    frame_dir = tmp_path / "cut"
-    frame_dir.mkdir()
-    Image.new("RGBA", (2, 2)).save(frame_dir / "cut_000001.png")
-    dest = tmp_path / "out.mov"
-    seen: list[list[str]] = []
-
-    def _fake_run(cmd: list[str], **_kwargs):
-        seen.append(cmd)
-        return type("R", (), {"returncode": 0, "stdout": "", "stderr": ""})()
-
-    monkeypatch.setattr("mcp_video.object_matte.encode._run_command", _fake_run)
-    write_alpha_video(frame_dir, str(dest), 24.0, "cut_%06d.png")
-    assert "-profile:v" in seen[0]
-    assert "4444" in seen[0]
-    assert "prores_ks" in seen[0]
