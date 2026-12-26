@@ -13,12 +13,15 @@ This project follows a simple release-note style:
 
 ## 2.5.0 - 2026-12-26 (release candidate; not published)
 
-Kinocut aligns its UI surfaces onto the Edit-Bay Basalt × Resonant Thin-Membrane Cinema-Glass design
-system across Hermes Desktop Studio, Chrome Companion, human and blinded A/B review pages, inline
-review cards, offline audio audition pages, and `kino theme`. It also adds `O(1)`-buffer FFmpeg
-streaming sinks (`186.76x` aggregate peak heap reduction, up to `1,716.79x`), vectorized audio/mix/BPM
-DSP (`8.19x–564.35x`), a content-addressed Revideo `node_modules` cache (`300.20x` warm hit), durable
-reversible frame-indexed voice-editing sessions, and the Forgejo-to-GitHub port batch.
+Kinocut aligns every UI surface onto the offline Edit-Bay Basalt × Resonant Thin-Membrane Cinema-Glass design
+system (`kino theme`) across Hermes Desktop Studio, Chrome/Chromium/Brave MV3 Companion, projection-gate and
+blinded A/B split-wipe review pages, `< 4 KB`-CSS inline review cards, and offline audio audition decks.
+Under the hood, `O(1)`-buffer FFmpeg streaming sinks cut aggregate peak heap **`186.76x`** (up to **`1,716.79x`**),
+vectorized audio/mix/BPM DSP accelerates 9 hot-path kernels **`45.20x` aggregate** (up to **`106.79x`**),
+warm Revideo dependency reuse hits **`300.20x`**, `KINOCUT_COMPACT_SCHEMAS=1` trims **`35.2%`** of full MCP
+schema bytes, and reversible frame-indexed voice-editing joins the Forgejo-to-GitHub port batch.
+
+Full narrative and benchmark tables: [2.5.0 release notes](docs/status/2026-12-26-2.5.0-release-notes.md).
 
 ### Agent-facing release summary
 
@@ -178,7 +181,7 @@ reversible frame-indexed voice-editing sessions, and the Forgejo-to-GitHub port 
     `KINOCUT_COMPACT_SCHEMAS=1` drops to `127,244 B`, `-35.2%` / `~17.3k` fewer tokens/turn).
 - **Audio DSP key collisions, FFmpeg 9.1 AAC TNS true-peak overshoot, and oscillator/filter parity (#941).** Added `"mode"` alongside `"type"` for `audio_effects` `distortion` (`soft|tube|bit`) and `lowpass` (`static|sweep_up|sweep_down` + `"to"`), exposed all 9 `VALID_WAVEFORMS` on `kino audio-synthesize -w`, rejected non-positive/non-finite frequencies (`freq=0`) while preserving `None -> 440 Hz` defaults in `audio_sequence`, disabled native AAC TNS (`-aac_tns 0`) across `_build_ffmpeg_cmd`, `engine_audio_bed`, and `engine_runtime_utils` so two-pass `loudnorm` clears `-1.0 dBTP`, and aligned NumPy/`scipy` short-buffer and validation guards with `_legacy_core`.
 - **Review-card SHA-256 preservation on long paths and POSIX long-venv onboarding shebangs (#943).** Compacted `review_card` approval prompts so long workspace/temp paths preserve full 64-hex `sha256` binding and export destinations under Hermes's 500-char limit, accepted `pip`/`uv` POSIX `/bin/sh` long-path console-script trampolines fail-closed in `verify_onboarding_release.py`, and skipped nested git worktrees and local agent dot-directories in `test_version_drift.py`.
-- **Test-suite slimming and retained store/ownership safety contracts (#940, #942).** Removed 40% of redundant tests (`~30%` faster hosted CI, `88%` coverage with zero `0%` modules) while retaining distinct conversation-journal, agent-home ownership, and transactional index-rollback safety regressions.
+- **Test-suite slimming and retained store/ownership safety contracts (#940, #942).** Removed 40% of redundant tests (`~30%` faster hosted CI, `88%` coverage with zero `0%` modules) while retaining distinct conversation-journal, agent-home ownership, and transactional index-rollback safety regressions. *(Open follow-up PR [#950](https://github.com/KyaniteLabs/kinocut/pull/950) keeps `124/124` 30-day failure-catching/CI-pinned files, clears `0/10` local flakes, cuts serial `process_timing` `46.5s -> 23.0s`, and shards `Compatibility (Python 3.11–3.13)` 2-way for `416s` hosted `CI` wall time vs `1,064.5s` 30d mean.)*
 - **Thread-identity leak assertions (integrated PR #938).** Replaced `.ident` integer snapshots with
   live `Thread` object snapshots (`set(threading.enumerate())`) across `tests/test_bounded_process.py`,
   `tests/test_ffmpeg_progress.py`, `tests/test_process_guardian.py`, and
