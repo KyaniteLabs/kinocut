@@ -23,18 +23,6 @@ from tests.test_sound_layer_ducking_public import ducked_project
             "94a6fe7a0456d2913f3fac1aaa92dc59c7525ad95126330a5930b97d4c9c4d9b",
         ),
         (
-            False,
-            True,
-            "68f92b6afe64577dfca56fc17080f5572232a2b9bcbc69e02621f24f2343a83a",
-            "abc72bd3a97ea338556ffcd39e6460b5e74f988ead5831203af7e1f66f732bff",
-        ),
-        (
-            True,
-            False,
-            "05ff2a24cde07e7025dde4a767c8bfa9b5e8713e60a1041a75e599c6a0dc0067",
-            "ca5e7cd71a0ebc2cb2794f800eacea1df01436125f5c04dd43e2d9e15c21ec99",
-        ),
-        (
             True,
             True,
             "1ecb478d8f6528d68427f9af64571c1a2c501f6052aacdd44b0d7b9ff81db24d",

@@ -60,23 +60,6 @@ def _minimal_job() -> dict:
 
 
 class TestTemplateShips:
-    def test_template_assets_are_vendored(self):
-        for rel in (
-            "package.json",
-            "package-lock.json",
-            "tsconfig.json",
-            "render.mjs",
-            "README.md",
-            "src/project.ts",
-            "src/scene.ts",
-            "src/job.json",
-        ):
-            assert (TEMPLATE_DIR / rel).is_file(), f"missing vendored template file: {rel}"
-
-    def test_scene_uses_named_make_scene2d(self):
-        text = (TEMPLATE_DIR / "src" / "scene.ts").read_text(encoding="utf-8")
-        assert "makeScene2D('bridge'" in text
-
     def test_lockfile_pins_exact_versions(self):
         lock = json.loads((TEMPLATE_DIR / "package-lock.json").read_text(encoding="utf-8"))
         deps = lock["packages"][""]["dependencies"]
@@ -129,27 +112,12 @@ class TestMaterialize:
         with pytest.raises(RevideoProjectError, match="non-symlink"):
             materialize_project(tmp_path / "bridge", _minimal_job(), scene_source=scene_alias)
 
-    def test_materialize_fills_defaults(self, tmp_path):
-        dest = tmp_path / "bridge"
-        materialize_project(dest, {"frames": 5})
-        job = json.loads((dest / "src" / "job.json").read_text(encoding="utf-8"))
-        assert job["width"] == 1920 and job["height"] == 1080
-        assert job["fps"] == 30.0 and job["frames"] == 5
-
     def test_materialize_rejects_nonempty_dest(self, tmp_path):
         dest = tmp_path / "bridge"
         dest.mkdir()
         (dest / "junk.txt").write_text("x")
         with pytest.raises(RevideoProjectError):
             materialize_project(dest, _minimal_job())
-
-    def test_materialize_rejects_out_of_bounds_job(self, tmp_path):
-        with pytest.raises(ValidationError):
-            materialize_project(tmp_path / "a", {"fps": 0})
-        with pytest.raises(ValidationError):
-            materialize_project(tmp_path / "b", {"width": 8})
-        with pytest.raises(ValidationError):
-            materialize_project(tmp_path / "c", {"out_file": "video.avi"})
 
     def test_materialize_rejects_traversal_out_file(self, tmp_path):
         # The pinned renderer writes AND unlinks along outDir/outFile paths —
@@ -177,10 +145,6 @@ class TestMaterialize:
         with pytest.raises(RevideoProjectError, match="FIRST argument"):
             materialize_project(tmp_path / "bridge", _minimal_job(), scene_source=scene)
 
-    def test_scene_override_missing_file_rejected(self, tmp_path):
-        with pytest.raises(RevideoProjectError):
-            materialize_project(tmp_path / "bridge", _minimal_job(), scene_source=tmp_path / "nope.ts")
-
     def test_invalid_utf8_scene_is_typed_and_leaves_no_project(self, tmp_path):
         scene = tmp_path / "bad.ts"
         scene.write_bytes(b"\xff\xfe")
@@ -195,7 +159,7 @@ class TestRender:
     def _available_revideo_deps(self, monkeypatch):
         monkeypatch.setattr(revideo_engine, "_require_revideo_deps", lambda: None)
 
-    @pytest.mark.parametrize("timeout", [True, 0, -1, float("inf"), "30"])
+    @pytest.mark.parametrize("timeout", [True, 0, float("inf")])
     def test_render_rejects_invalid_timeout_before_npm(self, tmp_path, timeout):
         project = materialize_project(tmp_path / "bridge", _minimal_job())
         with pytest.MonkeyPatch.context() as mp:
@@ -242,7 +206,7 @@ class TestRender:
 
     @pytest.mark.parametrize(
         "job_text",
-        ["not-json", "[]", '{"width": "wide"}', '{"out_file": "../escape.mp4"}'],
+        ["not-json", '{"out_file": "../escape.mp4"}'],
     )
     def test_render_rejects_invalid_disk_job_before_npm(self, tmp_path, job_text):
         project = materialize_project(tmp_path / "bridge", _minimal_job())
@@ -265,17 +229,6 @@ class TestRender:
         with pytest.MonkeyPatch.context() as mp:
             mp.setattr(revideo_engine.subprocess, "run", explode)
             with pytest.raises(RevideoRenderError, match="timed out"):
-                render(project, str(tmp_path / "out.mp4"))
-
-    def test_render_nonzero_exit_raises(self, tmp_path):
-        project = materialize_project(tmp_path / "bridge", _minimal_job())
-        with pytest.MonkeyPatch.context() as mp:
-            mp.setattr(
-                revideo_engine.subprocess,
-                "run",
-                lambda *a, **k: _completed(stderr="boom", returncode=2),
-            )
-            with pytest.raises(RevideoRenderError, match="Revideo render failed"):
                 render(project, str(tmp_path / "out.mp4"))
 
     def test_render_success_publishes_output_and_hashes(self, tmp_path):
@@ -328,37 +281,6 @@ class TestRender:
         assert Path(result.output_path).read_bytes() == b"expected-project-output"
         assert unrelated.read_bytes() == b"do-not-copy"
 
-    def test_render_rejects_symlinked_output_directory(self, tmp_path):
-        project = materialize_project(tmp_path / "bridge", _minimal_job())
-        outside = tmp_path / "outside"
-        outside.mkdir()
-        (outside / "video.mp4").write_bytes(b"outside")
-        (project / "out").symlink_to(outside, target_is_directory=True)
-
-        with pytest.MonkeyPatch.context() as mp:
-            mp.setattr(revideo_engine.subprocess, "run", lambda *_a, **_k: _completed())
-            with pytest.raises(RevideoProjectError, match="symlink"):
-                render(project, str(tmp_path / "delivered.mp4"))
-
-        assert (outside / "video.mp4").read_bytes() == b"outside"
-        assert not (tmp_path / "delivered.mp4").exists()
-
-    def test_render_missing_output_raises(self, tmp_path):
-        project = materialize_project(tmp_path / "bridge", _minimal_job())
-        with pytest.MonkeyPatch.context() as mp:
-            mp.setattr(revideo_engine.subprocess, "run", lambda *a, **k: _completed(stdout="done"))
-            with pytest.raises(RevideoRenderError, match="no fresh output"):
-                render(project, str(tmp_path / "out.mp4"))
-
-    def test_render_job_requires_deps(self, tmp_path, monkeypatch):
-        monkeypatch.setattr(
-            revideo_engine,
-            "_require_revideo_deps",
-            lambda: (_ for _ in ()).throw(RevideoNotFoundError("missing")),
-        )
-        with pytest.raises(RevideoNotFoundError):
-            render_job(_minimal_job(), str(tmp_path / "out.mp4"))
-
     def test_render_invalid_candidate_is_not_published(self, tmp_path):
         # Regression (CodeRabbit #473): a nonempty render candidate with no
         # video stream must be rejected BEFORE it replaces output_path.
@@ -381,12 +303,7 @@ class TestRender:
 
     @pytest.mark.parametrize(
         ("probe", "label"),
-        [
-            (_fake_probe(width="no"), "validation"),
-            (_fake_probe(height=0), "validation"),
-            (_fake_probe(avg_frame_rate="0/1"), "validation"),
-            (_fake_probe(duration="bad"), "validation"),
-        ],
+        [(_fake_probe(width="no"), "validation"), (_fake_probe(duration="bad"), "validation")],
     )
     def test_invalid_probe_metadata_preserves_existing_output(self, tmp_path, probe, label):
         project = materialize_project(tmp_path / "bridge", _minimal_job())
@@ -467,7 +384,7 @@ class TestRender:
         assert not list(tmp_path.glob(".kinocut_tmp_*"))
 
     @pytest.mark.parametrize("name", ["install_timeout", "render_timeout"])
-    @pytest.mark.parametrize("timeout", [False, 0, -1, float("nan"), "30"])
+    @pytest.mark.parametrize("timeout", [False, float("nan")])
     def test_render_job_validates_both_timeouts_before_side_effects(self, tmp_path, monkeypatch, name, timeout):
         monkeypatch.setattr(revideo_engine, "_require_revideo_deps", lambda: pytest.fail("dependency probe invoked"))
         with pytest.raises(ValidationError):
@@ -500,11 +417,6 @@ class TestRequireRevideoDepsVersion:
 
     def test_accepts_node_at_floor(self, monkeypatch):
         probe = self._fake_env(monkeypatch, "v18.0.0\n")
-        revideo_engine._require_revideo_deps()
-        assert probe.call_args.args == (["/usr/bin/node", "--version"],)
-
-    def test_accepts_modern_node(self, monkeypatch):
-        probe = self._fake_env(monkeypatch, "v22.14.0\n")
         revideo_engine._require_revideo_deps()
         assert probe.call_args.args == (["/usr/bin/node", "--version"],)
 

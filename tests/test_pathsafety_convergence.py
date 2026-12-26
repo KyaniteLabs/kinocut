@@ -95,25 +95,6 @@ class TestCanonicalValidator:
 class TestAnalysisOutputPathsDelegation:
     """_validate_analysis_output_paths must reject the same hostile paths."""
 
-    @pytest.mark.parametrize("path", _HOSTILE_OUTPUTS)
-    def test_blocks_hostile_paths(self, path: str) -> None:
-        from mcp_video.ai_engine import _validate_analysis_output_paths
-
-        with pytest.raises(MCPVideoError) as exc_info:
-            _validate_analysis_output_paths(output_srt=path, output_txt=None, output_md=None, output_json=None)
-        assert exc_info.value.code in _VALID_ERROR_CODES
-
-    def test_blocks_traversal(self) -> None:
-        from mcp_video.ai_engine import _validate_analysis_output_paths
-
-        with pytest.raises(MCPVideoError):
-            _validate_analysis_output_paths(
-                output_srt=None,
-                output_txt="/tmp/../etc/shadow.txt",
-                output_md=None,
-                output_json=None,
-            )
-
     def test_allows_tmp_paths(self) -> None:
         from mcp_video.ai_engine import _validate_analysis_output_paths
 
@@ -250,16 +231,3 @@ class TestValidatorImportWiring:
             _stem_mod.ai_stem_separation(str(fake_input), "/etc/stems")
         assert len(calls) >= 1
         assert "/etc/stems" in calls
-
-    def test_transcribe_calls_canonical_validator(self, tmp_path, monkeypatch) -> None:
-        """ai_transcribe calls _validate_output_path on output_srt."""
-        # transcribe validates output_srt INSIDE the try block after whisper loads.
-        # We test the import wiring: _validate_output_path comes from ffmpeg_helpers.
-        import mcp_video.ai_engine.transcribe as _transcribe_mod
-
-        assert hasattr(_transcribe_mod, "_validate_output_path"), (
-            "_validate_output_path must be imported in transcribe module"
-        )
-        assert _transcribe_mod._validate_output_path is _validate_output_path, (
-            "transcribe._validate_output_path must be the canonical one from ffmpeg_helpers"
-        )

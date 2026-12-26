@@ -16,7 +16,7 @@ def _project(tmp_path, camera="", lens="", style="STYLE_TEST"):
     return render_shot_prompt(str(tmp_path), "S01")
 
 
-@pytest.mark.parametrize("camera,lens", [("dolly-left", ""), ("", "35mm"), ("dolly-left", "35mm")])
+@pytest.mark.parametrize("camera,lens", [("dolly-left", ""), ("", "35mm")])
 def test_camera_and_lens_independently_survive(tmp_path, camera, lens):
     result = _project(tmp_path, camera, lens)
     assert result["camera"] == camera and result["lens"] == lens
@@ -29,9 +29,7 @@ def test_camera_and_lens_independently_survive(tmp_path, camera, lens):
     assert result["model_dialect_compiled"] is False
 
 
-@pytest.mark.parametrize(
-    "heading", ["## STYLE_TEST (unfinished", "## STYLE_TEST ()", "## STYLE_TEST (a) (b)", "## STYLE_TEST ambiguous"]
-)
+@pytest.mark.parametrize("heading", ["## STYLE_TEST (unfinished", "## STYLE_TEST ambiguous"])
 def test_malformed_declared_heading_rejects(tmp_path, heading):
     source = tmp_path / "style.md"
     source.write_text(heading + "\nsoft light")

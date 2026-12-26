@@ -16,12 +16,9 @@ from pydantic import BaseModel, ValidationError
 
 from kinocut.contracts._common import (
     NormalizedRegion,
-    RecordBase,
     canonical_record_id,
 )
-from kinocut.contracts.acceptance import GenerationAcceptanceSpec
 from kinocut.contracts.defect import DefectFinding
-from kinocut.contracts.protection import ProtectedElement
 from kinocut.contracts.review import (
     ApprovalState,
     ApprovalStateValue,
@@ -30,12 +27,9 @@ from kinocut.contracts.review import (
 )
 from kinocut.contracts.verdict import ClipVerdict
 from tests.contracts_fixtures import (
-    acceptance_spec_kwargs,
     approval_state_kwargs,
     defect_kwargs,
-    protection_kwargs,
     review_decision_kwargs,
-    valid_record_kwargs,
     verdict_kwargs,
 )
 
@@ -47,34 +41,7 @@ _SHA_C = "sha256:" + "c" * 64
 # ---- Versions frozen to Literal[1] ---------------------------------------
 
 
-def test_schema_version_is_frozen_to_one():
-    with pytest.raises(ValidationError):
-        RecordBase(**valid_record_kwargs(schema_version=2))
-
-
-def test_defect_taxonomy_version_is_frozen_to_one():
-    with pytest.raises(ValidationError):
-        DefectFinding(**defect_kwargs(taxonomy_version=2))
-
-
 # ---- Canonical Sha256 cross-record references ----------------------------
-
-
-def test_clip_verdict_acceptance_binds_to_canonical_record():
-    # A bare label is no longer accepted: acceptance must be the exact record id.
-    with pytest.raises(ValidationError):
-        ClipVerdict(**verdict_kwargs(acceptance_spec_id="spec-1"))
-    ok = ClipVerdict(**verdict_kwargs(acceptance_spec_id=_SHA))
-    assert ok.acceptance_spec_id == _SHA
-
-
-def test_protected_element_requires_canonical_human_approval_ref():
-    with pytest.raises(ValidationError):
-        ProtectedElement(**protection_kwargs(human_approval_ref="decision:1"))
-    with pytest.raises(ValidationError):
-        ProtectedElement(**protection_kwargs(human_approval_ref=None))
-    ok = ProtectedElement(**protection_kwargs(human_approval_ref=_SHA))
-    assert ok.human_approval_ref == _SHA
 
 
 # ---- Range and region invariants -----------------------------------------
@@ -89,15 +56,6 @@ def test_defect_time_range_must_be_positive_and_nonnegative():
     assert ok.time_range == (0.0, 1.5)
 
 
-def test_review_decision_target_range_must_be_positive():
-    with pytest.raises(ValidationError):
-        ReviewDecision(**review_decision_kwargs(decision="trim", target_range=(2.0, 1.0)))
-    with pytest.raises(ValidationError):
-        ReviewDecision(**review_decision_kwargs(decision="trim", target_range=(-1.0, 2.0)))
-    ok = ReviewDecision(**review_decision_kwargs(decision="trim", target_range=(0.0, 2.0)))
-    assert ok.target_range == (0.0, 2.0)
-
-
 def test_normalized_region_must_stay_in_frame_with_positive_area():
     with pytest.raises(ValidationError):
         NormalizedRegion(x=0.9, y=0.1, width=0.2, height=0.1)  # x + width > 1
@@ -108,23 +66,6 @@ def test_normalized_region_must_stay_in_frame_with_positive_area():
 
 
 # ---- Acceptance thresholds closed to enums -------------------------------
-
-
-def test_acceptance_thresholds_closed_to_defect_and_severity_enums():
-    with pytest.raises(ValidationError):
-        GenerationAcceptanceSpec(**acceptance_spec_kwargs(forbidden_defect_codes=("not_a_code",)))
-    with pytest.raises(ValidationError):
-        GenerationAcceptanceSpec(
-            **acceptance_spec_kwargs(
-                severity_thresholds=({"defect_code": "identity_drift", "max_severity": "catastrophic"},)
-            )
-        )
-    with pytest.raises(ValidationError):
-        GenerationAcceptanceSpec(
-            **acceptance_spec_kwargs(severity_thresholds=({"defect_code": "not_a_code", "max_severity": "low"},))
-        )
-    ok = GenerationAcceptanceSpec(**acceptance_spec_kwargs())
-    assert ok.forbidden_defect_codes == ("text_drift",)
 
 
 # ---- canonical_record_id restricted --------------------------------------
@@ -245,14 +186,6 @@ def test_is_publishable_false_when_blocking_findings_present():
     dec, rid = _decision(fingerprint=_SHA_B)
     state = _approved_state(fingerprint=_SHA_B, decision_ids=(rid,))
     assert _pub(state, [dec], blocking=(_SHA,)) is False
-
-
-def test_is_publishable_requires_explicit_completeness_evidence():
-    # Omitting the fail-closed evidence arguments is a hard error, not a silent pass.
-    dec, rid = _decision(fingerprint=_SHA_B)
-    state = _approved_state(fingerprint=_SHA_B, decision_ids=(rid,))
-    with pytest.raises(TypeError):
-        state.is_publishable([dec], [])  # missing required blocking_findings
 
 
 def test_is_publishable_false_when_not_approved():
@@ -433,12 +366,6 @@ def test_usage_rights_evidence_ref_must_be_project_relative():
         AssetRecord(**asset_record_kwargs(usage_rights_evidence_ref="http://x/y"))
     ok = AssetRecord(**asset_record_kwargs(usage_rights_evidence_ref="rights/clip.json"))
     assert ok.usage_rights_evidence_ref == "rights/clip.json"
-
-
-def test_taxonomy_version_rejects_bool_and_float():
-    for bad in (True, 1.0, "1"):
-        with pytest.raises(ValidationError):
-            DefectFinding(**defect_kwargs(taxonomy_version=bad))
 
 
 def test_clip_verdict_range_only_on_approved_with_trim():

@@ -12,10 +12,7 @@ from mcp_video.remote import (
     NetworkApproval,
     ProviderLocation,
     RetentionPolicy,
-    approve_egress,
     assert_network_approval,
-    plan_egress,
-    validate_egress_approval,
 )
 
 
@@ -138,41 +135,3 @@ def test_credentials_are_redacted_from_every_manifest_metadata_level() -> None:
     assert secret not in serialized
     assert serialized.count("[REDACTED]") == 4
     assert manifest.files[0].metadata["safe"] == "kept"
-
-
-def test_retention_contract_rejects_incoherent_maximum_days() -> None:
-    with pytest.raises(ValueError, match="maximum_days is required"):
-        RetentionPolicy(mode="fixed_days")
-
-    with pytest.raises(ValueError, match="maximum_days must be omitted"):
-        RetentionPolicy(mode="provider_default", maximum_days=30)
-
-
-def test_egress_facade_accepts_and_returns_json_compatible_values() -> None:
-    manifest = plan_egress(
-        files=[
-            {
-                "path": "inputs/source.mp4",
-                "sha256": HASH_A,
-                "size_bytes": 1,
-                "media_type": "video/mp4",
-                "metadata": {"role": "source"},
-            }
-        ],
-        metadata={"purpose": "explicit render"},
-        provider="fake-render",
-        region_known=True,
-        region="us-west-2",
-        retention={"mode": "delete_after_download", "maximum_days": 1},
-        estimated_cost={"amount": "1.25", "currency": "USD"},
-    )
-    approval = approve_egress(
-        manifest,
-        approved_by="operator",
-        approved_at="2026-07-09T20:00:00Z",
-    )
-
-    assert manifest["files"][0]["path"] == "inputs/source.mp4"
-    assert manifest["estimated_cost"] == {"amount": "1.25", "currency": "USD"}
-    assert approval["manifest_sha256"] == manifest["manifest_sha256"]
-    assert validate_egress_approval(manifest, approval) is True

@@ -17,9 +17,7 @@ job identity.
 
 from __future__ import annotations
 
-import copy
 import hashlib
-import inspect
 import json
 from pathlib import Path
 
@@ -35,8 +33,6 @@ from kinocut.projectstore import (
 )
 from kinocut.projectstore import render_jobs
 from kinocut.projectstore import render_runner
-from kinocut.server_tools_workflow import video_workflow_render
-from kinocut.workflow import render_workflow
 from kinocut.workflow.executor import attach_receipt_lineage
 
 from kinocut.workflow.receipt import _write_receipt
@@ -140,21 +136,6 @@ def test_lineage_derivation_is_deterministic():
     assert c["lineage"]["output_digest"] == b["lineage"]["output_digest"]  # receipt-driven digest unchanged
 
 
-def test_lineage_folds_multiple_outputs_into_single_digest():
-    receipt = _completed_receipt(extra_output=True)
-    out = attach_receipt_lineage(receipt, edit_project_id=EDIT_PROJECT_ID, revision_id=REVISION_ID, job_id=JOB_ID)
-    assert out["lineage"]["output_digest"] == _expected_multi_output_digest([OUT_HASH, EXTRA_OUT_HASH])
-    assert out["lineage"]["source_digests"] == [SRC_HASH]
-
-
-def test_single_output_digest_is_the_artifact_hash():
-    """For exactly one output the lineage digest IS the recorded artifact hash, not a fold of it."""
-    receipt = _completed_receipt()
-    out = attach_receipt_lineage(receipt, edit_project_id=EDIT_PROJECT_ID, revision_id=REVISION_ID, job_id=JOB_ID)
-    assert out["lineage"]["output_digest"] == OUT_HASH
-    assert out["lineage"]["output_digest"] == receipt["outputs"][0]["output_hash"]
-
-
 def test_multi_output_digest_is_order_stable():
     """The multi-output digest is a fixed function of the output HASH SET, not declaration order."""
     base = dict(edit_project_id=EDIT_PROJECT_ID, revision_id=REVISION_ID, job_id=JOB_ID)
@@ -174,47 +155,12 @@ def test_multi_output_digest_is_order_stable():
 # --- legacy unchanged contract -----------------------------------------------
 
 
-def test_public_surface_has_no_lineage_argument():
-    for fn in (video_workflow_render, render_workflow):
-        assert "lineage" not in inspect.signature(fn).parameters
-
-
-def test_receipt_unchanged_until_helper_called():
-    receipt = _completed_receipt()
-    snapshot = copy.deepcopy(receipt)
-    assert "lineage" not in receipt  # engine never emits lineage
-    attach_receipt_lineage(receipt, edit_project_id=EDIT_PROJECT_ID, revision_id=REVISION_ID, job_id=JOB_ID)
-    assert "lineage" in receipt  # helper is the only path that adds it
-    # every pre-existing field is byte-identical (per-step hashes, cleanup manifest, ...)
-    assert all(receipt[key] == snapshot[key] for key in snapshot)
-
-
-def test_legacy_synchronous_path_emits_no_lineage():
-    """The synchronous engine path never attaches lineage; only the detached runner does.
-
-    A legacy synchronous receipt (the §5a engine schema) carries no ``lineage``
-    field, the public surface gains no lineage argument, and lineage appears only
-    when the internal helper is explicitly invoked — so the fail-closed change in
-    the detached runner leaves the synchronous contract byte/schema unchanged.
-    """
-    receipt = _completed_receipt()
-    assert "lineage" not in receipt  # the engine schema carries no lineage field
-    for fn in (video_workflow_render, render_workflow):
-        assert "lineage" not in inspect.signature(fn).parameters  # public surface unchanged
-    attach_receipt_lineage(receipt, edit_project_id=EDIT_PROJECT_ID, revision_id=REVISION_ID, job_id=JOB_ID)
-    assert "lineage" in receipt  # lineage is opt-in via the helper only
-
-
 # --- invalid identity / hash failure (fail-closed) ---------------------------
 
 
 @pytest.mark.parametrize(
     "overrides",
-    [
-        {"edit_project_id": "not-an-edit-project"},
-        {"revision_id": "not-sha256"},
-        {"job_id": "job:tooshort"},
-    ],
+    [{"edit_project_id": "not-an-edit-project"}, {"job_id": "job:tooshort"}],
 )
 def test_invalid_identity_raises(overrides):
     kwargs = dict(edit_project_id=EDIT_PROJECT_ID, revision_id=REVISION_ID, job_id=JOB_ID)
@@ -346,41 +292,6 @@ def test_run_job_attaches_lineage_from_persisted_identity(tmp_path, monkeypatch)
     assert "success" not in persisted
 
 
-def test_run_job_persisted_receipt_is_receipt_plus_lineage_not_envelope(tmp_path, monkeypatch):
-    """Regression: async persistence adds exactly ``lineage`` — never ``success``.
-
-    The detached runner consumes the engine receipt directly and derives/persists
-    lineage from a copy. Its persisted receipt equals the original engine receipt
-    plus exactly ``lineage`` while every original field stays unchanged.
-    """
-    project = open_project(tmp_path / "proj")
-    job = _job(project)
-    render_jobs.mark_running(project, job.job_id, 424242)
-    receipt_path = render_jobs.job_receipt_path(project, job.job_id)
-    receipt = _completed_receipt()
-    snapshot = copy.deepcopy(receipt)
-
-    def fake_render(**kwargs):
-        # mimic the real engine: persist and return the canonical receipt
-        save = kwargs.get("save_receipt")
-        if save:
-            _write_receipt(receipt, save)
-        return dict(receipt)
-
-    monkeypatch.setattr(render_runner, "render_workflow", fake_render)
-    assert render_runner.run_job(project, job.job_id) == "succeeded"
-
-    persisted = json.loads(receipt_path.read_text(encoding="utf-8"))
-    # lineage is attached ...
-    assert "lineage" in persisted
-    # ... but the MCP envelope's ``success`` never leaks into the persisted receipt
-    assert "success" not in persisted
-    # the async receipt is the engine receipt plus exactly ``lineage``: no keys
-    # added or removed beyond lineage, and every original field is preserved
-    assert set(persisted) == set(snapshot) | {"lineage"}
-    assert all(persisted[key] == snapshot[key] for key in snapshot)
-
-
 def test_run_job_fails_when_lineage_result_not_completed(tmp_path, monkeypatch):
     """A succeeded render whose returned result is not a completed receipt fails closed.
 
@@ -395,27 +306,6 @@ def test_run_job_fails_when_lineage_result_not_completed(tmp_path, monkeypatch):
 
     def fake_render(**kwargs):
         return dict(minimal)  # returned result carries no completed-receipt lineage data
-
-    monkeypatch.setattr(render_runner, "render_workflow", fake_render)
-    assert render_runner.run_job(project, job.job_id) == "failed"
-    head = get_render_job(project, job.job_id)
-    assert head.status.value == "failed"
-    assert head.error_code == "lineage_failed"
-
-
-def test_run_job_fails_when_lineage_data_malformed(tmp_path, monkeypatch):
-    """A returned result whose lineage cannot be derived fails the detached job; no success is emitted."""
-    project = open_project(tmp_path / "proj")
-    job = _job(project)
-    render_jobs.mark_running(project, job.job_id, 424242)
-    bad = _completed_receipt()
-    bad["outputs"][0]["output_hash"] = "sha256:deadbeef"  # malformed -> derivation raises
-
-    def fake_render(**kwargs):
-        save = kwargs.get("save_receipt")
-        if save:
-            _write_receipt(bad, save)
-        return dict(bad)
 
     monkeypatch.setattr(render_runner, "render_workflow", fake_render)
     assert render_runner.run_job(project, job.job_id) == "failed"

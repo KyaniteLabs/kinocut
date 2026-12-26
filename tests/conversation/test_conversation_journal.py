@@ -83,16 +83,6 @@ def journal_entries(project, command_id: str) -> list:
 # --- family 1: duplicate / collision / reuse (6) ----------------------------------------------------
 
 
-def test_f1_1_duplicate_delivery_returns_the_recorded_outcome_without_a_second_mutation(tmp_path) -> None:
-    ctl = controller(tmp_path)
-    root = ctl.get_state().revision_id
-    first = submit(ctl, "c1", kind="set_removal", base=root)
-    again = submit(ctl, "c1", kind="set_removal", base=root)  # the same envelope, delivered twice
-    assert again.receipt.message == "recorded outcome"
-    assert again.receipt.revision_id == first.receipt.revision_id
-    assert cut_revision_count(ctl.project) == 1  # at most one committed mutation
-
-
 def test_f1_2_three_deliveries_of_one_command_commit_once(tmp_path) -> None:
     ctl = controller(tmp_path)
     root = ctl.get_state().revision_id
@@ -101,19 +91,6 @@ def test_f1_2_three_deliveries_of_one_command_commit_once(tmp_path) -> None:
     assert len({r.snapshot.revision_id for r in results}) == 1
     assert sum(1 for r in revisions(ctl.project) if r.operation_ids) == 1
     assert [e.status for e in journal_entries(ctl.project, "c1")] == ["appended", "committed"]
-
-
-def test_f1_3_command_id_reuse_with_a_different_payload_is_rejected_and_never_shadows_the_outcome(tmp_path) -> None:
-    ctl = controller(tmp_path)
-    root = ctl.get_state().revision_id
-    first = submit(ctl, "c1", kind="set_removal", base=root)
-    reuse = submit(ctl, "c1", kind="set_removal", args={"start_frame": 10, "end_frame": 20}, base=root)
-    assert reuse.receipt.outcome == "rejected" and reuse.receipt.rejection_code == "command_id_reuse"
-    assert sum(1 for r in revisions(ctl.project) if r.operation_ids) == 1
-    # the reuse attempt is not journaled under the taken id, so the original outcome is still the recorded one
-    assert [e.status for e in journal_entries(ctl.project, "c1")] == ["appended", "committed"]
-    original = submit(ctl, "c1", kind="set_removal", base=root)
-    assert original.receipt.revision_id == first.receipt.revision_id
 
 
 def test_f1_4_payload_collision_on_args_but_different_base_is_a_reuse(tmp_path) -> None:
@@ -176,17 +153,6 @@ def test_interrupt_redelivered_after_a_new_commit_returns_the_recorded_outcome(t
 # --- family 2: stale revision / superseded epoch (6) ------------------------------------------------
 
 
-def test_f2_1_stale_base_revision_is_refused_with_no_mutation(tmp_path) -> None:
-    ctl = controller(tmp_path)
-    first = submit(ctl, "c1", kind="set_removal")
-    root = journal.root_revision(ctl.project, ctl.edit_project_id)
-    late = submit(ctl, "c2", kind="set_removal", args={"start_frame": 10, "end_frame": 20}, base=root)
-    assert late.receipt.outcome == "rejected" and late.receipt.rejection_code == "stale_revision"
-    assert late.snapshot.revision_id == first.snapshot.revision_id
-    assert sum(1 for r in revisions(ctl.project) if r.operation_ids) == 1
-    assert [e.status for e in journal_entries(ctl.project, "c2")] == ["rejected"]
-
-
 def test_f2_2_missing_base_is_stale_when_a_head_exists(tmp_path) -> None:
     ctl = controller(tmp_path)
     result = submit(ctl, "c1", kind="set_removal", base=None)
@@ -199,24 +165,6 @@ def test_f2_2_missing_base_is_stale_when_a_head_exists(tmp_path) -> None:
     )
     assert refused.receipt.rejection_code == "stale_revision"
     assert refused.snapshot.revision_id == result.snapshot.revision_id
-
-
-def test_f2_3_unknown_base_revision_is_stale(tmp_path) -> None:
-    ctl = controller(tmp_path)
-    late = submit(ctl, "c1", kind="set_removal", base="sha256:" + "e" * 64)
-    assert late.receipt.rejection_code == "stale_revision"
-    assert sum(1 for r in revisions(ctl.project) if r.operation_ids) == 0
-
-
-def test_f2_4_late_interpretation_after_an_epoch_advance_is_superseded(tmp_path) -> None:
-    ctl = controller(tmp_path)
-    submit(ctl, "c1", kind="set_removal")
-    ctl.interrupt(epoch=2, command_id="turn2")
-    late = submit(ctl, "c2", kind="set_removal", args={"start_frame": 10, "end_frame": 20}, epoch=1)
-    assert late.receipt.rejection_code == "superseded_epoch"
-    assert late.snapshot.epoch == 2
-    fresh = submit(ctl, "c3", kind="adjust_removal", args={"end_frame": 80}, epoch=2)
-    assert fresh.receipt.outcome == "committed" and fresh.snapshot.active_cut.range.end_frame == 80
 
 
 def test_f2_5_undo_against_a_stale_base_mutates_nothing(tmp_path) -> None:

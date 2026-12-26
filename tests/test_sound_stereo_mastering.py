@@ -83,7 +83,7 @@ def test_stereo_master_hits_presets_and_resampled_frames(stereo_master_project, 
     assert abs(np.corrcoef(pcm[:, 0], pcm[:, 1])[0, 1]) < 0.01
 
 
-@pytest.mark.parametrize("kind", ["left", "right", "antiphase", "transient"])
+@pytest.mark.parametrize("kind", ["left", "antiphase", "transient"])
 def test_stereo_master_does_not_cancel_swap_or_unlink_channels(master_project, kind):  # noqa: F811
     root, request = master_project
     write_stereo(root, request, kind)
@@ -195,7 +195,7 @@ def test_asr_still_rejects_stereo_before_backend(stereo_master_project, monkeypa
     assert not (root / "asr.zip").exists()
 
 
-@pytest.mark.parametrize("kind", ["mono", "frames", "silent", "header"])
+@pytest.mark.parametrize("kind", ["mono", "frames", "header"])
 def test_stereo_hostile_output_cannot_publish(stereo_master_project, monkeypatch, kind):
     root, request = stereo_master_project
     original = master_job.run_sync

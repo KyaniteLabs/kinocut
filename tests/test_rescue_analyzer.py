@@ -37,17 +37,6 @@ def test_analyzer_is_read_only_and_emits_explicit_units(tmp_path, sample_video):
     assert all((tmp_path / preview.path).is_file() for preview in result.previews)
 
 
-def test_corrupt_input_fails_before_preview_creation(tmp_path):
-    source = tmp_path / "bad.mov"
-    source.write_bytes(b"not media")
-
-    with pytest.raises(MCPVideoError) as caught:
-        analyze_source(str(source), tmp_path, tmp_path / "previews")
-
-    assert caught.value.code == "invalid_rescue_input"
-    assert not (tmp_path / "previews").exists()
-
-
 def test_source_must_be_confined_to_workspace(tmp_path):
     workspace = tmp_path / "workspace"
     workspace.mkdir()

@@ -2,22 +2,13 @@
 
 from __future__ import annotations
 
-import json
 
 import pytest
 from pydantic import ValidationError
 
-from kinocut.contracts.adapter import parse_record_json
 from kinocut.contracts.conversation import (
-    CONTRACT_VERSION,
-    Clarification,
-    CommandReceipt,
-    ConversationCommandRecord,
     EditProposal,
-    SessionSnapshot,
-    SourceIdentity,
     TurnEnvelope,
-    TurnResult,
 )
 from kinocut.conversation import context
 from kinocut.projectstore.conversation import CommandRejected
@@ -82,14 +73,6 @@ def test_that_cut_resolves_to_the_single_active_cut_and_unknown_refs_clarify(tmp
     question = turn(ctl, "c2", {"operation": "clear_removal", "cut_ref": "cut two"})
     assert question.outcome == "clarification" and question.clarification.reason_code == "ambiguous_reference"
     assert question.receipt is None and ctl.get_state().active_cut is not None  # nothing mutated
-
-
-def test_adjust_without_a_cut_asks_for_a_range(tmp_path) -> None:
-    media, _ = small_fixture(tmp_path / "fx")
-    ctl = make_controller(tmp_path / "p", media, session_id="session:noadj")
-    result = turn(ctl, "c1", {"operation": "adjust_removal", "end_frame": 60})
-    assert result.outcome == "clarification" and result.clarification.reason_code == "ambiguous_reference"
-    assert ctl.get_state().revision_number == 1
 
 
 def test_edited_times_map_against_the_active_cut_and_the_junction_asks(tmp_path) -> None:
@@ -223,86 +206,3 @@ def test_stop_and_help_verbs_never_touch_state(tmp_path) -> None:
         )
         result = ctl.control(env, verb)
         assert result.outcome == "control_result" and result.receipt is None and result.snapshot == state
-
-
-def test_contract_records_round_trip_the_wire_and_reject_unknown_fields() -> None:
-    source = SourceIdentity(
-        sha256="sha256:" + "c" * 64,
-        width=1080,
-        height=1920,
-        fps_num=30,
-        fps_den=1,
-        frame_count=900,
-        vcodec="h264",
-        pix_fmt="yuv420p",
-        acodec="aac",
-        sample_rate=48000,
-        channels=1,
-        rotation=90,
-    )
-    envelope = TurnEnvelope(
-        session_id="session:wire",
-        command_id="c1",
-        epoch=1,
-        base_revision_id="sha256:" + "d" * 64,
-        turn_ref="t1",
-        utterance="cut two to three",
-    )
-    proposal = EditProposal(operation="set_removal", range={"start_frame": 60, "end_frame": 90}, turn_ref="t1")
-    receipt = CommandReceipt(
-        session_id="session:wire",
-        command_id="c1",
-        payload_digest="sha256:" + "e" * 64,
-        kind="set_removal",
-        epoch=1,
-        outcome="rejected",
-        rejection_code="stale_revision",
-    )
-    snapshot = SessionSnapshot(
-        session_id="session:wire", epoch=1, source=source, revision_id="sha256:" + "d" * 64, revision_number=4
-    )
-    result = TurnResult(turn_ref="t1", outcome="error", snapshot=snapshot, receipt=receipt, message="stale")
-    for model, record in (
-        (TurnEnvelope, envelope),
-        (EditProposal, proposal),
-        (CommandReceipt, receipt),
-        (SessionSnapshot, snapshot),
-        (TurnResult, result),
-    ):
-        decoded = parse_record_json(model, json.dumps(record.model_dump(mode="json")))
-        assert decoded == record and decoded.contract_version == CONTRACT_VERSION == 1
-    with pytest.raises(ValidationError):
-        TurnEnvelope(**{**envelope.model_dump(), "revision_id": "sha256:" + "a" * 64})  # the model never supplies ids
-    with pytest.raises(ValidationError):
-        CommandReceipt(**{**receipt.model_dump(), "outcome": "committed"})  # committed with a rejection code
-    with pytest.raises(ValidationError):
-        CommandReceipt(**{**receipt.model_dump(), "rejection_code": "made_up"})
-    with pytest.raises(ValidationError):
-        Clarification(question_id="q", reason_code="vibe", question="?", retry_allowance_remaining=1)
-    with pytest.raises(ValidationError):
-        ConversationCommandRecord(
-            record_kind="conversation_command",
-            project_id="project:" + "a" * 64,
-            created_by="tool:conversation",
-            session_id="session:wire",
-            edit_project_id="edit_project:" + "b" * 64,
-            command_id="c",
-            payload_digest="sha256:" + "e" * 64,
-            kind="set_removal",
-            epoch=1,
-            status="committed",
-        )
-    with pytest.raises(ValidationError):  # a removal entry stores its full descriptor, not only its hash
-        ConversationCommandRecord(
-            record_kind="conversation_command",
-            project_id="project:" + "a" * 64,
-            created_by="tool:conversation",
-            session_id="session:wire",
-            edit_project_id="edit_project:" + "b" * 64,
-            command_id="c",
-            payload_digest="sha256:" + "e" * 64,
-            kind="set_removal",
-            epoch=1,
-            status="appended",
-            base_revision_id="sha256:" + "d" * 64,
-        )

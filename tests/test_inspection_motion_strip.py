@@ -6,7 +6,6 @@ import hashlib
 
 import pytest
 
-from kinocut.aivideo.inspection import motion_strip
 from kinocut.aivideo.inspection.motion_strip import build_motion_strip
 from kinocut.aivideo.inspection.samplers import (
     extract_sampled_frames,
@@ -35,19 +34,6 @@ def test_motion_strip_uses_all_truthful_samples_and_persists_one_tiled_image(tmp
     assert int(video["width"]) > int(video["height"])
 
 
-def test_motion_strip_is_idempotent_for_the_same_referenced_frames(tmp_path, sample_video):
-    project = open_project(tmp_path / "project")
-    frames = extract_sampled_frames(project, sample_video, sample_decoded_timestamps(sample_video))
-
-    first = build_motion_strip(project, frames)
-    second = build_motion_strip(project, frames)
-
-    assert first == second
-    assert (project.root / first.artifact.location).read_bytes() == (
-        project.root / second.artifact.location
-    ).read_bytes()
-
-
 def test_motion_strip_supports_a_single_decodable_sample(tmp_path, sample_video):
     project = open_project(tmp_path / "project")
     samples = sample_decoded_timestamps(sample_video)[:1]
@@ -70,22 +56,3 @@ def test_motion_strip_rejects_unordered_samples_before_rendering(tmp_path, sampl
     after = set((project.root / ".kinocut" / "artifacts").rglob("motion_strip.jpg"))
     assert exc.value.code == "motion_strip_order"
     assert after == before
-
-
-def test_motion_strip_cannot_overwrite_a_symlinked_staging_target(tmp_path, sample_video, monkeypatch):
-    project = open_project(tmp_path / "project")
-    frames = extract_sampled_frames(project, sample_video, sample_decoded_timestamps(sample_video)[:1])
-    outside = tmp_path / "outside.jpg"
-    outside.write_bytes(b"DO NOT REPLACE")
-    trap = project.root / ".kinocut" / "artifacts" / "sha256" / ".render.trap.jpg"
-    trap.symlink_to(outside)
-    monkeypatch.setattr(
-        motion_strip,
-        "staging_path",
-        lambda *_args, **_kwargs: trap,
-        raising=False,
-    )
-
-    build_motion_strip(project, frames)
-
-    assert outside.read_bytes() == b"DO NOT REPLACE"

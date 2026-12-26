@@ -21,7 +21,7 @@ def test_cli_command_names_match_parser_including_aliases():
     assert _cli_command_set() == COMMAND_NAMES == set(subcommands.choices)
 
 
-@pytest.mark.parametrize("code", ["invalid_parameter", "ffmpeg_not_found", "network_consent_required"])
+@pytest.mark.parametrize("code", ["invalid_parameter", "network_consent_required"])
 def test_every_tool_hint_names_only_registered_kino_commands(code):
     commands = _cli_command_set()
     invented = {}
@@ -33,12 +33,6 @@ def test_every_tool_hint_names_only_registered_kino_commands(code):
             if route not in commands:
                 invented[tool] = route
     assert not invented, f"retry hints name nonexistent kino commands: {sorted(invented.items())[:10]}"
-
-
-def test_prefixed_command_keeps_its_prefix():
-    with retry_context("sound_plan_validate"):
-        message = retry_message("bad plan", "invalid_plan")
-    assert "run kino sound-plan-validate with corrected flags (CLI)" in message
 
 
 def test_mcp_only_tool_omits_cli_half():

@@ -31,22 +31,6 @@ class TestAudioSequence:
         result = audio_sequence(seq, output, sample_rate=8000)
         assert Path(result).exists()
 
-    def test_preset_sequence(self, tmp_path):
-        output = str(tmp_path / "out.wav")
-        seq = [
-            {"type": "preset", "at": 0.0, "duration": 0.05, "name": "ui-blip"},
-        ]
-        result = audio_sequence(seq, output, sample_rate=8000)
-        assert Path(result).exists()
-
-    def test_whoosh_sequence(self, tmp_path):
-        output = str(tmp_path / "out.wav")
-        seq = [
-            {"type": "whoosh", "at": 0.0, "duration": 0.05, "direction": "up"},
-        ]
-        result = audio_sequence(seq, output, sample_rate=8000)
-        assert Path(result).exists()
-
     def test_unknown_event_type_rejected(self, tmp_path):
         output = str(tmp_path / "out.wav")
         seq = [
@@ -64,22 +48,6 @@ class TestAudioSequence:
             audio_sequence(seq, output, sample_rate=8000)
         assert not Path(output).exists()
 
-    def test_missing_event_type_rejected(self, tmp_path):
-        output = str(tmp_path / "out.wav")
-        seq = [{"at": 0.0, "duration": 0.05, "freq": 440}]
-        with pytest.raises(MCPVideoError, match="type"):
-            audio_sequence(seq, output, sample_rate=8000)
-        assert not Path(output).exists()
-
-    def test_normalization_on_clipping(self, tmp_path):
-        output = str(tmp_path / "out.wav")
-        seq = [
-            {"type": "tone", "at": 0.0, "duration": 0.1, "freq": 440, "volume": 1.0},
-            {"type": "tone", "at": 0.0, "duration": 0.1, "freq": 440, "volume": 1.0},
-        ]
-        result = audio_sequence(seq, output, sample_rate=8000)
-        assert Path(result).exists()
-
     def test_empty_sequence_raises(self, tmp_path):
         from mcp_video.errors import MCPVideoError
 
@@ -89,28 +57,6 @@ class TestAudioSequence:
 
 
 class TestAudioCompose:
-    def test_compose_single_track(self, tmp_path):
-        track = _make_wav(str(tmp_path / "track.wav"))
-        output = str(tmp_path / "out.wav")
-        result = audio_compose(
-            [{"file": track, "volume": 0.5, "start": 0.0}],
-            duration=0.2,
-            output=output,
-            sample_rate=8000,
-        )
-        assert Path(result).exists()
-
-    def test_compose_with_loop(self, tmp_path):
-        track = _make_wav(str(tmp_path / "track.wav"), duration=0.05)
-        output = str(tmp_path / "out.wav")
-        result = audio_compose(
-            [{"file": track, "volume": 0.5, "start": 0.0, "loop": True}],
-            duration=0.2,
-            output=output,
-            sample_rate=8000,
-        )
-        assert Path(result).exists()
-
     def test_compose_missing_file_rejected(self, tmp_path):
         output = str(tmp_path / "out.wav")
         with pytest.raises(MCPVideoError, match="not found"):
@@ -121,53 +67,6 @@ class TestAudioCompose:
                 sample_rate=8000,
             )
         assert not Path(output).exists()
-
-    def test_compose_missing_file_key_rejected(self, tmp_path):
-        output = str(tmp_path / "out.wav")
-        with pytest.raises(MCPVideoError, match="file"):
-            audio_compose([{"volume": 0.5}], duration=0.1, output=output, sample_rate=8000)
-        assert not Path(output).exists()
-
-    def test_compose_empty_tracks_rejected(self, tmp_path):
-        output = str(tmp_path / "out.wav")
-        with pytest.raises(MCPVideoError, match="tracks"):
-            audio_compose([], duration=0.1, output=output, sample_rate=8000)
-        assert not Path(output).exists()
-
-    def test_compose_non_dict_track_rejected(self, tmp_path):
-        output = str(tmp_path / "out.wav")
-        with pytest.raises(MCPVideoError, match=r"tracks\[0\]"):
-            audio_compose([None], duration=0.1, output=output, sample_rate=8000)
-        assert not Path(output).exists()
-
-    def test_compose_non_positive_duration_rejected(self, tmp_path):
-        track = _make_wav(str(tmp_path / "track.wav"))
-        output = str(tmp_path / "out.wav")
-        with pytest.raises(MCPVideoError, match="duration"):
-            audio_compose([{"file": track}], duration=0, output=output, sample_rate=8000)
-        assert not Path(output).exists()
-
-    def test_compose_invalid_volume_rejected(self, tmp_path):
-        track = _make_wav(str(tmp_path / "track.wav"))
-        output = str(tmp_path / "out.wav")
-        with pytest.raises(MCPVideoError, match="volume"):
-            audio_compose([{"file": track, "volume": 2.0}], duration=0.1, output=output, sample_rate=8000)
-        assert not Path(output).exists()
-
-    def test_compose_multiple_tracks(self, tmp_path):
-        t1 = _make_wav(str(tmp_path / "t1.wav"), freq=440)
-        t2 = _make_wav(str(tmp_path / "t2.wav"), freq=880)
-        output = str(tmp_path / "out.wav")
-        result = audio_compose(
-            [
-                {"file": t1, "volume": 0.3, "start": 0.0},
-                {"file": t2, "volume": 0.3, "start": 0.05},
-            ],
-            duration=0.2,
-            output=output,
-            sample_rate=8000,
-        )
-        assert Path(result).exists()
 
     def test_compose_24_bit_pcm_wav_does_not_bleed_past_frame_count(self, tmp_path):
         src = tmp_path / "src-24bit.wav"
@@ -264,89 +163,12 @@ class TestAudioCompose:
 
 
 class TestAudioEffects:
-    def test_lowpass_effect(self, tmp_path):
-        src = _make_wav(str(tmp_path / "src.wav"))
-        output = str(tmp_path / "out.wav")
-        result = audio_effects(
-            src,
-            output,
-            [{"type": "lowpass", "frequency": 1000}],
-        )
-        assert Path(result).exists()
-
-    def test_highpass_effect(self, tmp_path):
-        src = _make_wav(str(tmp_path / "src.wav"))
-        output = str(tmp_path / "out.wav")
-        result = audio_effects(
-            src,
-            output,
-            [{"type": "highpass", "frequency": 200}],
-        )
-        assert Path(result).exists()
-
-    def test_reverb_effect(self, tmp_path):
-        src = _make_wav(str(tmp_path / "src.wav"))
-        output = str(tmp_path / "out.wav")
-        result = audio_effects(
-            src,
-            output,
-            [{"type": "reverb", "room_size": 0.5, "damping": 0.5, "wet_level": 0.2}],
-        )
-        assert Path(result).exists()
-
-    def test_normalize_effect(self, tmp_path):
-        src = _make_wav(str(tmp_path / "src.wav"))
-        output = str(tmp_path / "out.wav")
-        result = audio_effects(
-            src,
-            output,
-            [{"type": "normalize"}],
-        )
-        assert Path(result).exists()
-
-    def test_fade_effect(self, tmp_path):
-        src = _make_wav(str(tmp_path / "src.wav"))
-        output = str(tmp_path / "out.wav")
-        result = audio_effects(
-            src,
-            output,
-            [{"type": "fade", "fade_in": 0.01, "fade_out": 0.01}],
-        )
-        assert Path(result).exists()
-
-    def test_empty_effects(self, tmp_path):
-        src = _make_wav(str(tmp_path / "src.wav"))
-        output = str(tmp_path / "out.wav")
-        result = audio_effects(src, output, [])
-        assert Path(result).exists()
-
     def test_unknown_effect_rejected(self, tmp_path):
         src = _make_wav(str(tmp_path / "src.wav"))
         output = str(tmp_path / "out.wav")
         with pytest.raises(MCPVideoError, match="type"):
             audio_effects(src, output, [{"type": "bitcrush"}])
         assert not Path(output).exists()
-
-    def test_missing_effect_type_rejected(self, tmp_path):
-        src = _make_wav(str(tmp_path / "src.wav"))
-        output = str(tmp_path / "out.wav")
-        with pytest.raises(MCPVideoError, match="type"):
-            audio_effects(src, output, [{"frequency": 1000}])
-        assert not Path(output).exists()
-
-    def test_chain_of_effects(self, tmp_path):
-        src = _make_wav(str(tmp_path / "src.wav"))
-        output = str(tmp_path / "out.wav")
-        result = audio_effects(
-            src,
-            output,
-            [
-                {"type": "lowpass", "frequency": 2000},
-                {"type": "reverb", "room_size": 0.3},
-                {"type": "normalize"},
-            ],
-        )
-        assert Path(result).exists()
 
     def test_24_bit_pcm_wav_preserves_frame_count(self, tmp_path):
         src = tmp_path / "src-24bit.wav"

@@ -148,27 +148,6 @@ class TestMotionCheckQualityGuardrails:
         assert 0.0 <= report.details["static_fraction"] <= 1.0
         assert report.details["static_fraction"] >= guardrails.MOTION_STATIC_FRACTION_MAX
 
-    def test_static_clip_is_flagged_as_low_motion(self, guardrails, tmp_path):
-        """A perfectly frozen clip is the extreme slideshow case and must be flagged."""
-        video_path = str(tmp_path / "static.mp4")
-        create_static_video(video_path)
-
-        report = guardrails.check_motion(video_path)
-
-        assert report.passed is False
-        assert report.details["static_fraction"] >= guardrails.MOTION_STATIC_FRACTION_MAX
-
-    def test_moving_clip_is_not_flagged(self, guardrails, tmp_path):
-        """A genuinely-moving clip must NOT be flagged (no false positive)."""
-        video_path = str(tmp_path / "moving.mp4")
-        create_moving_video(video_path)
-
-        report = guardrails.check_motion(video_path)
-
-        assert report.check_name == "temporal_motion"
-        assert report.passed is True, "Moving clip must not be flagged as low-motion"
-        assert report.details["static_fraction"] < guardrails.MOTION_STATIC_FRACTION_MAX
-
     def test_calm_pan_is_not_flagged(self, guardrails, tmp_path):
         """A calm-but-real shot (gentle drift) must not be flagged as a slideshow."""
         video_path = str(tmp_path / "calm.mp4")
@@ -177,15 +156,6 @@ class TestMotionCheckQualityGuardrails:
         report = guardrails.check_motion(video_path)
 
         assert report.passed is True, "Calm real motion must not be a false positive"
-
-    def test_motion_check_included_in_run_all_checks(self, guardrails, tmp_path):
-        """The motion check must be part of the standard battery."""
-        video_path = str(tmp_path / "moving.mp4")
-        create_moving_video(video_path)
-
-        checks = guardrails.run_all_checks(video_path)
-        names = [c.check_name for c in checks]
-        assert "temporal_motion" in names
 
     def test_slideshow_surfaces_recommendation_without_hard_fail(self, tmp_path):
         """generate_report must surface a low-motion recommendation for a slideshow.

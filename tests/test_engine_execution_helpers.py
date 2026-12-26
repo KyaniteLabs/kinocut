@@ -30,7 +30,7 @@ def test_filter_probe_and_thumbnail_own_their_process_trees(sample_video, monkey
     assert base64.b64decode(runtime._generate_thumbnail_base64(sample_video)).startswith(b"\xff\xd8")
     assert len(trees) == 2
     for tree in trees:
-        assert tree.closed and tree.process.poll() == 0
+        assert tree.closed and tree.process.poll() is not None and tree.wait() == 0
         assert tree.process.stdout.closed and tree.process.stderr.closed
         if os.name == "posix":
             assert tree.guardian is not None

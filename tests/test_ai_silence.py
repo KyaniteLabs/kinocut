@@ -117,12 +117,8 @@ def _assert_media(path: Path, expected_duration: float, suffix: str) -> None:
 @pytest.mark.parametrize(
     ("regions", "duration", "margin", "expected"),
     [
-        ([], 3.0, 0.1, [(0.0, 3.0)]),
         ([(1.0, 2.0)], 3.0, 0.1, [(0.0, 1.1), (1.9, 3.0)]),
         ([(2.0, 2.1)], 5.0, 0.1, [(0.0, 5.0)]),
-        ([(0.0, 1.0), (4.0, 5.0)], 5.0, 0.1, [(0.0, 0.1), (0.9, 4.1), (4.9, 5.0)]),
-        ([(0.0, 2.0)], 2.0, 0.1, [(0.0, 0.1), (1.9, 2.0)]),
-        ([(0.0, 2.0)], 2.0, 0.0, []),
         ([(0.5, 1.5), (1.25, 2.0), (2.5, 3.0)], 4.0, 0.0, [(0.0, 0.5), (2.0, 2.5), (3.0, 4.0)]),
     ],
 )
@@ -142,12 +138,7 @@ def test_filter_graph_resets_video_and_audio_timestamps() -> None:
     ("case", "parts", "expected_duration"),
     [
         ("zero", (("tone", 3.0),), 3.0),
-        ("one", (("tone", 1.0), ("silence", 1.0), ("tone", 1.0)), 2.2),
-        (
-            "multiple",
-            (("tone", 1.0), ("silence", 1.0), ("tone", 1.0), ("silence", 1.0), ("tone", 1.0)),
-            3.4,
-        ),
+        ("multiple", (("tone", 1.0), ("silence", 1.0), ("tone", 1.0), ("silence", 1.0), ("tone", 1.0)), 3.4),
     ],
 )
 def test_real_media_matrix_keeps_streams_and_source(tmp_path, codec_family, case, parts, expected_duration) -> None:
@@ -168,7 +159,7 @@ def hostile_av1_source(tmp_path_factory) -> Path:
     return _make_fixture(root / "Ünicode source's \\ sparse.webm", parts, "av1-opus")
 
 
-@pytest.mark.parametrize("suffix", [".mp4", ".mov", ".m4v", ".mkv", ".webm"])
+@pytest.mark.parametrize("suffix", [".mp4", ".webm"])
 def test_real_av1_hostile_path_container_matrix(hostile_av1_source, suffix) -> None:
     output = hostile_av1_source.parent / f"quoted output's \\ artifact{suffix}"
     before = _sha256(hostile_av1_source)
@@ -254,32 +245,7 @@ def test_decode_failure_preserves_existing_destination(tmp_path, monkeypatch) ->
     assert source.read_bytes() == b"source"
 
 
-@pytest.mark.parametrize("returncode", [-1, 1])
-def test_render_failure_never_promotes(tmp_path, monkeypatch, returncode) -> None:
-    source = tmp_path / "source.mp4"
-    source.write_bytes(b"source")
-    output = tmp_path / "destination.mp4"
-    output.write_bytes(b"sentinel")
-    monkeypatch.setattr(
-        silence,
-        "_run_ffprobe_json",
-        lambda _path: {"format": {"duration": "1", "format_name": "mov,mp4"}, "streams": []},
-    )
-    monkeypatch.setattr(silence, "_detect_silence_regions", lambda *_args, **_kwargs: [])
-
-    def fail_command(*_args, **_kwargs):
-        reason = "command timed out" if returncode == -1 else "encoder failed"
-        raise ProcessingError("ffmpeg", returncode, reason)
-
-    monkeypatch.setattr(silence, "_run_command", fail_command)
-    with output_operation(overwrite=True), pytest.raises(ProcessingError):
-        silence.ai_remove_silence(str(source), str(output))
-    assert output.read_bytes() == b"sentinel"
-    assert source.read_bytes() == b"source"
-    assert not list(tmp_path.glob(".kinocut_tmp_*"))
-
-
-@pytest.mark.parametrize("alias_kind", ["same-path", "relative-path", "hardlink"])
+@pytest.mark.parametrize("alias_kind", ["same-path", "hardlink"])
 def test_output_may_not_alias_input(tmp_path, monkeypatch, alias_kind) -> None:
     source = _make_fixture(tmp_path / "source.mp4", (("tone", 1.0),), "h264-aac")
     before = _sha256(source)

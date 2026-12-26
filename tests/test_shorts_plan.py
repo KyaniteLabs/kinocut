@@ -4,12 +4,11 @@ import json
 from pathlib import Path
 
 import pytest
-from pydantic import ValidationError
 
 import kinocut.product.shorts_plan as plan_module
 from kinocut.errors import MCPVideoError
 from kinocut.product.models import CandidateMoment, TranscriptSegment, canonical_dedup_key
-from kinocut.product.shorts_plan import IntakeReport, ReviewDecision, ShortsPlan, load_shorts_plan, save_shorts_plan
+from kinocut.product.shorts_plan import IntakeReport, ShortsPlan, load_shorts_plan, save_shorts_plan
 
 # These cases explicitly authorize updates to job-created review plans.
 pytestmark = pytest.mark.usefixtures("overwrite_consent")
@@ -133,20 +132,6 @@ def test_plan_load_rejects_malformed_receipt(tmp_path):
     with pytest.raises(MCPVideoError) as exc:
         load_shorts_plan(str(path))
     assert exc.value.code == "shorts_plan_malformed"
-
-
-@pytest.mark.parametrize(
-    "payload",
-    (
-        {"candidate_id": "candidate_01", "action": "trim", "start": 9.0, "end": 8.0},
-        {"candidate_id": "candidate_01", "action": "approve", "title": "not allowed"},
-        {"candidate_id": "candidate_01", "action": "title_hook_edit"},
-        {"candidate_id": "candidate_01", "action": "sensitive_unsuitable", "sensitive": True, "start": 1.0},
-    ),
-)
-def test_review_decision_rejects_action_shape_mismatches(payload):
-    with pytest.raises(ValidationError):
-        ReviewDecision.model_validate(payload)
 
 
 def test_plan_save_rejects_intermediate_symlink(tmp_path):

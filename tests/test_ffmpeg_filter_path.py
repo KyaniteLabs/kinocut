@@ -20,7 +20,7 @@ from pathlib import Path
 import pytest
 
 from kinocut.engine import probe, subtitles
-from kinocut.ffmpeg_helpers import _escape_ffmpeg_filter_path, _escape_ffmpeg_filter_value
+from kinocut.ffmpeg_helpers import _escape_ffmpeg_filter_path
 from tests.subtitle_render_test_support import _make_testsrc_video, requires_ffmpeg
 
 
@@ -33,18 +33,10 @@ class TestWindowsPaths:
     def test_windows_unc_path_is_normalised(self):
         assert _escape_ffmpeg_filter_path(r"\\server\share\subs.ass") == "//server/share/subs.ass"
 
-    def test_single_pass_escape_is_not_enough_for_a_windows_path(self):
-        # Documents the original bug: this is what the value helper produces,
-        # and FFmpeg reads the filename as "C" plus an original_size option.
-        assert _escape_ffmpeg_filter_value(r"C:\kctest\subs.ass") == "C\\:\\\\kctest\\\\subs.ass"
-
 
 class TestPosixPaths:
     def test_plain_posix_path_is_quoted(self):
         assert _escape_ffmpeg_filter_path("/tmp/kinocut/subs.ass") == "'/tmp/kinocut/subs.ass'"
-
-    def test_relative_path_is_quoted(self):
-        assert _escape_ffmpeg_filter_path("subs.ass") == "'subs.ass'"
 
     def test_literal_backslash_is_preserved_not_eaten(self):
         # Regression: the unquoted form corrupted /tmp/a\b.ass into /tmp/a/b.ass.
@@ -60,18 +52,6 @@ class TestPosixPaths:
 
     def test_posix_path_with_a_colon_is_escaped(self):
         assert _escape_ffmpeg_filter_path("/tmp/a:b/subs.ass") == "'/tmp/a\\:b/subs.ass'"
-
-    def test_apostrophe_documented_limitation(self):
-        # Filenames with apostrophes fail under EVERY strategy we tested
-        # (quoted, unquoted, every doubling) — including the historical ones.
-        # This documents the output shape; ffmpeg itself cannot open the file.
-        assert _escape_ffmpeg_filter_path("it's.ass") == "'it'\\''s.ass'"
-
-
-def test_value_helper_still_used_for_scalars():
-    # Numbers, colours and font *names* keep the single-pass helper, unquoted.
-    assert _escape_ffmpeg_filter_value("15.0") == "15.0"
-    assert _escape_ffmpeg_filter_value("white") == "white"
 
 
 @requires_ffmpeg

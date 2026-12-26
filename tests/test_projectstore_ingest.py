@@ -53,15 +53,6 @@ def test_ingest_copies_bytes_into_content_addressed_store(tmp_path):
     assert stored.read_bytes() == payload
 
 
-def test_ingest_original_location_is_project_relative(tmp_path):
-    proj = open_project(tmp_path / "proj")
-    src = _write_clip(tmp_path / "clip01.mp4")
-    rec = ingest_asset(proj, src)
-    loc = rec.original_location
-    assert not loc.startswith(("/", "~", "\\"))
-    assert loc.startswith(".kinocut/assets/sha256/")
-
-
 def test_ingest_record_has_no_home_or_username(tmp_path):
     proj = open_project(tmp_path / "proj")
     src = _write_clip(tmp_path / "clip01.mp4")

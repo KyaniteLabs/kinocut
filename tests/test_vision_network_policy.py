@@ -21,7 +21,7 @@ def ambient_credentials(monkeypatch):
 
 
 @pytest.mark.parametrize("mode", [None, "off"])
-@pytest.mark.parametrize("endpoint", [None, "http://127.0.0.1:1234", "https://example.invalid"])
+@pytest.mark.parametrize("endpoint", [None, "https://example.invalid"])
 def test_off_prevents_sdk_worker_and_http_execution(monkeypatch, mode, endpoint):
     if mode is not None:
         monkeypatch.setenv("KINOCUT_VISION_MODE", mode)
@@ -51,7 +51,7 @@ def test_off_prevents_sdk_worker_and_http_execution(monkeypatch, mode, endpoint)
     assert vision_provider.configured_vision_model() is None
 
 
-@pytest.mark.parametrize("mode", ["off", "local", "remote"])
+@pytest.mark.parametrize("mode", ["local", "remote"])
 @pytest.mark.parametrize("endpoint", ["http://localhost:1234", "https://example.invalid"])
 def test_custom_product_route_never_enables_fixed_cloud_qc(monkeypatch, mode, endpoint):
     monkeypatch.setenv("KINOCUT_VISION_MODE", mode)

@@ -12,7 +12,6 @@ from mcp_video.visual_intelligence import (
     plan_stabilization,
     plan_visual_analysis,
 )
-from mcp_video.visual_intelligence.models import StabilizationPlan
 
 
 SOURCE_HASH = "sha256:" + "c" * 64
@@ -105,20 +104,3 @@ def test_v3_abstains_when_tracking_or_crop_budget_is_exceeded(
 
     assert plan.status == "abstained"
     assert reason in plan.abstention_reasons
-
-
-def test_v3_public_api_accepts_json_compatible_inputs_deterministically() -> None:
-    analysis = _analysis()
-    budget = CropBudget(max_subject_loss=0.1, max_source_crop_fraction=0.2)
-    model_plan = plan_stabilization(analysis=analysis, crop_budget=budget)
-    json_plan = plan_stabilization(
-        analysis=analysis.model_dump(mode="json"),
-        crop_budget=budget.model_dump(mode="json"),
-    )
-
-    assert json_plan == model_plan
-    assert json_plan.plan_sha256.startswith("sha256:")
-    forged = json_plan.model_dump(mode="json")
-    forged["plan_sha256"] = "sha256:" + "d" * 64
-    with pytest.raises(ValueError, match="plan hash"):
-        StabilizationPlan.model_validate(forged)

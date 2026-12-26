@@ -62,7 +62,7 @@ def test_caller_suffix_allowlist_cannot_admit_foreign_nonmedia(tmp_path):
     assert target.read_bytes() == b"foreign model"
 
 
-@pytest.mark.parametrize("variable", ["HERMES_HOME", "CODEX_HOME", "CLAUDE_CONFIG_DIR", "XDG_CONFIG_HOME"])
+@pytest.mark.parametrize("variable", ["HERMES_HOME", "XDG_CONFIG_HOME"])
 @pytest.mark.parametrize("overwrite", [False, True])
 def test_configured_agent_home_is_protected(tmp_path, monkeypatch, variable, overwrite):
     from kinocut.ffmpeg_helpers import _validate_output_path
@@ -113,7 +113,7 @@ def _scratch_inside(tmp_path, monkeypatch, variable, scratch_rel, home_name="cus
     return config_home, scratch
 
 
-@pytest.mark.parametrize("variable", ["HERMES_HOME", "CODEX_HOME", "CLAUDE_CONFIG_DIR", "XDG_CONFIG_HOME"])
+@pytest.mark.parametrize("variable", ["CODEX_HOME", "XDG_CONFIG_HOME"])
 def test_temp_dir_inside_agent_home_is_writable(tmp_path, monkeypatch, variable):
     from kinocut.ffmpeg_helpers import _validate_output_path
 

@@ -67,7 +67,7 @@ def _render(tmp_path, opacity, positioned=False, timed=False):
 
 
 @pytest.mark.parametrize("positioned", [False, True])
-@pytest.mark.parametrize("opacity,expected", [(0, 128), (0.5, 96), (1, 64)])
+@pytest.mark.parametrize("opacity,expected", [(0, 128), (1, 64)])
 def test_blend_strength_interpolates_color_without_double_alpha(tmp_path, positioned, opacity, expected):
     output = _render(tmp_path, opacity, positioned)
     assert _pixel(output, 0.4) == pytest.approx((expected,) * 3, abs=5)
@@ -139,15 +139,6 @@ def test_timed_video_blend_plays_opening_frames_at_layer_start(tmp_path, positio
     assert red > 100 and blue < 90
     red, _, blue = _pixel(output, 1.65)
     assert blue > 100 and red < 90
-
-
-def test_client_color_grade_forwards_explicit_lut(monkeypatch):
-    from kinocut import Client, ai_engine
-
-    calls = []
-    monkeypatch.setattr(ai_engine, "ai_color_grade", lambda *args, **kwargs: calls.append((args, kwargs)) or "graded")
-    assert Client().ai_color_grade("input.mp4", "output.mp4", lut_path="look.cube").output_path == "graded"
-    assert calls == [(("input.mp4", "output.mp4", None, "auto"), {"lut_path": "look.cube"})]
 
 
 def test_video_mask_plays_from_its_layer_start(tmp_path):

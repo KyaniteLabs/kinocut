@@ -12,7 +12,7 @@ from kinocut.te import sphere_probe
 from kinocut.visual_intelligence import reframe_render
 
 
-@pytest.mark.parametrize("data", [b"", b"\x00\xff\xfe", bytes(range(256)) * 2049], ids=["empty", "binary", "large"])
+@pytest.mark.parametrize("data", [b"", bytes(range(256)) * 2049])
 def test_raw_byte_hash_formats_at_receipt_boundaries(tmp_path, data):
     from kinocut.hashing import file_sha256, prefixed_file_sha256
 

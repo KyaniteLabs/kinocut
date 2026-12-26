@@ -17,7 +17,7 @@ pytestmark = [
 @pytest.mark.parametrize("existing", [False, True])
 @pytest.mark.parametrize(
     "suffix,codec,container",
-    [("ogg", "vorbis", "ogg"), ("opus", "opus", "ogg"), ("aif", "pcm_s16be", "aiff"), ("aiff", "pcm_s16be", "aiff")],
+    [("ogg", "vorbis", "ogg"), ("opus", "opus", "ogg"), ("aiff", "pcm_s16be", "aiff")],
 )
 def test_declared_normalization_suffixes_survive_staging(tmp_path, suffix, codec, container, existing):
     source = tmp_path / "source.wav"

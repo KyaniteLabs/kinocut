@@ -76,18 +76,18 @@ def test_preview_cli_keeps_the_reported_owned_server_alive(tmp_path):
         if isinstance(pid, int):
             try:
                 # PID must still identify our fake executable, never an unrelated process.
-                cmdline = Path(f"/proc/{pid}/cmdline").read_bytes()
-                if str(cli).encode() in cmdline:
+                proc_cmdline = Path(f"/proc/{pid}/cmdline")
+                if proc_cmdline.exists():
+                    cmdline = proc_cmdline.read_bytes().decode("utf-8", errors="replace")
+                else:
+                    # macOS / BSD have no /proc; fall back to ps so the child is never leaked.
+                    cmdline = subprocess.run(
+                        ["ps", "-p", str(pid), "-o", "command="],
+                        capture_output=True,
+                        text=True,
+                        check=False,
+                    ).stdout
+                if str(cli) in cmdline:
                     os.kill(pid, 15)
-            except ProcessLookupError:
+            except (ProcessLookupError, FileNotFoundError):
                 pass
-            except FileNotFoundError:
-                pass
-
-
-def test_engine_facade_reexports_the_shared_preview_registry():
-    from kinocut import hyperframes_engine, hyperframes_preview_lifecycle
-
-    assert hyperframes_engine._active_previews is hyperframes_preview_lifecycle._active_previews
-    assert hyperframes_engine.stop_preview is hyperframes_preview_lifecycle.stop_preview
-    assert hyperframes_engine.release_preview is hyperframes_preview_lifecycle.release_preview

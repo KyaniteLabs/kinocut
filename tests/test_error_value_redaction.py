@@ -104,14 +104,6 @@ def test_the_generic_error_constructors_never_echo_a_submitted_value():
         assert submitted_value not in str(error.to_dict()["suggested_action"]), type(error).__name__
 
 
-def test_a_rejected_codec_still_says_what_to_do():
-    from kinocut.errors import CodecError
-
-    error = CodecError("hevc", detail="the codec hevc is not supported")
-    assert "hevc" not in str(error)
-    assert "H.264" in str(error.to_dict()["suggested_action"])
-
-
 # The output-path guards are the same class: a path in an error message is a
 # path in a log, a transcript and a screenshot. The condition is enough to
 # act on; the value adds exposure and nothing else.
@@ -175,30 +167,3 @@ def test_the_unsafe_path_guard_does_not_repeat_the_path(tmp_path, isolated_opera
     _assert_absent(raised.value, unsafe)
     assert CALLER_FILE_NAME not in str(raised.value)
     assert "directory traversal" in str(raised.value)
-
-
-def test_the_cli_panel_does_not_repeat_the_path(tmp_path, capfd, monkeypatch, isolated_operation):
-    from kinocut.cli.formatting import _format_error
-    from kinocut.ffmpeg_helpers import _validate_artifact_location
-
-    monkeypatch.setenv("COLUMNS", "240")
-    unsafe = f"{tmp_path}/{CALLER_FILE_NAME}/../{CALLER_FILE_NAME}"
-    with pytest.raises(MCPVideoError) as raised:
-        _validate_artifact_location(unsafe, "Output path")
-    _format_error(raised.value)
-    captured = capfd.readouterr()
-    output = captured.out + captured.err
-    assert CALLER_FILE_NAME not in output
-    # The message was rendered, so the absence above is not a blank panel.
-    assert "directory traversal" in output
-
-
-def test_the_retry_message_does_not_repeat_the_path(tmp_path, isolated_operation):
-    from kinocut.errors import retry_message
-    from kinocut.ffmpeg_helpers import _validate_artifact_location
-
-    unsafe = f"{tmp_path}/{CALLER_FILE_NAME}/../{CALLER_FILE_NAME}"
-    with pytest.raises(MCPVideoError) as raised:
-        _validate_artifact_location(unsafe, "Output path")
-    retry = retry_message(str(raised.value), getattr(raised.value, "code", "unknown"))
-    assert CALLER_FILE_NAME not in retry

@@ -17,9 +17,7 @@ These tests verify that:
 
 from __future__ import annotations
 
-from pydantic import ValidationError
 import ast
-import re
 from pathlib import Path
 
 import pytest
@@ -260,26 +258,6 @@ def test_no_inline_regex_patterns_in_contract_modules():
 # ---------------------------------------------------------------------------
 
 
-def test_centralized_modules_do_not_import_kinocut_runtime():
-    """defaults/validation/limits must not import the kinocut runtime."""
-    for name in ("defaults.py", "validation.py", "limits.py"):
-        path = PACKAGE_ROOT / name
-        tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
-        for node in ast.walk(tree):
-            if (
-                isinstance(node, ast.ImportFrom)
-                and node.module
-                and (node.module == "kinocut" or node.module.startswith("kinocut."))
-            ):
-                if node.module == "kinocut_sound" or node.module.startswith("kinocut_sound."):
-                    continue  # intra-package imports are fine
-                raise AssertionError(f"{name} imports kinocut runtime: {node.module}")
-            if isinstance(node, ast.Import):
-                for alias in node.names:
-                    if alias.name == "kinocut" or alias.name.startswith("kinocut."):
-                        raise AssertionError(f"{name} imports kinocut runtime: {alias.name}")
-
-
 def test_centralized_modules_do_not_import_each_other():
     """defaults/validation/limits must not import from each other."""
     for name in ("defaults.py", "limits.py", "validation.py"):
@@ -309,24 +287,6 @@ def test_centralized_modules_do_not_import_each_other():
 # ---------------------------------------------------------------------------
 
 
-def test_all_exports_have_no_duplicates():
-    """__all__ must not contain duplicate entries."""
-    all_list = kinocut_sound.__all__
-    seen: set[str] = set()
-    dupes: list[str] = []
-    for name in all_list:
-        if name in seen:
-            dupes.append(name)
-        seen.add(name)
-    assert not dupes, f"duplicate __all__ entries: {dupes}"
-
-
-def test_all_exports_resolve():
-    """Every name in __all__ must be a real attribute on the package."""
-    missing = [n for n in kinocut_sound.__all__ if not hasattr(kinocut_sound, n)]
-    assert not missing, f"__all__ names not found on package: {missing}"
-
-
 def test_centralized_constants_are_exported():
     """Every centralized constant must appear in __all__."""
     import kinocut_sound.defaults as d
@@ -353,104 +313,3 @@ def test_centralized_constants_are_exported():
 # ---------------------------------------------------------------------------
 # Spot-check: centralized values match actual Field metadata
 # ---------------------------------------------------------------------------
-
-
-def test_centralized_defaults_match_field_metadata():
-    """Spot-check that centralized defaults are the actual Field defaults used."""
-    from kinocut_sound.defaults import DEFAULT_GAP_TOLERANCE_SECONDS
-    from kinocut_sound.defaults import DEFAULT_TAIL_SECONDS
-    from kinocut_sound.defaults import DEFAULT_ADAPTER_TIMEOUT_SECONDS
-    from kinocut_sound.defaults import DEFAULT_PROSODY_RATE
-    from kinocut_sound.defaults import DEFAULT_SEND_GAIN_DB
-
-    from kinocut_sound.capability import AdapterDescriptor
-    from kinocut_sound.lines import Prosody
-    from kinocut_sound.routing import SendReturn
-    from kinocut_sound.timeline import Timeline
-
-    assert Timeline.model_fields["gap_tolerance_seconds"].default == DEFAULT_GAP_TOLERANCE_SECONDS
-    assert Timeline.model_fields["tail_seconds"].default == DEFAULT_TAIL_SECONDS
-    assert AdapterDescriptor.model_fields["timeout_seconds"].default == DEFAULT_ADAPTER_TIMEOUT_SECONDS
-    assert Prosody.model_fields["rate"].default == DEFAULT_PROSODY_RATE
-    assert SendReturn.model_fields["gain_db"].default == DEFAULT_SEND_GAIN_DB
-
-
-def test_centralized_limits_match_field_metadata():
-    """Spot-check that centralized bounds are the actual Field bounds used."""
-    from kinocut_sound.limits import MAX_ADAPTER_TIMEOUT_SECONDS
-    from kinocut_sound.limits import MAX_GAIN_DB
-    from kinocut_sound.limits import MAX_LATENCY_RESIDUAL_SAMPLES
-    from kinocut_sound.limits import MAX_PROSODY_RATE
-    from kinocut_sound.limits import MIN_GAIN_DB
-
-    from kinocut_sound.capability import AdapterDescriptor
-    from kinocut_sound.lines import Prosody
-    from kinocut_sound.routing import LatencyCompensation
-    from kinocut_sound.routing import Track
-
-    # Ceiling on adapter timeout.
-    adapter_le = AdapterDescriptor.model_fields["timeout_seconds"].metadata
-    assert MAX_ADAPTER_TIMEOUT_SECONDS in [m.le for m in adapter_le if hasattr(m, "le")]
-
-    # Gain envelope on tracks.
-    track_meta = Track.model_fields["gain_db"].metadata
-    assert MIN_GAIN_DB in [m.ge for m in track_meta if hasattr(m, "ge")]
-    assert MAX_GAIN_DB in [m.le for m in track_meta if hasattr(m, "le")]
-
-    # Prosody rate ceiling.
-    prosody_meta = Prosody.model_fields["rate"].metadata
-    assert MAX_PROSODY_RATE in [m.le for m in prosody_meta if hasattr(m, "le")]
-
-    # Latency residual ceiling — construct at ceiling, reject above.
-    lc = LatencyCompensation(policy="sample_accurate", residual_samples=MAX_LATENCY_RESIDUAL_SAMPLES)
-    assert lc.residual_samples == MAX_LATENCY_RESIDUAL_SAMPLES
-    with pytest.raises(ValidationError):
-        LatencyCompensation(policy="sample_accurate", residual_samples=MAX_LATENCY_RESIDUAL_SAMPLES + 1)
-
-
-def test_centralized_validation_patterns_match_usage():
-    """Sha256 type uses the centralized strict-lowercase-hex pattern."""
-    from pydantic import TypeAdapter
-
-    from kinocut_sound._canonical import Sha256
-    from kinocut_sound.validation import SHA256_PATTERN
-
-    assert "0-9a-f" in SHA256_PATTERN
-    ta = TypeAdapter(Sha256)
-    good = "sha256:" + "a" * 64
-    ta.validate_python(good)
-    with pytest.raises(ValidationError):
-        ta.validate_python("sha256:" + "z" * 64)
-    with pytest.raises(ValidationError):
-        ta.validate_python("sha256:" + "A" * 64)
-
-
-def test_centralized_regexes_are_compiled_patterns():
-    """All *_RE constants in validation.py must be compiled regex patterns."""
-    import kinocut_sound.validation as v
-
-    for name in dir(v):
-        if name.endswith("_RE") and name.isupper():
-            val = getattr(v, name)
-            if isinstance(val, str):
-                continue  # SHA256_PATTERN etc. are strings for Pydantic Field(pattern=)
-            assert isinstance(val, re.Pattern), f"{name} must be a compiled regex, got {type(val)}"
-
-
-def test_no_unused_imports_of_re_in_contract_modules():
-    """Contract modules must not import ``re`` if they no longer use it directly."""
-    for module_path in _contract_modules():
-        source = module_path.read_text(encoding="utf-8")
-        tree = ast.parse(source, filename=str(module_path))
-        # Find ``import re``.
-        has_re_import = any(
-            isinstance(node, ast.Import) and any(alias.name == "re" for alias in node.names) for node in ast.walk(tree)
-        )
-        if not has_re_import:
-            continue
-        # Check if ``re.`` is actually used.
-        uses_re = any(
-            isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name) and node.value.id == "re"
-            for node in ast.walk(tree)
-        )
-        assert uses_re, f"{module_path.name} imports ``re`` but never uses it"

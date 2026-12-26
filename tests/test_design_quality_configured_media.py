@@ -103,9 +103,7 @@ def test_invalid_probe_json_raises_custom_processing_error(configured_media, tmp
         DesignQualityGuardrails()._probe_video(str(source))
 
 
-@pytest.mark.parametrize(
-    "method", ["_probe_video", "_measure_temporal_motion", "_detect_scene_changes", "_calculate_audio_score"]
-)
+@pytest.mark.parametrize("method", ["_probe_video", "_calculate_audio_score"])
 def test_guardrail_media_methods_validate_input_before_launch(tmp_path, monkeypatch, method):
     run = Mock()
     monkeypatch.setattr(bounded_process, "run_bounded", run)

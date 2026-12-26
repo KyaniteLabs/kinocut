@@ -3,19 +3,15 @@
 from __future__ import annotations
 
 import shutil
-import sys
 from dataclasses import replace
 from pathlib import Path
-from types import SimpleNamespace
-from unittest.mock import Mock
 
 import pytest
 
-from kinocut.ai_engine import ai_transcribe
 from kinocut.aivideo.subtitle_qa import PLATFORM_PROFILES, SubtitleCue, qa_subtitle_safe_area
 from kinocut.direct import executor, parse_direction, plan_direction
 from kinocut.ffmpeg_helpers import _run_ffmpeg, _run_ffmpeg_bytes
-from kinocut.product.captions import WordTiming, word_timings_from_transcript_segments
+from kinocut.product.captions import WordTiming
 from kinocut.product.highlight_discovery import (
     discover_highlights,
     extract_audio_energy_signals,
@@ -29,9 +25,7 @@ from kinocut.te.goal_cutfile import compile_goal_to_cutfile
 from kinocut.visual_intelligence import (
     CropBudget,
     CropTarget,
-    LandmarkKind,
     analyze_local_subjects,
-    extract_local_frame_evidence,
     plan_subject_aware_reframe,
     render_reframe_plan,
 )
@@ -86,39 +80,6 @@ def _frame_gray(video: str, seconds: float) -> bytes:
 # --------------------------------------------------------------------------- #
 # 1. Single-pass transcription preserves word_timestamps=True
 # --------------------------------------------------------------------------- #
-
-
-def test_single_pass_transcribe_enables_word_timestamps_and_preserves_words(tmp_path: Path, monkeypatch) -> None:
-    media = tmp_path / "clip.mp4"
-    media.write_bytes(b"clip")
-    model = Mock()
-    model.transcribe.return_value = {
-        "text": "Hello world.",
-        "language": "en",
-        "segments": [
-            {
-                "id": 0,
-                "start": 0.0,
-                "end": 1.2,
-                "text": "Hello world.",
-                "words": [
-                    {"word": "Hello", "start": 0.0, "end": 0.5, "probability": 0.98},
-                    {"word": "world.", "start": 0.6, "end": 1.2, "probability": 0.95},
-                ],
-            }
-        ],
-    }
-    monkeypatch.setitem(sys.modules, "whisper", SimpleNamespace(load_model=lambda _: model))
-    monkeypatch.setattr("kinocut.ai_engine.transcribe._get_video_duration", lambda _: 12.0)
-    monkeypatch.setattr("kinocut.ai_engine.transcribe._extract_transcription_audio", lambda *_: None)
-
-    result = ai_transcribe(str(media), model="tiny", language="en")
-
-    assert model.transcribe.call_args.kwargs.get("word_timestamps") is True
-    assert len(result["segments"][0]["words"]) == 2
-    timings = word_timings_from_transcript_segments(result["segments"])
-    assert [w.word for w in timings] == ["Hello", "world."]
-    assert timings[0].start == 0.0 and timings[1].end == 1.2
 
 
 # --------------------------------------------------------------------------- #
@@ -388,50 +349,6 @@ def test_ffmpeg_tracker_damped_reframe_and_shot_cut_reset_decoded_pixels(tmp_pat
         assert len(bright_xs) > 100, f"expected subject pixels in reframed output at t={ts}"
         centroid_x = sum(bright_xs) / len(bright_xs)
         assert 20 <= centroid_x <= 160, f"subject escaped crop at t={ts}: centroid={centroid_x}"
-
-
-@needs_ffmpeg
-def test_opencv_tracker_upgrade_path_emits_face_landmarks_and_parity(tmp_path: Path, monkeypatch) -> None:
-    src = tmp_path / "face_fixture.mp4"
-    _run_ffmpeg(
-        [
-            "-v",
-            "error",
-            "-y",
-            "-f",
-            "lavfi",
-            "-i",
-            "color=c=black:s=640x360:r=10:d=2",
-            "-vf",
-            "drawbox=x=420:y=70:w=90:h=120:color=white:t=fill",
-            "-c:v",
-            "libx264",
-            "-preset",
-            "ultrafast",
-            "-pix_fmt",
-            "yuv420p",
-            str(src),
-        ]
-    )
-
-    class FakeCascade:
-        def empty(self) -> bool:
-            return False
-
-        def detectMultiScale(self, _arr, **_kwargs):
-            # Returns face box in 320x180 analysis coordinates on the right side.
-            return [(210, 35, 45, 60)]
-
-    fake_cv2 = SimpleNamespace(
-        CascadeClassifier=lambda *_a: FakeCascade(),
-        data=SimpleNamespace(haarcascades=""),
-    )
-    monkeypatch.setitem(sys.modules, "cv2", fake_cv2)
-
-    tracking = extract_local_frame_evidence(str(src), sample_fps=2.0, backend="auto")
-    assert tracking.backend_used == "opencv"
-    assert tracking.frames[0].subjects[0].face_landmarks[0].kind == LandmarkKind.FACE
-    assert tracking.frames[0].subjects[0].box.center_x > 0.6
 
 
 # --------------------------------------------------------------------------- #

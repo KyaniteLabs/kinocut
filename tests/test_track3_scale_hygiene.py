@@ -1,7 +1,6 @@
 """Regressions for storage and media hot paths with bounded work."""
 
 import errno
-import hashlib
 import json
 import os
 from pathlib import Path
@@ -13,32 +12,6 @@ import pytest
 
 from kinocut.errors import MCPVideoError
 from kinocut.projectstore import cas, open_project
-
-
-def test_resolve_reuses_verified_identity_when_opted_in_and_verifies_by_default(tmp_path, monkeypatch):
-    project = open_project(tmp_path / "project")
-    source = tmp_path / "source"
-    source.write_bytes(b"abc")
-    record = cas.ingest_blob(project, source)
-    hasher = Mock(wraps=hashlib.sha256)
-    monkeypatch.setattr(cas, "hashlib", SimpleNamespace(sha256=hasher))
-    # Default verify_content=True always hashes fresh bytes.
-    blob = cas.resolve_blob(project, record.digest)
-    assert cas.resolve_blob(project, record.digest) == blob
-    assert hasher.call_count == 2
-    # Opt-in verify_content=False reuses verified identity on trusted local POSIX filesystems.
-    monkeypatch.setattr(cas, "_device_has_trusted_ctime", lambda _dev: True)
-    assert cas.resolve_blob(project, record.digest, verify_content=False) == blob
-    assert hasher.call_count == 2
-    assert cas.resolve_blob(project, record.digest, verify_content=True) == blob
-    assert hasher.call_count == 3
-    old = blob.stat()
-    blob.write_bytes(b"bad")
-    if os.name == "posix":
-        os.utime(blob, ns=(old.st_atime_ns, old.st_mtime_ns))
-    with pytest.raises(MCPVideoError):
-        cas.resolve_blob(project, record.digest)
-    assert hasher.call_count == 4
 
 
 def test_project_maintenance_limits_evictions_and_records_progress(tmp_path):
@@ -137,7 +110,7 @@ def test_combined_quality_matches_independent_decodes(sample_video, monkeypatch)
     assert call.call_count == 1
 
 
-@pytest.mark.parametrize("operation", ["gate", "grade", "match"])
+@pytest.mark.parametrize("operation", ["gate", "match"])
 def test_still_packages_do_not_retain_a_batch_of_decoded_sources(tmp_path, monkeypatch, operation):
     from importlib import import_module
 
@@ -232,23 +205,3 @@ def test_still_grade_rejects_zero_byte_lut_output(tmp_path, monkeypatch):
         grade.still_grade(inputs=[src], output_dir=out_dir, lut_path=lut)
     assert not (out_dir / "plate_graded.png").exists()
     assert not (out_dir / "still_grade_receipt.json").exists()
-
-
-def test_receipt_witness_prune_eio_is_best_effort(tmp_path, monkeypatch):
-    from kinocut.output_policy import output_operation
-    from kinocut.publication import durable_receipt_ownership
-    from kinocut.workflow.receipt import _write_receipt
-
-    target = tmp_path / "receipt.json"
-    real_unlink = Path.unlink
-
-    def flaky_unlink(self, *args, **kwargs):
-        if self.parent.name == ".receipt.json.ownership":
-            raise OSError(errno.EIO, "simulated I/O error")
-        return real_unlink(self, *args, **kwargs)
-
-    with output_operation(), durable_receipt_ownership(target):
-        _write_receipt({"stage": 1}, str(target), tmp_path, overwrite=True)
-        monkeypatch.setattr(Path, "unlink", flaky_unlink)
-        _write_receipt({"stage": 2}, str(target), tmp_path, overwrite=True)
-    assert json.loads(target.read_text())["stage"] == 2

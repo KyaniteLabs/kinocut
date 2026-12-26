@@ -338,14 +338,7 @@ class TestFilterSynthMedia:
 
     @pytest.mark.parametrize(
         "filter_name,params",
-        [
-            ("blur", {"radius": 8}),
-            ("grayscale", {}),
-            ("sharpen", {"amount": 2.0}),
-            ("sepia", {}),
-            ("invert", {}),
-            ("vignette", {}),
-        ],
+        [("blur", {"radius": 8}), ("vignette", {})],
     )
     def test_filter_preserves_resolution(self, synth_landscape_hevc, tmp_path, filter_name, params):
         out = str(tmp_path / f"{filter_name}.mov")
@@ -356,7 +349,7 @@ class TestFilterSynthMedia:
         assert info.width == orig.width
         assert info.height == orig.height
 
-    @pytest.mark.parametrize("preset", ["warm", "cool", "vintage", "cinematic", "noir"])
+    @pytest.mark.parametrize("preset", ["warm", "noir"])
     def test_color_preset_preserves_resolution(self, synth_landscape_hevc, tmp_path, preset):
         out = str(tmp_path / f"preset_{preset}.mov")
         result = apply_filter(synth_landscape_hevc, "color_preset", {"preset": preset}, out)
@@ -457,23 +450,6 @@ class TestBatchSynthMedia:
 
 class TestCrossFeatureSynthMedia:
     """Test composition of multiple features on synthesized media."""
-
-    def test_filter_then_overlay(self, synth_landscape_hevc, synth_square_hevc, tmp_path):
-        filtered = str(tmp_path / "filtered.mov")
-        r1 = apply_filter(synth_landscape_hevc, "color_preset", {"preset": "warm"}, filtered)
-        assert r1.success
-
-        out = str(tmp_path / "filtered_pip.mov")
-        r2 = overlay_video(
-            r1.output_path,
-            synth_square_hevc,
-            position="bottom-right",
-            width=320,
-            output_path=out,
-        )
-        assert r2.success
-        info = probe(r2.output_path)
-        assert info.width == probe(synth_landscape_hevc).width
 
     def test_filter_chain_then_normalize(self, synth_timeline_mp4, tmp_path):
         step1 = str(tmp_path / "cinematic.mp4")

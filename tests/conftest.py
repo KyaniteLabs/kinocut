@@ -104,16 +104,51 @@ def rescue_plan() -> RescuePlan:
     return plan.model_copy(update={"plan_sha256": digest})
 
 
+def _shared_media_dir(tmp_path_factory):
+    """Share read-only session media across xdist workers instead of encoding per worker."""
+    base = tmp_path_factory.getbasetemp()
+    root = base.parent if os.environ.get("PYTEST_XDIST_WORKER") else base
+    shared = root / "kinocut_shared_fixtures"
+    shared.mkdir(parents=True, exist_ok=True)
+    return shared
+
+
+def _build_shared_media(tmp_path_factory, filename: str, cmd: list[str], timeout: int = 30) -> str:
+    """Encode a shared session fixture atomically once per pytest run."""
+    target = _shared_media_dir(tmp_path_factory) / filename
+    if target.is_file() and target.stat().st_size > 0:
+        return str(target)
+    from kinocut.projectstore._filelock import lock_exclusive, unlock
+
+    lock_path = target.with_name(f".{filename}.lock")
+    with lock_path.open("a+b") as lock_handle:
+        lock_exclusive(lock_handle)
+        try:
+            if target.is_file() and target.stat().st_size > 0:
+                return str(target)
+            tmp_target = target.with_name(f".{filename}.{os.getpid()}.tmp{target.suffix}")
+            try:
+                subprocess.run([*cmd, str(tmp_target)], capture_output=True, timeout=timeout)
+                if tmp_target.is_file() and tmp_target.stat().st_size > 0:
+                    os.replace(tmp_target, target)
+            finally:
+                if tmp_target.exists():
+                    tmp_target.unlink(missing_ok=True)
+        finally:
+            unlock(lock_handle)
+    if not target.is_file():
+        pytest.skip(f"Could not generate shared fixture {filename}")
+    return str(target)
+
+
 @pytest.fixture(scope="session")
 def _sample_video_source(tmp_path_factory) -> str:
     """Create a 3-second test video with a color bar pattern."""
     if not has_ffmpeg():
         pytest.skip("FFmpeg not installed")
-
-    video_path = str(tmp_path_factory.mktemp("videos") / "test_video.mp4")
-
-    # Generate a test video: 3 seconds, 640x480, color bars + sine audio
-    subprocess.run(
+    return _build_shared_media(
+        tmp_path_factory,
+        "test_video.mp4",
         [
             "ffmpeg",
             "-y",
@@ -136,16 +171,8 @@ def _sample_video_source(tmp_path_factory) -> str:
             "-b:a",
             "128k",
             "-shortest",
-            video_path,
         ],
-        capture_output=True,
-        timeout=30,
     )
-
-    if not os.path.isfile(video_path):
-        pytest.skip("Could not generate test video")
-
-    return video_path
 
 
 @pytest.fixture
@@ -161,10 +188,9 @@ def _sample_audio_source(tmp_path_factory) -> str:
     """Create a 5-second test audio file."""
     if not has_ffmpeg():
         pytest.skip("FFmpeg not installed")
-
-    audio_path = str(tmp_path_factory.mktemp("audio") / "test_audio.mp3")
-
-    subprocess.run(
+    return _build_shared_media(
+        tmp_path_factory,
+        "test_audio.mp3",
         [
             "ffmpeg",
             "-y",
@@ -176,16 +202,8 @@ def _sample_audio_source(tmp_path_factory) -> str:
             "libmp3lame",
             "-b:a",
             "192k",
-            audio_path,
         ],
-        capture_output=True,
-        timeout=30,
     )
-
-    if not os.path.isfile(audio_path):
-        pytest.skip("Could not generate test audio")
-
-    return audio_path
 
 
 @pytest.fixture(scope="session")
@@ -198,10 +216,9 @@ def _sample_audio_wav_source(tmp_path_factory) -> str:
     """
     if not has_ffmpeg():
         pytest.skip("FFmpeg not installed")
-
-    audio_path = str(tmp_path_factory.mktemp("audio") / "test_audio.wav")
-
-    subprocess.run(
+    return _build_shared_media(
+        tmp_path_factory,
+        "test_audio.wav",
         [
             "ffmpeg",
             "-y",
@@ -211,16 +228,8 @@ def _sample_audio_wav_source(tmp_path_factory) -> str:
             "sine=frequency=880:duration=5",
             "-c:a",
             "pcm_s16le",
-            audio_path,
         ],
-        capture_output=True,
-        timeout=30,
     )
-
-    if not os.path.isfile(audio_path):
-        pytest.skip("Could not generate test audio WAV")
-
-    return audio_path
 
 
 @pytest.fixture(scope="session")
@@ -250,12 +259,9 @@ def _sample_watermark_png_source(tmp_path_factory) -> str:
     """Create a PNG image with transparency for watermark tests."""
     if not has_ffmpeg():
         pytest.skip("FFmpeg not installed")
-
-    img_dir = tmp_path_factory.mktemp("images")
-    img_path = str(img_dir / "watermark.png")
-
-    # Generate a 100x100 semi-transparent red square
-    subprocess.run(
+    return _build_shared_media(
+        tmp_path_factory,
+        "watermark.png",
         [
             "ffmpeg",
             "-y",
@@ -265,16 +271,9 @@ def _sample_watermark_png_source(tmp_path_factory) -> str:
             "color=c=red@0.5:s=100x100:d=0.1",
             "-frames:v",
             "1",
-            img_path,
         ],
-        capture_output=True,
         timeout=15,
     )
-
-    if not os.path.isfile(img_path):
-        pytest.skip("Could not generate watermark image")
-
-    return img_path
 
 
 @pytest.fixture(scope="session")
@@ -282,10 +281,9 @@ def _sample_video_webm_source(tmp_path_factory) -> str:
     """Create a 2-second test video in WebM format."""
     if not has_ffmpeg():
         pytest.skip("FFmpeg not installed")
-
-    video_path = str(tmp_path_factory.mktemp("videos") / "test_video.webm")
-
-    subprocess.run(
+    return _build_shared_media(
+        tmp_path_factory,
+        "test_video.webm",
         [
             "ffmpeg",
             "-y",
@@ -304,16 +302,8 @@ def _sample_video_webm_source(tmp_path_factory) -> str:
             "-c:a",
             "libopus",
             "-shortest",
-            video_path,
         ],
-        capture_output=True,
-        timeout=30,
     )
-
-    if not os.path.isfile(video_path):
-        pytest.skip("Could not generate WebM test video")
-
-    return video_path
 
 
 @pytest.fixture(scope="session")
@@ -321,10 +311,9 @@ def _sample_video_no_audio_source(tmp_path_factory) -> str:
     """Create a 2-second test video without audio track."""
     if not has_ffmpeg():
         pytest.skip("FFmpeg not installed")
-
-    video_path = str(tmp_path_factory.mktemp("videos") / "test_video_no_audio.mp4")
-
-    subprocess.run(
+    return _build_shared_media(
+        tmp_path_factory,
+        "test_video_no_audio.mp4",
         [
             "ffmpeg",
             "-y",
@@ -339,16 +328,8 @@ def _sample_video_no_audio_source(tmp_path_factory) -> str:
             "-crf",
             "23",
             "-an",
-            video_path,
         ],
-        capture_output=True,
-        timeout=30,
     )
-
-    if not os.path.isfile(video_path):
-        pytest.skip("Could not generate video without audio")
-
-    return video_path
 
 
 @pytest.fixture(scope="session")
@@ -356,11 +337,9 @@ def _sample_video_2_source(tmp_path_factory) -> str:
     """Create a 3-second test video with different resolution for compositing tests."""
     if not has_ffmpeg():
         pytest.skip("FFmpeg not installed")
-
-    video_path = str(tmp_path_factory.mktemp("videos") / "test_video_2.mp4")
-
-    # Generate a test video: 3 seconds, 320x240, solid blue + sine audio
-    subprocess.run(
+    return _build_shared_media(
+        tmp_path_factory,
+        "test_video_2.mp4",
         [
             "ffmpeg",
             "-y",
@@ -383,16 +362,8 @@ def _sample_video_2_source(tmp_path_factory) -> str:
             "-b:a",
             "128k",
             "-shortest",
-            video_path,
         ],
-        capture_output=True,
-        timeout=30,
     )
-
-    if not os.path.isfile(video_path):
-        pytest.skip("Could not generate second test video")
-
-    return video_path
 
 
 @pytest.fixture
@@ -487,52 +458,32 @@ def sample_hyperframes_project(tmp_path):
 # after the parallel phase instead of loosening their deadlines.
 PROCESS_TIMING_FILES = frozenset(
     {
-        "test_aivideo_preflight.py",
-        "test_basic_writer_transactions.py",
         "test_bounded_process.py",
-        "test_conversion_transaction.py",
-        "test_hyperframes_ci.py",
         "test_mcp_argument_contracts.py",
-        "test_mcpb_staged_artifact.py",
         "test_process_guardian.py",
         "test_process_observation.py",
         "test_process_windows.py",
-        "test_projectstore_cas_lifecycle.py",
         "test_projectstore_render_cancel.py",
         "test_projectstore_render_stop_identity.py",
         "test_public_surface.py",
         "test_publication_process_boundaries.py",
         "test_quality_signal_reader.py",
-        "test_server.py",
         "test_sound_asr_cancellation.py",
         "test_sound_asr_preprocessing.py",
         "test_sound_asr_transports.py",
         "test_sound_automation_transports.py",
-        "test_sound_bus_sidechains_public.py",
-        "test_sound_dub_render.py",
-        "test_sound_layer_ducking_transports.py",
         "test_sound_layer_transports.py",
-        "test_sound_loudness_public.py",
         "test_sound_master_cancellation.py",
-        "test_sound_master_transports.py",
         "test_sound_meter_process.py",
-        "test_sound_numeric_public.py",
-        "test_sound_process_sink.py",
-        "test_sound_public_mix.py",
         "test_sound_rate_conversion_cancellation.py",
         "test_sound_routing_transports.py",
-        "test_sound_send_transports.py",
-        "test_sound_source_windows_public.py",
         "test_sound_speech_spatial_failures.py",
         "test_sound_speech_spatial_transports.py",
         "test_sound_stereo_master_transports.py",
-        "test_sound_stereo_transports.py",
         "test_sound_worker_cancel_phases.py",
         "test_sound_worker_cancellation.py",
         "test_sound_worker_pipes.py",
-        "test_still_plates.py",
         "test_subprocess_stdin_contract.py",
-        "test_tier4_features.py",
         "test_vision_provider_contract.py",
     }
 )

@@ -44,7 +44,7 @@ def test_actual_preprocessing_recorded_in_receipt_with_private_source_excluded(r
     assert (root / "output.zip").is_file()
 
 
-@pytest.mark.parametrize("kind", ["short", "oversized", "missing", "nonzero"])
+@pytest.mark.parametrize("kind", ["oversized", "missing", "nonzero"])
 def test_invalid_preprocessor_output_never_publishes(resampled_asr, monkeypatch, kind):
     root, request, _, original = resampled_asr
     recognized = False

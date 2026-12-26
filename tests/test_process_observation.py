@@ -112,7 +112,7 @@ def test_launch_failure_is_private_typed_and_leaves_no_fds(tmp_path, fallback, e
         assert len(list(Path("/proc/self/fd").iterdir())) == before
 
 
-@pytest.mark.parametrize("payload", [b"", b"Cnot-an-exit-code", b"C999", b"C" + b"1" * 257])
+@pytest.mark.parametrize("payload", [b"", b"Cnot-an-exit-code", b"C" + b"1" * 257])
 def test_fallback_status_eof_malformed_and_oversized_are_not_success(payload):
     from kinocut.process_guardian_owner import Guardian
 

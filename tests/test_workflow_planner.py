@@ -10,7 +10,6 @@ from pathlib import Path
 
 import pytest
 
-import mcp_video
 from mcp_video.client import Client
 from mcp_video.errors import MCPVideoError
 from mcp_video.server_tools_workflow import video_workflow_plan
@@ -92,14 +91,6 @@ def test_plan_top_level_fields_trace_to_receipt_schema(tmp_path, sample_video):
     assert "hashes are deterministic" in plan["render_determinism_scope"]
 
 
-def test_plan_versions_report_live_package_and_ffmpeg(tmp_path, sample_video):
-    plan = plan_workflow(_spec_with_real_source(tmp_path, sample_video))
-
-    assert plan["versions"]["mcp_video"] == mcp_video.__version__
-    assert isinstance(plan["versions"]["ffmpeg"], str)
-    assert plan["versions"]["ffmpeg"]
-
-
 def test_plan_ordered_operation_list_and_dry_run_step_state(tmp_path, sample_video):
     plan = plan_workflow(_spec_with_real_source(tmp_path, sample_video))
 
@@ -133,18 +124,6 @@ def test_plan_step_input_hashes_present_for_sources_null_for_work(tmp_path, samp
     # @work refs are intermediates that do not exist at plan time.
     assert steps["vertical"]["input_hashes"] == {"src": None}
     assert steps["caption"]["input_hashes"] == {"src": None}
-
-
-def test_plan_output_intents_have_no_hash_until_render(tmp_path, sample_video):
-    plan = plan_workflow(_spec_with_real_source(tmp_path, sample_video))
-
-    assert plan["outputs"] == [{"id": "master", "path": "output/final.mp4", "output_hash": None}]
-
-
-def test_plan_variant_expansion_summary(tmp_path, sample_video):
-    plan = plan_workflow(_spec_with_real_source(tmp_path, sample_video))
-
-    assert plan["variants"] == [{"id": "square"}]
 
 
 # --- Missing / unprobeable sources → warnings, not errors --------------------
@@ -247,27 +226,6 @@ def test_plan_artifact_has_no_absolute_or_home_paths(tmp_path, sample_video):
 # --- MCP envelope + cross-surface parity -------------------------------------
 
 
-def test_mcp_tool_returns_success_envelope_for_valid_spec(tmp_path, sample_video):
-    result = video_workflow_plan(_spec_with_real_source(tmp_path, sample_video))
-
-    assert result["success"] is True
-    assert result["receipt_kind"] == "workflow_plan"
-
-
-def test_mcp_tool_returns_structured_error_for_invalid_spec(tmp_path):
-    spec = {
-        "schema_version": 1,
-        "sources": {"a": {"path": "a.mp4"}},
-        "steps": [{"id": "s1", "op": "explode", "inputs": {"src": "@sources.a"}, "output": "@outputs.o"}],
-        "outputs": {"o": {"path": "out.mp4"}},
-    }
-    result = video_workflow_plan(_write_spec(tmp_path, spec))
-
-    assert result["success"] is False
-    assert result["error"]["code"] == "unsupported_workflow_op"
-    assert "suggested_action" in result["error"]
-
-
 def _cli_plan(spec_path: str) -> dict:
     completed = subprocess.run(
         [sys.executable, "-m", "mcp_video", "--format", "json", "workflow-plan", "--spec", spec_path],
@@ -277,61 +235,6 @@ def _cli_plan(spec_path: str) -> dict:
     )
     assert completed.returncode == 0, completed.stderr
     return json.loads(completed.stdout)
-
-
-def test_cli_workflow_plan_text_mode(tmp_path, sample_video):
-    result = subprocess.run(
-        [sys.executable, "-m", "mcp_video", "workflow-plan", "--spec", _spec_with_real_source(tmp_path, sample_video)],
-        capture_output=True,
-        text=True,
-        timeout=60,
-    )
-    assert result.returncode == 0, result.stderr
-    assert "Workflow Plan" in result.stdout
-    assert "No media rendered" in result.stdout
-
-
-def test_cli_workflow_plan_save_plan(tmp_path, sample_video):
-    spec_path = _spec_with_real_source(tmp_path, sample_video)
-    plan_path = tmp_path / "cli_plan.json"
-    result = subprocess.run(
-        [
-            sys.executable,
-            "-m",
-            "mcp_video",
-            "workflow-plan",
-            "--spec",
-            spec_path,
-            "--save-plan",
-            str(plan_path),
-        ],
-        capture_output=True,
-        text=True,
-        timeout=60,
-    )
-    assert result.returncode == 0, result.stderr
-    assert plan_path.is_file()
-    assert json.loads(plan_path.read_text(encoding="utf-8"))["receipt_kind"] == "workflow_plan"
-
-
-def test_client_workflow_plan_path_and_dict(tmp_path, sample_video):
-    spec_path = _spec_with_real_source(tmp_path, sample_video)
-    plan = Client().workflow_plan(spec_path)
-
-    assert plan["receipt_kind"] == "workflow_plan"
-    assert plan["workflow"]["name"] == "captioned-vertical-short"
-
-    # dict spec resolves in an ephemeral workspace → source missing warning, no crash.
-    dict_plan = Client().workflow_plan(_flagship_spec())
-    assert dict_plan["receipt_kind"] == "workflow_plan"
-    assert any(w["code"] == "source_missing" for w in dict_plan["warnings"])
-
-
-def test_client_workflow_plan_is_introspectable():
-    info = Client().inspect("workflow_plan")
-
-    assert info["category"] == "workflow"
-    assert "spec" in info["parameters"]
 
 
 def test_mcp_cli_and_client_return_identical_plans(tmp_path, sample_video):

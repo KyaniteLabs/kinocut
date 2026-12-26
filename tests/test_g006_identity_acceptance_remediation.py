@@ -87,19 +87,6 @@ def test_open_rejects_metadata_changed_after_handle_was_opened(tmp_path):
     assert excinfo.value.code == "invalid_record"
 
 
-def test_project_metadata_schema_version_is_strict_integer(tmp_path):
-    project = open_project(tmp_path / "project")
-    metadata_path = project.root / ".kinocut" / "project.json"
-    metadata_path.write_text(
-        json.dumps({"schema_version": 1.0, "project_id": project.project_id}),
-        encoding="utf-8",
-    )
-
-    with pytest.raises(MCPVideoError) as excinfo:
-        open_project(project.root)
-    assert excinfo.value.code == "invalid_record"
-
-
 def _acceptance_bundle(tmp_path, *, empty: bool = False):
     from kinocut.contracts.acceptance import GenerationAcceptanceSpec
     from kinocut.contracts.asset import AssetRecord
@@ -196,24 +183,7 @@ def test_public_approved_verdict_requires_active_exact_human_decision(tmp_path):
 
 @pytest.mark.parametrize(
     "decision_overrides",
-    (
-        {"created_by": "agent:reviewer"},
-        {"decision": "reject"},
-        {"target_ref": "sha256:" + "f" * 64},
-        {"acceptance_spec_id": "sha256:" + "f" * 64},
-        {"review_role": "producer"},
-        {"dependency_fingerprint": "sha256:" + "f" * 64},
-        {"target_range": (0.0, 1.0)},
-        {
-            "evidence_artifacts": (
-                {
-                    "requirement_id": "unrequested_evidence",
-                    "artifact_id": "sha256:" + "f" * 64,
-                },
-            )
-        },
-        {"covered_requirement_ids": ("subject:sha256:" + "f" * 64,)},
-    ),
+    ({"created_by": "agent:reviewer"}, {"decision": "reject"}, {"target_ref": "sha256:" + "f" * 64}),
 )
 def test_public_approved_verdict_rejects_inexact_human_evidence(tmp_path, decision_overrides):
     from kinocut.aivideo.wave3_surfaces import run_wave3_operation

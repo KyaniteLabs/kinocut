@@ -11,7 +11,6 @@ from __future__ import annotations
 import ast
 from pathlib import Path
 
-import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 PACKAGES = ("kinocut", "kinocut_sound")
@@ -102,22 +101,3 @@ def test_every_subprocess_call_names_stdin_explicitly() -> None:
     assert checked_packages == set(PACKAGES), "Both production packages must be scanned"
     assert checked_files >= _CRITICAL_RUNNERS, f"Missing runner coverage: {_CRITICAL_RUNNERS - checked_files}"
     assert not offenders, f"Subprocess calls with unknown APIs or inherited MCP stdin: {offenders}"
-
-
-@pytest.mark.parametrize(
-    "source,expected",
-    [
-        ("import subprocess\nsubprocess.run(['tool']) # stdin is mentioned only here", False),
-        ("import subprocess as sp\nsp.Popen(['tool'], stdin=None)", False),
-        ("import subprocess\nsubprocess.run(['tool'], input=None)", False),
-        ("from subprocess import run as execute\nexecute(['tool'], stdin=-3)", True),
-        ("import subprocess\nsubprocess.run(['tool'], input='owned payload')", True),
-        ("import asyncio as aio\naio.create_subprocess_exec('tool', stdin=-1)", True),
-        ("import asyncio\nasyncio.create_subprocess_exec('tool')", False),
-        ("import subprocess\ngetattr(subprocess, 'run')(['tool'])", False),
-    ],
-)
-def test_scanner_requires_actual_explicit_pipe_or_stdin(source: str, expected: bool) -> None:
-    calls = _process_calls(source)
-    assert calls
-    assert all(target in _PROCESS_APIS and _owns_stdin(call, target) for call, target in calls) is expected

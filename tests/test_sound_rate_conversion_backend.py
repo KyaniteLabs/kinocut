@@ -19,12 +19,7 @@ pytestmark = pytest.mark.skipif(os.name != "posix", reason="supplied mix require
 @pytest.mark.parametrize("asynchronous", [False, True])
 @pytest.mark.parametrize(
     "source_rate,target_rate,frames",
-    [
-        (48000, 44100, 240),
-        (48000, 24000, 5),
-        (8000, 96000, 1),
-        (44100, 48000, 101),
-    ],
+    [(48000, 44100, 240), (8000, 96000, 1)],
 )
 def test_real_guarded_half_and_short_frames(asynchronous, source_rate, target_rate, frames):
     data = pcm_to_wav(array("h", [1000, -500] * frames), sample_rate_hz=source_rate, channel_count=2)

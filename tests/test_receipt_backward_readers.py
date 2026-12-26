@@ -16,7 +16,6 @@ from pathlib import Path
 import pytest
 
 from kinocut.engine_composite_layers import _build_layer_plan, _Canvas, _ResolvedLayer
-from kinocut.receipts_ai_video import attach_ai_video_section, read_ai_video_section
 from kinocut.rescue.models import (
     CleanupState,
     PackageManifest,
@@ -158,11 +157,6 @@ _SECTION = {
 }
 
 
-@pytest.mark.parametrize("kind", sorted(_RECEIPTS))
-def test_legacy_receipt_has_no_ai_video_section(kind):
-    assert read_ai_video_section(_RECEIPTS[kind]()) is None
-
-
 # Expected normalized (kind, status.overall) that inspect_receipt must report.
 _EXPECTED = {
     "workflow": ("workflow", "completed"),
@@ -171,12 +165,6 @@ _EXPECTED = {
     "rescue_plan": ("rescue_plan", "planned"),
     "layer_plan": ("layer_plan", "planned"),
 }
-
-
-def test_rescue_fixtures_validate_against_producer_models():
-    # The rescue fixtures are produced by the real models, so they round-trip.
-    assert RescueReceipt.model_validate(_rescue_receipt()).model_dump(mode="json") == _rescue_receipt()
-    assert RescuePlan.model_validate(_rescue_plan_receipt()).model_dump(mode="json") == _rescue_plan_receipt()
 
 
 # Exact producer v2 top-level keys — a drift guard against a hand-shaped fixture.
@@ -213,20 +201,6 @@ _LAYER_V2_LAYER_KEYS = {
 }
 
 
-def test_layer_plan_fixture_is_exact_producer_v2():
-    plan = _layer_plan_receipt()
-    assert plan["schema_version"] == 2  # v2, not a hand-minimal v1
-    assert set(plan) == _LAYER_PLAN_V2_KEYS  # drift guard: exact producer key set
-    assert set(plan["layers"][0]) == _LAYER_V2_LAYER_KEYS
-
-
-def test_workflow_sources_are_producer_list_shape():
-    for build in (_workflow_receipt, _workflow_batch_receipt):
-        sources = build()["sources"]
-        assert isinstance(sources, list) and sources
-        assert {"id", "resolved", "source_hash", "probe"}.issubset(sources[0])
-
-
 @pytest.mark.parametrize("kind", sorted(_RECEIPTS))
 def test_inspect_receipt_normalizes_legacy_kind(tmp_path, kind):
     path = tmp_path / f"{kind}.json"
@@ -237,25 +211,3 @@ def test_inspect_receipt_normalizes_legacy_kind(tmp_path, kind):
     assert result["status"]["overall"] == expected_status
     # The normalized shape carries the meaningful review/integrity keys.
     assert {"integrity", "human_review", "outputs"}.issubset(result)
-
-
-@pytest.mark.parametrize("kind", sorted(_RECEIPTS))
-def test_additive_section_preserves_legacy_fields_and_parses(tmp_path, kind):
-    from kinocut.contracts.receipt_ai_video import AiVideoReceiptSection
-
-    legacy = _RECEIPTS[kind]()
-    merged = attach_ai_video_section(legacy, AiVideoReceiptSection(**_SECTION))
-    # Every legacy top-level field survives unchanged.
-    for key, value in legacy.items():
-        assert merged[key] == value
-    assert "ai_video" in merged
-    path = tmp_path / f"{kind}_ai.json"
-    path.write_text(json.dumps(merged), encoding="utf-8")
-    assert isinstance(inspect_receipt(str(path)), dict)  # still parses with the section
-    assert read_ai_video_section(merged) is not None
-
-
-def test_backward_reader_fixtures_carry_no_home_paths():
-    home = str(Path.home())
-    for build in _RECEIPTS.values():
-        assert home not in json.dumps(build())

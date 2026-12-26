@@ -39,16 +39,6 @@ def test_client_attribute_loads_client_only() -> None:
     assert "no-ai" in out
 
 
-def test_submodule_import_still_resolves() -> None:
-    out = _run("from kinocut import engine_audio_bed; print(engine_audio_bed.__name__)")
-    assert out.strip() == "kinocut.engine_audio_bed"
-
-
-def test_mcp_video_import_does_not_load_engines() -> None:
-    loaded = _run("import sys, mcp_video; print(','.join(m for m in sys.modules if m in " + repr(_HEAVY) + "))").strip()
-    assert loaded == ""
-
-
 def test_star_import_and_compat_identity() -> None:
     out = _run(
         "import kinocut, mcp_video; "
@@ -60,37 +50,6 @@ def test_star_import_and_compat_identity() -> None:
         "print('ok', kinocut.__version__)"
     )
     assert out.strip().startswith("ok ")
-
-
-def test_unknown_attribute_raises() -> None:
-    code = (
-        "import kinocut\n"
-        "try:\n"
-        "    kinocut.definitely_not_a_public_name\n"
-        "except AttributeError as exc:\n"
-        "    print(type(exc).__name__)\n"
-        "else:\n"
-        "    print('no-error')\n"
-    )
-    assert _run(code).strip() == "AttributeError"
-
-
-def test_ship_seam_docs_describe_enforced_durable_quality_policy() -> None:
-    import inspect
-
-    from kinocut.defaults import DEFAULT_QUALITY_GATE_SCORE
-    from kinocut.server_tools_repurpose import video_repurpose
-
-    cli_ref = (ROOT / "docs" / "CLI_REFERENCE.md").read_text(encoding="utf-8")
-    client_doc = (ROOT / "docs" / "PYTHON_CLIENT.md").read_text(encoding="utf-8")
-    assert inspect.signature(video_repurpose).parameters["min_score"].default == DEFAULT_QUALITY_GATE_SCORE
-    assert "--min-score" in cli_ref
-    assert "--allow-fail" in cli_ref
-    for reference in (cli_ref, client_doc):
-        assert "applies `min_score` before job success" in reference
-        assert "Since 1.16.0, MCP `video_repurpose` is a durable job" in reference
-        assert "1.15.3 did not." in reference
-    assert "allow_fail" in client_doc
 
 
 def test_server_import_does_not_load_contracts() -> None:

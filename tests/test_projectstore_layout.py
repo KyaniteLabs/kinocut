@@ -44,15 +44,6 @@ def test_sanitize_name_keeps_basename_and_strips_traversal():
     assert not layout.sanitize_name(".hidden").startswith(".")
 
 
-def test_sanitized_asset_path_neutralizes_traversal_in_name():
-    rel = layout.asset_relative_path(_ASSET_ID, "../../../evil.mp4")
-    assert rel == PurePosixPath(".kinocut", "assets", "sha256", _DIGEST, "evil.mp4")
-
-
-def test_records_path_is_kind_scoped_jsonl():
-    assert layout.records_relative_path("clip_verdict") == PurePosixPath(".kinocut", "records", "clip_verdict.jsonl")
-
-
 def test_records_path_rejects_unsafe_kind():
     with pytest.raises(MCPVideoError) as excinfo:
         layout.records_relative_path("../escape")

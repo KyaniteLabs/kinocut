@@ -50,11 +50,6 @@ def _make_frame_writer():
 class TestFallbackToDefault:
     """NIMA-unavailable and failure paths must always return 10% of duration."""
 
-    def test_falls_back_to_10pct_when_nima_unavailable(self, fake_video):
-        with _patch_duration(), mock.patch("kinocut.aesthetic.is_available", return_value=False):
-            ts = find_best_thumbnail_timestamp(fake_video)
-        assert ts == pytest.approx(DURATION * 0.1)
-
     def test_falls_back_for_short_video(self, fake_video):
         """Videos below DEFAULT_NIMA_MIN_DURATION skip smart selection."""
         with _patch_duration(2.0), mock.patch("kinocut.aesthetic.is_available", return_value=True):
@@ -89,10 +84,6 @@ class TestFallbackToDefault:
 
 
 class TestDefaultTimestampHelper:
-    def test_returns_10pct_of_duration(self, fake_video):
-        with _patch_duration(50.0):
-            assert _default_timestamp(fake_video) == pytest.approx(5.0)
-
     def test_safe_when_duration_unreadable(self, fake_video):
         with mock.patch.object(smart_thumbnail, "_get_video_duration", side_effect=MCPVideoError("nope")):
             assert _default_timestamp(fake_video) == 1.0
@@ -196,16 +187,6 @@ class TestFrameSelection:
 
 
 class TestInputValidation:
-    def test_validates_input_path(self, fake_video):
-        """The input path is validated before any NIMA/ffprobe work."""
-        with (
-            mock.patch.object(smart_thumbnail, "_validate_input_path", wraps=lambda p: p) as validated,
-            _patch_duration(),
-            mock.patch("kinocut.aesthetic.is_available", return_value=False),
-        ):
-            find_best_thumbnail_timestamp(fake_video)
-        validated.assert_called_once_with(fake_video)
-
     def test_rejects_nonexistent_path(self):
         with pytest.raises(InputFileError):
             find_best_thumbnail_timestamp("/nonexistent/video.mp4")

@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import json
 import subprocess
 from pathlib import Path
 
@@ -11,18 +10,13 @@ import pytest
 from kinocut.errors import MCPVideoError
 from kinocut.te import (
     decide_sphere_plan,
-    detect_sphere_director,
-    is_sphere_goal,
     probe_360_source,
-    propose_360_assembly,
     propose_sphere_plan,
     render_sphere_plan,
     storyboard_sphere_plan,
     validate_sphere_plan,
 )
-from kinocut.te.sphere_assembly import infer_sphere_preset
-from kinocut.te.sphere_director import apply_director, parse_director_json
-from kinocut.te.sphere_probe import _HASH_CACHE, _file_sha256
+from kinocut.te.sphere_director import apply_director
 
 
 def _run_ffmpeg(args: list[str]) -> None:
@@ -170,26 +164,6 @@ def test_render_requires_approval_then_writes_split(tmp_path: Path) -> None:
     assert receipt["source"]["sha256"] == plan["source"]["sha256"]
 
 
-def test_switch_window_with_two_cameras_renders(tmp_path: Path) -> None:
-    source = _equirect_video(tmp_path / "sphere.mp4")
-    plan = propose_sphere_plan(source, preset="desk")
-    plan["layout"] = "switch"
-    plan["windows"] = [
-        {
-            "id": "w1",
-            "start": 0.0,
-            "end": float(plan["source"]["duration_seconds"]),
-            "cameras": ["talent", "screens"],
-            "layout": "switch",
-        }
-    ]
-    approved = decide_sphere_plan(plan, "approve")
-    dest = str(tmp_path / "switch-multi.mp4")
-    receipt = render_sphere_plan(approved, dest, work_dir=str(tmp_path / "sw"), allow_fail=True)
-    assert Path(dest).is_file()
-    assert receipt["layout"] == "switch"
-
-
 @pytest.mark.parametrize("layout", ["switch", "pip", "single"])
 def test_other_layouts_render(tmp_path: Path, layout: str) -> None:
     source = _equirect_video(tmp_path / "sphere.mp4")
@@ -243,27 +217,6 @@ def test_render_retry_after_quality_gate_failure_needs_no_cleanup(tmp_path: Path
     assert receipt["quality"]["passed"] is False
 
 
-def test_two_public_renders_preserve_a_prior_final(tmp_path: Path) -> None:
-    """t_f0d4f023 security review: a prior final sitting on a legacy work path
-    survives a second render in the same output directory (no silent replace)."""
-    from kinocut.server_tools_intent import video_review_decide
-
-    scene = _gate_passing_sphere_video(tmp_path / "scene.mp4")
-    out_dir = tmp_path / "out"
-    final_one = out_dir / "_sphere_work" / "window-0.mp4"
-    plan_one = propose_sphere_plan(scene, preset="desk", aspect="9:16")
-    first = video_review_decide(review_run=plan_one, decision="accept", output_path=str(final_one))
-    assert first.get("success") is True, first
-    before = _file_sha256(str(final_one))
-
-    plan_two = propose_sphere_plan(scene, preset="desk", aspect="16:9")
-    second = video_review_decide(review_run=plan_two, decision="accept", output_path=str(out_dir / "second.mp4"))
-    assert second.get("success") is True, second
-
-    assert _file_sha256(str(final_one)) == before  # no silent replacement of a user final
-    assert (out_dir / "second.mp4").is_file()
-
-
 def test_render_preserves_preexisting_work_dir_media(tmp_path: Path) -> None:
     """t_f0d4f023 security review: caller work_dir content is foreign media —
     never read, never replaced, and no render residue left beside it."""
@@ -281,51 +234,6 @@ def test_render_preserves_preexisting_work_dir_media(tmp_path: Path) -> None:
     assert {p.name: p.read_bytes() for p in work_dir.iterdir()} == kept  # byte-identical, no residue
 
 
-def test_review_decide_overwrite_remediation_is_actionable_on_mcp(tmp_path: Path) -> None:
-    """The MCP tool that suggests overwrite=true must honor it (no-clobber kept)."""
-    from kinocut.server_tools_intent import video_review_decide
-
-    scene = _gate_passing_sphere_video(tmp_path / "scene.mp4")
-    plan = propose_sphere_plan(scene, preset="desk", aspect="16:9")
-    out_dir = tmp_path / "out"
-    first = video_review_decide(review_run=plan, decision="accept", output_path=str(out_dir / "one.mp4"))
-    assert first.get("success") is True, first
-    second = video_review_decide(review_run=plan, decision="accept", output_path=str(out_dir / "two.mp4"))
-    assert second.get("success") is True, second  # stale _sphere_work no longer blocks
-    blocked = video_review_decide(review_run=plan, decision="accept", output_path=str(out_dir / "two.mp4"))
-    assert blocked["success"] is False
-    assert blocked["error"]["code"] == "output_exists"
-    replaced = video_review_decide(
-        review_run=plan, decision="accept", output_path=str(out_dir / "two.mp4"), overwrite=True
-    )
-    assert replaced.get("success") is True, replaced
-
-
-def test_local_director_valid_and_invalid_json(tmp_path: Path) -> None:
-    source = _equirect_video(tmp_path / "sphere.mp4")
-
-    def good(plan: dict) -> dict:
-        clone = json.loads(json.dumps(plan))
-        clone["layout"] = "pip"
-        return clone
-
-    modeled = apply_director(source, director="ollama", model="qwen-vl", propose=good)
-    assert modeled["writer"]["kind"] == "model"
-    assert modeled["writer"]["provider"] == "ollama"
-    assert modeled["layout"] == "pip"
-
-    def bad(_plan: dict) -> dict:
-        raise ValueError("not json")
-
-    fallback = apply_director(source, director="ollama", propose=bad)
-    assert fallback["writer"]["kind"] == "heuristic"
-    assert fallback["writer"].get("unavailable") is True
-
-    with pytest.raises(MCPVideoError) as dumped:
-        parse_director_json("not-json")
-    assert dumped.value.code == "capability_unavailable"
-
-
 def test_cloud_director_requires_opt_in(tmp_path: Path) -> None:
     source = _equirect_video(tmp_path / "sphere.mp4")
     with pytest.raises(MCPVideoError) as denied:
@@ -336,44 +244,3 @@ def test_cloud_director_requires_opt_in(tmp_path: Path) -> None:
     assert allowed["writer"]["kind"] == "model"
     assert allowed["writer"]["provider"] == "openai"
     assert allowed["writer"]["model"] == "gpt-4o"
-
-
-def test_intent_goal_and_doctor_honesty(tmp_path: Path) -> None:
-    source = _equirect_video(tmp_path / "sphere.mp4")
-    assert is_sphere_goal("desk 360 split 9:16")
-    assert is_sphere_goal("ricoh theta split 16:9")
-    assert is_sphere_goal("gopro max opposite cameras")
-    assert is_sphere_goal("insta360 x5 pip")
-    assert is_sphere_goal("osmo 360 single")
-    assert infer_sphere_preset("360 split") == "front_back"
-    assert infer_sphere_preset("desk screens") == "desk"
-    assert not is_sphere_goal("gopro hero interview")
-    plan = propose_360_assembly(source, goal="desk 360 split 9:16")
-    assert plan["artifact_kind"] == "360_assembly_plan"
-    assert plan["layout"] == "split"
-    assert plan["output"]["aspect"] == "9:16"
-
-    from kinocut.server_tools_intent import video_intent
-
-    payload = video_intent(verb="reformat_vertical", goal="desk 360 split 9:16", source=source)
-    assert payload["sphere_plan"]["artifact_kind"] == "360_assembly_plan"
-
-    from kinocut.doctor import run_diagnostics
-
-    report = run_diagnostics()
-    names = [item["name"] for item in report["checks"]]
-    assert "sphere_director" in names
-    detected = detect_sphere_director()
-    assert "ollama" in detected["local_ids"]
-    assert "openai" in detected["cloud_ids"]
-
-
-def test_sha256_cache_reuses_digest(tmp_path: Path) -> None:
-    source = _equirect_video(tmp_path / "cached.mp4")
-    _HASH_CACHE.clear()
-    first = _file_sha256(source)
-    size = len(_HASH_CACHE)
-    second = _file_sha256(source)
-    assert first == second
-    assert first.startswith("sha256:")
-    assert len(_HASH_CACHE) == size

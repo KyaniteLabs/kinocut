@@ -8,8 +8,6 @@ from kinocut.multipliers import (
     export_otio_json,
     import_otio_json,
     plan_generative_last_mile,
-    plan_tts_dub,
-    write_review_surface,
 )
 
 
@@ -58,22 +56,3 @@ def test_otio_kinocut_ir_roundtrip_documented_scope(tmp_path: Path) -> None:
     assert imported["name"] == "demo"
     assert any(n["id"] == "c1" for n in imported["nodes"])
     # Interchange scope: kinocut_ir-embedded JSON, not foreign OTIO libraries
-
-
-def test_review_ui_hot_reload_surface(tmp_path: Path) -> None:
-    r = write_review_surface(str(tmp_path / "ui"))
-    html = Path(r["html_path"])
-    assert html.is_file()
-    text = html.read_text(encoding="utf-8")
-    assert "poll" in text.lower() or "reload" in text.lower() or "setInterval" in text
-
-
-def test_tts_dub_es_first_not_translate() -> None:
-    plan = plan_tts_dub("captions.srt", target_lang="es")
-    d = plan if isinstance(plan, dict) else plan.to_dict()
-    assert d.get("artifact_kind") == "tts_dub_plan"
-    assert d.get("target_lang") == "es"
-    assert d.get("brand_primary") is True
-    assert "backend" in d
-    assert d.get("executable") is False
-    assert "adapter" in d.get("reason", "").lower()

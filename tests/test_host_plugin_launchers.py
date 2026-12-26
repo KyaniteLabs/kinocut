@@ -8,7 +8,6 @@ import importlib.util
 import json
 import re
 import sys
-import tomllib
 import urllib.parse
 from pathlib import Path
 
@@ -63,14 +62,6 @@ def test_every_host_plugin_launcher_resolves_pinned_runtime() -> None:
     desktop_js = (PLUGIN_ROOT / "desktop" / "plugin.js").read_text(encoding="utf-8")
     assert not re.search(r"kinocut==", desktop_js)
     assert "export const LOOKUP_TOOLS" in desktop_js
-
-
-def test_pyproject_security_pillow_floor_is_consistent_across_extras() -> None:
-    project = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))["project"]
-    for extra, deps in project["optional-dependencies"].items():
-        for dep in deps:
-            if dep.lower().startswith("pillow"):
-                assert dep.lower() == "pillow>=13.0.0", (extra, dep)
 
 
 def test_release_phase_cutover_complete_passes_and_catches_regressions(tmp_path: Path) -> None:

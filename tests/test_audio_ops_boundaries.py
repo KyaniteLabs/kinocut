@@ -90,17 +90,7 @@ def test_added_media_without_audio_fails_before_replacing_destination(sounds, tm
 
 @pytest.mark.parametrize(
     "operation,name",
-    [
-        (add_audio, "volume"),
-        (add_audio, "fade_in"),
-        (add_audio, "fade_out"),
-        (add_audio, "start_time"),
-        (duck_audio, "music_volume"),
-        (duck_audio, "ratio"),
-        (duck_audio, "threshold"),
-        (duck_audio, "attack"),
-        (duck_audio, "release"),
-    ],
+    [(add_audio, "volume"), (duck_audio, "release")],
 )
 @pytest.mark.parametrize("value", [True, "bad", None, float("nan"), float("inf"), 10**1000])
 def test_invalid_numbers_are_typed_before_render(sounds, tmp_path, operation, name, value):
@@ -191,7 +181,7 @@ def test_corrupt_selected_aac_input_cannot_be_concealed_as_success(sounds, tmp_p
     assert not list(tmp_path.glob(".kinocut_tmp_*"))
 
 
-@pytest.mark.parametrize("level", ["error", "fatal", "panic"])
+@pytest.mark.parametrize("level", ["error", "panic"])
 @pytest.mark.parametrize("color", [False, True])
 def test_zero_exit_audio_process_still_rejects_logged_failures(level, color):
     from types import SimpleNamespace

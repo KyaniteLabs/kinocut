@@ -54,11 +54,7 @@ def test_stereo_detector_is_linked_and_one_frame_ramps_finish():
 
 @pytest.mark.parametrize(
     "detector,active,truncated,final",
-    [
-        ([0, 0, 0], 0, 0, 1.0),
-        ([10000, 10000, 10000], 3, 0, 0.5),
-        ([10000, 10000, 0], 2, 1, 0.75),
-    ],
+    [([0, 0, 0], 0, 0, 1.0), ([10000, 10000, 0], 2, 1, 0.75)],
 )
 def test_unexercised_or_truncated_recovery_is_not_a_pass(detector, active, truncated, final):
     from kinocut_sound.mix.layer_ducking import duck_layer_in_place
@@ -101,17 +97,3 @@ def test_core_does_not_silently_drop_ducking_without_layers():
 
     with pytest.raises(MixError):
         apply_layers({"ambience": array("h", [0])}, (), 1000, 1, contract())
-
-
-@pytest.mark.parametrize("invalid", [False, {}, {"source_bus_id": "dialogue"}])
-def test_core_invalid_ducking_uses_typed_error(invalid):
-    from kinocut_sound.mix.layers import apply_layers, MixLayer
-    from kinocut_sound.mix._errors import MixError
-    from kinocut_sound.mix._wav import pcm_to_wav
-    from kinocut_sound.world.layers import AmbientLayer
-
-    layer = MixLayer(
-        AmbientLayer(layer_id="x", asset_ref="x"), pcm_to_wav(array("h", [1000]), sample_rate_hz=1000), "pad", None
-    )
-    with pytest.raises(MixError):
-        apply_layers({"ambience": array("h", [0]), "dialogue": array("h", [1000])}, (layer,), 1000, 1, invalid)

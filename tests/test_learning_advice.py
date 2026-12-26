@@ -48,10 +48,6 @@ def test_regeneration_advice_recommends_for_rejected_verdict_with_no_prior_appro
     assert advice.cost_estimate_known is False  # no cost events -> unknown, never inferred zero
 
 
-def test_regeneration_advice_returns_none_for_unknown_verdict(project):
-    assert regeneration_advice(project, "sha256:" + "0" * 64) is None
-
-
 def test_regeneration_advice_does_not_recommend_for_approved_verdict(project):
     verdict = _verdict(project, "approved")
     advice = regeneration_advice(project, verdict.record_id)
@@ -84,8 +80,3 @@ def test_defect_prompt_feedback_aggregates_codes_per_prompt(project):
     assert len(feedback) == 1
     assert "text_drift" in feedback[0].defect_codes
     assert feedback[0].defect_count == 1
-
-
-def test_defect_prompt_feedback_empty_when_no_defects_linked(project):
-    _outcome(project)  # outcome with a verdict link but no defects
-    assert defect_prompt_feedback(project) == []

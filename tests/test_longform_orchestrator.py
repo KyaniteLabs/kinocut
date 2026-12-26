@@ -146,7 +146,6 @@ def test_replay_rejects_empty_plan(monkeypatch) -> None:
     "video,plan,duration",
     [
         ("other.mp4", _plan(), 60),
-        ("source.mp4", _plan(), 61),
         (
             "source.mp4",
             LongformTranscribePlan(

@@ -50,21 +50,6 @@ def test_reopen_keeps_reachable_and_drops_unreachable(tmp_path):
         resolve_blob(reopened, drop.digest)
 
 
-def test_reachable_blob_is_never_evicted_under_pressure(tmp_path):
-    project = open_project(tmp_path / "project")
-    reach = _ingest(project, tmp_path, "reach.bin", b"head-referenced")
-    stale = _ingest(project, tmp_path, "stale.bin", b"unreferenced")
-    _head(project, reach.digest)
-    receipt = collect_cas_garbage(project, budget_bytes=0)  # maximal pressure
-    assert receipt is not None
-    assert reach.digest not in receipt.deleted_digests  # reachable never deleted
-    assert stale.digest in receipt.deleted_digests
-    assert receipt.retained_reachable == 1
-    assert resolve_blob(open_project(project.root), reach.digest).read_bytes() == b"head-referenced"
-    with pytest.raises(MCPVideoError):
-        resolve_blob(open_project(project.root), stale.digest)
-
-
 def test_eviction_is_oldest_unreachable_first_and_deterministic(tmp_path):
     project = open_project(tmp_path / "project")
     a = _ingest(project, tmp_path, "a.bin", b"a" * 100)

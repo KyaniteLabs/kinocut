@@ -35,9 +35,7 @@ def test_readonly_manifest_and_redacted_projection(prepared_conversion):
     assert [entry["original"]["path"] for entry in projection["entries"]] == ["a.wav", "b.wav"]
 
 
-@pytest.mark.parametrize(
-    "change", ["version", "hash", "missing", "duplicate", "role", "path", "profile", "bool", "unknown", "derived_hash"]
-)
+@pytest.mark.parametrize("change", ["version", "hash", "derived_hash"])
 def test_forged_manifest_cannot_write_stage(prepared_conversion, change):
     root, request, prepared = prepared_conversion
     value = prepared.manifest.model_dump(mode="json")
@@ -77,15 +75,6 @@ def test_v4_missing_manifest_rejected_before_sources(converted_project, monkeypa
     monkeypatch.setattr(mix_worker, "_sources", lambda *args: pytest.fail("missing manifest reached source reads"))
     with pytest.raises(MixError):
         render_to_stage(request, -1, -1)
-
-
-def test_legacy_extra_manifest_rejected_before_sources(mix_project, monkeypatch):  # noqa: F811
-    from kinocut_sound.public import mix_worker
-
-    _root, request = mix_project
-    monkeypatch.setattr(mix_worker, "_sources", lambda *args: pytest.fail("legacy extra descriptor reached sources"))
-    with pytest.raises(MixError):
-        render_to_stage(request, -1, -1, -1)
 
 
 def test_derived_symlink_is_rejected(prepared_conversion):

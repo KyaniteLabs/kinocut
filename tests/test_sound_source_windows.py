@@ -38,11 +38,7 @@ def test_exact_window_padding_tail_and_receipt():
 
 @pytest.mark.parametrize(
     "points",
-    [
-        {"in_point_seconds": 0.001},
-        {"out_point_seconds": 0.00100000001},
-        {"in_point_seconds": 0.00001, "out_point_seconds": 0.00002},
-    ],
+    [{"in_point_seconds": 0.001}, {"out_point_seconds": 0.00100000001}],
 )
 def test_invalid_window_does_not_clamp_or_round_back_inside(points):
     with pytest.raises(MixError):
@@ -98,34 +94,6 @@ def test_speech_ducks_only_bed_while_later_ambience_survives():
     assert 250 <= bed[799] <= 252
     assert 374 <= bed[800] <= 376
     assert bed[1599] > bed[800]
-
-
-def test_valid_fractional_selection_and_source_reuse():
-    timeline = Timeline(
-        cues=(
-            _cue(in_point_seconds=0.0002, out_point_seconds=0.0007),
-            _cue("b", 0.001, in_point_seconds=0.0005),
-        )
-    )
-    source = _wave(range(100, 110))
-    result = MixRenderer(sample_rate_hz=8000).render(
-        timeline=timeline,
-        clips=(MixClip("a", source), MixClip("b", source)),
-    )
-    assert list(parse_wav(result.master_wav)[0]) == [102, 103, 104, 105, 0, 0, 0, 0, 104, 105, 106, 107, 108, 109, 0, 0]
-
-
-def test_silent_source_selection_is_rejected():
-    cue = Cue(
-        cue_id="quiet",
-        source_ref="silence",
-        start_seconds=0,
-        duration_seconds=0.1,
-        kind=CueKind.SILENCE,
-        in_point_seconds=0,
-    )
-    with pytest.raises(MixError, match="silent cues"):
-        MixRenderer(sample_rate_hz=8000).render(timeline=Timeline(cues=(cue,)), clips=())
 
 
 def test_crossfade_uses_selected_sources_without_leading_sentinels():

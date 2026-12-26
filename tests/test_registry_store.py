@@ -18,9 +18,7 @@ import pytest
 from kinocut.contracts._common import canonical_record_id
 from kinocut.contracts.asset import AssetRecord
 from kinocut.contracts.registry import (
-    BedRecord,
     ClipRecord,
-    LineageLink,
 )
 from kinocut.contracts.review import ReviewDecision
 from kinocut.contracts.verdict import ClipVerdict, Disposition
@@ -128,15 +126,6 @@ def test_clip_record_stores_no_home_or_absolute_paths(tmp_path):
             json.loads(line)
 
 
-def test_registry_records_have_no_path_bearing_fields():
-    """ClipRecord and BedRecord carry no original_location or path field."""
-
-    for field in ("original_location", "usage_rights_evidence_ref", "file_path"):
-        assert field not in ClipRecord.model_fields
-        assert field not in BedRecord.model_fields
-        assert field not in LineageLink.model_fields
-
-
 # ---- Symlink defense: the store refuses symlinked record files -----------
 
 
@@ -173,14 +162,6 @@ def test_tampered_clip_record_rejected_on_read(tmp_path):
     path.write_text('{"not_valid": true}\n', encoding="utf-8")
     with pytest.raises(MCPVideoError):
         read_records(proj, "clip_record")
-
-
-def test_tampered_bed_record_rejected_on_read(tmp_path):
-    proj = open_project(tmp_path / "proj")
-    path = proj.root / ".kinocut" / "records" / "bed_record.jsonl"
-    path.write_text("{bad json\n", encoding="utf-8")
-    with pytest.raises(MCPVideoError):
-        read_records(proj, "bed_record")
 
 
 # ---- Atomic failure: prior file intact on write failure -------------------

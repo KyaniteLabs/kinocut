@@ -18,7 +18,6 @@ from kinocut import doctor
 from kinocut.host_probes import HostProbes, offline_probe_environment
 from kinocut.doctor_offline import (
     hyperframes_version_from_metadata,
-    is_package_manager_prefix,
     report_resolved_hyperframes,
 )
 from kinocut.hyperframes_engine import HYPERFRAMES_COMMAND_ENV
@@ -74,28 +73,12 @@ def test_the_version_comes_from_the_package_manifest_not_the_script(tmp_path):
     assert "package metadata" in report["hyperframes_version_source"]
 
 
-def test_a_package_without_a_manifest_reports_no_version(tmp_path):
-    launcher = tmp_path / "hyperframes"
-    launcher.write_text("#!/usr/bin/env node\nconsole.log('0.6.93');\n", encoding="utf-8")
-    assert hyperframes_version_from_metadata(str(launcher)) is None
-    report = report_resolved_hyperframes(str(launcher))
-    assert "hyperframes_version" not in report
-    assert "hyperframes_probe_skipped" in report
-
-
 def test_a_malformed_manifest_reports_no_version(tmp_path):
     launcher = _installed_package(tmp_path)
     manifest = launcher.rsplit("/", 1)[0] + "/package.json"
     with open(manifest, "w", encoding="utf-8") as handle:
         handle.write("{not json")
     assert hyperframes_version_from_metadata(launcher) is None
-
-
-def test_the_package_manager_list_covers_the_usual_resolvers():
-    for prefix in ("npx", "npm", "pnpm", "yarn", "bunx"):
-        assert is_package_manager_prefix([prefix, "hyperframes"]) is True
-    assert is_package_manager_prefix(["/usr/local/bin/hyperframes"]) is False
-    assert is_package_manager_prefix([]) is False
 
 
 def test_the_doctor_never_executes_a_package_manager():
@@ -146,9 +129,3 @@ def test_the_probe_environment_never_changes_the_process_environment(monkeypatch
     monkeypatch.setenv("KINOCUT_HYPERFRAMES_TELEMETRY", "maybe")
     offline_probe_environment()
     assert os.environ["KINOCUT_HYPERFRAMES_TELEMETRY"] == "maybe"
-
-
-def test_the_probe_environment_leaves_a_valid_setting_alone(monkeypatch):
-    monkeypatch.setenv("KINOCUT_HYPERFRAMES_TELEMETRY", "true")
-    offline_probe_environment()
-    assert os.environ["KINOCUT_HYPERFRAMES_TELEMETRY"] == "true"

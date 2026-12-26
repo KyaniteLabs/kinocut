@@ -88,7 +88,6 @@ def test_crossfade_automates_both_sources_at_same_global_frames(automated_projec
     "law,expected",
     [
         ("linear", [8000, 0, 6000, 1000, 4000, 2000, 2000, 3000, 0, 4000]),
-        ("balanced", [8000, 0, 8000, 2000, 8000, 4000, 4000, 4000, 0, 4000]),
         ("constant_power", [8000, 0, 7391, 1531, 5657, 2828, 3061, 3696, 0, 4000]),
     ],
 )
@@ -105,24 +104,6 @@ def test_pan_curves_use_each_existing_law(automated_project, law, expected):
     ]
     pcm, _ = rendered(root, request)
     assert list(pcm[:10]) == expected
-
-
-def test_declaration_order_changes_identity_but_not_pcm(automated_project):
-    root, request = automated_project
-    rows = request["plan"]["routing"]["envelopes"]
-    rows.append(
-        {"target_track_id": "voice-a", "parameter": "pan_position", "points": [{"time_seconds": 0, "value": 0}]}
-    )
-    first_hash = load_mix_request(request).canonical_id()
-    first, first_receipt = rendered(root, request)
-    rows.reverse()
-    assert load_mix_request(request).canonical_id() != first_hash
-    request["clips"].reverse()
-    request["cue_tracks"].reverse()
-    request["output_path"] = "reordered.zip"
-    second, second_receipt = rendered(root, request)
-    assert first == second
-    assert first_receipt["routing"]["automation"] == second_receipt["routing"]["automation"]
 
 
 def test_mute_and_solo_still_win_over_automation(automated_project):

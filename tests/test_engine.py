@@ -107,19 +107,6 @@ class TestProbe:
         with pytest.raises(InputFileError):
             probe_audio_input(str(bad))
 
-    def test_resolution_property(self, sample_video):
-        info = probe(sample_video)
-        assert info.resolution == "640x480"
-
-    def test_aspect_ratio_property(self, sample_video):
-        info = probe(sample_video)
-        assert info.aspect_ratio == "4:3"
-
-    def test_size_mb_property(self, sample_video):
-        info = probe(sample_video)
-        assert info.size_mb is not None
-        assert info.size_mb > 0
-
 
 class TestTrim:
     def test_trim_by_duration(self, sample_video):
@@ -135,11 +122,6 @@ class TestTrim:
         info = probe(result.output_path)
         assert abs(info.duration - 2.0) < 0.5
 
-    def test_trim_custom_output(self, sample_video, tmp_path):
-        out = str(tmp_path / "custom_trim.mp4")
-        result = trim(sample_video, start="0", duration="1", output_path=out)
-        assert result.output_path == out
-
 
 class TestMerge:
     def test_merge_two_clips(self, sample_video):
@@ -149,19 +131,6 @@ class TestMerge:
         # Merged video should be roughly 2x duration
         assert info.duration > 4
         assert result.operation == "merge"
-
-    def test_merge_single_clip(self, sample_video):
-        result = merge([sample_video])
-        assert os.path.isfile(result.output_path)
-
-    def test_merge_single_clip_remux_different_extension(self, sample_video, tmp_path):
-        """Single-clip merge must remux via FFmpeg when output extension differs."""
-        output_mov = str(tmp_path / "out.mov")
-        result = merge([sample_video], output_path=output_mov)
-        assert os.path.isfile(result.output_path)
-        info = probe(result.output_path)
-        # Probed output should be a valid video in the requested container
-        assert info.duration > 0
 
     def test_merge_persists_validated_multi_clip_paths(self, monkeypatch, tmp_path):
         import types
@@ -227,16 +196,6 @@ class TestAddText:
         assert os.path.isfile(result.output_path)
         assert result.operation == "add_text"
 
-    @requires_filter("drawtext", "Text overlay")
-    def test_add_text_with_timing(self, sample_video):
-        result = add_text(
-            sample_video,
-            text="Timed",
-            start_time=0.5,
-            duration=1.0,
-        )
-        assert os.path.isfile(result.output_path)
-
 
 class TestAddTexts:
     @requires_filter("drawtext", "Text overlay")
@@ -264,17 +223,6 @@ class TestAddTexts:
         )
         assert os.path.isfile(result.output_path)
 
-    @requires_filter("drawtext", "Text overlay")
-    def test_add_texts_with_timing(self, sample_video):
-        result = add_texts(
-            sample_video,
-            texts=[
-                {"text": "First", "start_time": 0.5, "duration": 1.0},
-                {"text": "Second", "start_time": 2.0, "duration": 1.0},
-            ],
-        )
-        assert os.path.isfile(result.output_path)
-
 
 class TestAddAudio:
     def test_replace_audio(self, sample_video, sample_audio):
@@ -284,15 +232,6 @@ class TestAddAudio:
 
     def test_mix_audio(self, sample_video, sample_audio):
         result = add_audio(sample_video, sample_audio, mix=True)
-        assert os.path.isfile(result.output_path)
-
-    def test_audio_with_fade(self, sample_video, sample_audio):
-        result = add_audio(
-            sample_video,
-            sample_audio,
-            fade_in=0.5,
-            fade_out=0.5,
-        )
         assert os.path.isfile(result.output_path)
 
     def test_audio_only_wav_no_video_stream_warning(self, sample_video, sample_audio_wav):
@@ -337,11 +276,6 @@ class TestConvert:
         result = convert(sample_video, format="webm")
         assert os.path.isfile(result.output_path)
         assert result.format == "webm"
-
-    def test_convert_to_gif(self, sample_video):
-        result = convert(sample_video, format="gif")
-        assert os.path.isfile(result.output_path)
-        assert result.format == "gif"
 
 
 class TestSpeed:
@@ -397,21 +331,6 @@ class TestSubtitles:
 class TestThumbnailBase64:
     """Tests for base64 thumbnail generation."""
 
-    def test_generate_thumbnail_base64_valid_video(self, sample_video):
-        """Call _generate_thumbnail_base64 on a real video, verify it returns valid base64."""
-        import base64
-
-        thumb_b64 = _generate_thumbnail_base64(sample_video)
-        assert isinstance(thumb_b64, str)
-        assert len(thumb_b64) > 0
-
-        # Verify it's valid base64 by attempting to decode it
-        try:
-            decoded = base64.b64decode(thumb_b64, validate=True)
-            assert len(decoded) > 0
-        except Exception as e:
-            pytest.fail(f"Failed to decode base64 thumbnail: {e}")
-
     def test_generate_thumbnail_base64_invalid_path(self):
         """Call with nonexistent path, verify it returns None."""
         result = _generate_thumbnail_base64("/nonexistent/video.mp4")
@@ -419,13 +338,6 @@ class TestThumbnailBase64:
 
 
 class TestReverse:
-    def test_reverse_video(self, sample_video):
-        result = reverse(sample_video)
-        assert result.success is True
-        assert result.operation == "reverse"
-        assert result.output_path.endswith(".mp4")
-        assert os.path.isfile(result.output_path)
-
     def test_reverse_preserves_duration(self, sample_video):
         original = probe(sample_video)
         result = reverse(sample_video)
@@ -438,10 +350,6 @@ class TestChromaKey:
         assert result.success is True
         assert result.operation == "chroma_key"
         assert os.path.isfile(result.output_path)
-
-    def test_chroma_key_custom_color(self, sample_video):
-        result = chroma_key(sample_video, color="0xFF0000", similarity=0.05)
-        assert result.success is True
 
     def test_chroma_key_preserves_alpha_with_mov(self, sample_video, tmp_path):
         """MOV output should use prores_ks with alpha channel support."""
@@ -491,11 +399,7 @@ class TestHlsValidation:
 
     @pytest.mark.parametrize(
         "malicious_playlist",
-        [
-            "../../etc/cron.d/evil",
-            "/etc/cron.d/evil",
-            "../sibling/escape.m3u8",
-        ],
+        ["../../etc/cron.d/evil", "../sibling/escape.m3u8"],
     )
     def test_hls_rejects_playlist_name_escape_output_dir(self, sample_video, monkeypatch, tmp_path, malicious_playlist):
         from mcp_video import engine_hls

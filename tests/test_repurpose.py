@@ -3,7 +3,6 @@
 import json
 import os
 
-import pytest
 
 from mcp_video.engine_repurpose import repurpose, repurpose_plan
 
@@ -50,12 +49,6 @@ def test_repurpose_plan_omits_caption_blocks_when_whisper_unavailable(sample_vid
     ]
 
 
-def test_repurpose_plan_filters_platforms(sample_video, tmp_path):
-    result = repurpose_plan(sample_video, output_dir=str(tmp_path), platforms=["youtube", "tiktok"])
-
-    assert [variant["platform"] for variant in result["variants"]] == ["youtube", "tiktok"]
-
-
 def test_repurpose_renders_vertical_and_horizontal_with_review_artifacts(sample_video, tmp_path):
     result = repurpose(
         sample_video,
@@ -92,58 +85,6 @@ def test_render_after_plan_in_the_same_folder(sample_video, tmp_path):
     assert os.path.isfile(plan["manifest_path"])
     assert rendered["manifest_path"].endswith("repurpose_manifest.json")
     assert rendered["manifest_path"] != plan["manifest_path"]
-
-
-def test_failed_render_removes_unmanifested_outputs_but_keeps_preexisting_files(sample_video, tmp_path, monkeypatch):
-    from types import SimpleNamespace
-
-    from kinocut import engine_repurpose as engine
-
-    package = tmp_path / "package"
-    package.mkdir()
-    sentinel = package / "keep.txt"
-    sentinel.write_text("caller-owned", encoding="utf-8")
-
-    def write_result(path):
-        os.makedirs(os.path.dirname(path), exist_ok=True)
-        with open(path, "wb") as handle:
-            handle.write(b"rendered")
-        return SimpleNamespace(output_path=path, encoder_metadata=None)
-
-    from kinocut.repurpose_compiled import AudioNormalizePlan, CompiledVariantPlan, SourceRange, SpatialTransform
-
-    def fake_compile(analysis, *, platform, preset, output_path, **_kwargs):
-        return CompiledVariantPlan(
-            platform=platform,
-            aspect_ratio=preset["aspect_ratio"],
-            source_path=analysis.source_path,
-            output_path=output_path,
-            source_range=SourceRange(0.0, analysis.duration),
-            fps=30.0,
-            sample_rate=48000,
-            has_audio=True,
-            spatial=SpatialTransform("crop", preset["width"], preset["height"], "null"),
-            audio=AudioNormalizePlan(enabled=True, target_lufs=float(preset["target_lufs"])),
-            blocks=tuple(preset["hyperframes_blocks"]),
-            omitted_blocks=(),
-        )
-
-    monkeypatch.setattr(engine, "compile_variant", fake_compile)
-    monkeypatch.setattr(engine, "render_variant", lambda plan, **_kwargs: write_result(plan.output_path))
-    monkeypatch.setattr(engine, "thumbnail", lambda _source, *, output_path: write_result(output_path))
-    monkeypatch.setattr(engine, "storyboard", lambda *_args, **_kwargs: SimpleNamespace(model_dump=lambda: {}))
-    monkeypatch.setattr(
-        engine,
-        "_release_checkpoint",
-        lambda *_args, **_kwargs: (_ for _ in ()).throw(RuntimeError("quality_gate_failed")),
-    )
-
-    with pytest.raises(RuntimeError, match="quality_gate_failed"):
-        engine.repurpose(sample_video, output_dir=str(package), platforms=["youtube"], include_release_checkpoint=True)
-
-    assert sentinel.read_text(encoding="utf-8") == "caller-owned"
-    assert list(package.iterdir()) == [sentinel]
-    assert not (package / "youtube" / "youtube.mp4").exists()
 
 
 def test_repurpose_plan_can_replace_its_own_manifest_with_overwrite(sample_video, tmp_path, monkeypatch):

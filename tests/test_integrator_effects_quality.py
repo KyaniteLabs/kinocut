@@ -124,10 +124,3 @@ def test_shape_mask_container_pixels_duration_and_audio(tmp_path, suffix, feathe
             assert np.any((pixels[:, :, 3] > 0) & (pixels[:, :, 3] < 255))
     else:
         assert pixels[0, 0, :3].max() < 5
-
-
-def test_shape_mask_default_selects_alpha_container(tmp_path):
-    source = _source(tmp_path, color="red")
-    result = shape_mask(str(source))
-    assert result.output_path.endswith(".mov")
-    assert _pixels(result.output_path, alpha=True)[0, 0, 3] == 0

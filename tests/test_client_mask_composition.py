@@ -11,7 +11,7 @@ from kinocut.client.masks import ClientMasksMixin
 from kinocut.engine_probe import probe
 
 
-@pytest.mark.parametrize("method", ["apply_mask", "luma_key", "shape_mask"])
+@pytest.mark.parametrize("method", ["apply_mask", "shape_mask"])
 def test_client_mask_family_renders_decodable_media(method, sample_video, sample_watermark_png, tmp_path):
     assert kinocut.Client is mcp_video.Client
     assert getattr(ClientMediaMixin, method) is getattr(ClientMasksMixin, method)

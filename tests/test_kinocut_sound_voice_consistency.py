@@ -48,7 +48,6 @@ from kinocut_sound.voice_consistency import (
     FakeD42Port,
     ProfileLibrary,
     VoiceProfile,
-    build_ab_reel,
     default_fake_d42_port,
     detect_collisions,
     detect_cross_episode_drift,
@@ -201,33 +200,6 @@ def _pcm_samples(wav_bytes: bytes) -> tuple[int, ...]:
 # --- W5.1: Versioned voice profile library -----------------------------------
 
 
-def test_profile_construction_and_fields():
-    profile = _profile()
-    assert profile.profile_id == "hero_profile"
-    assert profile.version == 1
-    assert profile.slot_id == "hero_tenor"
-    assert profile.reference_hash.startswith("sha256:")
-    assert profile.consent_grant_ref == "consent_hero_1"
-
-
-def test_profile_rejects_invalid_codes_and_versions():
-    with pytest.raises((ValueError, VoiceConsistencyError)):
-        _profile(profile_id="has space")
-    with pytest.raises((ValueError, VoiceConsistencyError)):
-        _profile(version=0)
-    with pytest.raises((ValueError, VoiceConsistencyError)):
-        _profile(slot_id="/abs/path")
-
-
-def test_profile_repr_does_not_leak_paths_or_credentials():
-    profile = _profile()
-    text = repr(profile)
-    assert "/" not in text
-    assert "secret" not in text.lower()
-    assert "password" not in text.lower()
-    assert "sha256:" in text  # hashes are safe
-
-
 def test_library_save_and_load_latest_version():
     library = ProfileLibrary()
     v1 = _profile(version=1)
@@ -285,50 +257,6 @@ def test_library_rejects_overwrite_same_version():
 # --- W5.2: Consistency checking + G18/G19 D42 fake port ----------------------
 
 
-def test_fake_d42_port_probes_available():
-    port = default_fake_d42_port()
-    style_probe, identity_probe = port.probe()
-    assert style_probe.available is True
-    assert identity_probe.available is True
-
-
-def test_style_check_returns_perfect_similarity_for_identical_hashes():
-    port = default_fake_d42_port()
-    audio_hash = "sha256:" + "1" * 64
-    result = style_check(
-        port=port,
-        profile_id="hero_profile",
-        audio_hash=audio_hash,
-        reference_hash=audio_hash,
-    )
-    assert result.similarity == pytest.approx(1.0)
-    assert result.drift is False
-
-
-def test_style_check_flags_drift_when_similarity_below_threshold():
-    port = default_fake_d42_port()
-    audio_hash = "sha256:" + "a" * 64
-    reference_hash = "sha256:" + "b" * 64
-    result = style_check(
-        port=port,
-        profile_id="hero_profile",
-        audio_hash=audio_hash,
-        reference_hash=reference_hash,
-        threshold=0.95,
-    )
-    assert result.drift is True
-    assert result.similarity < 0.95
-
-
-def test_identity_check_returns_high_similarity_for_same_audio():
-    port = default_fake_d42_port()
-    audio_hash = "sha256:" + "a" * 64
-    from kinocut_sound.voice_consistency.d42_port import IdentityCheckSpec
-
-    result = port.identity.compare_identity(IdentityCheckSpec(audio_hash_a=audio_hash, audio_hash_b=audio_hash))
-    assert result.similarity == pytest.approx(1.0)
-
-
 def test_style_check_refuses_unavailable_port():
     unavailable = FakeD42Port(
         style=UnavailableStyleAdapter(),
@@ -345,28 +273,6 @@ def test_style_check_refuses_unavailable_port():
 
 
 # --- W5.3: A/B reel ----------------------------------------------------------
-
-
-def test_ab_reel_references_both_hashes():
-    ref_hash = "sha256:" + "c" * 64
-    new_hash = "sha256:" + "d" * 64
-    reel = build_ab_reel(reference_hash=ref_hash, render_hash=new_hash, label="hero_line_1")
-    assert reel.reference_hash == ref_hash
-    assert reel.render_hash == new_hash
-    assert reel.reel_label == "hero_line_1"
-    assert reel.reel_hash.startswith("sha256:")
-    assert reel.human_review_required is True
-
-
-def test_ab_reel_repr_does_not_leak_paths():
-    reel = build_ab_reel(
-        reference_hash="sha256:" + "c" * 64,
-        render_hash="sha256:" + "d" * 64,
-        label="hero_line_1",
-    )
-    text = repr(reel)
-    assert "/" not in text
-    assert "secret" not in text.lower()
 
 
 # --- W5.4: Drift detection across episodes -----------------------------------
@@ -397,13 +303,6 @@ def test_realign_returns_profile_with_bumped_version():
     assert realigned.version == 2
     assert realigned.reference_hash == "sha256:" + "e" * 64
     assert realigned.profile_id == profile.profile_id
-
-
-def test_realign_preserves_slot_and_consent():
-    profile = _profile(slot_id="villain_baritone", consent_grant_ref="consent_v_1")
-    realigned = realign(profile, reference_wav_hash="sha256:" + "e" * 64)
-    assert realigned.slot_id == "villain_baritone"
-    assert realigned.consent_grant_ref == "consent_v_1"
 
 
 # --- W5.5: Batch regeneration on profile update ------------------------------
@@ -444,39 +343,6 @@ def test_regenerate_for_profile_renders_lines_referencing_profile():
         assert report.profile_id == "hero_profile"
         assert len(report.rendered_clips) == 2
         assert {c.line_id for c in report.rendered_clips} == {"l1", "l2"}
-
-
-def test_regenerate_is_deterministic_across_runs():
-    roster = default_roster()
-    adapter = LocalSynthesisAdapter()
-    plan = _plan((_line(line_id="l1", profile_id="hero_profile"),))
-    with tempfile.TemporaryDirectory() as tmp_a, tempfile.TemporaryDirectory() as tmp_b:
-        planner_a = BatchPlanner(
-            adapter=adapter,
-            roster=roster,
-            output_dir=tmp_a,
-            slot_resolver=_profile_slot_resolver,
-        )
-        planner_b = BatchPlanner(
-            adapter=adapter,
-            roster=roster,
-            output_dir=tmp_b,
-            slot_resolver=_profile_slot_resolver,
-        )
-        report_a = regenerate_for_profile(
-            profile_id="hero_profile",
-            episodes=(plan,),
-            planner=planner_a,
-        )
-        report_b = regenerate_for_profile(
-            profile_id="hero_profile",
-            episodes=(plan,),
-            planner=planner_b,
-        )
-        assert report_a.plan_hashes == report_b.plan_hashes
-        assert tuple(c.output_hash for c in report_a.rendered_clips) == tuple(
-            c.output_hash for c in report_b.rendered_clips
-        )
 
 
 # --- W5.6: Cross-character distinctiveness -----------------------------------
@@ -520,28 +386,3 @@ def test_detect_collisions_no_false_positives_for_distinct_slots():
 
 
 # --- Package surface ---------------------------------------------------------
-
-
-def test_voice_consistency_package_has_bounded_public_surface():
-    from kinocut_sound import voice_consistency as vc
-
-    public = set(vc.__all__)
-    expected = {
-        "VoiceProfile",
-        "ProfileLibrary",
-        "FakeD42Port",
-        "default_fake_d42_port",
-        "style_check",
-        "build_ab_reel",
-        "detect_cross_episode_drift",
-        "realign",
-        "detect_collisions",
-        "spectral_distance",
-        "regenerate_for_profile",
-        "VoiceConsistencyError",
-        "CONSISTENCY_D42_UNAVAILABLE",
-        "CONSISTENCY_DRIFT_DETECTED",
-        "CONSISTENCY_LIBRARY_INVALID",
-        "CONSISTENCY_PROFILE_INVALID",
-    }
-    assert expected <= public

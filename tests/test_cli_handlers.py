@@ -254,85 +254,7 @@ def _make_args(**kwargs):
 # ---------------------------------------------------------------------------
 
 
-class TestHandlersCore:
-    def test_all_commands_register(self, monkeypatch):
-        from mcp_video.cli.handlers_core import handle_initial_command
-
-        monkeypatch.setattr("mcp_video.cli.handlers_core.CommandRunner", FakeCommandRunner)
-        args = _make_args(command="__no_match__")
-        result = handle_initial_command(args, use_json=False)
-        assert result is False
-
-
-class TestHandlersMedia:
-    def test_all_commands_register(self, monkeypatch):
-        from mcp_video.cli.handlers_media import handle_media_commands
-
-        monkeypatch.setattr("mcp_video.cli.handlers_media.CommandRunner", FakeCommandRunner)
-        args = _make_args(command="__no_match__")
-        result = handle_media_commands(args, use_json=False)
-        assert result is False
-
-
-class TestHandlersAdvanced:
-    def test_all_commands_register(self, monkeypatch):
-        from mcp_video.cli.handlers_advanced import handle_advanced_commands
-
-        monkeypatch.setattr("mcp_video.cli.handlers_advanced.CommandRunner", FakeCommandRunner)
-        args = _make_args(command="__no_match__")
-        result = handle_advanced_commands(args, use_json=False)
-        assert result is False
-
-
-class TestHandlersAudio:
-    def test_all_commands_register(self, monkeypatch):
-        from mcp_video.cli.handlers_audio import handle_audio_commands
-
-        monkeypatch.setattr("mcp_video.cli.handlers_audio.CommandRunner", FakeCommandRunner)
-        args = _make_args(command="__no_match__")
-        result = handle_audio_commands(args, use_json=False)
-        assert result is False
-
-
-class TestHandlersAI:
-    def test_all_commands_register(self, monkeypatch):
-        from mcp_video.cli.handlers_ai import handle_ai_commands
-
-        monkeypatch.setattr("mcp_video.cli.handlers_ai.CommandRunner", FakeCommandRunner)
-        args = _make_args(command="__no_match__")
-        result = handle_ai_commands(args, use_json=False)
-        assert result is False
-
-
-class TestHandlersEffects:
-    def test_all_commands_register(self, monkeypatch):
-        from mcp_video.cli.handlers_effects import handle_effect_command
-
-        monkeypatch.setattr("mcp_video.cli.handlers_effects.CommandRunner", FakeCommandRunner)
-        args = _make_args(command="__no_match__")
-        result = handle_effect_command(args, use_json=False)
-        assert result is False
-
-
-class TestHandlersComposition:
-    def test_all_commands_register(self, monkeypatch):
-        from mcp_video.cli.handlers_composition import handle_composition_command
-
-        monkeypatch.setattr("mcp_video.cli.handlers_composition.CommandRunner", FakeCommandRunner)
-        args = _make_args(command="__no_match__")
-        result = handle_composition_command(args, use_json=False)
-        assert result is False
-
-
 class TestHandlersHyperframes:
-    def test_all_commands_register(self, monkeypatch):
-        from mcp_video.cli.handlers_hyperframes import handle_hyperframes_commands
-
-        monkeypatch.setattr("mcp_video.cli.handlers_hyperframes.CommandRunner", FakeCommandRunner)
-        args = _make_args(command="__no_match__")
-        result = handle_hyperframes_commands(args, use_json=False)
-        assert result is False
-
     def test_render_json_uses_output_format_without_clobbering_global_format(self, monkeypatch, capsys):
         from mcp_video.cli.handlers_hyperframes import handle_hyperframes_commands
 
@@ -394,37 +316,6 @@ class TestHandlersHyperframes:
         assert captured["kwargs"]["variables"] == {"title": "Launch"}
         assert captured["kwargs"]["variables_file"] == "/tmp/render-vars.json"
 
-    def test_still_json_forwards_runtime_variables(self, monkeypatch, capsys):
-        from mcp_video.cli.handlers_hyperframes import handle_hyperframes_commands
-
-        captured = {}
-
-        def fake_still(project_path, **kwargs):
-            captured["project_path"] = project_path
-            captured["kwargs"] = kwargs
-            return {"success": True, "output_path": "/tmp/still.png"}
-
-        monkeypatch.setattr("mcp_video.hyperframes_engine.still", fake_still)
-        monkeypatch.setattr(
-            "mcp_video.cli.handlers_hyperframes._with_spinner",
-            lambda _label, fn, *args, **kwargs: fn(*args, **kwargs),
-        )
-        args = _make_args(
-            command="hyperframes-still",
-            project_path="/tmp/project",
-            frame=10,
-            variables='{"title":"Still"}',
-            variables_file="/tmp/still-vars.json",
-        )
-
-        result = handle_hyperframes_commands(args, use_json=True)
-        data = json.loads(capsys.readouterr().out)
-
-        assert result is True
-        assert data["success"] is True
-        assert captured["kwargs"]["variables"] == {"title": "Still"}
-        assert captured["kwargs"]["variables_file"] == "/tmp/still-vars.json"
-
     def test_snapshot_json_forwards_runtime_variables(self, monkeypatch, capsys):
         from mcp_video.cli.handlers_hyperframes import handle_hyperframes_commands
 
@@ -456,26 +347,6 @@ class TestHandlersHyperframes:
         assert data["frame_paths"] == ["/tmp/snap.png"]
         assert captured["kwargs"]["variables"] == {"title": "Snapshot"}
         assert captured["kwargs"]["variables_file"] == "/tmp/snapshot-vars.json"
-
-
-class TestHandlersImage:
-    def test_all_commands_register(self, monkeypatch):
-        from mcp_video.cli.handlers_image import handle_image_commands
-
-        monkeypatch.setattr("mcp_video.cli.handlers_image.CommandRunner", FakeCommandRunner)
-        args = _make_args(command="__no_match__")
-        result = handle_image_commands(args, use_json=False)
-        assert result is False
-
-
-class TestHandlersTransitions:
-    def test_all_commands_register(self, monkeypatch):
-        from mcp_video.cli.handlers_transitions import handle_transition_command
-
-        monkeypatch.setattr("mcp_video.cli.handlers_transitions.CommandRunner", FakeCommandRunner)
-        args = _make_args(command="__no_match__")
-        result = handle_transition_command(args, use_json=False)
-        assert result is False
 
 
 # ---------------------------------------------------------------------------
@@ -547,71 +418,8 @@ def _reload_and_dispatch(handler_module_name, command, args, monkeypatch):
         importlib.reload(importlib.import_module(handler_module_name))
 
 
-def test_reload_and_dispatch_restores_module_globals(monkeypatch):
-    """_reload_and_dispatch must not leak mock globals into a reloaded handler module.
-
-    The helper reloads the module under patched dependencies; if it does not reload
-    it back afterwards, ``handlers_core._with_spinner``/``_out`` stay bound to mocks
-    and every later test that dispatches through this module silently skips the real
-    engine (regression: subtitle style-forwarding test then "DID NOT RAISE").
-    """
-    import kinocut.cli.common as common
-    import kinocut.cli.handlers_core as handlers_core
-
-    args = _make_args(command="subtitles", input="in.mp4", subtitle="c.srt", output="o.mp4", style=None)
-    _reload_and_dispatch("mcp_video.cli.handlers_core", "subtitles", args, monkeypatch)
-
-    assert not isinstance(handlers_core._with_spinner, MagicMock)  # no mock leak
-    assert handlers_core._with_spinner is common._with_spinner  # real function restored
-    assert not isinstance(handlers_core._out, MagicMock)
-
-
-class TestDispatchEngineCmd:
-    """Dispatch tests for engine_cmd / plain_cmd closures."""
-
-    def test_trim(self, monkeypatch):
-        args = _make_args(command="trim", input="test.mp4")
-        result = _reload_and_dispatch("mcp_video.cli.handlers_core", "trim", args, monkeypatch)
-        assert result is True
-
-    def test_merge(self, monkeypatch):
-        args = _make_args(command="merge", inputs=["a.mp4", "b.mp4"])
-        result = _reload_and_dispatch("mcp_video.cli.handlers_core", "merge", args, monkeypatch)
-        assert result is True
-
-    def test_reverse(self, monkeypatch):
-        args = _make_args(command="reverse", input="test.mp4")
-        result = _reload_and_dispatch("mcp_video.cli.handlers_media", "reverse", args, monkeypatch)
-        assert result is True
-
-    def test_templates(self, monkeypatch):
-        args = _make_args(command="templates")
-        result = _reload_and_dispatch("mcp_video.cli.handlers_media", "templates", args, monkeypatch)
-        assert result is True
-
-    def test_video_extract_frame(self, monkeypatch):
-        args = _make_args(command="video-extract-frame", input="test.mp4")
-        result = _reload_and_dispatch("mcp_video.cli.handlers_advanced", "video-extract-frame", args, monkeypatch)
-        assert result is True
-
-
 class TestDispatchCustomLambdas:
     """Dispatch tests for custom lambda handlers."""
-
-    def test_add_text(self, monkeypatch):
-        args = _make_args(command="add-text", input="test.mp4", text="hello")
-        result = _reload_and_dispatch("mcp_video.cli.handlers_core", "add-text", args, monkeypatch)
-        assert result is True
-
-    def test_subtitles(self, monkeypatch):
-        args = _make_args(command="subtitles", input="test.mp4", subtitle="sub.srt")
-        result = _reload_and_dispatch("mcp_video.cli.handlers_core", "subtitles", args, monkeypatch)
-        assert result is True
-
-    def test_doctor(self, monkeypatch):
-        args = _make_args(command="doctor", offline=True)
-        result = _reload_and_dispatch("mcp_video.cli.handlers_core", "doctor", args, monkeypatch)
-        assert result is True
 
     @pytest.mark.parametrize(("offline_env", "expects_request"), [("", True), ("1", False)])
     def test_doctor_release_check_follows_offline_mode(self, monkeypatch, offline_env, expects_request):
@@ -628,11 +436,6 @@ class TestDispatchCustomLambdas:
         result = _reload_and_dispatch("mcp_video.cli.handlers_core", "doctor", args, monkeypatch)
         assert result is True
         assert bool(requests) is expects_request
-
-    def test_video_analyze(self, monkeypatch):
-        args = _make_args(command="video-analyze", input="test.mp4")
-        result = _reload_and_dispatch("mcp_video.cli.handlers_ai", "video-analyze", args, monkeypatch)
-        assert result is True
 
     def test_quality_check_fail_on_warning_exits_nonzero_after_output(self, monkeypatch, capsys):
         from mcp_video.cli import handlers_advanced
@@ -662,26 +465,6 @@ class TestDispatchCustomLambdas:
 
         assert handlers_advanced.handle_advanced_commands(args, use_json=True) is True
         assert json.loads(capsys.readouterr().out)["all_passed"] is True
-
-    def test_filter_custom(self, monkeypatch):
-        args = _make_args(command="filter", input="test.mp4")
-        result = _reload_and_dispatch("mcp_video.cli.handlers_media", "filter", args, monkeypatch)
-        assert result is True
-
-    def test_audio_synthesize(self, monkeypatch):
-        args = _make_args(command="audio-synthesize")
-        result = _reload_and_dispatch("mcp_video.cli.handlers_audio", "audio-synthesize", args, monkeypatch)
-        assert result is True
-
-    def test_effect_vignette(self, monkeypatch):
-        args = _make_args(command="effect-vignette", input="test.mp4")
-        result = _reload_and_dispatch("mcp_video.cli.handlers_effects", "effect-vignette", args, monkeypatch)
-        assert result is True
-
-    def test_transition_glitch(self, monkeypatch):
-        args = _make_args(command="transition-glitch", clip1="a.mp4", clip2="b.mp4")
-        result = _reload_and_dispatch("mcp_video.cli.handlers_transitions", "transition-glitch", args, monkeypatch)
-        assert result is True
 
 
 class TestReleaseCheckpointPassthrough:

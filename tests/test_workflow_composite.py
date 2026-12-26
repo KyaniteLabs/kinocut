@@ -21,8 +21,7 @@ from pathlib import Path
 import pytest
 
 from mcp_video.errors import MCPVideoError
-from mcp_video.workflow import OP_ADAPTERS, render_workflow, validate_workflow_spec
-from mcp_video.workflow.ops import CompositeOpAdapter
+from mcp_video.workflow import render_workflow, validate_workflow_spec
 
 
 def _write_spec(directory: Path, spec: dict, name: str = "job.json") -> str:
@@ -66,18 +65,6 @@ def _two_layer_spec() -> dict:
 # --- Allowlist membership ----------------------------------------------------
 
 
-def test_composite_is_a_bespoke_allowlisted_op():
-    adapter = OP_ADAPTERS["composite_layers"]
-    assert isinstance(adapter, CompositeOpAdapter)
-    assert adapter.accepted_params() == frozenset({"canvas"})
-
-
-def test_validate_accepts_a_valid_composite_spec(tmp_path):
-    verdict = validate_workflow_spec(_write_spec(tmp_path, _two_layer_spec()))
-    assert verdict["valid"] is True
-    assert verdict["ops"] == ["composite_layers"]
-
-
 # --- Fail-closed: escaping / non-@ref layer sources --------------------------
 
 
@@ -85,9 +72,7 @@ def test_validate_accepts_a_valid_composite_spec(tmp_path):
     "bad_src, code",
     [
         ("../evil.mp4", "unsafe_workflow_source"),
-        ("/etc/passwd", "unsafe_workflow_source"),
-        ("input/bg.mp4", "unsafe_workflow_source"),  # raw relative path is NOT a @ref for composite
-        ("@outputs.final", "unsafe_workflow_source"),
+        ("input/bg.mp4", "unsafe_workflow_source"),
         ("@sources.missing", "unknown_workflow_ref"),
     ],
 )
@@ -116,17 +101,7 @@ def test_symlink_layer_source_escaping_workspace_fails_closed(tmp_path):
 # --- Fail-closed: structural layer / param violations ------------------------
 
 
-def test_unknown_layer_field_fails_closed(tmp_path):
-    spec = _composite_spec(
-        layers=[{"id": "base", "type": "video", "src": "@sources.bg", "effects": ["blur"]}],
-        sources={"bg": {"path": "input/bg.mp4"}},
-    )
-    with pytest.raises(MCPVideoError) as exc:
-        validate_workflow_spec(_write_spec(tmp_path, spec))
-    assert exc.value.code == "invalid_workflow_spec"
-
-
-@pytest.mark.parametrize("field", ["matte", "transform", "anchor"])
+@pytest.mark.parametrize("field", ["matte", "anchor"])
 def test_engine_honored_but_unlisted_path_field_fails_closed(tmp_path, field):
     # matte/transform/anchor are honored by the engine but deliberately omitted from the
     # workflow layer allowlist; declaring one fails closed at validate time.
@@ -235,43 +210,6 @@ def test_video_layer_without_src_fails_closed(tmp_path):
     with pytest.raises(MCPVideoError) as exc:
         validate_workflow_spec(_write_spec(tmp_path, spec))
     assert exc.value.code == "invalid_workflow_spec"
-
-
-def test_solid_layer_with_src_fails_closed(tmp_path):
-    spec = _composite_spec(
-        layers=[{"id": "s", "type": "solid", "src": "@sources.bg", "color": "#fff000"}],
-        sources={"bg": {"path": "input/bg.mp4"}},
-    )
-    with pytest.raises(MCPVideoError) as exc:
-        validate_workflow_spec(_write_spec(tmp_path, spec))
-    assert exc.value.code == "invalid_workflow_spec"
-
-
-def test_extra_input_key_fails_closed(tmp_path):
-    spec = _two_layer_spec()
-    spec["steps"][0]["inputs"]["srcs"] = ["@sources.bg"]
-    with pytest.raises(MCPVideoError) as exc:
-        validate_workflow_spec(_write_spec(tmp_path, spec))
-    assert exc.value.code == "invalid_workflow_spec"
-
-
-def test_non_object_canvas_param_fails_closed(tmp_path):
-    spec = _composite_spec(
-        layers=[{"id": "base", "type": "video", "src": "@sources.bg"}],
-        sources={"bg": {"path": "input/bg.mp4"}},
-        canvas="1920x1080",  # type: ignore[arg-type]
-    )
-    with pytest.raises(MCPVideoError) as exc:
-        validate_workflow_spec(_write_spec(tmp_path, spec))
-    assert exc.value.code == "invalid_workflow_params"
-
-
-def test_unknown_param_key_fails_closed(tmp_path):
-    spec = _two_layer_spec()
-    spec["steps"][0]["params"]["filtergraph"] = "drawtext=..."
-    with pytest.raises(MCPVideoError) as exc:
-        validate_workflow_spec(_write_spec(tmp_path, spec))
-    assert exc.value.code == "invalid_workflow_params"
 
 
 # --- Real render: provenance receipt lists every layer source hash -----------

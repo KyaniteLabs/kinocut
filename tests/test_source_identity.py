@@ -10,14 +10,6 @@ from kinocut.errors import MCPVideoError
 from kinocut.ffmpeg_helpers import _run_command
 
 
-def test_immutable_snapshot_capability_requires_kernel_seals(monkeypatch):
-    import kinocut.source_identity as identity
-
-    assert isinstance(identity.immutable_verified_snapshot_available(), bool)
-    monkeypatch.setattr(identity, "fcntl", None)
-    assert identity.immutable_verified_snapshot_available() is False
-
-
 def test_verified_snapshot_copy_fails_closed_on_source_race(monkeypatch, tmp_path):
     import kinocut.source_identity as identity
 

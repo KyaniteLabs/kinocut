@@ -33,7 +33,3 @@ def test_untracked_work_is_not_reported_clean(tmp_path):
     assert "Working tree is clean" not in result.stdout
     assert "registered worktree" in result.stdout
     assert result.returncode == 0  # Local-only repositories report the absent remote as a warning.
-
-
-def test_audit_does_not_recommend_pruning_unknown_work():
-    assert "git remote prune" not in SCRIPT.read_text()

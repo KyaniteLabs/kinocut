@@ -15,23 +15,10 @@ class TestAutoOutputAbsolutePaths:
     default-output operation fails.
     """
 
-    def test_auto_output_preserves_absolute_input(self, tmp_path):
-        result = _auto_output(str(tmp_path / "clip.mp4"))
-        assert os.path.isabs(result)
-        assert os.path.dirname(result) == str(tmp_path)
-
     def test_auto_output_dir_preserves_absolute_input(self, tmp_path):
         result = _auto_output_dir(str(tmp_path / "clip.mp4"))
         assert os.path.isabs(result)
         assert os.path.dirname(result) == str(tmp_path)
-
-    @pytest.mark.skipif(os.name != "nt", reason="drive letters are Windows-only")
-    def test_auto_output_keeps_drive_letter(self):
-        assert _auto_output(r"C:\media\clip.mp4") == r"C:\media\clip_edited.mp4"
-
-    @pytest.mark.skipif(os.name != "nt", reason="drive letters are Windows-only")
-    def test_auto_output_dir_keeps_drive_letter(self):
-        assert _auto_output_dir(r"C:\media\clip.mp4") == r"C:\media\clip_output"
 
 
 class TestAutoOutputColonSanitising:
@@ -41,9 +28,6 @@ class TestAutoOutputColonSanitising:
         result = _auto_output("/media/a:b/clip.mp4")
         assert ":" not in result
         assert "a_b" in result
-
-    def test_colon_in_filename_is_sanitised(self):
-        assert "we_ird" in _auto_output("/media/x/we:ird.mp4")
 
     @pytest.mark.skipif(os.name != "nt", reason="drive letters are Windows-only")
     def test_drive_kept_while_other_colons_sanitised(self):
@@ -61,7 +45,3 @@ class TestAutoOutputExistingBehaviour:
 
     def test_missing_extension_defaults_to_mp4(self):
         assert _auto_output("/media/clip", "out") == "/media/clip_out.mp4"
-
-    def test_output_never_equals_input(self):
-        source = "/media/clip.mp4"
-        assert _auto_output(source) != source

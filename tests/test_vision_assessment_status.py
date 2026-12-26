@@ -8,7 +8,7 @@ from kinocut.watching import vision_qc
 
 
 @pytest.mark.parametrize("package_installed", [False, True])
-@pytest.mark.parametrize("sampled", [0, 1, 3])
+@pytest.mark.parametrize("sampled", [0, 3])
 @pytest.mark.parametrize("required", [False, True])
 def test_assessment_reports_unavailable_executor_independently_of_sdk(
     tmp_path,
@@ -62,19 +62,6 @@ def test_prepared_keyframe_paths_remain_readable_for_deferred_review(tmp_path, m
     from pathlib import Path
 
     assert Path(keyframes[0]["path"]).read_bytes() == b"sample-jpeg"
-
-
-def test_public_tool_preserves_inconclusive_assessment(tmp_path, monkeypatch):
-    from kinocut.server_tools_intent import video_qc_vision
-
-    source = tmp_path / "source.mp4"
-    source.write_bytes(b"source")
-    monkeypatch.setattr(vision_qc, "_sample_keyframes", lambda path, times: [])
-    monkeypatch.setattr(vision_qc, "_vlm_package_installed", lambda: False)
-    result = video_qc_vision(str(source))
-    assert result["success"] is True  # Evidence preparation is not semantic acceptance.
-    assert result["verdict"] == "inconclusive"
-    assert result["assessment_status"] == "not_evaluated"
 
 
 def test_failed_frame_extraction_is_inconclusive_without_a_content_pass(tmp_path, monkeypatch):

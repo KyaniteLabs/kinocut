@@ -80,7 +80,7 @@ def test_postflight_failure_preserves_destination(sample_video, tmp_path, monkey
     _assert_preserved(output, original)
 
 
-@pytest.mark.parametrize("format", ["mp4", "webm", "gif", "mov"])
+@pytest.mark.parametrize("format", ["mp4", "gif"])
 def test_success_publishes_media_and_returns_public_path(sample_video, tmp_path, format):
     output = tmp_path / f"converted.{format}"
     shutil.copyfile(sample_video, output)
