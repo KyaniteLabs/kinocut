@@ -1,4 +1,4 @@
-"""Tests for Kinocut Darkroom Film-Chemistry optical engine, CLI, contrast & parity."""
+"""Tests for Kinocut Edit-Bay cinema-glass optical engine, CLI, contrast & parity."""
 
 from __future__ import annotations
 
@@ -72,6 +72,14 @@ def test_contrast_luma_and_worst_case_composite_matrix(system, polarity) -> None
         (t.ok_fg, t.ok_bg),
         (t.warn_fg, t.warn_bg),
         (t.err_fg, t.err_bg),
+        (t.cyan, t.surface_1),
+        (t.amber, t.surface_1),
+        (t.magenta, t.surface_1),
+        (t.mint, t.surface_1),
+        (t.cyan, s3),
+        (t.amber, s3),
+        (t.magenta, s3),
+        (t.mint, s3),
     ]
     assert all(cr(fg, bg) >= 4.5 for fg, bg in pairs)
 
@@ -102,20 +110,22 @@ def test_contrast_luma_and_worst_case_composite_matrix(system, polarity) -> None
 
 
 def test_remastered_palette_purity() -> None:
+    assert fct.DEFAULT_FILM_CHEMISTRY_SYSTEM == "ecn2-bath"
     ecn2_dark = fct.FILM_CHEMISTRY_SYSTEMS["ecn2-bath"].modes["dark"]
+    assert ecn2_dark.bg_void == "#030508"
     r_v, _, b_v = (int(ecn2_dark.bg_void[i : i + 2], 16) for i in (1, 3, 5))
-    assert b_v >= r_v, f"ecn2-bath dark void must be cool slate, got {ecn2_dark.bg_void}"
+    assert b_v >= r_v, f"ecn2-bath dark void must be cool basalt, got {ecn2_dark.bg_void}"
     for cone in fct.get_plate_spec("ecn2-bath", "dark").cones:
         r, g, b = cone.rgb
         assert not (b > r and b > g and r > g), f"violet cone prohibited in ecn2-bath dark: {cone.rgb}"
     for cone in fct.get_plate_spec("safelight-fixer", "dark").cones:
         r, g, b = cone.rgb
         assert r > b and r > g, f"non-ruby cone prohibited in safelight-fixer dark: {cone.rgb}"
-    for sid in ("silver-halide", "ecn2-bath", "safelight-fixer"):
-        void = fct.FILM_CHEMISTRY_SYSTEMS[sid].modes["light"].bg_void
-        r, _, b = (int(void[i : i + 2], 16) for i in (1, 3, 5))
-        assert r >= b, f"{sid} light void must be warm paper, got {void}"
-    assert fct.FILM_CHEMISTRY_SYSTEMS["safelight-fixer"].title == "650nm Laser Ruby"
+    sh_light = fct.FILM_CHEMISTRY_SYSTEMS["silver-halide"].modes["light"]
+    assert sh_light.bg_void == "#f2f6f7"
+    r_c, _, b_c = (int(sh_light.bg_void[i : i + 2], 16) for i in (1, 3, 5))
+    assert b_c >= r_c, f"silver-halide light void must be cool optical calcite, got {sh_light.bg_void}"
+    assert fct.FILM_CHEMISTRY_SYSTEMS["safelight-fixer"].title == "650nm Finishing Bay"
 
 
 def test_optical_depths_thin_membrane_contract_and_crests() -> None:
@@ -129,11 +139,18 @@ def test_optical_depths_thin_membrane_contract_and_crests() -> None:
     css, joinery = fct.build_all_states_css(), fct.get_darkroom_joinery_css()
     tokens = (
         ":root",
-        "--kc-r-xs:8px",
-        "--kc-radius-sm:10px",
-        "--kc-radius:14px",
-        "--kc-r-shell:20px",
+        "--kc-r-xs:4px",
+        "--kc-radius-sm:5px",
+        "--kc-radius:8px",
+        "--kc-r-shell:10px",
+        "--kc-cyan:",
+        "--kc-amber:",
+        "--kc-magenta:",
+        "--kc-mint:",
         ".kc-darkroom-plate",
+        ".kc-darkroom-plate::after",
+        "48px",
+        ".kc-bay-playhead",
         ".kc-ambient-bleed",
         ".kc-bezel",
         "background:transparent",
@@ -154,7 +171,10 @@ def test_optical_depths_thin_membrane_contract_and_crests() -> None:
         "--kc-bleed-opacity",
         "--kc-accent-rgb",
         "--kc-glass-btn-rgb",
-        "cubic-bezier(0.16, 1, 0.3, 1)",
+        "Space Grotesk",
+        "Plus Jakarta Sans",
+        "JetBrains Mono",
+        "cubic-bezier(0.22, 1, 0.36, 1)",
         "cubic-bezier(0.32, 0.72, 0, 1)",
         "prefers-reduced-motion:reduce",
         "prefers-reduced-transparency:reduce",
@@ -163,8 +183,21 @@ def test_optical_depths_thin_membrane_contract_and_crests() -> None:
     )
     assert all(tok in css for tok in tokens) and "backdrop-filter:blur(" in joinery
     assert "240px 180px" not in css and "var(--kc-plate-pattern)" not in joinery
-    for bad in ("Instrument Serif", "Courier", "Inter", "Roboto"):
+    for bad in ("New York", "Instrument Serif", "Courier", "Inter", "Roboto"):
         assert bad not in css
+
+    wm = fct.get_kinocut_wordmark_svg()
+    wm_node = ET.fromstring(wm)  # noqa: S314 - static local SVG generator output
+    assert (
+        wm_node.tag == "svg"
+        and wm_node.attrib.get("role") == "img"
+        and wm_node.attrib.get("aria-label") == "Kinocut"
+        and "http://" not in wm
+        and "https://" not in wm
+    )
+    fonts_css = fct.build_brand_fonts_css()
+    assert "@font-face" in fonts_css and "data:font/woff2;base64," in fonts_css
+    assert all(name in fonts_css for name in ("Space Grotesk", "Plus Jakarta Sans"))
     base_css = _strip_a11y_blocks(css)
     assert "!important" not in base_css, f"Unexpected base-layer !important: {base_css}"
 
@@ -229,11 +262,11 @@ def test_inspector_popup_parity_design_doc_and_zero_network() -> None:
     assert "background: var(--kc-warn-bg)" not in popup_css.split('.pill[data-state="warn"]', 1)[0]
 
     popup_js = (ROOT / "extensions" / "chrome" / "popup.js").read_text(encoding="utf-8")
-    assert "650nm Laser Ruby" in popup_js and "kinocut.theme.pref" in popup_js
+    assert "650nm Finishing Bay" in popup_js and "kinocut.theme.pref" in popup_js
     assert "innerHTML" not in popup_js and "outerHTML" not in popup_js
 
     doc = (ROOT / "docs" / "DESIGN-SYSTEM.md").read_text(encoding="utf-8")
-    assert "review_ui_assets.py" not in doc and "Beer-Lambert" not in doc
+    assert "review_ui_assets.py" not in doc and "Beer-Lambert" not in doc and "650nm Finishing Bay" in doc
     for s in fct.FILM_CHEMISTRY_SYSTEM_LIST:
         assert s.id in doc
         for pol in fct.VALID_POLARITIES:

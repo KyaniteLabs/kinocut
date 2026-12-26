@@ -1028,13 +1028,13 @@ function useStore(store) {
 }
 
 const PANE_STYLE = `
-.kinocut-pane,.kinocut-media-card-wrap{--kc-serif:'New York','Iowan Old Style','Palatino',ui-serif,Georgia,serif;--kc-radius:14px;--kc-radius-sm:10px;--kc-alpha:16%;--kc-blur:10px;--kc-sat:155%;--kc-void:color-mix(in srgb,black 95%,crimson);--kc-surface:color-mix(in srgb,black 88%,maroon);--kc-ink:whitesmoke;--kc-muted:silver;--kc-accent:crimson;--kc-line:color-mix(in srgb,white 13%,transparent);--kc-line-strong:color-mix(in srgb,var(--kc-accent) 44%,transparent);--kc-plate:radial-gradient(ellipse 72% 48% at 86% 14%,color-mix(in srgb,crimson 24%,transparent),transparent 62%),radial-gradient(ellipse 64% 46% at 14% 84%,color-mix(in srgb,darkred 22%,transparent),transparent 62%);--kc-spec:color-mix(in srgb,white 18%,transparent)}
-.kinocut-pane[data-kc-theme='silver-halide'],.kinocut-media-card-wrap[data-kc-theme='silver-halide']{--kc-radius:14px;--kc-radius-sm:10px;--kc-void:color-mix(in srgb,black 94%,slategray);--kc-surface:color-mix(in srgb,black 86%,darkslategray);--kc-ink:whitesmoke;--kc-muted:gainsboro;--kc-accent:gainsboro;--kc-line:color-mix(in srgb,gainsboro 18%,transparent);--kc-plate:radial-gradient(ellipse 76% 46% at 16% 14%,color-mix(in srgb,slategray 22%,transparent),transparent 62%),radial-gradient(ellipse 64% 48% at 86% 80%,color-mix(in srgb,silver 12%,transparent),transparent 62%)}
-.kinocut-pane[data-kc-theme='silver-halide'][data-kc-mode='light'],.kinocut-media-card-wrap[data-kc-theme='silver-halide'][data-kc-mode='light']{--kc-void:color-mix(in srgb,ivory 94%,linen);--kc-surface:color-mix(in srgb,ivory 98%,white);--kc-ink:color-mix(in srgb,black 90%,darkslategray);--kc-muted:darkslategray;--kc-accent:darkslategray;--kc-line:color-mix(in srgb,darkslategray 20%,transparent);--kc-spec:color-mix(in srgb,white 84%,transparent);--kc-plate:radial-gradient(ellipse 74% 46% at 16% 14%,color-mix(in srgb,gainsboro 38%,transparent),transparent 62%),radial-gradient(ellipse 64% 48% at 86% 82%,color-mix(in srgb,linen 48%,transparent),transparent 60%)}
-.kinocut-pane[data-kc-theme='ecn2-bath'],.kinocut-media-card-wrap[data-kc-theme='ecn2-bath']{--kc-radius:14px;--kc-radius-sm:10px;--kc-void:color-mix(in srgb,black 94%,darkslategray);--kc-surface:color-mix(in srgb,black 88%,teal);--kc-ink:ghostwhite;--kc-muted:silver;--kc-accent:wheat;--kc-line:color-mix(in srgb,wheat 18%,transparent);--kc-plate:radial-gradient(ellipse 72% 48% at 16% 14%,color-mix(in srgb,darkturquoise 18%,transparent),transparent 60%),radial-gradient(ellipse 64% 50% at 84% 76%,color-mix(in srgb,wheat 12%,transparent),transparent 62%)}
-.kinocut-pane[data-kc-theme='ecn2-bath'][data-kc-mode='light'],.kinocut-media-card-wrap[data-kc-theme='ecn2-bath'][data-kc-mode='light']{--kc-void:color-mix(in srgb,ivory 95%,linen);--kc-surface:color-mix(in srgb,ivory 98%,white);--kc-ink:color-mix(in srgb,black 90%,teal);--kc-muted:darkslategray;--kc-accent:teal;--kc-line:color-mix(in srgb,teal 20%,transparent);--kc-spec:color-mix(in srgb,white 84%,transparent);--kc-plate:radial-gradient(ellipse 70% 48% at 18% 16%,color-mix(in srgb,mediumturquoise 18%,transparent),transparent 62%),radial-gradient(ellipse 62% 44% at 84% 76%,color-mix(in srgb,wheat 26%,transparent),transparent 60%)}
-.kinocut-pane[data-kc-theme='safelight-fixer'],.kinocut-media-card-wrap[data-kc-theme='safelight-fixer']{--kc-radius:14px;--kc-radius-sm:10px;--kc-void:color-mix(in srgb,black 94%,maroon);--kc-surface:color-mix(in srgb,black 86%,darkred);--kc-ink:whitesmoke;--kc-muted:gainsboro;--kc-accent:color-mix(in srgb,crimson 88%,hotpink);--kc-line:color-mix(in srgb,crimson 24%,transparent);--kc-plate:radial-gradient(ellipse 72% 48% at 86% 14%,color-mix(in srgb,crimson 26%,transparent),transparent 62%),radial-gradient(ellipse 64% 46% at 14% 84%,color-mix(in srgb,maroon 28%,transparent),transparent 62%)}
-.kinocut-pane[data-kc-theme='safelight-fixer'][data-kc-mode='light'],.kinocut-media-card-wrap[data-kc-theme='safelight-fixer'][data-kc-mode='light']{--kc-void:color-mix(in srgb,snow 96%,linen);--kc-surface:color-mix(in srgb,white 98%,snow);--kc-ink:color-mix(in srgb,black 90%,maroon);--kc-muted:dimgray;--kc-accent:darkred;--kc-line:color-mix(in srgb,darkred 18%,transparent);--kc-spec:color-mix(in srgb,white 84%,transparent);--kc-plate:radial-gradient(ellipse 70% 48% at 86% 14%,color-mix(in srgb,crimson 10%,transparent),transparent 60%),radial-gradient(ellipse 62% 46% at 14% 82%,color-mix(in srgb,linen 36%,transparent),transparent 62%)}
+.kinocut-pane,.kinocut-media-card-wrap{--kc-display:'Space Grotesk','Plus Jakarta Sans',system-ui,sans-serif;--kc-radius:8px;--kc-radius-sm:5px;--kc-alpha:16%;--kc-blur:10px;--kc-sat:155%;--kc-cyan:color-mix(in srgb,cyan 72%,mediumturquoise);--kc-amber:color-mix(in srgb,gold 84%,khaki);--kc-magenta:color-mix(in srgb,deeppink 72%,hotpink);--kc-mint:mediumaquamarine;--kc-void:color-mix(in srgb,black 94%,darkslategray);--kc-surface:color-mix(in srgb,black 86%,darkslateblue);--kc-ink:whitesmoke;--kc-muted:silver;--kc-accent:var(--kc-cyan);--kc-line:color-mix(in srgb,aliceblue 14%,transparent);--kc-line-strong:color-mix(in srgb,var(--kc-accent) 44%,transparent);--kc-plate:radial-gradient(ellipse 72% 46% at 16% 14%,color-mix(in srgb,darkturquoise 18%,transparent),transparent 60%),radial-gradient(ellipse 64% 48% at 86% 18%,color-mix(in srgb,dodgerblue 14%,transparent),transparent 60%),radial-gradient(ellipse 64% 46% at 82% 82%,color-mix(in srgb,gold 10%,transparent),transparent 62%);--kc-spec:color-mix(in srgb,white 18%,transparent)}
+.kinocut-pane[data-kc-theme='silver-halide'],.kinocut-media-card-wrap[data-kc-theme='silver-halide']{--kc-radius:8px;--kc-radius-sm:5px;--kc-void:color-mix(in srgb,black 94%,darkslategray);--kc-surface:color-mix(in srgb,black 86%,slategray);--kc-ink:aliceblue;--kc-muted:gainsboro;--kc-accent:paleturquoise;--kc-line:color-mix(in srgb,paleturquoise 18%,transparent);--kc-plate:radial-gradient(ellipse 76% 46% at 16% 14%,color-mix(in srgb,powderblue 18%,transparent),transparent 62%),radial-gradient(ellipse 64% 48% at 86% 80%,color-mix(in srgb,darkturquoise 12%,transparent),transparent 62%)}
+.kinocut-pane[data-kc-theme='silver-halide'][data-kc-mode='light'],.kinocut-media-card-wrap[data-kc-theme='silver-halide'][data-kc-mode='light']{--kc-void:color-mix(in srgb,aliceblue 92%,white);--kc-surface:color-mix(in srgb,white 96%,azure);--kc-ink:color-mix(in srgb,black 90%,darkslategray);--kc-muted:darkslategray;--kc-accent:darkcyan;--kc-cyan:darkcyan;--kc-amber:darkgoldenrod;--kc-magenta:crimson;--kc-mint:seagreen;--kc-line:color-mix(in srgb,darkslategray 20%,transparent);--kc-spec:color-mix(in srgb,white 84%,transparent);--kc-plate:radial-gradient(ellipse 74% 46% at 16% 14%,color-mix(in srgb,powderblue 34%,transparent),transparent 62%),radial-gradient(ellipse 64% 48% at 86% 82%,color-mix(in srgb,aliceblue 50%,transparent),transparent 60%)}
+.kinocut-pane[data-kc-theme='ecn2-bath'],.kinocut-media-card-wrap[data-kc-theme='ecn2-bath']{--kc-radius:8px;--kc-radius-sm:5px;--kc-void:color-mix(in srgb,black 95%,midnightblue);--kc-surface:color-mix(in srgb,black 88%,darkslategray);--kc-ink:aliceblue;--kc-muted:lightsteelblue;--kc-accent:var(--kc-cyan);--kc-line:color-mix(in srgb,aliceblue 15%,transparent);--kc-plate:radial-gradient(ellipse 72% 46% at 16% 14%,color-mix(in srgb,darkturquoise 20%,transparent),transparent 60%),radial-gradient(ellipse 64% 44% at 86% 18%,color-mix(in srgb,steelblue 20%,transparent),transparent 60%),radial-gradient(ellipse 64% 50% at 84% 78%,color-mix(in srgb,gold 10%,transparent),transparent 62%)}
+.kinocut-pane[data-kc-theme='ecn2-bath'][data-kc-mode='light'],.kinocut-media-card-wrap[data-kc-theme='ecn2-bath'][data-kc-mode='light']{--kc-void:color-mix(in srgb,aliceblue 92%,ghostwhite);--kc-surface:color-mix(in srgb,white 97%,aliceblue);--kc-ink:color-mix(in srgb,black 90%,teal);--kc-muted:darkslategray;--kc-accent:darkcyan;--kc-cyan:darkcyan;--kc-amber:darkgoldenrod;--kc-magenta:crimson;--kc-mint:seagreen;--kc-line:color-mix(in srgb,teal 20%,transparent);--kc-spec:color-mix(in srgb,white 84%,transparent);--kc-plate:radial-gradient(ellipse 70% 48% at 18% 16%,color-mix(in srgb,mediumturquoise 18%,transparent),transparent 62%),radial-gradient(ellipse 62% 44% at 84% 76%,color-mix(in srgb,khaki 24%,transparent),transparent 60%)}
+.kinocut-pane[data-kc-theme='safelight-fixer'],.kinocut-media-card-wrap[data-kc-theme='safelight-fixer']{--kc-radius:8px;--kc-radius-sm:5px;--kc-void:color-mix(in srgb,black 94%,maroon);--kc-surface:color-mix(in srgb,black 86%,darkred);--kc-ink:lavenderblush;--kc-muted:gainsboro;--kc-accent:color-mix(in srgb,deeppink 58%,crimson);--kc-line:color-mix(in srgb,hotpink 22%,transparent);--kc-plate:radial-gradient(ellipse 72% 48% at 86% 14%,color-mix(in srgb,crimson 24%,transparent),transparent 62%),radial-gradient(ellipse 64% 46% at 14% 84%,color-mix(in srgb,maroon 26%,transparent),transparent 62%)}
+.kinocut-pane[data-kc-theme='safelight-fixer'][data-kc-mode='light'],.kinocut-media-card-wrap[data-kc-theme='safelight-fixer'][data-kc-mode='light']{--kc-void:color-mix(in srgb,snow 96%,lavenderblush);--kc-surface:color-mix(in srgb,white 98%,snow);--kc-ink:color-mix(in srgb,black 90%,maroon);--kc-muted:dimgray;--kc-accent:crimson;--kc-cyan:darkcyan;--kc-amber:darkgoldenrod;--kc-magenta:crimson;--kc-mint:seagreen;--kc-line:color-mix(in srgb,crimson 18%,transparent);--kc-spec:color-mix(in srgb,white 84%,transparent);--kc-plate:radial-gradient(ellipse 70% 48% at 86% 14%,color-mix(in srgb,crimson 10%,transparent),transparent 60%),radial-gradient(ellipse 62% 46% at 14% 82%,color-mix(in srgb,lavenderblush 40%,transparent),transparent 62%)}
 .kinocut-pane[data-kc-density='translucent'],.kinocut-media-card-wrap[data-kc-density='translucent']{--kc-alpha:10%;--kc-blur:6px;--kc-sat:145%}
 .kinocut-pane[data-kc-density='balanced'],.kinocut-media-card-wrap[data-kc-density='balanced']{--kc-alpha:16%;--kc-blur:10px;--kc-sat:155%}
 .kinocut-pane[data-kc-density='dense'],.kinocut-media-card-wrap[data-kc-density='dense']{--kc-alpha:28%;--kc-blur:16px;--kc-sat:165%}
@@ -1051,12 +1051,12 @@ const PANE_STYLE = `
 .kinocut-film-rail{position:absolute;top:0;bottom:0;width:32px;z-index:6;pointer-events:none;display:flex;align-items:center;justify-content:center;background:linear-gradient(90deg,color-mix(in srgb,black 96%,var(--kc-void)),color-mix(in srgb,black 94%,var(--kc-void)));border-color:var(--kc-line);border-style:solid;border-width:0}
 .kinocut-film-rail.rail-l{left:0;border-right-width:1px}
 .kinocut-film-rail.rail-r{right:0;border-left-width:1px;background:linear-gradient(270deg,color-mix(in srgb,black 96%,var(--kc-void)),color-mix(in srgb,black 94%,var(--kc-void)))}
-.kinocut-pane[data-kc-mode='light'] .kinocut-film-rail,.kinocut-media-card-wrap[data-kc-mode='light'] .kinocut-film-rail{background:color-mix(in srgb,var(--kc-surface) 95%,tan)}
+.kinocut-pane[data-kc-mode='light'] .kinocut-film-rail,.kinocut-media-card-wrap[data-kc-mode='light'] .kinocut-film-rail{background:color-mix(in srgb,aliceblue 95%,slategray)}
 .kinocut-sprocket-track{position:absolute;top:8px;bottom:8px;width:14px;overflow:hidden;display:flex;flex-direction:column;align-items:center;justify-content:space-between}
 .kinocut-film-rail.rail-l .kinocut-sprocket-track{left:2px}
 .kinocut-film-rail.rail-r .kinocut-sprocket-track{right:2px}
 .kinocut-sprocket-slot{flex:0 0 11px;width:8px;border-radius:2px;background:color-mix(in srgb,black 72%,transparent);border:1px solid color-mix(in srgb,white 28%,transparent)}
-.kinocut-media-card-wrap[data-kc-mode='light'] .kinocut-sprocket-slot{background:color-mix(in srgb,ivory 90%,linen);border-color:color-mix(in srgb,saddlebrown 46%,transparent)}
+.kinocut-media-card-wrap[data-kc-mode='light'] .kinocut-sprocket-slot{background:color-mix(in srgb,aliceblue 92%,white);border-color:color-mix(in srgb,slategray 46%,transparent)}
 .kinocut-rail-edge{position:relative;z-index:2;writing-mode:vertical-rl;transform:rotate(180deg);font:400 8.5px/1 'JetBrains Mono','SF Mono',ui-monospace,'Menlo','Consolas',monospace;letter-spacing:.14em;color:color-mix(in srgb,var(--kc-accent) 88%,transparent);white-space:nowrap}
 .kinocut-film-rail.rail-l .kinocut-rail-edge{margin-left:14px}
 .kinocut-film-rail.rail-r .kinocut-rail-edge{margin-right:14px}
@@ -1064,7 +1064,7 @@ const PANE_STYLE = `
 .kinocut-gate-optics .kinocut-reticle-svg{width:100%;height:100%;display:block}
 .kinocut-gate-hud{position:absolute;top:8px;left:50%;transform:translateX(-50%);font:400 10.5px/1 'JetBrains Mono','SF Mono',ui-monospace,'Menlo','Consolas',monospace;letter-spacing:.1em;color:var(--kc-ink);background:color-mix(in srgb,var(--kc-void) 62%,transparent);backdrop-filter:blur(8px) saturate(160%);-webkit-backdrop-filter:blur(8px) saturate(160%);padding:4px 9px;border-radius:6px;box-shadow:inset 0 0 0 1px var(--kc-line);white-space:nowrap}
 .kinocut-gate-hud[data-cropped='true']{top:6px;left:8px;transform:none;font-size:9.5px;letter-spacing:.06em;padding:3px 7px}
-.kinocut-bath-code{font:italic 600 18px/1 var(--kc-serif);color:var(--kc-accent);letter-spacing:-.02em}
+.kinocut-bath-code{font:600 11px/1 'JetBrains Mono','SF Mono',ui-monospace,'Menlo','Consolas',monospace;color:var(--kc-cyan);letter-spacing:.08em;padding:3px 5px;border:1px solid color-mix(in srgb,var(--kc-cyan) 42%,transparent);border-radius:4px}
 .kinocut-safe-label{position:absolute;font:500 9.5px/1 'JetBrains Mono','SF Mono',ui-monospace,'Menlo','Consolas',monospace;letter-spacing:.08em;color:var(--kc-ink);background:color-mix(in srgb,var(--kc-void) 72%,transparent);border:1px solid color-mix(in srgb,var(--kc-accent) 44%,transparent);padding:2px 5px;border-radius:4px;white-space:nowrap}
 .kinocut-vp-dock{position:absolute;left:0;right:0;bottom:0;z-index:8;display:flex;align-items:center;gap:8px;padding:7px 12px;border-radius:0;border-top:1px solid var(--kc-line-strong);background:color-mix(in srgb,var(--kc-void) 40%,transparent);backdrop-filter:blur(8px) saturate(180%);-webkit-backdrop-filter:blur(8px) saturate(180%);box-shadow:inset 0 1px 0 var(--kc-spec);line-height:1}
 .kinocut-vp-btn{min-height:32px;min-width:54px;padding:4px 10px;border-radius:var(--kc-radius-sm);border:1px solid var(--kc-line-strong);background:color-mix(in srgb,var(--kc-accent) 20%,color-mix(in srgb,var(--kc-void) 74%,transparent));color:var(--kc-ink);font-size:11px;font-weight:600;cursor:pointer}
@@ -1079,11 +1079,12 @@ const PANE_STYLE = `
 .kinocut-deck-bottom{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px}
 .kinocut-facts{display:flex;flex-wrap:wrap;gap:6px}
 .kinocut-fact-chip{padding:4px 8px;border-radius:var(--kc-radius-sm);border:1px solid var(--kc-line);background:color-mix(in srgb,var(--kc-surface) 38%,transparent);font-family:var(--ui-font-sans,-apple-system,BlinkMacSystemFont,sans-serif);font-weight:500;font-variant-numeric:tabular-nums;font-size:11px;color:var(--kc-ink);white-space:nowrap}
+.kinocut-fact-chip[data-verified='true']{border-color:color-mix(in srgb,var(--kc-amber) 56%,transparent);color:var(--kc-amber)}
 .kinocut-muted{color:var(--kc-muted)}
 .kinocut-pane .font-mono,.kinocut-media-card-wrap .font-mono{font-family:'JetBrains Mono','Menlo','SF Mono','Consolas',monospace;font-weight:400}
 .kinocut-crest{display:block;flex-shrink:0;color:var(--kc-accent)}
 .kinocut-live-led{display:inline-block;width:6px;height:6px;border-radius:50%;flex-shrink:0;background:color-mix(in srgb,var(--kc-muted) 55%,transparent)}
-.kinocut-live-led[data-live='true']{background:var(--kc-accent);box-shadow:0 0 8px var(--kc-accent)}
+.kinocut-live-led[data-live='true']{background:var(--kc-mint);box-shadow:0 0 8px var(--kc-mint)}
 .kinocut-live-led[data-stale='true']{background:var(--kc-muted);box-shadow:none}
 .kinocut-pane[data-kc-solid='true'],.kinocut-media-card-wrap[data-kc-solid='true'] .kinocut-media-card{background-image:none;background-color:var(--kc-void)}
 .kinocut-media-card-wrap[data-kc-solid='true'] .kinocut-film-rail,.kinocut-media-card-wrap[data-kc-solid='true'] .kinocut-gate-optics{display:none}
@@ -1093,7 +1094,7 @@ const PANE_STYLE = `
 .kinocut-theme-bar{display:flex;flex-wrap:wrap;align-items:center;gap:4px}
 .kinocut-controls-stack .kinocut-theme-bar{display:flex;width:100%}.kinocut-controls-stack .kinocut-action{flex:1 1 0;text-align:center}
 .kinocut-pane .kinocut-result:focus-visible,.kinocut-action:focus-visible,.kinocut-more>summary:focus-visible{outline:2px solid var(--kc-accent);outline-offset:2px}
-.kinocut-failed{color:var(--kc-accent)}
+.kinocut-failed{color:var(--kc-magenta)}
 .kinocut-action{min-height:36px;font-size:.74rem;padding:4px 10px;border-radius:var(--kc-radius-sm);border:1px solid var(--kc-line);background:color-mix(in srgb,var(--kc-surface) 38%,transparent);color:var(--kc-muted);cursor:pointer;transition:border-color 140ms ease,color 140ms ease,background 140ms ease}
 .kinocut-action:hover:not(:disabled){border-color:var(--kc-accent);color:var(--kc-ink)}
 .kinocut-action[data-active='true']{border-color:var(--kc-accent);background:color-mix(in srgb,var(--kc-accent) 20%,transparent);color:var(--kc-ink);font-weight:600}
@@ -1455,7 +1456,7 @@ function KinocutToolMediaCard({ file, toolName, result, sessionId, fallback, ctx
   const [submitting, setSubmitting] = useState(false)
   const filmTheme = useFilmThemeState(filmThemeStore)
   const resolvedMode = resolveFilmPolarity(filmTheme.polarity)
-  const activeFilmMeta = FILM_THEMES.find(t => t.id === filmTheme.theme) || FILM_THEMES[2]
+  const activeFilmMeta = FILM_THEMES.find(t => t.id === filmTheme.theme) || FILM_THEMES[1]
 
   useEffect(() => { ensureKinocutStyles() }, [])
 
@@ -1541,12 +1542,12 @@ function KinocutToolMediaCard({ file, toolName, result, sessionId, fallback, ctx
                 className: 'flex items-center gap-2 min-w-0',
                 children: [
                   jsx(LabCrest, { theme: filmTheme.theme, size: 16 }),
-                  jsx('span', { className: 'truncate font-medium', style: { fontFamily: 'var(--kc-serif)', fontSize: '15px' }, title: file.path, children: file.name || pathBasename(file.path) }),
+                  jsx('span', { className: 'truncate font-medium', style: { fontFamily: 'var(--kc-display)', fontSize: '14px', fontWeight: 700 }, title: file.path, children: file.name || pathBasename(file.path) }),
                   jsx('span', { className: 'text-xs opacity-70', children: humanizeToolName(tool) })
                 ]
               }),
               shaShort
-                ? jsx('span', { className: 'kinocut-fact-chip', title: meta.sha256, children: 'Verified' })
+                ? jsx('span', { className: 'kinocut-fact-chip', 'data-verified': 'true', title: meta.sha256, children: 'Verified' })
                 : null
             ]
           }),
@@ -1837,7 +1838,7 @@ function RecentList({ items, row, ctx, saveFile }) {
               jsx('span', { children: statusLabel }, 'lbl'),
               r.jobId ? jsx('span', { className: 'font-mono', children: r.jobId }, 'job') : null,
               r.outputPath ? jsx('span', { className: 'truncate', children: pathBasename(r.outputPath) }, 'out') : null,
-              shaShort ? jsx('span', { className: 'kinocut-fact-chip', title: r.artifactSha256, children: 'Verified' }, 'sha') : null,
+              shaShort ? jsx('span', { className: 'kinocut-fact-chip', 'data-verified': 'true', title: r.artifactSha256, children: 'Verified' }, 'sha') : null,
               r.reviewCardPath ? jsx('span', { className: 'truncate', children: pathBasename(r.reviewCardPath) }, 'card') : null
             ]
           },
@@ -1896,9 +1897,9 @@ function RecentList({ items, row, ctx, saveFile }) {
 const FILM_THEME_STORAGE_KEY = 'film-chemistry-theme-v1'
 const FILM_THEME_LOCAL_KEY = 'kinocut.desktop.film-theme-v2'
 const FILM_THEMES = [
-  { id: 'silver-halide', code: '01', label: '01 Halide', formula: 'AgBr · Gelatin-Silver', edge: '01 · AG-BR GELATIN ◆ 24A' },
-  { id: 'ecn2-bath', code: '02', label: '02 ECN-2', formula: '500T · Remjet', edge: '02 · KODAK 5219 500T ◆ 24A' },
-  { id: 'safelight-fixer', code: '03', label: '03 Safelight', formula: '650nm Ortho · Ruby', edge: '03 · ORTHO 650NM ◆ 24A' }
+  { id: 'silver-halide', code: '01', label: '01 Calcite', formula: 'Ag · CaCO₃ · Optical Calcite', edge: 'BAY 01 · AG · CALCITE ◆ 24FPS' },
+  { id: 'ecn2-bath', code: '02', label: '02 Edit Bay', formula: 'Basalt · Cyan / Amber / Magenta', edge: 'BAY 02 · BASALT ◆ 24FPS' },
+  { id: 'safelight-fixer', code: '03', label: '03 Safelight', formula: '650nm · Basalt / Gate Magenta', edge: 'BAY 03 · 650NM · GATE ◆ 24FPS' }
 ]
 const DENSITY_PRESETS = [
   { id: 'translucent', label: 'Translucent' },
@@ -1913,7 +1914,7 @@ const POLARITY_PRESETS = [
 const VALID_FILM_THEME_IDS = new Set(FILM_THEMES.map(t => t.id))
 const VALID_DENSITY_IDS = new Set(DENSITY_PRESETS.map(d => d.id))
 const VALID_POLARITY_IDS = new Set(POLARITY_PRESETS.map(p => p.id))
-const DEFAULT_FILM_PREF = { theme: 'safelight-fixer', polarity: 'dark', density: 'balanced', solid: false }
+const DEFAULT_FILM_PREF = { theme: 'ecn2-bath', polarity: 'dark', density: 'balanced', solid: false }
 
 function resolveFilmPolarity(pref) {
   if (pref === 'dark' || pref === 'light') return pref
@@ -1922,28 +1923,24 @@ function resolveFilmPolarity(pref) {
   }
   return 'dark'
 }
+const KC_MARK_BASE = [
+  ['path', { d: 'M4 3.5h15.5l2.5 2.5-2.5 2.5H7.5V11L4 7.5z', stroke: 'currentColor', strokeOpacity: 0.88, strokeWidth: 1.15, strokeLinejoin: 'round' }],
+  ['path', { d: 'M4 20.5L7.5 17v2.5h12l2.5 2.5-2.5 2.5H4z', stroke: 'currentColor', strokeOpacity: 0.88, strokeWidth: 1.15, strokeLinejoin: 'round' }],
+  ['rect', { x: 7.5, y: 4.8, width: 2.2, height: 2.4, rx: 0.4, fill: 'currentColor', fillOpacity: 0.55 }],
+  ['rect', { x: 11.5, y: 4.8, width: 2.2, height: 2.4, rx: 0.4, fill: 'currentColor', fillOpacity: 0.55 }],
+  ['rect', { x: 15.5, y: 4.8, width: 2.2, height: 2.4, rx: 0.4, fill: 'currentColor', fillOpacity: 0.55 }],
+  ['rect', { x: 7.5, y: 20.8, width: 2.2, height: 2.4, rx: 0.4, fill: 'currentColor', fillOpacity: 0.55 }],
+  ['rect', { x: 11.5, y: 20.8, width: 2.2, height: 2.4, rx: 0.4, fill: 'currentColor', fillOpacity: 0.55 }],
+  ['rect', { x: 15.5, y: 20.8, width: 2.2, height: 2.4, rx: 0.4, fill: 'currentColor', fillOpacity: 0.55 }],
+  ['path', { d: 'M4.5 14L19 9.2v9.6z', stroke: 'currentColor', strokeWidth: 1.25, strokeLinejoin: 'round' }],
+  ['path', { d: 'M4.5 14H19', stroke: 'var(--kc-cyan,currentColor)', strokeOpacity: 0.9, strokeWidth: 1.05 }],
+  ['rect', { x: 19, y: 8.2, width: 3, height: 11.6, rx: 1, stroke: 'currentColor', strokeWidth: 1.15 }],
+  ['ellipse', { cx: 23.4, cy: 14, rx: 2.1, ry: 6.4, stroke: 'var(--kc-amber,currentColor)', strokeOpacity: 0.9, strokeWidth: 1.2 }]
+]
 const CREST_SHAPES = {
-  'silver-halide': [
-    ['circle', { cx: 14, cy: 14, r: 11.5, stroke: 'currentColor', strokeOpacity: 0.48, strokeWidth: 1.2 }],
-    ['path', { d: 'M14 4.5l4.8 8.3h-9.6zM22.2 14l-4.8 8.3-4.8-8.3zM5.8 14l4.8-8.3 4.8 8.3z', stroke: 'currentColor', strokeOpacity: 0.62, strokeWidth: 0.95 }],
-    ['rect', { x: 10.2, y: 10.2, width: 7.6, height: 7.6, transform: 'rotate(45 14 14)', stroke: 'currentColor', strokeWidth: 1.25 }],
-    ['circle', { cx: 14, cy: 14, r: 2.1, fill: 'currentColor' }]
-  ],
-  'ecn2-bath': [
-    ['circle', { cx: 14, cy: 14, r: 11.5, stroke: 'currentColor', strokeOpacity: 0.45, strokeWidth: 1.2 }],
-    ['circle', { cx: 14, cy: 13, r: 6.8, stroke: 'currentColor', strokeOpacity: 0.82, strokeWidth: 1.2 }],
-    ['path', { d: 'M5 15.5q4.5-3.2 9 0t9 0', stroke: 'currentColor', strokeWidth: 1.3, strokeLinecap: 'round' }],
-    ['path', { d: 'M6.8 20.5h14.4', stroke: 'currentColor', strokeWidth: 2.2, strokeLinecap: 'round' }],
-    ['circle', { cx: 14, cy: 10.5, r: 1.6, fill: 'currentColor' }]
-  ],
-  'safelight-fixer': [
-    ['path', { d: 'M9.5 2.5h9l7 7v9l-7 7h-9l-7-7v-9z', stroke: 'currentColor', strokeOpacity: 0.58, strokeWidth: 1.2 }],
-    ['circle', { cx: 14, cy: 14, r: 5.2, stroke: 'currentColor', strokeWidth: 1.3 }],
-    ['circle', { cx: 14, cy: 14, r: 2, fill: 'currentColor' }],
-    ['path', { d: 'M14 5.2v2.4M14 20.4v2.4M5.2 14h2.4M20.4 14h2.4', stroke: 'currentColor', strokeWidth: 1.15, strokeLinecap: 'round' }],
-    ['rect', { x: 6.5, y: 7.5, width: 2.2, height: 3, rx: 0.5, fill: 'currentColor', fillOpacity: 0.85 }],
-    ['rect', { x: 19.3, y: 17.5, width: 2.2, height: 3, rx: 0.5, fill: 'currentColor', fillOpacity: 0.85 }]
-  ]
+  'silver-halide': [...KC_MARK_BASE, ['path', { d: 'M5.9 14L18.4 10.2', stroke: 'var(--kc-cyan,currentColor)', strokeOpacity: 0.55, strokeWidth: 0.9 }]],
+  'ecn2-bath': [...KC_MARK_BASE, ['circle', { cx: 23.4, cy: 14, r: 1.2, fill: 'var(--kc-cyan,currentColor)' }]],
+  'safelight-fixer': [...KC_MARK_BASE, ['path', { d: 'M4 3.5h15.5M4 24.5h15.5', stroke: 'var(--kc-magenta,currentColor)', strokeOpacity: 0.82, strokeWidth: 1.2 }]]
 }
 const normalizeFilmPref = (raw, fb = DEFAULT_FILM_PREF) => (!raw || typeof raw !== 'object' ? fb : {
   theme: VALID_FILM_THEME_IDS.has(raw.theme) ? raw.theme : fb.theme,
@@ -1994,7 +1991,7 @@ function useFilmThemeState(filmThemeStore) {
 }
 
 function LabCrest({ theme, size = 20 }) {
-  const shapes = CREST_SHAPES[theme] || CREST_SHAPES['safelight-fixer']
+  const shapes = CREST_SHAPES[theme] || CREST_SHAPES['ecn2-bath']
   return jsxs('svg', {
     className: 'kinocut-crest',
     viewBox: '0 0 28 28',
@@ -2006,14 +2003,48 @@ function LabCrest({ theme, size = 20 }) {
   })
 }
 
+function KinocutWordmark({ height = 13 }) {
+  const width = Math.round((height * 4283) / 800)
+  return jsx('svg', {
+    className: 'kinocut-wordmark',
+    viewBox: '0 0 4283 800',
+    width,
+    height,
+    role: 'img',
+    'aria-label': 'Kinocut',
+    children: jsxs('g', {
+      transform: 'translate(-15 750) scale(1 -1)',
+      children: [
+        jsxs('g', {
+          fill: 'currentColor',
+          children: [
+            jsx('path', { d: 'M65 700H201V407H307L476 700H629L424 351L646 0H490L306 291H201V0H65Z', transform: 'translate(0 0)' }),
+            jsx('path', { d: 'M70 700H206V0H70Z', transform: 'translate(651 0)' }),
+            jsx('path', { d: 'M65 700H187L499 225H501V700H632V0H510L198 474H196V0H65Z', transform: 'translate(927 0)' }),
+            jsx('path', { d: 'M55 115V585L170 700H530L645 585V115L530 0H170ZM458 116 509 167V533L458 584H242L191 533V167L242 116Z', transform: 'translate(1624 0)' })
+          ]
+        }),
+        jsxs('g', {
+          fill: 'var(--kc-cyan,var(--kc-accent))',
+          children: [
+            jsx('path', { d: 'M55 115V585L170 700H512L625 587V480H489V537L442 584H242L191 533V167L242 116H442L489 163V220H625V113L512 0H170Z', transform: 'translate(2324 0)' }),
+            jsx('path', { d: 'M65 120V700H201V167L252 116H448L499 167V700H635V120L515 0H185Z', transform: 'translate(2979 0)' }),
+            jsx('path', { d: 'M224 585H15V700H569V585H360V0H224Z', transform: 'translate(3679 0)' })
+          ]
+        })
+      ]
+    })
+  })
+}
+
 function RendersPane({ store, ctx, saveFile, filmThemeStore }) {
   const { renders } = useStore(store)
   const filmTheme = useFilmThemeState(filmThemeStore)
   const resolvedMode = resolveFilmPolarity(filmTheme.polarity)
-  const activeFilmMeta = FILM_THEMES.find(t => t.id === filmTheme.theme) || FILM_THEMES[2]
+  const activeFilmMeta = FILM_THEMES.find(t => t.id === filmTheme.theme) || FILM_THEMES[1]
   useEffect(() => { ensureKinocutStyles() }, [])
   const setFilmTheme = patch => filmThemeStore && filmThemeStore.update(patch)
-  const activeMeta = FILM_THEMES.find(t => t.id === filmTheme.theme) || FILM_THEMES[2]
+  const activeMeta = FILM_THEMES.find(t => t.id === filmTheme.theme) || FILM_THEMES[1]
   const active = Object.values(renders.active)
   const hasLiveRun = active.some(a => !a.stale)
   const now = Date.now()
@@ -2028,7 +2059,7 @@ function RendersPane({ store, ctx, saveFile, filmThemeStore }) {
   const themeBtn = (label, activeOn, onClick, key) => jsx('button', {
     type: 'button', className: 'kinocut-action', 'data-active': String(activeOn), 'aria-pressed': activeOn, onClick, children: label
   }, key)
-  const heading = text => jsx('h3', { className: 'kinocut-section-title text-xs font-medium opacity-75', style: { margin: 0, lineHeight: 1.15, fontFamily: 'var(--kc-serif)', fontSize: '13px', fontWeight: 500 }, children: text })
+  const heading = text => jsx('h3', { className: 'kinocut-section-title text-xs font-medium opacity-75', style: { margin: 0, lineHeight: 1.15, fontFamily: 'var(--kc-display)', fontSize: '12px', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.06em' }, children: text })
   const done = renders.recent.filter(r => r.kind === 'render')
   const lookups = renders.recent.filter(r => r.kind === 'activity')
 
@@ -2058,7 +2089,7 @@ function RendersPane({ store, ctx, saveFile, filmThemeStore }) {
                           className: 'flex items-center gap-1.5',
                           children: [
                             jsx('span', { className: 'kinocut-bath-code', 'aria-hidden': 'true', children: activeMeta.code }),
-                            jsx('h2', { className: 'tracking-tight', style: { fontFamily: 'var(--kc-serif)', fontSize: '16px', fontWeight: 500 }, children: 'Kinocut Studio' })
+                            jsxs('h2', { className: 'flex items-center gap-1.5 tracking-tight', style: { margin: 0, fontFamily: 'var(--kc-display)', fontSize: '14px', fontWeight: 700 }, children: [jsx(KinocutWordmark, { height: 12 }), jsx('span', { className: 'text-xs kinocut-muted', style: { fontWeight: 500 }, children: 'Studio' })] })
                           ]
                         }),
                         jsx('span', { className: 'text-xs opacity-70', children: activeMeta.formula })
@@ -2122,7 +2153,7 @@ function StatusItem({ store, onOpen, filmThemeStore }) {
   const filmTheme = useFilmThemeState(filmThemeStore)
   const active = Object.values(renders.active)
   const hasLiveRun = active.some(a => !a.stale)
-  const activeMeta = FILM_THEMES.find(t => t.id === filmTheme.theme) || FILM_THEMES[2]
+  const activeMeta = FILM_THEMES.find(t => t.id === filmTheme.theme) || FILM_THEMES[1]
   let label = `Kinocut · ${activeMeta.label.replace(/^\d+\s+/, '')}`
   let title = `Open Kinocut Studio (${activeMeta.label})`
   if (active.length > 0) {

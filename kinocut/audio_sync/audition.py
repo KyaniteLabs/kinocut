@@ -18,6 +18,8 @@ from ..film_chemistry_themes import (
     build_all_states_css,
     build_bath_inspector_html,
     build_bath_inspector_js,
+    build_brand_fonts_css,
+    get_kinocut_wordmark_svg,
     get_lab_crest_svg,
     resolve_active_theme,
 )
@@ -231,19 +233,19 @@ _AUDITION_CSS = """*{box-sizing:border-box}html,body{max-width:100%;overflow-x:h
 body{margin:0;padding:.55rem 1rem 2.65rem;min-height:100vh;background-color:var(--kc-bg-void);color:var(--kc-text);font:400 .88rem/1.45 var(--kc-font-body)}
 .kc-audition-shell{position:relative;z-index:2;max-width:1184px;margin:0 auto;display:flex;flex-direction:column;gap:.55rem;min-width:0}
 .kc-topbar{position:relative;z-index:30;min-height:54px;padding:.3rem 0 .5rem;display:flex;align-items:center;justify-content:space-between;gap:.75rem;overflow:visible;border:0;border-bottom:1px solid var(--kc-line);border-radius:0;background:transparent;backdrop-filter:none;-webkit-backdrop-filter:none;box-shadow:none}
-.kc-brand{display:flex;align-items:center;gap:.65rem;min-width:0}.kc-bath-index{font:italic 600 1.4rem/1 var(--kc-font-display);color:var(--kc-accent);letter-spacing:-.02em}
-.kc-crest-well{width:30px;height:30px;flex:0 0 30px;display:grid;place-items:center;border-radius:var(--kc-radius-sm);color:var(--kc-accent);box-shadow:inset 0 1px 0 var(--kc-meniscus-top),0 0 0 1px var(--kc-line)}
-.kc-crest-well svg{width:18px;height:18px;display:block}
-h1{margin:0;font:500 1.38rem/1.05 var(--kc-font-display);letter-spacing:-.018em;white-space:nowrap}
-.kc-badge{font:500 .74rem/1.15 var(--kc-font-body);padding:.26rem .55rem;border-radius:var(--kc-radius-sm);color:var(--kc-muted);box-shadow:inset 0 0 0 1px var(--kc-line);white-space:nowrap}
+.kc-brand{display:flex;align-items:center;gap:.65rem;min-width:0}.kc-bath-index{font:600 .78rem/1 var(--kc-font-mono);letter-spacing:.08em;color:var(--kc-cyan);padding:.26rem .42rem;border:1px solid var(--kc-line-hot);border-radius:var(--kc-r-xs);background:rgb(var(--kc-cyan-rgb)/.08);font-variant-numeric:tabular-nums}
+.kc-crest-well{width:30px;height:30px;flex:0 0 30px;display:grid;place-items:center;border-radius:var(--kc-radius-sm);color:var(--kc-text);box-shadow:inset 0 1px 0 var(--kc-meniscus-top),0 0 0 1px var(--kc-line)}
+.kc-crest-well svg{width:20px;height:20px;display:block}
+h1{margin:0;display:inline-flex;align-items:center;gap:.55rem;font:700 1.05rem/1 var(--kc-font-display);letter-spacing:-.01em;white-space:nowrap}.kc-wordmark{display:block;flex:0 0 auto}.kc-bay-tag{font:600 .66rem/1 var(--kc-font-mono);letter-spacing:.12em;text-transform:uppercase;color:var(--kc-muted);padding:.22rem .42rem;border:1px solid var(--kc-line);border-radius:var(--kc-r-xs)}
+.kc-badge{font:600 .72rem/1.15 var(--kc-font-mono);padding:.26rem .55rem;border-radius:var(--kc-radius-sm);color:var(--kc-amber);box-shadow:inset 0 0 0 1px rgb(var(--kc-amber-rgb)/.42);white-space:nowrap}
 .kc-stage-wrap{position:relative;width:100%;display:flex;justify-content:center}
 .kc-stage-wrap::before{content:"";position:absolute;inset:-12px 4% -8px;z-index:0;pointer-events:none;border-radius:24px;background:radial-gradient(ellipse 68% 58% at 50% 48%,rgb(var(--kc-accent-rgb)/.16),transparent 72%);filter:blur(24px);opacity:calc(.28 + .48 * var(--kc-halation))}
 .kc-stage-bezel{position:relative;z-index:1;width:100%;padding:0;display:flex;justify-content:center}
 .kc-video-well{position:relative;aspect-ratio:16/9;width:100%;max-width:100%;max-height:min(54vh,520px);border-radius:var(--kc-radius);overflow:hidden;background:rgb(var(--kc-depth-tint-rgb-2)/.24);box-shadow:inset 0 1px 0 var(--kc-meniscus-top),0 0 0 1px var(--kc-line)}
 .kc-video-well.has-size{width:100%;height:auto;max-width:100%;max-height:min(54vh,520px)}
 video{display:block;width:100%;height:100%;object-fit:cover;background:transparent}
-.kc-film-rail{position:absolute;top:0;bottom:0;width:32px;z-index:6;pointer-events:none;display:flex;align-items:center;justify-content:center;background:linear-gradient(90deg,rgb(6 5 8/.97),rgb(12 10 14/.95));border-color:rgb(255 255 255/.14);border-style:solid;border-width:0}.kc-film-rail::before{content:"";position:absolute;top:6px;bottom:6px;width:14px;background-image:url("data:image/svg+xml,%3Csvg xmlns='http:%2F%2Fwww.w3.org%2F2000%2Fsvg' width='14' height='28' fill='none'%3E%3Crect x='3' y='8.5' width='8' height='11' rx='2' fill='%23050608' fill-opacity='.88' stroke='%23ffffff' stroke-opacity='.32' stroke-width='.7'/%3E%3C/svg%3E");background-repeat:no-repeat space;background-position:center top;opacity:.88}.kc-film-rail.rail-l{left:0;border-right-width:1px}.kc-film-rail.rail-l::before{left:2px}.kc-film-rail.rail-r{right:0;border-left-width:1px;background:linear-gradient(270deg,rgb(6 5 8/.97),rgb(12 10 14/.95))}.kc-film-rail.rail-r::before{right:2px}.kc-rail-edge{position:relative;z-index:2;writing-mode:vertical-rl;transform:rotate(180deg);font:400 .52rem/1 var(--kc-font-mono);letter-spacing:.14em;color:rgb(var(--kc-accent-rgb)/.88);background:transparent;padding:0;white-space:nowrap}.rail-l .kc-rail-edge{margin-left:14px}.rail-r .kc-rail-edge{margin-right:14px}
-[data-kc-mode="light"] .kc-film-rail{background:linear-gradient(90deg,rgb(236 223 198/.97),rgb(245 236 218/.95));border-color:rgb(110 81 40/.26)}[data-kc-mode="light"] .kc-film-rail.rail-r{background:linear-gradient(270deg,rgb(236 223 198/.97),rgb(245 236 218/.95))}[data-kc-mode="light"] .kc-film-rail::before{background-image:url("data:image/svg+xml,%3Csvg xmlns='http:%2F%2Fwww.w3.org%2F2000%2Fsvg' width='14' height='28' fill='none'%3E%3Crect x='3' y='8.5' width='8' height='11' rx='2' fill='%23f5ecda' fill-opacity='.95' stroke='%236e5128' stroke-opacity='.52' stroke-width='.7'/%3E%3C/svg%3E");opacity:.95}[data-kc-mode="light"] .kc-rail-edge{color:var(--kc-accent);background:transparent}
+.kc-film-rail{position:absolute;top:0;bottom:0;width:32px;z-index:6;pointer-events:none;display:flex;align-items:center;justify-content:center;background:linear-gradient(90deg,rgb(3 5 8/.97),rgb(7 11 16/.95));border-color:rgb(200 220 230/.14);border-style:solid;border-width:0}.kc-film-rail::before{content:"";position:absolute;top:6px;bottom:6px;width:14px;background-image:url("data:image/svg+xml,%3Csvg xmlns='http:%2F%2Fwww.w3.org%2F2000%2Fsvg' width='14' height='28' fill='none'%3E%3Crect x='3' y='8.5' width='8' height='11' rx='2' fill='%23050608' fill-opacity='.88' stroke='%23ffffff' stroke-opacity='.32' stroke-width='.7'/%3E%3C/svg%3E");background-repeat:no-repeat space;background-position:center top;opacity:.88}.kc-film-rail.rail-l{left:0;border-right-width:1px}.kc-film-rail.rail-l::before{left:2px}.kc-film-rail.rail-r{right:0;border-left-width:1px;background:linear-gradient(270deg,rgb(3 5 8/.97),rgb(7 11 16/.95))}.kc-film-rail.rail-r::before{right:2px}.kc-rail-edge{position:relative;z-index:2;writing-mode:vertical-rl;transform:rotate(180deg);font:400 .52rem/1 var(--kc-font-mono);letter-spacing:.14em;color:rgb(var(--kc-accent-rgb)/.88);background:transparent;padding:0;white-space:nowrap}.rail-l .kc-rail-edge{margin-left:14px}.rail-r .kc-rail-edge{margin-right:14px}
+[data-kc-mode="light"] .kc-film-rail{background:linear-gradient(90deg,rgb(228 237 242/.97),rgb(238 244 248/.95));border-color:rgb(27 45 56/.24)}[data-kc-mode="light"] .kc-film-rail.rail-r{background:linear-gradient(270deg,rgb(228 237 242/.97),rgb(238 244 248/.95))}[data-kc-mode="light"] .kc-film-rail::before{background-image:url("data:image/svg+xml,%3Csvg xmlns='http:%2F%2Fwww.w3.org%2F2000%2Fsvg' width='14' height='28' fill='none'%3E%3Crect x='3' y='8.5' width='8' height='11' rx='2' fill='%23eef4f7' fill-opacity='.94' stroke='%231b2d38' stroke-opacity='.42' stroke-width='.7'/%3E%3C/svg%3E");opacity:.95}[data-kc-mode="light"] .kc-rail-edge{color:var(--kc-accent);background:transparent}
 .kc-gate-optics{position:absolute;inset:10px 44px 58px 44px;z-index:5;pointer-events:none;color:var(--kc-accent);display:flex;align-items:center;justify-content:center}.kc-gate-reticle-svg{width:100%;height:100%;display:block}
 .kc-gate-hud{position:absolute;top:8px;left:50%;transform:translateX(-50%);font:400 .66rem/1 var(--kc-font-mono);letter-spacing:.1em;color:var(--kc-text);background:rgb(var(--kc-depth-tint-rgb)/.58);backdrop-filter:blur(8px) saturate(160%);-webkit-backdrop-filter:blur(8px) saturate(160%);padding:4px 9px;border-radius:6px;box-shadow:inset 0 0 0 1px var(--kc-line);white-space:nowrap}[data-kc-mode="light"] .kc-gate-hud{background:rgb(255 253 249/.84)}
 .kc-topbar .kc-inspector-popover{right:48px;padding:0}
@@ -284,13 +286,13 @@ button:focus-visible,input:focus-visible{outline:2px solid var(--kc-accent);outl
 .kc-track-name{font:600 .82rem/1.1 var(--kc-font-body);color:var(--kc-text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .kc-track-sub{font:500 .72rem/1.1 var(--kc-font-body);color:var(--kc-dim);white-space:nowrap}
 .kc-led{width:7px;height:7px;flex:0 0 7px;border-radius:50%;background:var(--kc-dim);transition:background 180ms var(--kc-ease-out),box-shadow 180ms var(--kc-ease-out)}
-.kc-led.is-live{background:var(--kc-accent);box-shadow:0 0 8px var(--kc-accent)}
+.kc-led.is-live{background:var(--kc-mint);box-shadow:0 0 8px var(--kc-mint)}
 .kc-wave-wrap{position:relative;height:46px;border-radius:var(--kc-radius-sm);overflow:hidden;background:rgb(var(--kc-depth-tint-rgb-2)/.32);box-shadow:inset 0 0 0 1px var(--kc-line);cursor:pointer}
 .kc-wave-canvas{display:block;width:100%;height:100%}
 .kc-wave-playhead{position:absolute;top:0;bottom:0;left:0%;width:1.5px;background:var(--kc-accent);box-shadow:0 0 6px rgb(var(--kc-accent-rgb)/.65);pointer-events:none}
 .kc-meter-col{display:flex;flex-direction:column;gap:4px;min-width:0}
 .kc-meter-track{height:8px;width:100%;border-radius:3px;overflow:hidden;background:rgb(var(--kc-depth-tint-rgb-2)/.44);box-shadow:inset 0 0 0 1px var(--kc-line)}
-.kc-meter-fill{height:100%;width:4%;background:linear-gradient(90deg,var(--kc-ok-fg),var(--kc-accent));transition:width 80ms linear}.kc-lane:not(.is-active) .kc-meter-fill{opacity:.72}
+.kc-meter-fill{height:100%;width:4%;background:linear-gradient(90deg,var(--kc-mint),var(--kc-cyan),var(--kc-amber));transition:width 80ms linear}.kc-lane:not(.is-active) .kc-meter-fill{opacity:.72}
 .kc-meter-db{font:500 .74rem/1 var(--kc-font-body);color:var(--kc-muted);font-variant-numeric:tabular-nums;text-align:right;white-space:nowrap}
 .kc-inspector-trigger{background:rgb(var(--kc-depth-tint-rgb-2)/.28);border:1px solid var(--kc-line)}
 .kc-bottom-rail{position:fixed;left:0;right:0;bottom:0;z-index:25;height:30px;padding:0 1rem;border-top:1px solid var(--kc-line);display:flex;align-items:center;justify-content:space-between;gap:.6rem;font:400 .72rem/1 var(--kc-font-body);color:var(--kc-muted)}
@@ -390,8 +392,8 @@ function syncDeckUi() {
   qAll('.kc-lane').forEach((lane, i) => { if (lane && lane.classList) lane.classList.toggle('is-active', i === idx); });
   qAll('.kc-track-btn').forEach((card, i) => { const active = i === idx; if (card && card.setAttribute) card.setAttribute('aria-pressed', active ? 'true' : 'false'); const led = card && card.querySelector ? card.querySelector('.kc-led') : null; if (led && led.classList) led.classList.toggle('is-live', active && flowing); });
   const root = typeof document !== 'undefined' && document.documentElement;
-  const sys = (root && root.dataset && root.dataset.kcTheme) || 'safelight-fixer';
-  const rf = byId('railFormula'); const map = {'silver-halide':'AgBr · Gelatin-Silver · Na₂SeO₃','ecn2-bath':'500T · Remjet · Amber / Cyan','safelight-fixer':'650nm Ortho · Deep Oxblood Ruby'};
+  const sys = (root && root.dataset && root.dataset.kcTheme) || 'ecn2-bath';
+  const rf = byId('railFormula'); const map = {'silver-halide':'Ag · CaCO₃ · Optical Calcite','ecn2-bath':'Basalt · Cyan / Amber / Magenta','safelight-fixer':'650nm · Basalt / Gate Magenta'};
   if (rf && map[sys]) rf.textContent = map[sys];
   const rd = byId('railDensity'), pSl = byId('kcPresenceSlider'); if (rd && pSl) rd.textContent = Math.round(Number(pSl.value || 0.68) * 100) + '%';
   const tCrest = byId('kcTriggerCrest'), brandCrest = typeof document !== 'undefined' && typeof document.querySelector === 'function' ? document.querySelector('.kc-crest-well') : null;
@@ -589,16 +591,16 @@ def _write_page(path: Path, picture: str, entries: list[dict], tracks: list[Path
         page.write(
             f'<!doctype html><html lang="en" data-kc-theme="{sys_id}" data-kc-mode="{pol}"{solid_attr}>'
             '<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">'
-            f"<title>Mix audition</title><style>\n{build_all_states_css()}\n{_AUDITION_CSS}\n</style></head>"
-            '<body class="kc-weave"><div class="kc-darkroom-plate" aria-hidden="true"></div>'
+            f"<title>Mix audition</title><style>\n{build_brand_fonts_css()}\n{build_all_states_css()}\n{_AUDITION_CSS}\n</style></head>"
+            '<body class="kc-weave"><div class="kc-bay-playhead" aria-hidden="true"></div><div class="kc-darkroom-plate" aria-hidden="true"></div>'
             '<div class="kc-film-grain" aria-hidden="true"></div><main class="kc-audition-shell">'
             '<header class="kc-topbar">'
             f'<div class="kc-brand"><span class="kc-bath-index" data-kc-index="true">{spec.code}</span><div class="kc-crest-well kc-film-d1">{crest}</div>'
-            f'<h1>Mix audition</h1><span class="kc-badge">{html.escape(loop_badge)}</span></div>'
+            f'<h1>{get_kinocut_wordmark_svg(15)}<span class="kc-bay-tag">AUDITION BAY</span></h1><span class="kc-badge">{html.escape(loop_badge)}</span></div>'
             f"{inspector}</header>"
             '<div class="kc-stage-wrap"><div class="kc-bezel kc-stage-bezel">'
             f'<div id="videoWell" class="kc-video-well"><video muted playsinline preload="metadata" src="{html.escape(picture)}"></video>'
-            '<div class="kc-film-rail rail-l" aria-hidden="true"><span class="kc-rail-edge" data-kc-edge-code="true">03 · ORTHO 650NM · SAFELIGHT ◆ 24A</span></div>'
+            '<div class="kc-film-rail rail-l" aria-hidden="true"><span class="kc-rail-edge" data-kc-edge-code="true">BAY 02 · KYANITE BASALT ◆ 24FPS</span></div>'
             '<div class="kc-film-rail rail-r" aria-hidden="true"><span class="kc-rail-edge">24 FPS · 35MM ◆ 24A</span></div>'
             '<div class="kc-gate-optics" aria-hidden="true"><svg class="kc-gate-reticle-svg" viewBox="0 0 740 400" fill="none" preserveAspectRatio="xMidYMid meet" aria-hidden="true"><path d="M18.5 42V10h32M689.5 10h32v32M18.5 358v32h32M689.5 390h32v-32" fill="none" stroke="currentColor" stroke-opacity=".62" stroke-width="1.5" stroke-linecap="square"/></svg><span class="kc-gate-hud" id="audGateHud">GATE 1.85:1 · 180° · FRM 0000 / 0000</span></div>'
             '<div class="kc-transport-dock kc-film kc-film-d3" aria-label="Audition transport">'

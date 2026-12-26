@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import base64
 import contextlib
 import html
 import json
@@ -41,9 +42,9 @@ from .film_chemistry_palettes import (
 _SYSTEM_ALIASES: dict[str, ThemeSystemId] = {
     a: sid
     for sid, ns in (
-        ("silver-halide", "silver-halide silver halide d76 01"),
-        ("ecn2-bath", "ecn2-bath ecn2 ecn-2 remjet 02"),
-        ("safelight-fixer", "safelight-fixer safelight fixer hypo 03"),
+        ("silver-halide", "silver-halide silver halide d76 calcite spar 01"),
+        ("ecn2-bath", "ecn2-bath ecn2 ecn-2 remjet edit-bay basalt bay 02"),
+        ("safelight-fixer", "safelight-fixer safelight fixer hypo finishing 03"),
     )
     for a in ns.split()
 }
@@ -87,6 +88,10 @@ class FilmChemistryTokens:
     sheen_hue: int
     sheen_strength: float
     swatches: tuple[str, str, str]
+    cyan: str
+    amber: str
+    magenta: str
+    mint: str
 
 
 @dataclass(frozen=True)
@@ -209,7 +214,7 @@ def _thumb_uri(sid: ThemeSystemId, bg_hex: str, st_hex: str, acc_hex: str = "") 
 
 
 def _build_tokens(sid: ThemeSystemId, pol: ThemePolarity, r: dict[str, Any]) -> FilmChemistryTokens:
-    bg, surf, ink, ctrl, sem, sw = (r[k].split() for k in ("bg", "surf", "ink", "ctrl", "sem", "sw"))
+    bg, surf, ink, ctrl, sem, sw, sig = (r[k].split() for k in ("bg", "surf", "ink", "ctrl", "sem", "sw", "sig"))
     dk, ec = pol == "dark", sid == "ecn2-bath"
     hi_h, lo_h, hi_a, lo_a = (ink[0], "#000000", 0.025, 0.24) if dk else ("#ffffff", bg[2], 0.38, 0.22)
     slabs = [(composite_hex(hi_h, hi_a, s), composite_hex(lo_h, lo_a, s)) for s in surf]
@@ -237,6 +242,7 @@ def _build_tokens(sid: ThemeSystemId, pol: ThemePolarity, r: dict[str, Any]) -> 
         _weave_uri(sid, ctrl[0], r["w"]),
         *r["h"],
         tuple(sw),
+        *sig,
     )
     return FilmChemistryTokens(*args)
 
@@ -509,6 +515,14 @@ def get_plate_token_declarations(
 def _polarity_decls(sp: FilmChemistrySystem, t: FilmChemistryTokens, pol: ThemePolarity) -> str:
     glass_btn = "255 255 255" if pol == "dark" else "15 23 42"
     bleed_op = "0.56" if pol == "dark" else "0.34"
+    etch = "rgb(200 220 230/0.028)" if pol == "dark" else "rgb(15 28 38/0.045)"
+    sigs = (
+        f"--kc-cyan:{t.cyan};--kc-cyan-rgb:{_rgb3(_rgb(t.cyan))};"
+        f"--kc-amber:{t.amber};--kc-amber-rgb:{_rgb3(_rgb(t.amber))};"
+        f"--kc-magenta:{t.magenta};--kc-magenta-rgb:{_rgb3(_rgb(t.magenta))};"
+        f"--kc-mint:{t.mint};--kc-mint-rgb:{_rgb3(_rgb(t.mint))};"
+        f"--kc-line-hot:rgb({_rgb3(_rgb(t.cyan))}/0.35);--kc-etch-line:{etch};"
+    )
     return (
         f"color-scheme:{pol};--kc-bleed-opacity:{bleed_op};--kc-bg-void:{t.bg_void};--kc-bg-shell:{t.bg_shell};--kc-bg-deep:{t.bg_deep};"
         f"--kc-surface-1:{t.surface_1};--kc-surface-2:{t.surface_2};--kc-surface-3:{t.surface_3};"
@@ -516,7 +530,7 @@ def _polarity_decls(sp: FilmChemistrySystem, t: FilmChemistryTokens, pol: ThemeP
         f"--kc-film-rgb:{_rgb3(_rgb(t.film_hex))};--kc-film-alpha:{t.film_alpha};--kc-film-oklch:{t.film_oklch};"
         f"--kc-text:{t.text};--kc-muted:{t.muted};--kc-dim:{t.dim};--kc-accent:{t.accent};--kc-accent-rgb:{_rgb3(_rgb(t.accent))};--kc-glass-btn-rgb:{glass_btn};--kc-action:{t.action};--kc-action-hi:{t.action_hi};--kc-action-ink:{t.action_ink};"
         f"--kc-ok-bg:{t.ok_bg};--kc-ok-fg:{t.ok_fg};--kc-warn-bg:{t.warn_bg};--kc-warn-fg:{t.warn_fg};--kc-err-bg:{t.err_bg};--kc-err-fg:{t.err_fg};"
-        f"--kc-line:{t.line};--kc-line-strong:{t.line_strong};--kc-rabbet:{t.rabbet_shadow};--kc-collar-accent:{t.collar_bottom_accent};--kc-weave:{t.weave_bg};"
+        f"--kc-line:{t.line};--kc-line-strong:{t.line_strong};--kc-rabbet:{t.rabbet_shadow};--kc-collar-accent:{t.collar_bottom_accent};--kc-weave:{t.weave_bg};{sigs}"
         f"--kc-emission-hue:{t.emission_hue}deg;--kc-sheen-hue:{t.sheen_hue}deg;--kc-sheen-strength:{t.sheen_strength};{get_plate_token_declarations(sp.id, pol)}"
     )
 
@@ -554,7 +568,7 @@ def build_popup_theme_css() -> str:
 
 
 def _compact_vars(sp: FilmChemistrySystem, t: FilmChemistryTokens) -> str:
-    return f"--kc-card:{t.surface_1};--kc-fg:{t.text};--kc-dim:{t.dim};--kc-accent:{t.accent};--kc-line:{t.line_strong};--kc-film-rgb:{_rgb3(_rgb(t.film_hex))};--kc-film-a:{t.film_alpha};--kc-rabbet:{t.rabbet_shadow};--kc-radius:{sp.radius_panel_px}px;--kc-rsm:{sp.radius_control_px}px"
+    return f"--kc-card:{t.surface_1};--kc-fg:{t.text};--kc-dim:{t.dim};--kc-accent:{t.accent};--kc-cyan:{t.cyan};--kc-amber:{t.amber};--kc-mint:{t.mint};--kc-line:{t.line_strong};--kc-film-rgb:{_rgb3(_rgb(t.film_hex))};--kc-film-a:{t.film_alpha};--kc-rabbet:{t.rabbet_shadow};--kc-radius:{sp.radius_panel_px}px;--kc-rsm:{sp.radius_control_px}px"
 
 
 def build_compact_card_style(
@@ -591,6 +605,37 @@ def get_lab_crest_svg(system_id: str, size: int = 24) -> str:
         raise ValueError(f"Unknown film chemistry system {system_id!r}")
     px = max(12, int(size))
     return f'<svg class="kc-lab-crest" viewBox="0 0 28 28" width="{px}" height="{px}" fill="none" aria-hidden="true">{_pal.CREST_INNER[sid]}</svg>'
+
+
+@cache
+def get_kinocut_wordmark_svg(height: int = 15) -> str:
+    h = max(8, int(height))
+    w = round(h * 4283 / 800)
+    return (
+        f'<svg class="kc-wordmark" viewBox="0 0 4283 800" width="{w}" height="{h}" role="img" aria-label="Kinocut" data-typeface="Chakra Petch" data-weight="700">'
+        f'<g transform="translate(-15 750) scale(1 -1)"><g fill="currentColor">{_pal.WORDMARK_KINO_PATHS}</g>'
+        f'<g fill="var(--kc-cyan,var(--kc-accent))">{_pal.WORDMARK_CUT_PATHS}</g></g></svg>'
+    )
+
+
+@cache
+def build_brand_fonts_css() -> str:
+    """Embed self-hosted OFL Space Grotesk & Plus Jakarta Sans WOFF2 faces as zero-network data URIs."""
+    font_dir = Path(__file__).resolve().parent / "fonts"
+    faces = (
+        ("Space Grotesk", "700", "SpaceGrotesk-700.woff2"),
+        ("Plus Jakarta Sans", "400", "PlusJakartaSans-400.woff2"),
+        ("Plus Jakarta Sans", "700", "PlusJakartaSans-700.woff2"),
+    )
+    rules = []
+    for fam, weight, fname in faces:
+        fp = font_dir / fname
+        if fp.is_file():
+            b64 = base64.b64encode(fp.read_bytes()).decode("ascii")
+            rules.append(
+                f'@font-face{{font-family:"{fam}";src:url("data:font/woff2;base64,{b64}") format("woff2");font-weight:{weight};font-display:swap}}'
+            )
+    return "".join(rules)
 
 
 def get_shared_inspector_data() -> dict[str, Any]:
@@ -647,10 +692,10 @@ def build_bath_inspector_html(
         for s in FILM_CHEMISTRY_SYSTEM_LIST
     )
     return (
-        '<div class="kc-inspector-wrap"><button type="button" class="kc-inspector-trigger kc-film kc-film-d3" id="kcInspectorBtn" aria-expanded="false" aria-controls="kcInspectorPopover" title="Darkroom Bath Inspector (B)">'
+        '<div class="kc-inspector-wrap"><button type="button" class="kc-inspector-trigger kc-film kc-film-d3" id="kcInspectorBtn" aria-expanded="false" aria-controls="kcInspectorPopover" title="Edit Bay Inspector (B)">'
         f'<span id="kcTriggerCrest">{get_lab_crest_svg(active_system, 18)}</span><span id="kcTriggerName">{spec.code} {html.escape(spec.short_label)}</span><span id="themeModeBtn" data-kc-mode-label="true">{active_polarity.title()}</span><span id="kcTriggerSwatches">{_swatch_strip_html(spec.modes[active_polarity].swatches)}</span></button>'
-        '<div id="kcInspectorPopover" class="kc-bezel kc-inspector-popover" role="dialog" aria-label="Darkroom Bath Inspector" hidden><div class="kc-film kc-film-d4 kc-bezel-core kc-corner-reticles kc-collar kc-inspector-inner">'
-        f'<div class="kc-inspector-head"><h2 class="kc-inspector-title">Bath Inspector</h2><span class="kc-inspector-hint">Key: B · Esc</span></div><div class="kc-inspector-cards">{cards}</div>'
+        '<div id="kcInspectorPopover" class="kc-bezel kc-inspector-popover" role="dialog" aria-label="Edit Bay Inspector" hidden><div class="kc-film kc-film-d4 kc-bezel-core kc-corner-reticles kc-collar kc-inspector-inner">'
+        f'<div class="kc-inspector-head"><h2 class="kc-inspector-title">Bay Inspector</h2><span class="kc-inspector-hint">Key: B · Esc</span></div><div class="kc-inspector-cards">{cards}</div>'
         '<div class="kc-seg-row" role="group" aria-label="Polarity preference"><button type="button" class="kc-seg-btn" data-mode-pref="light" aria-pressed="false">Light</button><button type="button" class="kc-seg-btn" data-mode-pref="dark" aria-pressed="false">Dark</button><button type="button" class="kc-seg-btn" data-mode-pref="auto" aria-pressed="true">Auto</button></div>'
         f'<div class="kc-slider-row"><div class="kc-slider-head"><label for="kcPresenceSlider">Emulsion Density</label><span id="kcPresenceVal">{round(presence * 100)}%</span></div><input id="kcPresenceSlider" class="kc-range" type="range" min="{MIN_PRESENCE:.2f}" max="{MAX_PRESENCE:.2f}" step="0.01" value="{presence:.2f}"/></div>'
         f'<div class="kc-slider-row"><div class="kc-slider-head"><label for="kcHalationSlider">Halation Sheen</label><span id="kcHalationVal">{round(halation * 100)}%</span></div><input id="kcHalationSlider" class="kc-range" type="range" min="{MIN_HALATION:.2f}" max="{MAX_HALATION:.2f}" step="0.01" value="{halation:.2f}"/></div>'
@@ -703,6 +748,7 @@ __all__ = [
     "build_all_states_css",
     "build_bath_inspector_html",
     "build_bath_inspector_js",
+    "build_brand_fonts_css",
     "build_compact_card_style",
     "build_film_chemistry_root_css",
     "build_popup_theme_css",
@@ -712,6 +758,7 @@ __all__ = [
     "contrast_ratio",
     "depth_alpha_for",
     "get_darkroom_joinery_css",
+    "get_kinocut_wordmark_svg",
     "get_lab_crest_svg",
     "get_plate_spec",
     "get_plate_token_declarations",

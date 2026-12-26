@@ -771,7 +771,7 @@ test('plugin.js full SDK integration: TOOL_MEDIA_RENDERER_AREA, tool-panel drawe
   const rtStatus = createReactRuntime()
   const statusEl = statusContrib.render()
   const statusTree = rtStatus.render(() => statusEl.type(statusEl.props))
-  assert.equal(textOf(statusTree), 'Kinocut · Safelight')
+  assert.equal(textOf(statusTree), 'Kinocut · Edit Bay')
   rtStatus.cleanup()
 
   // TOOL_MEDIA_RENDERER_AREA returns fallback for non-video.
@@ -924,7 +924,7 @@ test('plugin.js full SDK integration: TOOL_MEDIA_RENDERER_AREA, tool-panel drawe
   const rtStatus2 = createReactRuntime()
   const status2El = host2.contribs.find(c => c.area === 'statusBar.right').render()
   const status2 = rtStatus2.render(() => status2El.type(status2El.props))
-  assert.equal(textOf(status2), 'Kinocut · Safelight · 1 ready')
+  assert.equal(textOf(status2), 'Kinocut · Edit Bay · 1 ready')
   rtStatus2.cleanup()
 
   // Legacy fallback: without host.openWorkspace, pane registers in 'panes'.

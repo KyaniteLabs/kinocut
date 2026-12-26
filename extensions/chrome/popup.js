@@ -11,47 +11,43 @@ import {
 const SVG_NS = "http://www.w3.org/2000/svg";
 const STORAGE_KEYS = ["inputPath", "qualityProfile", "filmTheme", "filmModePref", "filmMode", "filmSolid", "filmPresence", "filmHalation"];
 const THEME_KEYS = STORAGE_KEYS.slice(2);
-const DEFAULT_SYSTEM = "safelight-fixer";
+const DEFAULT_SYSTEM = "ecn2-bath";
 const DEFAULT_POLARITY = "auto";
 const DEFAULT_PRESENCE = 0.68;
 const DEFAULT_HALATION = 0.55;
 const VALID_MODES = new Set(["light", "dark", "auto"]);
 
 const FILM_SYSTEMS = [
-  { id: "silver-halide", code: "01", shortLabel: "Halide", title: "Platinum & Selenium", formula: "AgBr · Gelatin-Silver · Na₂SeO₃", defaultPolarity: "light", swatches: { light: ["#25394a", "#9e9383", "#f3efe7"], dark: ["#d8dde8", "#5a606c", "#090a0d"] } },
-  { id: "ecn2-bath", code: "02", shortLabel: "ECN-2", title: "ECN-2 Vision3", formula: "500T · Remjet · Amber / Cyan", defaultPolarity: "light", swatches: { light: ["#14525c", "#b08c46", "#f4f1ea"], dark: ["#e6c786", "#4dc4ca", "#07090d"] } },
-  { id: "safelight-fixer", code: "03", shortLabel: "Safelight", title: "650nm Laser Ruby", formula: "650nm Ortho · Deep Oxblood Ruby", defaultPolarity: "dark", swatches: { light: ["#8f162c", "#c28e96", "#f4f0ee"], dark: ["#ff5774", "#9c1a34", "#0a0507"] } },
+  { id: "silver-halide", code: "01", shortLabel: "Calcite", title: "Silver & Calcite", formula: "Ag · CaCO₃ · Optical Calcite", defaultPolarity: "light", swatches: { light: ["#0d5864", "#5fb8c4", "#f2f6f7"], dark: ["#bfeef5", "#4fd6e4", "#06090d"] } },
+  { id: "ecn2-bath", code: "02", shortLabel: "Edit Bay", title: "Edit Bay Basalt", formula: "Basalt · Cyan / Amber / Magenta", defaultPolarity: "dark", swatches: { light: ["#0b5966", "#b08218", "#c42858"], dark: ["#4fd6e4", "#e9c960", "#e85682"] } },
+  { id: "safelight-fixer", code: "03", shortLabel: "Safelight", title: "650nm Finishing Bay", formula: "650nm · Basalt / Gate Magenta", defaultPolarity: "dark", swatches: { light: ["#8f1537", "#b08218", "#f5f1f3"], dark: ["#ff6188", "#e9c960", "#080407"] } },
 ];
 const SYSTEM_BY_ID = Object.fromEntries(FILM_SYSTEMS.map((s) => [s.id, s]));
 
 const RAIL_CODES = {
-  "silver-halide": "01 · AG-BR GELATIN ◆ 24A",
-  "ecn2-bath": "02 · KODAK 5219 500T ◆ 24A",
-  "safelight-fixer": "03 · ORTHO 650NM ◆ 24A",
+  "silver-halide": "BAY 01 · AG · CALCITE ◆ 24FPS",
+  "ecn2-bath": "BAY 02 · BASALT ◆ 24FPS",
+  "safelight-fixer": "BAY 03 · 650NM · GATE ◆ 24FPS",
 };
 
+const KC_MARK_BASE = [
+  ["path", { d: "M4 3.5h15.5l2.5 2.5-2.5 2.5H7.5V11L4 7.5z", stroke: "currentColor", "stroke-opacity": 0.88, "stroke-width": 1.15, "stroke-linejoin": "round" }],
+  ["path", { d: "M4 20.5L7.5 17v2.5h12l2.5 2.5-2.5 2.5H4z", stroke: "currentColor", "stroke-opacity": 0.88, "stroke-width": 1.15, "stroke-linejoin": "round" }],
+  ["rect", { x: 7.5, y: 4.8, width: 2.2, height: 2.4, rx: 0.4, fill: "currentColor", "fill-opacity": 0.55 }],
+  ["rect", { x: 11.5, y: 4.8, width: 2.2, height: 2.4, rx: 0.4, fill: "currentColor", "fill-opacity": 0.55 }],
+  ["rect", { x: 15.5, y: 4.8, width: 2.2, height: 2.4, rx: 0.4, fill: "currentColor", "fill-opacity": 0.55 }],
+  ["rect", { x: 7.5, y: 20.8, width: 2.2, height: 2.4, rx: 0.4, fill: "currentColor", "fill-opacity": 0.55 }],
+  ["rect", { x: 11.5, y: 20.8, width: 2.2, height: 2.4, rx: 0.4, fill: "currentColor", "fill-opacity": 0.55 }],
+  ["rect", { x: 15.5, y: 20.8, width: 2.2, height: 2.4, rx: 0.4, fill: "currentColor", "fill-opacity": 0.55 }],
+  ["path", { d: "M4.5 14L19 9.2v9.6z", stroke: "currentColor", "stroke-width": 1.25, "stroke-linejoin": "round" }],
+  ["path", { d: "M4.5 14H19", stroke: "var(--kc-cyan,currentColor)", "stroke-opacity": 0.9, "stroke-width": 1.05 }],
+  ["rect", { x: 19, y: 8.2, width: 3, height: 11.6, rx: 1, stroke: "currentColor", "stroke-width": 1.15 }],
+  ["ellipse", { cx: 23.4, cy: 14, rx: 2.1, ry: 6.4, stroke: "var(--kc-amber,currentColor)", "stroke-opacity": 0.9, "stroke-width": 1.2 }],
+];
 const CREST_SHAPES = {
-  "silver-halide": [
-    ["circle", { cx: 14, cy: 14, r: 11.5, stroke: "currentColor", "stroke-opacity": 0.48, "stroke-width": 1.2 }],
-    ["path", { d: "M14 4.5l4.8 8.3h-9.6zM22.2 14l-4.8 8.3-4.8-8.3zM5.8 14l4.8-8.3 4.8 8.3z", stroke: "currentColor", "stroke-opacity": 0.62, "stroke-width": 0.95 }],
-    ["rect", { x: 10.2, y: 10.2, width: 7.6, height: 7.6, transform: "rotate(45 14 14)", stroke: "currentColor", "stroke-width": 1.25 }],
-    ["circle", { cx: 14, cy: 14, r: 2.1, fill: "currentColor" }],
-  ],
-  "ecn2-bath": [
-    ["circle", { cx: 14, cy: 14, r: 11.5, stroke: "currentColor", "stroke-opacity": 0.45, "stroke-width": 1.2 }],
-    ["circle", { cx: 14, cy: 13, r: 6.8, stroke: "currentColor", "stroke-opacity": 0.82, "stroke-width": 1.2 }],
-    ["path", { d: "M5 15.5q4.5-3.2 9 0t9 0", stroke: "currentColor", "stroke-width": 1.3, "stroke-linecap": "round" }],
-    ["path", { d: "M6.8 20.5h14.4", stroke: "currentColor", "stroke-width": 2.2, "stroke-linecap": "round" }],
-    ["circle", { cx: 14, cy: 10.5, r: 1.6, fill: "currentColor" }],
-  ],
-  "safelight-fixer": [
-    ["path", { d: "M9.5 2.5h9l7 7v9l-7 7h-9l-7-7v-9z", stroke: "currentColor", "stroke-opacity": 0.58, "stroke-width": 1.2 }],
-    ["circle", { cx: 14, cy: 14, r: 5.2, stroke: "currentColor", "stroke-width": 1.3 }],
-    ["circle", { cx: 14, cy: 14, r: 2, fill: "currentColor" }],
-    ["path", { d: "M14 5.2v2.4M14 20.4v2.4M5.2 14h2.4M20.4 14h2.4", stroke: "currentColor", "stroke-width": 1.15, "stroke-linecap": "round" }],
-    ["rect", { x: 6.5, y: 7.5, width: 2.2, height: 3, rx: 0.5, fill: "currentColor", "fill-opacity": 0.85 }],
-    ["rect", { x: 19.3, y: 17.5, width: 2.2, height: 3, rx: 0.5, fill: "currentColor", "fill-opacity": 0.85 }],
-  ],
+  "silver-halide": [...KC_MARK_BASE, ["path", { d: "M5.9 14L18.4 10.2", stroke: "var(--kc-cyan,currentColor)", "stroke-opacity": 0.55, "stroke-width": 0.9 }]],
+  "ecn2-bath": [...KC_MARK_BASE, ["circle", { cx: 23.4, cy: 14, r: 1.2, fill: "var(--kc-cyan,currentColor)" }]],
+  "safelight-fixer": [...KC_MARK_BASE, ["path", { d: "M4 3.5h15.5M4 24.5h15.5", stroke: "var(--kc-magenta,currentColor)", "stroke-opacity": 0.82, "stroke-width": 1.2 }]],
 };
 
 const $ = (id) => document.getElementById(id);

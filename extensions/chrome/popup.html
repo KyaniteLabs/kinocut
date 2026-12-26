@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en" data-kc-theme="safelight-fixer" data-kc-mode="dark" data-kc-solid="false">
+<html lang="en" data-kc-theme="ecn2-bath" data-kc-mode="dark" data-kc-solid="false">
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
@@ -7,11 +7,12 @@
     <link rel="stylesheet" href="popup.css" />
   </head>
   <body>
+    <div class="kc-bay-playhead" aria-hidden="true"></div>
     <div class="kc-darkroom-plate" aria-hidden="true"></div>
     <div class="kc-film-grain" aria-hidden="true"></div>
 
     <div class="popup-shell">
-      <div class="popup-film-rail rail-l" aria-hidden="true"><span class="popup-rail-code" id="kc-popup-rail-code">03 · ORTHO 650NM ◆ 24A</span></div>
+      <div class="popup-film-rail rail-l" aria-hidden="true"><span class="popup-rail-code" id="kc-popup-rail-code">BAY 02 · BASALT ◆ 24FPS</span></div>
       <div class="popup-film-rail rail-r" aria-hidden="true"><span class="popup-rail-code">24 FPS · 35MM ◆ 24A</span></div>
       <div class="topbar-wrap">
         <div class="kc-bezel">
@@ -19,17 +20,17 @@
             <span class="kc-film" aria-hidden="true"></span>
             <span class="kc-sheen" aria-hidden="true"></span>
             <div class="brand">
-              <span class="brand-index" id="kc-brand-index" aria-hidden="true">03</span>
+              <span class="brand-index" id="kc-brand-index" aria-hidden="true">02</span>
               <span class="brand-crest-box" id="kc-header-crest" aria-hidden="true"></span>
               <div class="brand-copy">
-                <h1 class="brand-title">Kinocut</h1>
+                <h1 class="brand-title"><svg class="kc-wordmark" viewBox="0 0 4283 800" width="75" height="14" role="img" aria-label="Kinocut" data-typeface="Chakra Petch" data-weight="700"><g transform="translate(-15 750) scale(1 -1)"><g fill="currentColor"><path d="M65 700H201V407H307L476 700H629L424 351L646 0H490L306 291H201V0H65Z" transform="translate(0 0)"/><path d="M70 700H206V0H70Z" transform="translate(651 0)"/><path d="M65 700H187L499 225H501V700H632V0H510L198 474H196V0H65Z" transform="translate(927 0)"/><path d="M55 115V585L170 700H530L645 585V115L530 0H170ZM458 116 509 167V533L458 584H242L191 533V167L242 116Z" transform="translate(1624 0)"/></g><g fill="var(--kc-cyan,var(--kc-accent))"><path d="M55 115V585L170 700H512L625 587V480H489V537L442 584H242L191 533V167L242 116H442L489 163V220H625V113L512 0H170Z" transform="translate(2324 0)"/><path d="M65 120V700H201V167L252 116H448L499 167V700H635V120L515 0H185Z" transform="translate(2979 0)"/><path d="M224 585H15V700H569V585H360V0H224Z" transform="translate(3679 0)"/></g></g></svg></h1>
                 <p class="brand-sub" id="host-meta">Connecting host…</p>
               </div>
             </div>
-            <button type="button" class="bath-trigger" id="btn-bath-inspector" aria-expanded="false" aria-controls="bath-inspector" title="Open Darkroom Bath Inspector (B)">
+            <button type="button" class="bath-trigger" id="btn-bath-inspector" aria-expanded="false" aria-controls="bath-inspector" title="Open Edit Bay Inspector (B)">
               <span id="kc-trigger-crest" aria-hidden="true"></span>
               <span class="bath-trigger-text">
-                <span class="bath-trigger-name" id="kc-trigger-name">03 Safelight</span>
+                <span class="bath-trigger-name" id="kc-trigger-name">02 Edit Bay</span>
                 <span class="bath-trigger-mode" id="kc-trigger-mode">Dark</span>
               </span>
               <span class="kc-swatches" id="kc-trigger-swatches" aria-hidden="true"></span>
@@ -37,15 +38,15 @@
           </header>
         </div>
 
-        <div id="bath-inspector" class="kc-bezel kc-inspector-popover" role="dialog" aria-label="Darkroom Bath Inspector" hidden>
+        <div id="bath-inspector" class="kc-bezel kc-inspector-popover" role="dialog" aria-label="Edit Bay Inspector" hidden>
           <div class="kc-film-surface kc-film-d4 kc-bezel-core kc-corner-reticles kc-collar kc-inspector-inner">
             <span class="kc-film" aria-hidden="true"></span>
             <span class="kc-sheen" aria-hidden="true"></span>
             <div class="kc-inspector-head">
-              <h2 class="kc-inspector-title">Bath Inspector</h2>
+              <h2 class="kc-inspector-title">Bay Inspector</h2>
               <span class="kc-inspector-hint">Key: B · Esc</span>
             </div>
-            <div class="kc-inspector-cards" id="kc-inspector-cards" role="group" aria-label="Photochemical bath system"></div>
+            <div class="kc-inspector-cards" id="kc-inspector-cards" role="group" aria-label="Edit bay grade preset"></div>
             <div class="kc-seg-row" role="group" aria-label="Polarity preference">
               <button type="button" class="kc-seg-btn" data-mode-pref="light" aria-pressed="false">Light</button>
               <button type="button" class="kc-seg-btn" data-mode-pref="dark" aria-pressed="false">Dark</button>
