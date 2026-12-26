@@ -361,3 +361,57 @@ def test_atomic_write_oserror_maps_to_contract_error(tmp_path, monkeypatch):
     # Raw OSError text (which can embed private paths) never surfaces.
     assert "/private/secret/path" not in str(excinfo.value)
     assert path.read_text(encoding="utf-8") == before
+
+
+def test_append_rejects_wrong_subclass_record_kind(tmp_path):
+    proj = open_project(tmp_path / "proj")
+    tampered = _verdict(project_id=proj.project_id).model_copy(update={"record_kind": "asset_record"})
+    with pytest.raises(MCPVideoError) as exc:
+        append_record(proj, tampered)
+    assert exc.value.code == "invalid_record"
+    assert "registered concrete type" in str(exc.value)
+    assert read_records(proj, "asset_record") == []
+
+
+@pytest.mark.parametrize("boundary", ["read", "append"])
+def test_invalid_utf8_store_maps_to_contract_error_without_mutation(tmp_path, boundary):
+    proj = open_project(tmp_path / "proj")
+    path = proj.root / ".kinocut" / "records" / "clip_verdict.jsonl"
+    original = b"\xff\xfe not utf-8 at all\n"
+    path.write_bytes(original)
+    with pytest.raises(MCPVideoError) as exc:
+        if boundary == "read":
+            read_records(proj, "clip_verdict")
+        else:
+            append_record(proj, _verdict(project_id=proj.project_id, supersedes=_SHA))
+    assert exc.value.code == "invalid_record"
+    assert "project-store filesystem operation failed" in str(exc.value)
+    assert path.read_bytes() == original
+
+
+def test_rebuild_indexes_preserves_old_set_on_staging_failure(tmp_path, monkeypatch):
+    proj = open_project(tmp_path / "proj")
+    append_record(proj, _verdict(project_id=proj.project_id))
+    ingest_asset(proj, _write_clip(tmp_path / "clip.mp4"))
+    rebuild_indexes(proj)  # establishes a complete 2-file index set
+    indexes = proj.root / ".kinocut" / "indexes"
+    before = {p.name: p.read_text(encoding="utf-8") for p in indexes.glob("*.json")}
+    assert len(before) == 2
+
+    import kinocut.projectstore.store as store_mod
+
+    real_write = store_mod._atomic_write
+    calls = {"n": 0}
+
+    def _flaky(path, content):
+        calls["n"] += 1
+        if calls["n"] == 2:  # fail after the first staged index is written
+            raise OSError("disk full: /private/secret")
+        return real_write(path, content)
+
+    monkeypatch.setattr(store_mod, "_atomic_write", _flaky)
+    with pytest.raises(MCPVideoError):
+        rebuild_indexes(proj)
+    # The old complete index set survives byte-identical (transactional rollback).
+    after = {p.name: p.read_text(encoding="utf-8") for p in indexes.glob("*.json")}
+    assert after == before
