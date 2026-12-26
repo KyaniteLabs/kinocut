@@ -648,7 +648,7 @@ def build_bath_inspector_html(
     )
     return (
         '<div class="kc-inspector-wrap"><button type="button" class="kc-inspector-trigger kc-film kc-film-d3" id="kcInspectorBtn" aria-expanded="false" aria-controls="kcInspectorPopover" title="Darkroom Bath Inspector (B)">'
-        f'<span id="kcTriggerCrest">{get_lab_crest_svg(active_system, 18)}</span><span id="kcTriggerName">{html.escape(spec.short_label)}</span><span id="themeModeBtn" data-kc-mode-label="true">{active_polarity.title()}</span><span id="kcTriggerSwatches">{_swatch_strip_html(spec.modes[active_polarity].swatches)}</span></button>'
+        f'<span id="kcTriggerCrest">{get_lab_crest_svg(active_system, 18)}</span><span id="kcTriggerName">{spec.code} {html.escape(spec.short_label)}</span><span id="themeModeBtn" data-kc-mode-label="true">{active_polarity.title()}</span><span id="kcTriggerSwatches">{_swatch_strip_html(spec.modes[active_polarity].swatches)}</span></button>'
         '<div id="kcInspectorPopover" class="kc-bezel kc-inspector-popover" role="dialog" aria-label="Darkroom Bath Inspector" hidden><div class="kc-film kc-film-d4 kc-bezel-core kc-corner-reticles kc-collar kc-inspector-inner">'
         f'<div class="kc-inspector-head"><h2 class="kc-inspector-title">Bath Inspector</h2><span class="kc-inspector-hint">Key: B · Esc</span></div><div class="kc-inspector-cards">{cards}</div>'
         '<div class="kc-seg-row" role="group" aria-label="Polarity preference"><button type="button" class="kc-seg-btn" data-mode-pref="light" aria-pressed="false">Light</button><button type="button" class="kc-seg-btn" data-mode-pref="dark" aria-pressed="false">Dark</button><button type="button" class="kc-seg-btn" data-mode-pref="auto" aria-pressed="true">Auto</button></div>'

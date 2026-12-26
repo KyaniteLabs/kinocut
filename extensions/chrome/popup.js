@@ -24,6 +24,12 @@ const FILM_SYSTEMS = [
 ];
 const SYSTEM_BY_ID = Object.fromEntries(FILM_SYSTEMS.map((s) => [s.id, s]));
 
+const RAIL_CODES = {
+  "silver-halide": "01 · AG-BR GELATIN ◆ 24A",
+  "ecn2-bath": "02 · KODAK 5219 500T ◆ 24A",
+  "safelight-fixer": "03 · ORTHO 650NM ◆ 24A",
+};
+
 const CREST_SHAPES = {
   "silver-halide": [
     ["circle", { cx: 14, cy: 14, r: 11.5, stroke: "currentColor", "stroke-opacity": 0.48, "stroke-width": 1.2 }],
@@ -130,6 +136,8 @@ function applyFilmTheme(patch = {}) {
 
   $("kc-header-crest")?.replaceChildren(createLabCrestSvg(sys.id, 18));
   $("kc-trigger-crest")?.replaceChildren(createLabCrestSvg(sys.id, 16));
+  const bIdx = $("kc-brand-index"); if (bIdx) bIdx.textContent = sys.code;
+  const rCode = $("kc-popup-rail-code"); if (rCode) rCode.textContent = RAIL_CODES[sys.id] || RAIL_CODES[DEFAULT_SYSTEM];
   const tName = $("kc-trigger-name"); if (tName) tName.textContent = `${sys.code} ${sys.shortLabel}`;
   const modeLabel = mode === "dark" ? "Dark" : "Light";
   const tMode = $("kc-trigger-mode"); if (tMode) tMode.textContent = themeState.polarity === "auto" ? `Auto · ${modeLabel}` : modeLabel;
@@ -253,7 +261,8 @@ function renderPills() {
   if (state.status === "disconnected") {
     el.pillHost.textContent = "Offline"; el.pillHost.dataset.state = "error"; el.hostMeta.textContent = "Host unreachable"; hostState = "error";
   } else if (state.hostVersion) {
-    el.pillHost.textContent = `v${state.hostVersion}`; el.pillHost.dataset.state = "ok"; el.hostMeta.textContent = state.protocol || "kinocut-native-v1"; live = true; hostState = "ok";
+    const shortProto = !state.protocol || state.protocol === "kinocut-native-v1" ? "native v1" : state.protocol;
+    el.pillHost.textContent = `v${state.hostVersion}`; el.pillHost.dataset.state = "ok"; el.hostMeta.textContent = `Ready · ${shortProto}`; live = true; hostState = "ok";
   } else {
     el.pillHost.textContent = state.status === "connecting" ? "Linking…" : "Idle"; el.pillHost.dataset.state = "neutral";
   }
