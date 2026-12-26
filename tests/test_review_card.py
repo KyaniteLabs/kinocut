@@ -315,3 +315,34 @@ def test_review_card_six_frame_ragged_grid_and_long_seek_fallback(sample_video, 
     assert "fps=" in " ".join(calls[1]) and "concat=" not in " ".join(calls[1])
     assert sheet is not None and Path(sheet).is_file() and Path(sheet).stat().st_size > 0
     assert len(frames) == 6
+
+
+def test_approval_never_drops_full_digest_or_truncates_export_target():
+    from html import unescape
+    from types import SimpleNamespace
+
+    from kinocut.review_card import _build_review_card_payload
+
+    info = SimpleNamespace(duration=12.0, resolution="1080x1920", fps=30.0, codec="h264", size_bytes=1024)
+    digest = "a" * 64
+
+    def actions_from_card(path: str) -> dict[str, str]:
+        payload = _build_review_card_payload(path, info, digest, PNG, "image/png")
+        document = render_review_card(**payload)
+        buttons = re.findall(r'data-hermes-send="([^"]*)">([^<]*)</button>', document)
+        return {unescape(label): unescape(message) for message, label in buttons}
+    for length in (240, 270, 300, 330, 350, 500):
+        path = "/" + "d" * (length // 2) + "/" + "e" * (length // 2) + "/clip.mp4"
+        actions = actions_from_card(path)
+        approve = actions["Approve & export"]
+        assert f"sha256:{digest}" in approve
+        assert "clip-final.mp4" in approve
+        assert len(approve) <= MAX_SEND_TEXT
+    for length in (200, 240, 245):
+        path = "/" + "d" * 240 + "/" + "e" * 100 + "/" + "x" * length + ".mp4"
+        actions = actions_from_card(path)
+        assert "Approve & export" not in actions
+        inspect = actions["Inspect export details"]
+        assert f"sha256:{digest}" in inspect
+        assert "Do not export" in inspect
+        assert len(inspect) <= MAX_SEND_TEXT

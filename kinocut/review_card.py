@@ -520,14 +520,17 @@ def _build_review_card_payload(
     approve_candidates = (
         f"Approve this cut: {input_path} (sha256:{input_sha256}). video_qc_ops video_release_checkpoint, then video_edit_ops video_export it to {final_path}.",
         f"Approve this cut: {input_path} (sha256:{input_sha256}). video_qc_ops video_release_checkpoint, then video_edit_ops video_export to {final_name}.",
-        f"Approve {input_path} (sha256:{input_sha256[:16]}): video_qc_ops video_release_checkpoint + video_edit_ops video_export {final_name}",
+        f"Approve {input_path} (sha256:{input_sha256}): video_qc_ops video_release_checkpoint + video_edit_ops video_export {final_name}",
         f"Approve {name} (sha256:{input_sha256}): video_qc_ops video_release_checkpoint + video_edit_ops video_export {final_name}",
-        f"Approve {name} (sha256:{input_sha256[:12]}): video_qc_ops video_release_checkpoint + video_edit_ops video_export {final_name}",
     )
-    approve_prompt = next(
-        (candidate for candidate in approve_candidates if len(candidate) <= MAX_SEND_TEXT),
-        approve_candidates[-1][:MAX_SEND_TEXT],
-    )
+    approve_prompt = next((candidate for candidate in approve_candidates if len(candidate) <= MAX_SEND_TEXT), None)
+    approve_label = "Approve & export"
+    if approve_prompt is None:
+        approve_label = "Inspect export details"
+        approve_prompt = (
+            f"Inspect the cut (sha256:{input_sha256}). Resolve its exact source and export paths from the review card. "
+            "Do not export until I confirm the resolved paths."
+        )
     dig_full = f"Show me more detail on {input_path}"
     dig_prompt = dig_full if len(dig_full) <= MAX_SEND_TEXT else f"Show me more detail on {name}"[:MAX_SEND_TEXT]
     retry_full = f"Try a different range of {input_path}"
@@ -535,7 +538,7 @@ def _build_review_card_payload(
         retry_full if len(retry_full) <= MAX_SEND_TEXT else f"Try a different range of {name}"[:MAX_SEND_TEXT]
     )
     actions = [
-        ("Approve & export", approve_prompt),
+        (approve_label, approve_prompt),
         ("Dig in", dig_prompt),
         ("Try another range", retry_prompt),
     ]
