@@ -1069,12 +1069,13 @@ const PANE_STYLE = `
 .kinocut-vp-dock{position:absolute;left:0;right:0;bottom:0;z-index:8;display:flex;align-items:center;gap:8px;padding:7px 12px;border-radius:0;border-top:1px solid var(--kc-line-strong);background:color-mix(in srgb,var(--kc-void) 40%,transparent);backdrop-filter:blur(8px) saturate(180%);-webkit-backdrop-filter:blur(8px) saturate(180%);box-shadow:inset 0 1px 0 var(--kc-spec);line-height:1}
 .kinocut-vp-btn{min-height:32px;min-width:54px;padding:4px 10px;border-radius:var(--kc-radius-sm);border:1px solid var(--kc-line-strong);background:color-mix(in srgb,var(--kc-accent) 20%,color-mix(in srgb,var(--kc-void) 74%,transparent));color:var(--kc-ink);font-size:11px;font-weight:600;cursor:pointer}
 .kinocut-vp-btn:hover{background:color-mix(in srgb,var(--kc-accent) 26%,color-mix(in srgb,var(--kc-void) 76%,transparent))}
-.kinocut-vp-bar{-webkit-appearance:none;appearance:none;flex:1;min-width:60px;height:4px;border-radius:2px;background:var(--kc-line-strong);cursor:pointer}
+.kinocut-vp-bar{-webkit-appearance:none;appearance:none;flex:1;min-width:60px;height:4px;border-radius:2px;background:color-mix(in srgb,black 92%,transparent);box-shadow:0 0 0 1px color-mix(in srgb,whitesmoke 80%,transparent);cursor:pointer}
 .kinocut-vp-bar::-webkit-slider-thumb{-webkit-appearance:none;appearance:none;width:16px;height:16px;border-radius:50%;background:radial-gradient(circle,var(--kc-accent) 28%,var(--kc-void) 32%);border:1.5px solid var(--kc-accent);cursor:grab}
 .kinocut-vp-bar::-moz-range-thumb{width:16px;height:16px;border-radius:50%;background:radial-gradient(circle,var(--kc-accent) 28%,var(--kc-void) 32%);border:1.5px solid var(--kc-accent);cursor:grab}
 .kinocut-vp-time{font-family:'JetBrains Mono','SF Mono',ui-monospace,'Menlo','Consolas',monospace;font-weight:400;font-size:11px;font-variant-numeric:tabular-nums;-webkit-font-smoothing:antialiased;color:var(--kc-ink);background:color-mix(in srgb,var(--kc-void) 66%,transparent);padding:4px 8px;border-radius:var(--kc-radius-sm);min-width:142px;text-align:center;white-space:nowrap}
 .kinocut-side-dock{display:flex;flex-direction:column;gap:9px;min-width:0;padding:4px 2px 2px;border:0;background:transparent;box-shadow:none}
-.kinocut-section{display:flex;flex-direction:column;gap:8px}
+.kinocut-section{display:flex;flex-direction:column;gap:6px}
+.kinocut-section-title{margin:0;padding:0 2px}
 .kinocut-deck-bottom{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px}
 .kinocut-facts{display:flex;flex-wrap:wrap;gap:6px}
 .kinocut-fact-chip{padding:4px 8px;border-radius:var(--kc-radius-sm);border:1px solid var(--kc-line);background:color-mix(in srgb,var(--kc-surface) 38%,transparent);font-family:var(--ui-font-sans,-apple-system,BlinkMacSystemFont,sans-serif);font-weight:500;font-variant-numeric:tabular-nums;font-size:11px;color:var(--kc-ink);white-space:nowrap}
@@ -1350,7 +1351,21 @@ function SafeZoneOverlay({ ratio, videoAspect }) {
                     strokeOpacity: 0.85,
                     strokeWidth: 1.25,
                     vectorEffect: 'non-scaling-stroke'
-                  }, 'crop-frame')
+                  }, 'crop-frame'),
+                  ratio === '9:16'
+                    ? jsx('rect', {
+                        x: mapX(8),
+                        y: mapY(8),
+                        width: 0.84 * box.w,
+                        height: 0.84 * box.h,
+                        fill: 'none',
+                        stroke: 'white',
+                        strokeOpacity: 0.34,
+                        strokeDasharray: '4 3',
+                        strokeWidth: 1,
+                        vectorEffect: 'non-scaling-stroke'
+                      }, 'safe-perimeter')
+                    : null
                 ]
               }, 'crop-matte')
             : null,
@@ -1389,8 +1404,8 @@ function SafeZoneOverlay({ ratio, videoAspect }) {
                     y: mapY(g.y),
                     width: (g.width / 100) * box.w,
                     height: (g.height / 100) * box.h,
-                    fill: isBand ? 'var(--kc-accent, currentColor)' : 'none',
-                    fillOpacity: isBand ? 0.14 : 0,
+                    fill: isBand ? 'black' : 'none',
+                    fillOpacity: isBand ? 0.44 : 0,
                     ...stroke
                   }, `g-${idx}`)
                 ]
@@ -1409,7 +1424,7 @@ function SafeZoneOverlay({ ratio, videoAspect }) {
               jsx('span', {
                 className: 'kinocut-safe-label',
                 style: { left: `${mapX(10)}%`, top: `${mapY(14)}%` },
-                children: 'ACTION SAFE'
+                children: 'UI-CLEAR ZONE'
               }, 'lbl-safe'),
               jsx('span', {
                 className: 'kinocut-safe-label',
@@ -1419,7 +1434,7 @@ function SafeZoneOverlay({ ratio, videoAspect }) {
               jsx('span', {
                 className: 'kinocut-safe-label',
                 style: { left: `${mapX(50)}%`, top: `${mapY(90.6)}%`, transform: 'translate(-50%, -100%)' },
-                children: 'TITLE-SAFE 92%'
+                children: 'SAFE MARGIN · 92%'
               }, 'lbl-check')
             ]
           }, 'lbls-916')
@@ -2009,7 +2024,7 @@ function RendersPane({ store, ctx, saveFile, filmThemeStore }) {
   const themeBtn = (label, activeOn, onClick, key) => jsx('button', {
     type: 'button', className: 'kinocut-action', 'data-active': String(activeOn), 'aria-pressed': activeOn, onClick, children: label
   }, key)
-  const heading = text => jsx('h3', { className: 'text-xs font-medium opacity-75', style: { fontFamily: 'var(--kc-serif)', fontSize: '13px', fontWeight: 500 }, children: text })
+  const heading = text => jsx('h3', { className: 'kinocut-section-title text-xs font-medium opacity-75', style: { margin: 0, lineHeight: 1.15, fontFamily: 'var(--kc-serif)', fontSize: '13px', fontWeight: 500 }, children: text })
   const done = renders.recent.filter(r => r.kind === 'render')
   const lookups = renders.recent.filter(r => r.kind === 'activity')
 

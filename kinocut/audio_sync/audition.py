@@ -290,7 +290,7 @@ button:focus-visible,input:focus-visible{outline:2px solid var(--kc-accent);outl
 .kc-wave-playhead{position:absolute;top:0;bottom:0;left:0%;width:1.5px;background:var(--kc-accent);box-shadow:0 0 6px rgb(var(--kc-accent-rgb)/.65);pointer-events:none}
 .kc-meter-col{display:flex;flex-direction:column;gap:4px;min-width:0}
 .kc-meter-track{height:8px;width:100%;border-radius:3px;overflow:hidden;background:rgb(var(--kc-depth-tint-rgb-2)/.44);box-shadow:inset 0 0 0 1px var(--kc-line)}
-.kc-meter-fill{height:100%;width:4%;background:linear-gradient(90deg,var(--kc-ok-fg),var(--kc-accent));transition:width 80ms linear}
+.kc-meter-fill{height:100%;width:4%;background:linear-gradient(90deg,var(--kc-ok-fg),var(--kc-accent));transition:width 80ms linear}.kc-lane:not(.is-active) .kc-meter-fill{opacity:.72}
 .kc-meter-db{font:500 .74rem/1 var(--kc-font-body);color:var(--kc-muted);font-variant-numeric:tabular-nums;text-align:right;white-space:nowrap}
 .kc-inspector-trigger{background:rgb(var(--kc-depth-tint-rgb-2)/.28);border:1px solid var(--kc-line)}
 .kc-bottom-rail{position:fixed;left:0;right:0;bottom:0;z-index:25;height:30px;padding:0 1rem;border-top:1px solid var(--kc-line);display:flex;align-items:center;justify-content:space-between;gap:.6rem;font:400 .72rem/1 var(--kc-font-body);color:var(--kc-muted)}
@@ -412,7 +412,7 @@ function updateMeters() {
     if (!flowing || muted || !analysers[i] || !meterBufs[i]) {
       const lufs = Number(bar.dataset && bar.dataset.lufs);
       const restPct = Number.isFinite(lufs) ? Math.max(10, Math.min(96, ((lufs + 36) / 36) * 100)) : 28;
-      bar.style.width = (i === idx ? restPct : restPct * 0.78).toFixed(1) + '%';
+      bar.style.width = restPct.toFixed(1) + '%';
       if (dbEl && !flowing) dbEl.textContent = dbEl.dataset && dbEl.dataset.baseDb ? dbEl.dataset.baseDb : '-- dB';
       return;
     }
