@@ -1,16 +1,8 @@
-# KinoCut primary identity
+# Kinocut primary identity
 
-The colored logo and Chakra Petch Bold700 horizontal lockup are approved.
-`kinocut-hero.webp` supplies the README hero; the repository-root
-`og-social-preview.png` supplies the GitHub settings upload; `og.jpg` supplies
-the canonical website social card. GitHub settings and website deployment require
-separate live verification. The approved 512px logo is packaged at `mcpb/icon.png`.
+The smoked basalt-cyan cinema-glass camera prism (`02 Edit Bay` material palette) and Chakra Petch Bold 700 split horizontal lockup (**KINO** in `#f4f4f2` + **CUT** in `#4fd6e4`, endorsed with the KyaniteLabs `K` mark and `by KyaniteLabs` in Chakra Petch Medium 500) are approved.
 
-`kinocut-wordmark.svg` contains original font glyph paths with native kerning,
-not live font-dependent text or an embedded bitmap. Its original description
-retains historical candidate wording; the subsequent owner approval governs the
-unchanged source. Chakra Petch is licensed under the adjacent SIL Open Font
-License, `CHAKRA-PETCH-OFL.txt`; the letterforms are unmodified.
-
-This wordmark is distinct from the optional simplified optical icon companion.
-Primary approval does not approve that historical companion or its favicons.
+- `assets/kinocut-hero.webp` (`1280×720`) supplies the README and directory hero banner.
+- `mcpb/icon.png` (`512×512`), `plugins/kinocut/icon.png` (`512×512`), `plugins/kinocut/assets/icon.png` (`2000×2000`), and `extensions/chrome/icons/icon-{16,48,128}.png` package the approved transparent mark across MCPB, Hermes Desktop, and Chrome extension surfaces.
+- `og-social-preview.png` and `assets/og.jpg` supply social preview cards.
+- `assets/kinocut-wordmark.svg` contains original Chakra Petch glyph paths under the adjacent SIL Open Font License (`assets/CHAKRA-PETCH-OFL.txt`).
