@@ -14,9 +14,9 @@ stdio, MCP initialize + tools/list):
 
 | Mode (`KINOCUT_TOOLS`) | Tools | Input-schema bytes (pinned) | Full `tools/list` JSON |
 | --- | --- | --- | --- |
-| default / `core` (unset) | 18 | 14,759 | 21,771 |
-| `all` | 206 | 119,053 | 177,842 |
-| `profile:editor` | 115 | 81,259 | 121,119 |
+| default / `core` (unset) | 18 | 15,915 | 22,928 |
+| `all` | 210 | 123,307 | 185,233 |
+| `profile:editor` | 117 | 84,939 | 126,057 |
 
 The fixture pins input-schema bytes. The last column is the whole `tools/list`
 payload (names, descriptions, annotations and schemas) in the same compact
@@ -25,7 +25,7 @@ serialization: what a client actually loads into context. It is not pinned;
 
 The default surface is the 8-tool hot path plus ten compact-surface tools: eight
 typed operation families, `list_operations` and `describe_operation` (see
-[MCP_TOOL_FAMILIES.md](MCP_TOOL_FAMILIES.md)). `all` lists the 206 registry tools
+[MCP_TOOL_FAMILIES.md](MCP_TOOL_FAMILIES.md)). `all` lists the 210 registry tools
 by name and hides the families.
 
 ### How the numbers moved
@@ -38,6 +38,8 @@ by name and hides the families.
   texts trimmed: default `tools/list` 26,264 → 21,722 B.
 - `video_review_card` (#723) added one operation: default 21,761 B, `all` 206, editor 115.
 - `search_tools` and `video_info_detailed` stop offering `overwrite` (#747).
+- `video_direct` and `video_direct_apply` (#458) added two intent tools (`all` 208).
+- 2.4.0 (`146f6211`, closed `video_qc_ops` + `doctor --for` + `caption_profile`): default `18` / `15,915 B`, `all` `210` / `123,307 B`, `profile:editor` `117` / `84,939 B`.
 
 The test docstring in `tests/test_tool_surface_baseline.py` keeps the
 step-by-step byte history.
@@ -64,10 +66,10 @@ compares each against the fixture:
 
 1. in-process registration (`configure_tool_surface` + `mcp.list_tools`),
 2. a cold stdio subprocess handshake — the bytes a real client sees,
-3. the declarative tables in `kinocut/tool_registry.py` (206 names across 25
+3. the declarative tables in `kinocut/tool_registry.py` (210 names across 27
    modules, one module per tool, core tags matching the default surface).
 
-The headline numbers (18/14,759, 206/119,053, 115/81,259) are also asserted
+The headline numbers (18/15,915, 210/123,307, 117/84,939) are also asserted
 literally so a fixture edit cannot pass unnoticed.
 
 `tests/test_tool_surface_compat.py` protects the behaviors around the

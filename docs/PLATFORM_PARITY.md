@@ -1,8 +1,8 @@
 # Platform parity: current support and proposed service architecture
 
-Published 1.16.0 improves operator parity across local MCP, CLI, and
+Published 2.4.0 improves operator parity across local MCP, CLI, and
 Python interfaces. It does not implement mobile apps or a hosted processing
-service. Published 1.16.0 and the matching development checkout have **203 MCP tools / 177 CLI commands**. Public counts do not establish backend availability or quality.
+service. Published 2.4.0 serves **210 MCP tools / 179 CLI commands** (18 listed by default; **180 CLI commands** on the 2.5.0 candidate), plus local Chrome MV3 Companion and Hermes Desktop Studio surfaces. Public counts do not establish backend availability or quality.
 
 ## Current support and evidence
 
@@ -12,7 +12,7 @@ service. Published 1.16.0 and the matching development checkout have **203 MCP t
 | MCP agent | Local tool execution and structured results | [`kino --mcp`](../kinocut/__main__.py) calls `mcp.run()` with its default stdio transport. [App construction](../kinocut/server_app.py) does not configure a service authentication boundary. |
 | CLI operator | Local editing, planning, QC and review adapters | [Parser](../kinocut/cli/parser/__init__.py), [handlers](../kinocut/cli/handlers_intent.py). Published 1.16.0 adds `mix-audio`, `duck-audio`, `record-motion-acceptance`, `hls-segment`, and controls on existing commands. |
 | Python pipeline | Direct in-process engine adapters | [Client](../kinocut/client/__init__.py), [base](../kinocut/client/base.py). This is not a remote-service SDK. |
-| Browser | Static video/timeline review HTML | [Review surface](../kinocut/multipliers/review_ui.py). No complete upload/edit/render application or authenticated processing service is implemented here. |
+| Browser | Static review/audition HTML and local Chrome MV3 Companion | [Review surface](../kinocut/multipliers/review_ui.py), [review card](../kinocut/review_card.py), [audition deck](../kinocut/audio_sync/audition.py), and [Chrome MV3 Native Messaging Companion](../extensions/chrome/README.md). No hosted upload/edit/render application or authenticated processing service is implemented here. |
 | Android and iOS | No native client implementation identified in repository inspection | Python/FFmpeg/Node/optional AI requirements do not establish arbitrary native execution on a phone. |
 | Remote processing | Immutable egress, retention, approval, selection and receipt contracts | [Remote API](../kinocut/remote/api.py) and [adapters](../kinocut/remote/adapters.py) explicitly implement fake-only mapping. Real upload, provider execution and shared worker/client journeys remain unimplemented. |
 

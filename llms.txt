@@ -17,9 +17,9 @@ The same engine is available as a Python client (`from kinocut import Client`) a
 - **License:** Apache-2.0
 - **Latest published release:** 2.4.0 (2026-12-12)
 - **Published surface (2.4.0):** 210 MCP tools / 179 CLI commands (18 MCP tools listed by default)
-- **Development (unreleased #458):** 210 MCP tools / 180 CLI commands. Spoken direction: pass the user's words verbatim to video_direct; review assumptions and any question, then call video_direct_apply with confirm=true after user approval.
+- **Development (2.5.0 release candidate):** 210 MCP tools / 180 CLI commands. Adds `kino theme`, Edit-Bay Cinema-Glass UI across all six review/companion/desktop surfaces, streaming FFmpeg rawvideo/PCM sinks, vectorized audio/mix/BPM DSP, and content-addressed Revideo dependency caching. Spoken direction: pass the user's words verbatim to `video_direct`; review assumptions and any question, then call `video_direct_apply` with `confirm=true` after user approval.
 - **Compatibility package:** 1.6.27 shim → kinocut 2.4.0 (`mcp-video==1.6.27`)
-- **Prepared candidate:** 1.6.28 shim → kinocut 2.5.0 (adds darkroom Film-Chemistry translucent UI system + `kino theme`, reversible frame-indexed voice sessions, repo marketplaces, doctor update check, and grouped CLI help; not yet published)
+- **Prepared candidate:** 1.6.28 shim → kinocut 2.5.0 (adds Edit-Bay Basalt × Resonant Thin-Membrane Cinema-Glass UI + `kino theme`, streaming `O(1)`-buffer FFmpeg sinks, vectorized DSP, content-addressed Revideo dependency cache, reversible frame-indexed voice sessions, Claude/Codex repo marketplaces, `kino doctor` update check, and grouped CLI help; not yet published)
 - **Runtime:** Python 3.11+, FFmpeg and ffprobe on PATH; optional extras for transcription, upscaling, object matte and more
 - **MCP transport:** stdio
 - **MCP Registry id:** `tech.kyanitelabs/kinocut` (the legacy id `io.github.KyaniteLabs/kinocut` is deprecated; do not use it)
@@ -118,6 +118,7 @@ Errors end with the exact MCP and CLI retry call.
 - Operation families: https://github.com/KyaniteLabs/kinocut/blob/master/docs/MCP_TOOL_FAMILIES.md
 - Python client: https://github.com/KyaniteLabs/kinocut/blob/master/docs/PYTHON_CLIENT.md
 - CLI reference: https://github.com/KyaniteLabs/kinocut/blob/master/docs/CLI_REFERENCE.md
+- Design system: https://github.com/KyaniteLabs/kinocut/blob/master/docs/DESIGN-SYSTEM.md
 - Install matrix: https://github.com/KyaniteLabs/kinocut/blob/master/docs/INSTALL.md
 - Workflows: https://github.com/KyaniteLabs/kinocut/blob/master/docs/WORKFLOWS.md
 - Video Receipts: https://github.com/KyaniteLabs/kinocut/blob/master/docs/VIDEO_RECEIPT.md

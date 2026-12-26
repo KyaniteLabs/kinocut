@@ -7,9 +7,9 @@ available with `KINOCUT_TOOLS=all`.
 
 ## Why
 
-Advertising every tool costs context on every turn. The full catalog is 206 tools,
-about 178 KB of `tools/list` JSON (119,053 bytes of input schemas). The default
-surface is 18 tools, about 22 KB (14,759 schema bytes), and still reaches all 205
+Advertising every tool costs context on every turn. The full catalog is 210 tools,
+about 185 KB of `tools/list` JSON (123,307 bytes of input schemas). The default
+surface is 18 tools, about 23 KB (15,915 schema bytes), and still reaches all 209
 operations through the families. Measured numbers per mode live in
 [MCP_TOOL_SURFACE_BASELINE.md](MCP_TOOL_SURFACE_BASELINE.md).
 
@@ -29,11 +29,11 @@ Default mode registers the 8-tool hot path (`video_info`, `video_trim`,
 | `video_edit_ops` | 44 | basic, advanced, media |
 | `video_effects_ops` | 28 | effects, glitch, glitch_shader |
 | `audio_ops` | 17 | audio, sound |
-| `video_ai_ops` | 15 | ai, aivideo |
+| `video_ai_ops` | 12 | ai, aivideo |
 | `image_ops` | 8 | image |
-| `video_qc_ops` | 15 | inspection, doctor, guardrails, motion_acceptance, release |
-| `video_plan_ops` | 51 | intent, creation, postrescue, repurpose, rescue, workflow |
-| `platform_ops` | 27 | hyperframes, revideo, shorts |
+| `video_qc_ops` | 19 | inspection, doctor, guardrails, motion_acceptance, qc, release |
+| `video_plan_ops` | 53 | intent, direct, creation, postrescue, repurpose, rescue, workflow |
+| `platform_ops` | 28 | hyperframes, revideo, shorts |
 | `list_operations` | — | on-demand discovery (families, verbs, required params, annotations) |
 | `describe_operation` | — | on-demand full inputSchema + callability for one operation |
 
@@ -41,10 +41,10 @@ Every family tool takes `operation` (a closed enum of its member operation
 names — typos and cross-family mistakes fail validation), `params` (the
 operation's exact arguments), and the standard strict-boolean `overwrite`
 consent every handler that can write media exposes. Profiles are additive on the compact
-surface: `profile:editor` is 115 tools / 81,259 schema bytes.
+surface: `profile:editor` is 117 tools / 84,939 schema bytes.
 
-`KINOCUT_TOOLS=all` is the **full-catalog surface**: exactly the 206-name
-registry (the 205 family operations plus `search_tools`). The family tools are
+`KINOCUT_TOOLS=all` is the **full-catalog surface**: exactly the 210-name
+registry (the 209 family operations plus `search_tools`). The family tools are
 hidden there, where every operation already has its direct tool.
 
 ## Dispatch semantics

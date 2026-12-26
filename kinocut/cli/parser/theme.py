@@ -16,7 +16,7 @@ from ...film_chemistry_themes import (
 
 def add_parsers(subparsers: argparse._SubParsersAction) -> None:
     """Register the `theme` CLI subcommand."""
-    p = subparsers.add_parser("theme", help="Inspect or select Kinocut's darkroom film-chemistry UI theme")
+    p = subparsers.add_parser("theme", help="Inspect or select Kinocut's Edit-Bay cinema-glass UI theme")
     p.add_argument("action", nargs="?", default="status", choices=["status", "list", "set", "mode", "solid", "css"])
     p.add_argument("value", nargs="?", default=None, help="System id for 'set', polarity for 'mode', or on/off")
     p.add_argument("--system", choices=[*THEME_SYSTEM_IDS, "01", "02", "03"], default=None)

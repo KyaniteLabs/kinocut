@@ -11,9 +11,7 @@ new files, run quality gates and record Video Receipts.
 - **Published 2.4.0:** 210 MCP tools / 179 CLI commands with `KINOCUT_TOOLS=all`;
   18 tools listed by default: an 8-tool hot path, eight operation families, and
   `list_operations` / `describe_operation`, which reach every other operation.
-- **Development (unreleased #458):** 210 MCP tools / 180 CLI commands. Pass spoken edit
-  direction verbatim to `video_direct`; review assumptions and any question, then call
-  `video_direct_apply` with `confirm=true` after user approval.
+- **Development (2.5.0 release candidate):** 210 MCP tools / 180 CLI commands (adds `kino theme`, Edit-Bay Cinema-Glass review/audition/Companion/Studio surfaces, streaming FFmpeg sinks, vectorized DSP, and content-addressed Revideo dependency caching). Pass spoken edit direction verbatim to `video_direct`; review assumptions and any question, then call `video_direct_apply` with `confirm=true` after user approval.
 
 Beyond core editing it covers Shorts and Reels repurposing, a resumable workflow engine,
 video rescue, AI-video review and salvage, 360 dual-cam assembly (through `video_intent`,
@@ -43,6 +41,7 @@ and a `video_review_card` for approving a cut in Hermes Desktop chat.
 - `README.md` - install, tool surface, review, capabilities, releases.
 - `docs/status/NOW.md` - current published-versus-development truth and remaining human gates.
 - `docs/MCP_TOOL_FAMILIES.md` - the default surface: hot path, families and discovery calls.
+- `docs/DESIGN-SYSTEM.md` - Edit-Bay Basalt × Resonant Thin-Membrane Cinema-Glass UI tokens, contrast matrix, and `kino theme` CLI.
 - `docs/TOOLS.md` - every MCP tool by name.
 - `docs/WORKFLOWS.md` - workflow engine: job-spec schema, `@ref` grammar, op allowlist, variants, resume, cleanup and privacy.
 - `docs/VIDEO_RECEIPT.md` - receipt kinds, `schema_version` policy and the `receipt_kind` discriminator.
@@ -119,7 +118,7 @@ Use $kinocut to inspect this media, plan guarded edits, produce release artifact
 
 High-leverage listing targets:
 
-- [Official MCP Registry](https://registry.modelcontextprotocol.io/v0/servers/tech.kyanitelabs%2Fkinocut/versions/latest) - the November 25, 2026 release verification confirmed `tech.kyanitelabs/kinocut` 2.2.0 as a local stdio package.
+- [Official MCP Registry](https://registry.modelcontextprotocol.io/v0/servers/tech.kyanitelabs%2Fkinocut/versions/latest) - the December 12, 2026 release verification confirmed `tech.kyanitelabs/kinocut` 2.4.0 as a local stdio package.
 - [Directory rebrand status](DIRECTORY_REBRAND_STATUS.md) - live reconciliation ledger for stale former-name listings and downstream mirrors.
 - [Glama MCP Registry](https://glama.ai/mcp/servers) — Submit via GitHub repo URL.
 - [Smithery](https://smithery.ai) — Submit via GitHub repo URL once the official registry and Glama listings are fresh.

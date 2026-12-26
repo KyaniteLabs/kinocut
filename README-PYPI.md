@@ -17,7 +17,7 @@ By default the MCP server lists 18 tools: an 8-tool hot path (`video_info`,
 `video_extract_frame`, `video_shorts`, `video_doctor`), eight operation families
 that reach every other operation, and `list_operations` / `describe_operation`
 to find and fetch them. `KINOCUT_TOOLS=profile:<name>` lists one job's tools by
-name and `KINOCUT_TOOLS=all` lists all 206.
+name and `KINOCUT_TOOLS=all` lists all 210.
 
 `video_review_card` turns a finished cut into a review card with a contact sheet
 and Approve, Dig in and Try another range buttons for Hermes Desktop chat.

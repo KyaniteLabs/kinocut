@@ -90,7 +90,7 @@ list small and puts the rest one call away.
 | --- | --- | ---: | --- |
 | Default | nothing | 18 | 8 hot-path tools, 8 operation families, `list_operations`, `describe_operation` |
 | Profile | `KINOCUT_TOOLS=profile:editor` (19 profiles) | varies | One job's tools by name, plus the families |
-| Everything | `KINOCUT_TOOLS=all` | 206 | Every tool by its own name |
+| Everything | `KINOCUT_TOOLS=all` | 210 | Every tool by its own name |
 
 The hot path is `video_info`, `video_trim`, `video_merge`, `video_add_text`,
 `video_add_audio`, `video_extract_frame`, `video_shorts` and `video_doctor`.
@@ -102,7 +102,7 @@ in the catalog. The agent calls `list_operations` to see what a family can do an
 code as the named tool, so the results are identical. See
 [MCP operation families](docs/MCP_TOOL_FAMILIES.md).
 
-The 18-tool default listing is about 22 KB of JSON. The full catalog is about 178 KB.
+The 18-tool default listing is about 23 KB of JSON. The full 210-tool catalog is about 185 KB.
 
 ## Review a cut where you already are
 
@@ -115,6 +115,10 @@ The 18-tool default listing is about 22 KB of JSON. The full catalog is about 17
   it can fetch; Kinocut does not serve one.
 - **Anywhere else.** `kino release-checkpoint clip.mp4` writes a thumbnail, a storyboard
   and a pass/fail quality report next to the clip.
+- **Shared Edit-Bay Cinema-Glass UI (`2.5.0` candidate).** `video_review_card`, `kino review-ui`
+  (single cut and blinded A/B split-wipe), offline audio audition
+  (`kinocut.audio_sync.build_ab_audition`), the Chrome MV3 Companion, and Hermes Desktop Studio
+  share one offline Edit-Bay theme system (`kino theme`; see [design system](docs/DESIGN-SYSTEM.md)).
 
 ## Just say what you want
 
@@ -207,7 +211,7 @@ benchmark is 64 synthetic clips, not a full episode and not human listening appr
 | | Version | Surface |
 | --- | --- | --- |
 | **Published** on PyPI, npm and the MCP Registry | **2.4.0** (2026-12-12) | 210 MCP tools with `KINOCUT_TOOLS=all`, 18 by default, 179 CLI commands, plus Chrome Companion extension and T3 Code plugin |
-| **Development** (release candidate; not published) | **2.5.0** | 210 MCP tools with `KINOCUT_TOOLS=all`, 18 by default, 180 CLI commands, plus Chrome Companion extension and T3 Code plugin |
+| **Development** (release candidate; not published) | **2.5.0** | 210 MCP tools with `KINOCUT_TOOLS=all`, 18 by default, 180 CLI commands (`kino theme` + Edit-Bay Cinema-Glass UI, streaming FFmpeg sinks and vectorized DSP), plus Chrome Companion extension and T3 Code plugin |
 | **Compatibility package** | `mcp-video==1.6.27` | Published compatibility release installs `kinocut==2.4.0` for anyone still on the old name; the prepared `mcp-video==1.6.28` installs `kinocut==2.5.0` |
 
 Install from PyPI: the published 2.4.0 package includes the optional object-matte extra

@@ -32,6 +32,14 @@ disabled unless `KINOCUT_REVIDEO_TELEMETRY=true`. See
 |---------|-------------|
 | `doctor` | Check FFmpeg, Hyperframes, image, and AI dependencies. Warn if PyPI has a newer Kinocut release; `--offline` or `KINOCUT_OFFLINE=1` skips that check. Optional `sphere_director` reports configured 360 director IDs (probe only; no network). |
 
+## UI Theme
+
+`kino theme` inspects or persists the Edit-Bay Cinema-Glass UI configuration shared across review pages, blinded A/B decks, audio audition pages, compact review cards, Chrome Companion, and Hermes Desktop Studio. Three bay grades are supported (`01 Calcite` / `silver-halide`, `02 Edit Bay` default / `ecn2-bath`, `03 Safelight` / `safelight-fixer`) with tuned Light/Dark polarities, opaque solid mode, and optical density/halation controls. Settings persist atomically (`0o600`) under `crush_home() / "theme.json"`.
+
+| Command | Description |
+|---------|-------------|
+| `theme [status\|list\|set\|mode\|solid\|css] [VALUE] [--system ID] [--mode light\|dark\|auto] [--solid on\|off] [--presence 0.35..1.0] [--halation 0.0..1.0] [--json]` | Inspect, switch, or emit CSS for Kinocut's Edit-Bay Cinema-Glass UI theme; see [DESIGN-SYSTEM.md](DESIGN-SYSTEM.md) |
+
 ## Project-backed Inspection
 
 | Command | Description |
@@ -574,7 +582,7 @@ Every entry below is generated from the code, so nothing is missing. The section
 | `subtitles` | Burn .srt/.vtt/authored .ass subtitles into video |
 | `template` | Apply a video template |
 | `templates` | List available video templates |
-| `theme` | Inspect or select Kinocut's darkroom film-chemistry UI theme |
+| `theme` | Inspect or select Kinocut's Edit-Bay cinema-glass UI theme |
 | `thumbnail` | Extract a single frame |
 | `timeline-edit-plan` | Build a reviewable timeline edit plan |
 | `transition-glitch` | Apply glitch transition between two clips |

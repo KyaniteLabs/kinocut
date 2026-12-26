@@ -86,7 +86,7 @@ The optional legacy product adapter requires explicit operator `local` or
 `remote` mode and speaks the Anthropic-compatible Messages protocol. Local mode
 requires a loopback endpoint and never enables the separate fixed cloud QC
 worker. Credentials and tool arguments cannot override `off`. See
-[the vision and network policy](https://github.com/KyaniteLabs/kinocut/blob/v2.2.0/docs/VISION_PRIVACY.md) before enabling either adapter.
+[the vision and network policy](https://github.com/KyaniteLabs/kinocut/blob/v2.4.0/docs/VISION_PRIVACY.md) before enabling either adapter.
 
 Hyperframes telemetry and passive update checks default off. Kinocut removes known
 provider credentials from its child environment and disables implicit capture/snapshot

@@ -239,7 +239,12 @@ def _is_dated_line(line: str, dated_section: bool) -> bool:
 
 def _current_files() -> list[Path]:
     roots = ("docs", "kinocut", "examples", "plugins", "skills", "compat", "workflows", ".github")
-    files = [ROOT / "README.md", ROOT / "README-PYPI.md", ROOT / "llms.txt"]
+    files = [
+        ROOT / "README.md",
+        ROOT / "README-PYPI.md",
+        ROOT / "llms.txt",
+        ROOT / "extensions" / "chrome" / "README.md",
+    ]
     files.extend(path for path in (ROOT / name for name in ROOT_MANIFESTS) if path.exists())
     files.extend(path for path in (ROOT / name for name in CURRENT_FILES) if path.exists())
     for name in roots:

@@ -13,39 +13,52 @@ This project follows a simple release-note style:
 
 ## 2.5.0 - 2026-12-25 (release candidate; not published)
 
-Kinocut ships the darkroom Film-Chemistry translucent UI system across Hermes Desktop Studio, Chrome
-Companion, the human/blinded A/B review surface, inline review cards, offline audio audition pages, and
-`kino theme`, alongside durable reversible frame-indexed voice-editing sessions and the Forgejo-to-GitHub
-port batch.
+Kinocut aligns its UI surfaces onto the Edit-Bay Basalt × Resonant Thin-Membrane Cinema-Glass design
+system across Hermes Desktop Studio, Chrome Companion, human and blinded A/B review pages, inline
+review cards, offline audio audition pages, and `kino theme`. It also adds `O(1)`-buffer FFmpeg
+streaming sinks (`186.76x` aggregate peak heap reduction, up to `1,716.79x`), vectorized audio/mix/BPM
+DSP (`8.19x–564.35x`), a content-addressed Revideo `node_modules` cache (`300.20x` warm hit), durable
+reversible frame-indexed voice-editing sessions, and the Forgejo-to-GitHub port batch.
 
 ### Agent-facing release summary
 
 - **What agents can do now:** Run `kino theme <status|list|set|mode|solid|css>` to pick between three
-  offline photochemical design systems (`silver-halide`, `ecn2-bath`, `safelight-fixer`) across tuned
-  Light/Dark polarities and opaque `.kc-solid` mode; install Kinocut directly from repo-local Claude Code
-  and Codex marketplaces (`.claude-plugin/marketplace.json`, `.agents/plugins/marketplace.json`, #932);
-  and compile reversible frame-indexed removal edits through `kinocut.conversation` (#931).
-- **What got safer:** Every Film-Chemistry state enforces worst-case optical contrast floors across
-  `D1..D3` plate hotspots (`text >= 10.5:1`, `muted >= 7.5:1`, `dim >= 6.02:1`, `accent >= 4.5:1`;
-  `safelight-fixer:dark >= 4.83:1`) and `D4` Bath Inspector over both `#000000` and `#ffffff` video frames
-  (`text >= 5.17:1`, `muted/dim >= 4.64:1`), zero external URLs, `forced-colors` /
-  `prefers-reduced-transparency` / `prefers-reduced-motion` resets, and `0o600` atomic theme persistence
-  under `crush_home()/theme.json`; `kino doctor` now flags newer PyPI releases while honoring `--offline`
-  and `KINOCUT_OFFLINE=1` (#934).
+  offline Edit-Bay grades (`01 Calcite` / `silver-halide`, `02 Edit Bay` default / `ecn2-bath`,
+  `03 Safelight` / `safelight-fixer`) across tuned Light/Dark polarities and opaque `.kc-solid` mode;
+  install Kinocut directly from repo-local Claude Code and Codex marketplaces
+  (`.claude-plugin/marketplace.json`, `.agents/plugins/marketplace.json`, #932); and compile reversible
+  frame-indexed removal edits through `kinocut.conversation` (#931).
+- **What got safer and faster:** Every bay state passes worst-case optical contrast floors across
+  `D1..D3` plate hotspots (live `text >= 11.75:1`, CI floor `>= 10.5:1`; `muted >= 10.54:1`, floor
+  `>= 7.5:1`; `dim >= 7.46:1`, floor `>= 6.02:1`; `accent >= 5.40:1`, floor `>= 4.5:1`), `D4` Bay
+  Inspector over both `#000000` and `#ffffff` frames (`text >= 5.21:1`, `muted/dim >= 4.65:1`),
+  semantic Video Receipt signals (`--kc-cyan`, `--kc-amber`, `--kc-magenta`, `--kc-mint`,
+  `>= 5.48:1`), and light primary controls (`--kc-action >= 7.60:1` resting / `>= 5.56:1` hover), with
+  zero external URLs, `forced-colors` / `prefers-reduced-transparency` / `prefers-reduced-motion`
+  resets, and `0o600` atomic theme persistence under `crush_home()/theme.json`. Streaming FFmpeg sinks
+  cut aggregate peak heap `186.76x` while preserving `_run_ffmpeg_bytes` and pure-Python fallbacks;
+  `revideo_deps_cache` keeps `KINOCUT_OFFLINE=1` fail-closed; and `kino doctor` flags newer PyPI
+  releases while honoring `--offline` and `KINOCUT_OFFLINE=1` (#934).
 - **Compat note:** CLI command count moves from 179 to **180** (`theme` added); MCP tool count stays
   **210** (`all`) / **18** (default). Compatibility shim `mcp-video` advances to `1.6.28` pinning
   `kinocut==2.5.0`.
 
 ### Added
 
-- **Darkroom Film-Chemistry v2 UI theme system and `kino theme` CLI.** Thin-membrane optical glass
-  (`D0..D4`) plus live low-resolution `<canvas>` video-bleed backlight (`.kc-ambient-bleed`), backed by
-  `kinocut/film_chemistry_palettes.py`, `kinocut/film_chemistry_themes.py`, `docs/DESIGN-SYSTEM.md`,
-  `kino theme` (`status`, `list`, `set`, `mode`, `solid`, `css`, `--json`), and
-  `tests/test_film_chemistry_themes.py`. Three photochemical systems (`01 silver-halide`,
-  `02 ecn2-bath`, `03 safelight-fixer` / **650nm Laser Ruby**) × two polarities (6 verified states) plus
-  `.kc-solid` opaque mode rolled out to Hermes Desktop Studio (`plugins/kinocut/desktop/plugin.js`, host
-  `--ui-*` tokens and named-color `color-mix()` film tokens), Chrome MV3 Companion (`extensions/chrome/`),
+- **Edit-Bay Basalt × Resonant Thin-Membrane Cinema-Glass UI system and `kino theme` CLI.** Single-pass
+  thin-membrane optical glass (`D0..D4`) plus live low-resolution `<canvas>` video-bleed backlight
+  (`.kc-ambient-bleed`), `48px` blueprint etch grid, `2px` cyan→amber top playhead, bundled
+  zero-network OFL WOFF2 fonts (`Space Grotesk 700`, `Plus Jakarta Sans 400/700`, `JetBrains Mono
+  400/600`), HarfBuzz-outlined Chakra Petch Bold 700 `KINO`+`CUT` vector wordmark, faceted K-camera
+  crest, and named Video Receipt semantic signals (`--kc-cyan`, `--kc-amber`, `--kc-magenta`,
+  `--kc-mint`). Backed by `kinocut/film_chemistry_palettes.py`, `kinocut/film_chemistry_themes.py`,
+  `docs/DESIGN-SYSTEM.md`, `kino theme` (`status`, `list`, `set`, `mode`, `solid`, `css`, `--json`),
+  and `tests/test_film_chemistry_themes.py`. Three bay grades (`01 Calcite` / `silver-halide`,
+  `02 Edit Bay` default / `ecn2-bath`, `03 Safelight` / `safelight-fixer`, with short aliases
+  `calcite`, `spar`, `edit-bay`, `basalt`, `bay`, `finishing`, `01..03`) × two polarities (6 verified
+  states) plus `.kc-solid` opaque mode roll out across Hermes Desktop Studio
+  (`plugins/kinocut/desktop/plugin.js`, host `--ui-*` tokens and named-color `color-mix()` film tokens,
+  zero literal colors), Chrome MV3 Companion (`extensions/chrome/`),
   `kinocut/multipliers/review_ui.py` (single + blinded A/B split-wipe), `kinocut/review_card.py`
   (`< 4 KB` compact CSS preserving the 480 KB preview cap), and `kinocut/audio_sync/audition.py`.
 - **Claude Code and Codex repo marketplaces.** Ported Forgejo #464: added

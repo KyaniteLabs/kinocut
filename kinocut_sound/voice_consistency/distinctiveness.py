@@ -18,7 +18,7 @@ from kinocut_sound.voice_consistency._errors import (
 )
 
 try:
-    import numpy as _np
+    import numpy as _np  # type: ignore[import-not-found]
 except ImportError:  # pragma: no cover
     _np = None
 
@@ -71,16 +71,16 @@ def _clamp(value: float, low: float, high: float) -> float:
     return max(low, min(high, value))
 
 
-def _features_np(arr, sample_rate: int) -> tuple[float, float, float, float]:
+def _features_np(arr, sample_rate: int, np_mod) -> tuple[float, float, float, float]:
     """Vectorized NumPy implementation of ``(rms, zcr, highband_energy, pitch_proxy)``."""
     n = arr.size
     if n == 0:
         return (0.0, 0.0, 0.0, 0.0)
-    x = arr.astype(_np.float64, copy=False)
-    rms = math.sqrt(float(_np.dot(x, x)) / n) / 32768.0
+    x = arr.astype(np_mod.float64, copy=False)
+    rms = math.sqrt(float(np_mod.dot(x, x)) / n) / 32768.0
     signs = x >= 0
-    zcr = int(_np.count_nonzero(signs[1:] != signs[:-1])) / n
-    highband = float(_np.abs(_np.diff(x)).sum()) / ((n - 1) * 65536.0) if n > 1 else 0.0
+    zcr = int(np_mod.count_nonzero(signs[1:] != signs[:-1])) / n
+    highband = float(np_mod.abs(np_mod.diff(x)).sum()) / ((n - 1) * 65536.0) if n > 1 else 0.0
 
     factor = max(1, sample_rate // 5512)
     ds = x[: 1024 * factor : factor]
@@ -88,9 +88,9 @@ def _features_np(arr, sample_rate: int) -> tuple[float, float, float, float]:
     w = ds.size
     min_lag = max(1, int(ds_rate / 400))
     max_lag = min(w - 1, max(min_lag + 1, int(ds_rate / 80)))
-    denom = float(_np.dot(ds, ds)) or 1.0
+    denom = float(np_mod.dot(ds, ds)) or 1.0
     if min_lag <= max_lag and w > 0:
-        ac = _np.correlate(ds, ds, mode="full")[w - 1 + min_lag : w + max_lag]
+        ac = np_mod.correlate(ds, ds, mode="full")[w - 1 + min_lag : w + max_lag]
         best = max(0.0, float(ac.max()) / denom)
     else:
         best = 0.0
@@ -100,7 +100,8 @@ def _features_np(arr, sample_rate: int) -> tuple[float, float, float, float]:
 def _features(samples: tuple[int, ...], sample_rate: int) -> tuple[float, float, float, float]:
     """Return (rms, zcr, highband_energy, pitch_proxy) features in [0, 1]."""
     if _np is not None:
-        return _features_np(_np.asarray(samples, dtype=_np.float64), sample_rate)
+        arr = samples if isinstance(samples, _np.ndarray) else _np.asarray(samples, dtype=_np.float64)
+        return _features_np(arr, sample_rate, _np)
     n = len(samples)
     if n == 0:
         return (0.0, 0.0, 0.0, 0.0)
@@ -134,7 +135,7 @@ def _wav_features(wav_bytes: bytes) -> tuple[tuple[float, float, float, float], 
     start, count, sample_rate = _wav_data_layout(wav_bytes)
     if _np is not None:
         arr = _np.frombuffer(wav_bytes, dtype="<i2", count=count, offset=start) if count else _np.empty(0, dtype="<i2")
-        return _features_np(arr, sample_rate), sample_rate
+        return _features(arr, sample_rate), sample_rate  # type: ignore[arg-type]
     samples = struct.unpack_from(f"<{count}h", wav_bytes, start) if count else ()
     return _features(samples, sample_rate), sample_rate
 
