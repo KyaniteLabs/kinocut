@@ -11,7 +11,7 @@ This project follows a simple release-note style:
 
 ## Unreleased
 
-## 2.5.0 - 2026-12-25 (release candidate; not published)
+## 2.5.0 - 2026-12-26 (release candidate; not published)
 
 Kinocut aligns its UI surfaces onto the Edit-Bay Basalt × Resonant Thin-Membrane Cinema-Glass design
 system across Hermes Desktop Studio, Chrome Companion, human and blinded A/B review pages, inline
@@ -137,6 +137,9 @@ reversible frame-indexed voice-editing sessions, and the Forgejo-to-GitHub port 
 
 ### Fixed
 
+- **Audio DSP key collisions, FFmpeg 9.1 AAC TNS true-peak overshoot, and oscillator/filter parity (#941).** Added `"mode"` alongside `"type"` for `audio_effects` `distortion` (`soft|tube|bit`) and `lowpass` (`static|sweep_up|sweep_down` + `"to"`), exposed all 9 `VALID_WAVEFORMS` on `kino audio-synthesize -w`, rejected non-positive/non-finite frequencies (`freq=0`) while preserving `None -> 440 Hz` defaults in `audio_sequence`, disabled native AAC TNS (`-aac_tns 0`) across `_build_ffmpeg_cmd`, `engine_audio_bed`, and `engine_runtime_utils` so two-pass `loudnorm` clears `-1.0 dBTP`, and aligned NumPy/`scipy` short-buffer and validation guards with `_legacy_core`.
+- **Review-card SHA-256 preservation on long paths and POSIX long-venv onboarding shebangs (#943).** Compacted `review_card` approval prompts so long workspace/temp paths preserve full 64-hex `sha256` binding and export destinations under Hermes's 500-char limit, accepted `pip`/`uv` POSIX `/bin/sh` long-path console-script trampolines fail-closed in `verify_onboarding_release.py`, and skipped nested git worktrees and local agent dot-directories in `test_version_drift.py`.
+- **Test-suite slimming and retained store/ownership safety contracts (#940, #942).** Removed 40% of redundant tests (`~30%` faster hosted CI, `88%` coverage with zero `0%` modules) while retaining distinct conversation-journal, agent-home ownership, and transactional index-rollback safety regressions.
 - **Thread-identity leak assertions (integrated PR #938).** Replaced `.ident` integer snapshots with
   live `Thread` object snapshots (`set(threading.enumerate())`) across `tests/test_bounded_process.py`,
   `tests/test_ffmpeg_progress.py`, `tests/test_process_guardian.py`, and
