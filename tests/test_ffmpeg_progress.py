@@ -22,15 +22,15 @@ def test_timeout_policy_reaps_progress_process(monkeypatch, environment, overrid
 
     monkeypatch.setenv("KINOCUT_FFMPEG_TIMEOUT", environment)
     monkeypatch.setattr(subprocess, "Popen", spawn)
-    before = {thread.ident for thread in threading.enumerate()}
+    before = set(threading.enumerate())
     with pytest.raises(ProcessingError) as error:
         run_progress([sys.executable, "-c", "import time; time.sleep(2)"], 1, lambda _: None, float, timeout=override)
 
     assert str(error.value).endswith(f"FFmpeg command timed out after {expected}s")
     assert len(children) == 1 and children[0].poll() is not None
     assert children[0].stderr.closed
-    # Only threads started here are leaks; one left by an earlier test may exit meanwhile.
-    assert {thread.ident for thread in threading.enumerate()} - before == set()
+    # Compare live Thread objects: old threads may exit, and OS identifiers can be reused.
+    assert set(threading.enumerate()) - before == set()
 
 
 def test_callback_timeout_expired_is_preserved_after_cleanup(monkeypatch):
@@ -43,7 +43,7 @@ def test_callback_timeout_expired_is_preserved_after_cleanup(monkeypatch):
         return child
 
     monkeypatch.setattr(subprocess, "Popen", spawn)
-    before = {thread.ident for thread in threading.enumerate()}
+    before = set(threading.enumerate())
     callback_timeout = subprocess.TimeoutExpired("external callback", 0.01)
 
     def failing_callback(_percent: float) -> None:
@@ -62,5 +62,5 @@ def test_callback_timeout_expired_is_preserved_after_cleanup(monkeypatch):
     assert exc.value is callback_timeout
     assert len(children) == 1 and children[0].poll() is not None
     assert children[0].stderr.closed
-    # Only threads started here are leaks; one left by an earlier test may exit meanwhile.
-    assert {thread.ident for thread in threading.enumerate()} - before == set()
+    # Compare live Thread objects: old threads may exit, and OS identifiers can be reused.
+    assert set(threading.enumerate()) - before == set()

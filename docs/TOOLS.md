@@ -9,7 +9,7 @@ exact MCP and CLI retry call.
 | `KINOCUT_TOOLS` | Tools listed | What you get |
 | --- | --- | --- |
 | unset (default) | 18 | 8 hot-path tools, 8 operation families, `list_operations`, `describe_operation` |
-| `profile:<name>` | varies | the default 18 plus one job's tools by name (`profile:editor` lists 115) |
+| `profile:<name>` | varies | the default 18 plus one job's tools by name (`profile:editor` lists 117) |
 | `all` | 210 | every tool by its own name; families hidden |
 
 Kinocut 1.16.5 listed 20 tools by default and 205 with `all`; 2.0.0 lists the numbers

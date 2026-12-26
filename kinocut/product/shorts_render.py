@@ -17,6 +17,7 @@ from ..defaults import DEFAULT_AUDIO_NORMALIZE_BITRATE, DEFAULT_AUDIO_NORMALIZE_
 from ..engine_resize import crop_framing_filter, pad_framing_filter
 from ..engine_thumbnail import thumbnail
 from ..errors import MCPVideoError
+from ..hashing import file_sha256 as _file_sha256
 from ..ffmpeg_helpers import (
     _atomic_artifact,
     _open_staged_writer,
@@ -36,14 +37,6 @@ from ..validation_errors import rejected_value
 build_loudnorm_audio_filter: Any = None
 
 __all__ = ["expected_render_digests", "render_approved_candidate"]
-
-
-def _file_sha256(path: str) -> str:
-    digest = hashlib.sha256()
-    with open(path, "rb") as handle:
-        for chunk in iter(lambda: handle.read(1024 * 1024), b""):
-            digest.update(chunk)
-    return digest.hexdigest()
 
 
 def _candidate_digest(candidate: CandidateMoment) -> str:

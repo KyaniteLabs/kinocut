@@ -5,7 +5,7 @@ import heapq
 
 from kinocut_sound.limits import MAX_MIX_SENDS, MAX_MIX_ROUTING_BUSES, MAX_MIX_SEND_WORK_UNITS
 from kinocut_sound.mix._errors import MIX_INPUT_INVALID, MIX_OVER_LIMIT, mix_error
-from kinocut_sound.mix.pcm_ops import _clamp_pcm16, _scale_in_place, _overlay_scaled
+from kinocut_sound.mix.pcm_ops import _overlay_scaled, _quantize_into_pcm16, _scale_in_place
 from kinocut_sound.mix.bus_buffers import validate_bus_canvases, readonly_pcm_snapshot
 from kinocut_sound.routing import Bus, SendReturn, PanLaw
 from kinocut_sound.validation import PCM_MIX_CHANNEL_COUNTS
@@ -111,8 +111,7 @@ class BusSendGraph:
                     readonly_pcm_snapshot(target) if not self.incoming[bus_id] else memoryview(acc.tobytes()).cast("d")
                 )
             _scale_in_place(acc, (10 ** (self.buses[bus_id].gain_db / 20),) * self.channels)
-            for index, value in enumerate(acc):
-                target[index] = _clamp_pcm16(value)
+            _quantize_into_pcm16(target, acc)
             post[bus_id] = memoryview(target).toreadonly()
         return canvases
 

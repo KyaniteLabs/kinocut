@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import ast
+from functools import cache
 from importlib.util import resolve_name
 from pathlib import Path
 
@@ -11,18 +12,46 @@ ROOT = Path(__file__).resolve().parents[1]
 PACKAGE = ROOT / "kinocut"
 
 
+@cache
+def _read_text(path: Path) -> str:
+    return path.read_text(encoding="utf-8")
+
+
+@cache
+def _package_py_files(package: Path) -> tuple[Path, ...]:
+    return tuple(sorted(p for p in package.rglob("*.py") if "__pycache__" not in p.parts))
+
+
+@cache
+def source_lines(path: Path) -> tuple[str, ...]:
+    return tuple(_read_text(path).splitlines())
+
+
+@cache
+def parse_module(path: Path) -> ast.Module:
+    return ast.parse(_read_text(path), filename=str(path))
+
+
+@cache
+def _module_function_spans(path: Path) -> tuple[tuple[int, str, int], ...]:
+    return tuple(
+        (node.lineno, node.name, node.end_lineno - node.lineno + 1)
+        for node in ast.walk(parse_module(path))
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and node.end_lineno is not None
+    )
+
+
 def test_all_runtime_modules_and_functions_obey_project_size_limits() -> None:
     """Apply maintainability policy to both packages, including new subsystems."""
     violations = []
     for package in (PACKAGE, ROOT / "kinocut_sound"):
-        for path in package.rglob("*.py"):
-            text = path.read_text(encoding="utf-8")
+        for path in _package_py_files(package):
             relative = path.relative_to(ROOT).as_posix()
-            if len(text.splitlines()) > 800:
+            if module_line_count(path) > 800:
                 violations.append(f"{relative}: module exceeds 800 lines")
-            for node in ast.walk(ast.parse(text, filename=relative)):
-                if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and node.end_lineno - node.lineno + 1 > 80:
-                    violations.append(f"{relative}:{node.lineno}: {node.name} exceeds 80 lines")
+            for lineno, name, span in _module_function_spans(path):
+                if span > 80:
+                    violations.append(f"{relative}:{lineno}: {name} exceeds 80 lines")
     assert not violations, "\n".join(violations)
 
 
@@ -38,14 +67,6 @@ FACADE_MODULES = {
 }
 
 
-def source_lines(path: Path) -> list[str]:
-    return path.read_text(encoding="utf-8").splitlines()
-
-
-def parse_module(path: Path) -> ast.Module:
-    return ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
-
-
 def _imports_below(path: Path, forbidden: str) -> list[str]:
     package = ".".join(path.parent.relative_to(ROOT).parts)
     imports = []
@@ -59,7 +80,7 @@ def _imports_below(path: Path, forbidden: str) -> list[str]:
 
 
 def test_workflow_does_not_import_projectstore():
-    for path in (PACKAGE / "workflow").rglob("*.py"):
+    for path in _package_py_files(PACKAGE / "workflow"):
         assert not _imports_below(path, "kinocut.projectstore"), path
 
 
@@ -69,7 +90,7 @@ def test_errors_do_not_import_cli_parser():
 
 
 def test_core_cli_handlers_do_not_dispatch_through_legacy_facade():
-    assert "mcp_video.engine:" not in (PACKAGE / "cli/handlers_core.py").read_text(encoding="utf-8")
+    assert "mcp_video.engine:" not in _read_text(PACKAGE / "cli/handlers_core.py")
 
 
 def module_line_count(path: Path) -> int:
@@ -258,16 +279,11 @@ _FUNCTION_SIZE_BASELINE: dict[str, set[str]] = {}
 def _functions_exceeding_limit() -> dict[str, set[str]]:
     """Return ``{module_path: {function_name}}`` for every function > LIMIT lines."""
     result: dict[str, set[str]] = {}
-    for path in sorted(PACKAGE.rglob("*.py")):
-        if "__pycache__" in path.parts:
-            continue
-        tree = parse_module(path)
+    for path in _package_py_files(PACKAGE):
         relative = path.relative_to(ROOT).as_posix()
-        for node in ast.walk(tree):
-            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
-                span = node.end_lineno - node.lineno + 1
-                if span > FUNCTION_LINE_LIMIT:
-                    result.setdefault(relative, set()).add(node.name)
+        for _lineno, name, span in _module_function_spans(path):
+            if span > FUNCTION_LINE_LIMIT:
+                result.setdefault(relative, set()).add(name)
     return result
 
 
@@ -304,7 +320,7 @@ def test_all_runtime_python_modules_stay_below_project_size_limit() -> None:
     oversized = {
         path.relative_to(ROOT).as_posix(): module_line_count(path)
         for package in (PACKAGE, ROOT / "kinocut_sound")
-        for path in package.rglob("*.py")
+        for path in _package_py_files(package)
         if module_line_count(path) > 800
     }
     assert oversized == {}, f"runtime modules exceeded 800 LOC: {oversized}"

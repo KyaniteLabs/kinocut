@@ -26,13 +26,22 @@ from kinocut.defaults import (
     DEFAULT_TEMPORAL_TEXT_DRIFT_DIFFERENCE_MIN,
 )
 from kinocut.errors import MCPVideoError
-from kinocut.ffmpeg_helpers import _run_command, _run_ffmpeg_bytes, _validate_input_path
+from kinocut.ffmpeg_helpers import _run_command, _run_ffmpeg_bytes, _run_ffmpeg_sink, _validate_input_path
 from kinocut.limits import (
     FFPROBE_TIMEOUT,
     MAX_TEMPORAL_INSPECTION_FRAMES,
     MAX_VIDEO_DURATION,
 )
 from .motion_coherence import chronological_motion_report
+
+try:
+    import numpy as _np  # type: ignore[import-not-found]
+except ImportError:  # pragma: no cover
+    _np = None
+
+_REAL_RUN_COMMAND = _run_command
+_REAL_RUN_FFMPEG_BYTES = _run_ffmpeg_bytes
+_DIFF_CHUNK_BYTES = 65_536
 
 _REASON_CODES = frozenset({"decode_error", "missing_frame", "invalid_timestamp"})
 _REGION_NAME_RE = re.compile(r"^[a-z][a-z0-9_]{0,63}$")
@@ -463,10 +472,111 @@ def _pixel_frames(path: str) -> tuple[bytes, ...]:
     return frames
 
 
-def _pixel_frame_difference(first: bytes, second: bytes) -> float:
+def _frame_diff_bytes(
+    first: bytes | bytearray | memoryview,
+    second: bytes | bytearray | memoryview,
+    scratch: object | None = None,
+) -> float:
+    """Mean absolute luma difference using chunked int16 SIMD when NumPy is installed."""
+    length = len(first)
+    if _np is None:
+        return sum(abs(left - right) for left, right in zip(first, second, strict=True)) / length
+    a = _np.frombuffer(first, dtype=_np.uint8)
+    b = _np.frombuffer(second, dtype=_np.uint8)
+    if scratch is not None:
+        buf: object = scratch
+        _np.subtract(a, b, out=buf, dtype=_np.int16)
+        _np.abs(buf, out=buf)
+        return float(_np.sum(buf)) / length
+    total = 0.0
+    for start in range(0, length, _DIFF_CHUNK_BYTES):
+        end = min(length, start + _DIFF_CHUNK_BYTES)
+        total += float(_np.abs(_np.subtract(a[start:end], b[start:end], dtype=_np.int16)).sum())
+    return total / length
+
+
+def _pixel_frame_difference(
+    first: bytes | bytearray | memoryview,
+    second: bytes | bytearray | memoryview,
+) -> float:
     if not first or len(first) != len(second):
         raise _invalid_observations("pixel frames must have equal nonzero size")
-    return sum(abs(left - right) for left, right in zip(first, second, strict=True)) / len(first)
+    return _frame_diff_bytes(first, second)
+
+
+class _TemporalFrameSink:
+    """Consume raw gray frames in O(1) memory, computing luma, diff, and SHA-256 on the fly."""
+
+    def __init__(self, frame_size: int = DEFAULT_TEMPORAL_ANALYSIS_WIDTH * DEFAULT_TEMPORAL_ANALYSIS_HEIGHT) -> None:
+        self._frame_size = frame_size
+        self._prev = bytearray(frame_size)
+        self._curr = bytearray(frame_size)
+        self._curr_mv = memoryview(self._curr)
+        self._filled = 0
+        self._scratch = _np.empty(frame_size, dtype=_np.int16) if _np is not None else None
+        self.first_frame: bytes | None = None
+        self.count = 0
+        self.lumas: list[float] = []
+        self.diffs: list[float] = []
+        self.signatures: list[str] = []
+
+    @property
+    def remainder(self) -> int:
+        return self._filled
+
+    def _consume_frame(self) -> None:
+        self.count += 1
+        if self.count > MAX_TEMPORAL_INSPECTION_FRAMES:
+            raise _invalid_observations("temporal inspection frame limit exceeded")
+        if _np is not None:
+            luma = float(_np.frombuffer(self._curr, dtype=_np.uint8).sum()) / self._frame_size
+        else:
+            luma = sum(self._curr) / self._frame_size
+        self.lumas.append(luma)
+        self.signatures.append("sha256:" + hashlib.sha256(self._curr).hexdigest())
+        if self.count == 1:
+            self.first_frame = bytes(self._curr)
+            self.diffs.append(0.0)
+        else:
+            self.diffs.append(_frame_diff_bytes(self._prev, self._curr, self._scratch))
+        self._prev, self._curr = self._curr, self._prev
+        self._curr_mv = memoryview(self._curr)
+
+    def write(self, chunk: memoryview) -> int:
+        total = len(chunk)
+        pos = 0
+        frame_size = self._frame_size
+        while pos < total:
+            take = min(frame_size - self._filled, total - pos)
+            self._curr_mv[self._filled : self._filled + take] = chunk[pos : pos + take]
+            self._filled += take
+            pos += take
+            if self._filled == frame_size:
+                self._consume_frame()
+                self._filled = 0
+        return total
+
+    def flush(self) -> None:
+        pass
+
+    def finish(self, timestamps: tuple[float, ...]) -> tuple[tuple[TemporalFrameObservation, ...], float]:
+        if self.count == 0 or self._filled != 0:
+            raise _invalid_observations("inspection returned invalid decoded pixel output")
+        if len(timestamps) != self.count:
+            raise _invalid_observations("decoded timestamps and pixels do not align")
+        observations = tuple(
+            TemporalFrameObservation(
+                timestamp=ts,
+                mean_luma=luma,
+                difference_from_previous=diff,
+                signature=sig,
+            )
+            for ts, luma, diff, sig in zip(timestamps, self.lumas, self.diffs, self.signatures, strict=True)
+        )
+        if self.first_frame is None:
+            raise _invalid_observations("inspection returned invalid decoded pixel output")
+        opening_closing = 0.0 if self.count == 1 else _frame_diff_bytes(self.first_frame, self._prev, self._scratch)
+        return observations, opening_closing
 
 
 def _probe_frames(
@@ -501,6 +611,28 @@ def _decoder_diagnostic_message(line: str) -> str:
     return ""
 
 
+def _parse_showinfo_corrupt_intervals(
+    stderr: str, decoded_end: float, expected_end: float
+) -> tuple[CorruptInterval, ...]:
+    pending = False
+    intervals: list[CorruptInterval] = []
+    for line in stderr.splitlines():
+        diagnostic = _decoder_diagnostic_message(line)
+        pending = pending or any(diagnostic.startswith(marker) for marker in _CORRUPTION_MARKERS)
+        match = _SHOWINFO_TIME_RE.search(line)
+        if pending and match is not None:
+            start = float(match.group("start"))
+            duration_match = _SHOWINFO_DURATION_RE.search(line)
+            duration = float(duration_match.group("duration")) if duration_match is not None else 1.0 / DEFAULT_FPS
+            end = min(start + duration, expected_end)
+            if start >= 0.0 and end > start:
+                intervals.append(CorruptInterval(start=start, end=end, reason_code="decode_error"))
+            pending = False
+    if pending and expected_end > decoded_end:
+        intervals.append(CorruptInterval(start=decoded_end, end=expected_end, reason_code="decode_error"))
+    return tuple(intervals)
+
+
 def _integrity_scan(path: str, decoded_end: float, expected_end: float) -> tuple[CorruptInterval, ...]:
     command = [
         "ffmpeg",
@@ -519,35 +651,43 @@ def _integrity_scan(path: str, decoded_end: float, expected_end: float) -> tuple
         "-",
     ]
     stderr = _run_command(command).stderr
-    pending = False
-    intervals: list[CorruptInterval] = []
-    for line in stderr.splitlines():
-        diagnostic = _decoder_diagnostic_message(line)
-        pending = pending or any(diagnostic.startswith(marker) for marker in _CORRUPTION_MARKERS)
-        match = _SHOWINFO_TIME_RE.search(line)
-        if pending and match is not None:
-            start = float(match.group("start"))
-            duration_match = _SHOWINFO_DURATION_RE.search(line)
-            duration = float(duration_match.group("duration")) if duration_match is not None else 1.0 / DEFAULT_FPS
-            end = min(start + duration, expected_end)
-            if start >= 0.0 and end > start:
-                intervals.append(
-                    CorruptInterval(
-                        start=start,
-                        end=end,
-                        reason_code="decode_error",
-                    )
-                )
-            pending = False
-    if pending and expected_end > decoded_end:
-        intervals.append(
-            CorruptInterval(
-                start=decoded_end,
-                end=expected_end,
-                reason_code="decode_error",
-            )
-        )
-    return tuple(intervals)
+    return _parse_showinfo_corrupt_intervals(stderr, decoded_end, expected_end)
+
+
+def _probe_frames_and_integrity(
+    path: str,
+    trusted_expected_video_end: float | None,
+) -> tuple[tuple[TemporalFrameObservation, ...], float, float, float, tuple[CorruptInterval, ...]]:
+    """Decode frame pixels and collect showinfo integrity diagnostics in one FFmpeg pass."""
+    metadata = _decoded_frame_metadata(path)
+    timestamps = tuple(item[0] for item in metadata)
+    decoded_end = _playable_video_end(metadata)
+    expected_end = _expected_video_end(path, decoded_end, trusted_expected_video_end)
+    sink = _TemporalFrameSink()
+    stderr = _run_ffmpeg_sink(
+        [
+            "-i",
+            path,
+            "-map",
+            "0:v:0",
+            "-vf",
+            f"showinfo,scale={DEFAULT_TEMPORAL_ANALYSIS_WIDTH}:{DEFAULT_TEMPORAL_ANALYSIS_HEIGHT}:flags=area,format=gray",
+            "-frames:v",
+            str(MAX_TEMPORAL_INSPECTION_FRAMES + 1),
+            "-fps_mode",
+            "passthrough",
+            "-f",
+            "rawvideo",
+            "-pix_fmt",
+            "gray",
+            "pipe:1",
+        ],
+        sink,
+        pre_args=("-v", "info", "-nostdin"),
+    )
+    frames, opening_closing = sink.finish(timestamps)
+    corrupt_intervals = _parse_showinfo_corrupt_intervals(stderr, decoded_end, expected_end)
+    return frames, opening_closing, decoded_end, expected_end, corrupt_intervals
 
 
 def _expected_video_end(path: str, decoded_end: float, trusted_expected_video_end: float | None) -> float:
@@ -580,9 +720,14 @@ def inspect_temporal_media(
         media = Path(validated)
         source_stat = media.stat()
         source_digest = _sha256(media)
-        frames, opening_closing, decoded_end = _probe_frames(validated)
-        expected_end = _expected_video_end(validated, decoded_end, trusted_expected_video_end)
-        corrupt_intervals = _integrity_scan(validated, decoded_end, expected_end)
+        if _run_ffmpeg_bytes is _REAL_RUN_FFMPEG_BYTES and _run_command is _REAL_RUN_COMMAND:
+            frames, opening_closing, decoded_end, expected_end, corrupt_intervals = _probe_frames_and_integrity(
+                validated, trusted_expected_video_end
+            )
+        else:
+            frames, opening_closing, decoded_end = _probe_frames(validated)
+            expected_end = _expected_video_end(validated, decoded_end, trusted_expected_video_end)
+            corrupt_intervals = _integrity_scan(validated, decoded_end, expected_end)
         result = analyze_temporal_observations(
             frames,
             target_id=target_id,

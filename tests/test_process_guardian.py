@@ -356,7 +356,7 @@ def test_retaining_supervisor_preserves_signal_reader_eof_and_descendant_deadlin
     if inherited_writer:
         script += f"subprocess.Popen([sys.executable,'-c',{descendant!r}],stdin=subprocess.DEVNULL);time.sleep(.1);"
     script += "print('frame:0 pts:0 pts_time:0\\nlavfi.signalstats.YAVG=37',flush=True)"
-    before = {thread.ident for thread in threading.enumerate()}
+    before = set(threading.enumerate())
     start = time.monotonic()
     if inherited_writer:
         with pytest.raises(subprocess.TimeoutExpired):
@@ -373,5 +373,5 @@ def test_retaining_supervisor_preserves_signal_reader_eof_and_descendant_deadlin
         )
         assert result.frames == 1 and result.means()["lavfi.signalstats.YAVG"] == 37
     assert time.monotonic() - start < 2
-    # Only threads started here are leaks; one left by an earlier test may exit meanwhile.
-    assert {thread.ident for thread in threading.enumerate()} - before == set()
+    # Compare live Thread objects: old threads may exit, and OS identifiers can be reused.
+    assert set(threading.enumerate()) - before == set()

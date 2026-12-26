@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import contextlib
+import importlib
 import json
 import logging
 import re
@@ -10,12 +11,295 @@ import sys
 from collections.abc import Callable
 from typing import Any
 
-from rich.markup import escape
-
-from .cli.parser import build_parser
-from .cli.formatting import _format_error, console, err_console
+from .cli.command_names import COMMAND_TO_PARSER_MODULE
+from .cli.parser import build_fast_parser, build_parser, build_root_parser
 
 logger = logging.getLogger(__name__)
+
+_BOOLEAN_GLOBALS = frozenset({"-v", "--verbose", "--mcp", "--version", "--overwrite"})
+_VALUE_GLOBALS = frozenset({"--format", "--log-file"})
+_VALID_FORMATS = frozenset({"text", "json", "auto"})
+
+# Ordered handler specs matching the full fallback dispatch order.
+_HANDLER_SPECS: tuple[tuple[str, str, tuple[str, ...]], ...] = (
+    (
+        "handlers_core",
+        "handle_initial_command",
+        (
+            "add-audio",
+            "add-text",
+            "convert",
+            "crop",
+            "doctor",
+            "edit",
+            "export",
+            "extract-audio",
+            "extract-frame",
+            "fade",
+            "info",
+            "merge",
+            "preview",
+            "resize",
+            "rotate",
+            "speed",
+            "storyboard",
+            "subtitles",
+            "thumbnail",
+            "trim",
+            "watermark",
+        ),
+    ),
+    ("handlers_direct", "handle_direct_command", ("direct",)),
+    (
+        "handlers_aivideo",
+        "handle_aivideo_commands",
+        ("video-acceptance-eval", "video-body-swap", "video-salvage", "video-verdict"),
+    ),
+    (
+        "handlers_release",
+        "handle_release_commands",
+        (
+            "video-benchmark-run",
+            "video-capabilities",
+            "video-cost-ledger",
+            "video-learning-report",
+            "video-publish-gate",
+            "video-recipe-capture",
+            "video-review-decision",
+            "video-review-package",
+        ),
+    ),
+    (
+        "handlers_revideo",
+        "handle_revideo_commands",
+        ("revideo-install", "revideo-materialize", "revideo-render", "revideo-render-job"),
+    ),
+    (
+        "handlers_shorts",
+        "handle_shorts_commands",
+        ("shorts-package", "shorts-plan-create", "shorts-plan-show", "shorts-render", "shorts-review"),
+    ),
+    (
+        "handlers_sound",
+        "handle_sound_commands",
+        (
+            "sound-capabilities",
+            "sound-master-render",
+            "sound-mix-render",
+            "sound-plan-validate",
+            "sound-qa-asr",
+            "sound-qa-loudness",
+            "sound-voice-batch",
+        ),
+    ),
+    (
+        "handlers_inspection",
+        "handle_inspection_commands",
+        ("video-ingest", "video-inspect-temporal", "video-preflight"),
+    ),
+    (
+        "handlers_workflow",
+        "handle_workflow_commands",
+        ("workflow-inspect", "workflow-plan", "workflow-render", "workflow-validate"),
+    ),
+    ("handlers_rescue", "handle_rescue_commands", ("rescue-inspect", "rescue-plan", "rescue-render")),
+    (
+        "handlers_postrescue",
+        "handle_post_rescue_commands",
+        (
+            "composition-plan",
+            "creative-autopilot-plan",
+            "remote-egress-plan",
+            "restoration-plan",
+            "semantic-query",
+            "semantic-timeline",
+            "timeline-edit-plan",
+            "visual-transform-plan",
+        ),
+    ),
+    (
+        "handlers_effects",
+        "handle_effect_command",
+        ("effect-chromatic-aberration", "effect-glow", "effect-noise", "effect-scanlines", "effect-vignette"),
+    ),
+    (
+        "handlers_transitions",
+        "handle_transition_command",
+        ("transition-glitch", "transition-morph", "transition-pixelate"),
+    ),
+    (
+        "handlers_composition",
+        "handle_composition_command",
+        (
+            "composite-layers",
+            "video-layout-grid",
+            "video-layout-pip",
+            "video-mograph-count",
+            "video-mograph-progress",
+            "video-text-animated",
+        ),
+    ),
+    (
+        "handlers_media",
+        "handle_media_commands",
+        (
+            "apply-mask",
+            "audio-waveform",
+            "batch",
+            "blur",
+            "chroma-key",
+            "color-grade",
+            "compare-quality",
+            "create-from-images",
+            "detect-scenes",
+            "export-frames",
+            "filter",
+            "generate-subtitles",
+            "hls-segment",
+            "normalize-audio",
+            "overlay-video",
+            "read-metadata",
+            "repurpose",
+            "repurpose-plan",
+            "reverse",
+            "split-screen",
+            "stabilize",
+            "template",
+            "templates",
+            "write-metadata",
+        ),
+    ),
+    (
+        "handlers_hyperframes",
+        "handle_hyperframes_commands",
+        (
+            "hyperframes-add-block",
+            "hyperframes-benchmark",
+            "hyperframes-capture",
+            "hyperframes-catalog",
+            "hyperframes-compositions",
+            "hyperframes-doctor",
+            "hyperframes-info",
+            "hyperframes-init",
+            "hyperframes-inspect",
+            "hyperframes-pipeline",
+            "hyperframes-preview",
+            "hyperframes-remove-background",
+            "hyperframes-render",
+            "hyperframes-snapshot",
+            "hyperframes-still",
+            "hyperframes-transcribe",
+            "hyperframes-tts",
+            "hyperframes-validate",
+        ),
+    ),
+    (
+        "handlers_ai",
+        "handle_ai_commands",
+        (
+            "video-ai-color-grade",
+            "video-ai-remove-silence",
+            "video-ai-scene-detect",
+            "video-ai-stem-separation",
+            "video-ai-transcribe",
+            "video-ai-upscale",
+            "video-analyze",
+        ),
+    ),
+    ("handlers_audio_mix", "handle_audio_mix_commands", ("duck-audio", "mix-audio")),
+    ("handlers_motion_acceptance", "handle_motion_acceptance_commands", ("record-motion-acceptance",)),
+    (
+        "handlers_audio",
+        "handle_audio_commands",
+        (
+            "audio-bed",
+            "audio-compose",
+            "audio-effects",
+            "audio-preset",
+            "audio-sequence",
+            "audio-synthesize",
+            "video-add-generated-audio",
+            "video-audio-spatial",
+        ),
+    ),
+    (
+        "handlers_advanced",
+        "handle_advanced_commands",
+        (
+            "release-checkpoint",
+            "video-auto-chapters",
+            "video-design-quality-check",
+            "video-extract-frame",
+            "video-fix-design-issues",
+            "video-info-detailed",
+            "video-quality-check",
+        ),
+    ),
+    (
+        "handlers_image",
+        "handle_image_commands",
+        (
+            "image-analyze-product",
+            "image-edit",
+            "image-extract-colors",
+            "image-generate-palette",
+            "still-gate",
+            "still-grade",
+            "still-match",
+            "still-package",
+        ),
+    ),
+    (
+        "handlers_intent",
+        "handle_intent_commands",
+        (
+            "brand-kit",
+            "cutfile-render",
+            "cutfile-validate",
+            "edit-session",
+            "estimate",
+            "hook-candidates",
+            "init",
+            "intent",
+            "language-coverage",
+            "metric-qc",
+            "otio-export",
+            "otio-import",
+            "propose-broll",
+            "propose-mutations",
+            "publish-validate",
+            "qc-narrative",
+            "qc-vision",
+            "review-decide",
+            "review-run",
+            "review-ui",
+            "seek-frame",
+            "translate-captions",
+        ),
+    ),
+    ("handlers_theme", "handle_theme_command", ("theme",)),
+)
+
+COMMAND_TO_HANDLER: dict[str, tuple[str, str]] = {
+    cmd: (module, func) for module, func, cmds in _HANDLER_SPECS for cmd in cmds
+}
+
+
+class _LazyConsole:
+    """Defer rich/formatting import until console output is actually emitted."""
+
+    def __init__(self, attr: str) -> None:
+        self._attr = attr
+
+    def print(self, *args: Any, **kwargs: Any) -> Any:
+        from .cli import formatting
+
+        return getattr(formatting, self._attr).print(*args, **kwargs)
+
+
+console = _LazyConsole("console")
+err_console = _LazyConsole("err_console")
+
 
 # Import failures rendered for the console must not leak filesystem paths.
 # Any whitespace-delimited token containing a path separator collapses to a
@@ -32,6 +316,7 @@ def _import_mcp_server() -> Any:
 
 def _render_import_failure(exc: ImportError) -> str:
     """Render an import failure as literal text, free of paths and rich markup."""
+    from rich.markup import escape
 
     text = _PATH_TOKEN.sub("[path]", f"{type(exc).__name__}: {exc}")
     return escape(text)
@@ -143,16 +428,14 @@ def _rewrite_namespaced_argv(argv: list[str]) -> list[str]:
 
     from .cli.namespaces import resolve_namespaced
 
-    boolean_globals = {"-v", "--verbose", "--mcp", "--version", "--overwrite"}
-    value_globals = {"--format", "--log-file"}
     i = 0
     n = len(argv)
     while i < n:
         arg = argv[i]
-        if arg in boolean_globals:
+        if arg in _BOOLEAN_GLOBALS:
             i += 1
             continue
-        if arg in value_globals:
+        if arg in _VALUE_GLOBALS:
             if i + 1 >= n:
                 return argv  # malformed flag; defer to argparse
             i += 2
@@ -170,6 +453,99 @@ def _rewrite_namespaced_argv(argv: list[str]) -> list[str]:
             return argv  # unknown group/action — fall through unchanged
         return [*argv[:i], flat, *argv[i + 2 :]]
     return argv
+
+
+def _try_fast_root_help(argv: list[str]) -> bool:
+    """Handle pure top-level ``-h``/``--help`` without importing all 23 parser modules."""
+    has_help = False
+    i = 0
+    n = len(argv)
+    while i < n:
+        arg = argv[i]
+        if arg in {"-h", "--help"}:
+            has_help = True
+            i += 1
+        elif arg in _BOOLEAN_GLOBALS:
+            i += 1
+        elif arg in _VALUE_GLOBALS:
+            if i + 1 >= n:
+                return False
+            i += 2
+        elif arg.startswith("--format=") or arg.startswith("--log-file="):
+            i += 1
+        else:
+            return False
+    if not has_help:
+        return False
+    build_root_parser().parse_args(argv)
+    return True
+
+
+def _try_fast_version(argv: list[str]) -> bool:
+    """Handle pure ``--version`` invocations without loading subparsers or rich."""
+    has_version = False
+    verbose = False
+    log_file: str | None = None
+    i = 0
+    n = len(argv)
+    while i < n:
+        arg = argv[i]
+        if arg == "--version":
+            has_version = True
+            i += 1
+        elif arg in {"-v", "--verbose"}:
+            verbose = True
+            i += 1
+        elif arg in _BOOLEAN_GLOBALS:
+            i += 1
+        elif arg == "--format":
+            if i + 1 >= n or argv[i + 1] not in _VALID_FORMATS:
+                return False
+            i += 2
+        elif arg.startswith("--format="):
+            if arg.split("=", 1)[1] not in _VALID_FORMATS:
+                return False
+            i += 1
+        elif arg == "--log-file":
+            if i + 1 >= n:
+                return False
+            log_file = argv[i + 1]
+            i += 2
+        elif arg.startswith("--log-file="):
+            log_file = arg.split("=", 1)[1]
+            i += 1
+        else:
+            return False
+    if not has_version:
+        return False
+    _configure_logging(verbose=verbose, log_file=log_file)
+    from . import __version__
+
+    print(f"Kinocut {__version__}")
+    return True
+
+
+def _extract_command(argv: list[str]) -> str | None:
+    """Return the first positional command token if unambiguous, else ``None``."""
+    i = 0
+    n = len(argv)
+    while i < n:
+        arg = argv[i]
+        if arg in _BOOLEAN_GLOBALS:
+            i += 1
+            continue
+        if arg in _VALUE_GLOBALS:
+            if i + 1 >= n:
+                return None
+            i += 2
+            continue
+        if arg.startswith("--format=") or arg.startswith("--log-file="):
+            i += 1
+            continue
+        if arg.startswith("-"):
+            return None
+        return arg
+    return None
 
 
 def _configure_logging(*, verbose: bool, log_file: str | None) -> None:
@@ -196,55 +572,17 @@ def _configure_logging(*, verbose: bool, log_file: str | None) -> None:
 
 
 def _dispatch_cli(args: object, *, use_json: bool) -> bool:
-    from .cli.handlers_advanced import handle_advanced_commands
-    from .cli.handlers_ai import handle_ai_commands
-    from .cli.handlers_aivideo import handle_aivideo_commands
-    from .cli.handlers_audio_mix import handle_audio_mix_commands
-    from .cli.handlers_motion_acceptance import handle_motion_acceptance_commands
-    from .cli.handlers_audio import handle_audio_commands
-    from .cli.handlers_composition import handle_composition_command
-    from .cli.handlers_core import handle_initial_command
-    from .cli.handlers_effects import handle_effect_command
-    from .cli.handlers_hyperframes import handle_hyperframes_commands
-    from .cli.handlers_image import handle_image_commands
-    from .cli.handlers_inspection import handle_inspection_commands
-    from .cli.handlers_intent import handle_intent_commands
-    from .cli.handlers_direct import handle_direct_command
-    from .cli.handlers_media import handle_media_commands
-    from .cli.handlers_postrescue import handle_post_rescue_commands
-    from .cli.handlers_release import handle_release_commands
-    from .cli.handlers_revideo import handle_revideo_commands
-    from .cli.handlers_rescue import handle_rescue_commands
-    from .cli.handlers_shorts import handle_shorts_commands
-    from .cli.handlers_sound import handle_sound_commands
-    from .cli.handlers_transitions import handle_transition_command
-    from .cli.handlers_workflow import handle_workflow_commands
-
-    return bool(
-        handle_initial_command(args, use_json=use_json)
-        or handle_direct_command(args, use_json=use_json)
-        or handle_aivideo_commands(args, use_json=use_json)
-        or handle_release_commands(args, use_json=use_json)
-        or handle_revideo_commands(args, use_json=use_json)
-        or handle_shorts_commands(args, use_json=use_json)
-        or handle_sound_commands(args, use_json=use_json)
-        or handle_inspection_commands(args, use_json=use_json)
-        or handle_workflow_commands(args, use_json=use_json)
-        or handle_rescue_commands(args, use_json=use_json)
-        or handle_post_rescue_commands(args, use_json=use_json)
-        or handle_effect_command(args, use_json=use_json)
-        or handle_transition_command(args, use_json=use_json)
-        or handle_composition_command(args, use_json=use_json)
-        or handle_media_commands(args, use_json=use_json)
-        or handle_hyperframes_commands(args, use_json=use_json)
-        or handle_ai_commands(args, use_json=use_json)
-        or handle_audio_mix_commands(args, use_json=use_json)
-        or handle_motion_acceptance_commands(args, use_json=use_json)
-        or handle_audio_commands(args, use_json=use_json)
-        or handle_advanced_commands(args, use_json=use_json)
-        or handle_image_commands(args, use_json=use_json)
-        or handle_intent_commands(args, use_json=use_json)
-    )
+    command = getattr(args, "command", None)
+    target = COMMAND_TO_HANDLER.get(command) if isinstance(command, str) else None
+    if target is not None:
+        module_name, func_name = target
+        handler = getattr(importlib.import_module(f".cli.{module_name}", __package__), func_name)
+        return bool(handler(args, use_json=use_json))
+    for module_name, func_name, _cmds in _HANDLER_SPECS:
+        handler = getattr(importlib.import_module(f".cli.{module_name}", __package__), func_name)
+        if handler(args, use_json=use_json):
+            return True
+    return False
 
 
 def _force_utf8_stdio() -> None:
@@ -263,17 +601,59 @@ def _force_utf8_stdio() -> None:
             reconfigure(encoding="utf-8", errors="replace")
 
 
+def _emit_cli_error(exc: Exception, args: object, *, use_json: bool) -> None:
+    """Render an uncaught CLI error in JSON or rich text mode."""
+    if not use_json:
+        from .cli.formatting import _format_error
+
+        _format_error(exc, command=getattr(args, "command", None), arguments=vars(args))
+        return
+    from .errors import MCPVideoError, retry_context, retry_message
+    from .request_log import redact_text
+
+    if isinstance(exc, MCPVideoError):
+        try:
+            with retry_context(getattr(args, "command", "kino"), vars(args), cli=True):
+                err_data = exc.to_dict()
+        except Exception as dict_exc:
+            logger.warning("MCPVideoError.to_dict() failed: %s", dict_exc)
+            err_data = {
+                "type": "internal_error",
+                "code": "to_dict_failed",
+                "message": retry_message(redact_text(str(exc)), "to_dict_failed"),
+            }
+        print(json.dumps({"success": False, "error": err_data}, indent=2), file=sys.stderr)
+        return
+    print(
+        json.dumps(
+            {
+                "success": False,
+                "error": {"type": "unknown", "message": retry_message(redact_text(str(exc)), "unknown")},
+            },
+            indent=2,
+        ),
+        file=sys.stderr,
+    )
+
+
 def main() -> None:
     _force_utf8_stdio()
-    parser = build_parser()
-    args = parser.parse_args(_rewrite_namespaced_argv(sys.argv[1:]))
+    raw_argv = sys.argv[1:]
+    if _try_fast_version(raw_argv):
+        return
+    if _try_fast_root_help(raw_argv):
+        return
+    rewritten = _rewrite_namespaced_argv(raw_argv)
+    command = _extract_command(rewritten)
+    parser = build_fast_parser(command) if command in COMMAND_TO_PARSER_MODULE else build_parser()
+    args = parser.parse_args(rewritten)
 
     _configure_logging(verbose=bool(getattr(args, "verbose", False)), log_file=getattr(args, "log_file", None))
 
     if args.version:
         from . import __version__
 
-        console.print(f"Kinocut [bold]{__version__}[/bold]")
+        print(f"Kinocut {__version__}")
         return
 
     if args.mcp or args.command is None:
@@ -290,6 +670,11 @@ def main() -> None:
 
             if handle_initial_command(args, use_json=use_json):
                 return
+        if args.command == "theme":
+            from .cli.handlers_theme import handle_theme_command
+
+            if handle_theme_command(args, use_json=use_json):
+                return
         from .output_policy import output_operation
 
         with output_operation(args.allow_existing_output or getattr(args, "overwrite", False)):
@@ -297,35 +682,7 @@ def main() -> None:
                 return
 
     except Exception as e:
-        if use_json:
-            from .errors import MCPVideoError, retry_context, retry_message
-            from .request_log import redact_text
-
-            if isinstance(e, MCPVideoError):
-                try:
-                    with retry_context(getattr(args, "command", "kino"), vars(args), cli=True):
-                        err_data = e.to_dict()
-                except Exception as exc:
-                    logger.warning("MCPVideoError.to_dict() failed: %s", exc)
-                    err_data = {
-                        "type": "internal_error",
-                        "code": "to_dict_failed",
-                        "message": retry_message(redact_text(str(e)), "to_dict_failed"),
-                    }
-                print(json.dumps({"success": False, "error": err_data}, indent=2), file=sys.stderr)
-            else:
-                print(
-                    json.dumps(
-                        {
-                            "success": False,
-                            "error": {"type": "unknown", "message": retry_message(redact_text(str(e)), "unknown")},
-                        },
-                        indent=2,
-                    ),
-                    file=sys.stderr,
-                )
-        else:
-            _format_error(e, command=getattr(args, "command", None), arguments=vars(args))
+        _emit_cli_error(e, args, use_json=use_json)
         sys.exit(1)
 
 

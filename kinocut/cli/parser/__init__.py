@@ -4,32 +4,11 @@ from __future__ import annotations
 
 import argparse
 from difflib import get_close_matches
+import importlib
 
 from ...defaults import DEFAULT_OVERWRITE
 from ...errors import truncate_echo
-
-from . import advanced
-from . import ai
-from . import audio
-from . import audio_mix
-from . import motion_acceptance
-from . import core
-from . import effects
-from . import image
-from . import layout
-from . import media
-from . import quality
-from . import rescue
-from . import postrescue
-from . import hyperframes
-from . import workflow
-from . import inspection
-from . import aivideo
-from . import release
-from . import shorts
-from . import sound
-from . import intent
-from . import revideo
+from ..command_names import COMMAND_TO_PARSER_MODULE, PARSER_COMMANDS as _PARSER_COMMANDS
 
 
 _ROOT_HELP = (
@@ -40,6 +19,7 @@ _ROOT_HELP = (
     "  Hyperframes  hyperframes-render, hyperframes-inspect, hyperframes-preview\n"
     "  Review       review-run, review-decide, release-checkpoint\n"
     "  Shorts       shorts-plan-show, shorts-review, shorts-render\n"
+    "  Theme        theme\n"
     "\n"
     "Run 'kino <command> --help' for command options.\n"
     "Some commands accept a namespaced alias, such as 'kino aivideo verdict'\n"
@@ -99,8 +79,8 @@ def _enable_input_flag(subparsers: argparse._SubParsersAction) -> None:
         subparser.set_defaults(_single_input_command=True)
 
 
-def build_parser() -> argparse.ArgumentParser:
-    """Build and return the Kinocut CLI argument parser."""
+def _create_root_parser() -> tuple[_KinocutArgumentParser, argparse._SubParsersAction]:
+    """Create the root Kinocut CLI parser and its empty subparsers container."""
     parser = _KinocutArgumentParser(
         prog="kino",
         usage="%(prog)s [options] <command> ...",
@@ -144,29 +124,34 @@ def build_parser() -> argparse.ArgumentParser:
         help="Write structured DEBUG logs to PATH (implies verbose to file; combine with -v for stderr too)",
     )
     subparsers = parser.add_subparsers(dest="command", metavar="<command>", help=argparse.SUPPRESS)
+    return parser, subparsers
 
-    core.add_parsers(subparsers)
-    media.add_parsers(subparsers)
-    effects.add_parsers(subparsers)
-    advanced.add_parsers(subparsers)
-    audio.add_parsers(subparsers)
-    audio_mix.add_parsers(subparsers)
-    motion_acceptance.add_parsers(subparsers)
-    ai.add_parsers(subparsers)
-    hyperframes.add_parsers(subparsers)
-    layout.add_parsers(subparsers)
-    image.add_parsers(subparsers)
-    quality.add_parsers(subparsers)
-    workflow.add_parsers(subparsers)
-    rescue.add_parsers(subparsers)
-    postrescue.add_parsers(subparsers)
-    inspection.add_parsers(subparsers)
-    aivideo.add_parsers(subparsers)
-    release.add_parsers(subparsers)
-    shorts.add_parsers(subparsers)
-    sound.add_parsers(subparsers)
-    intent.add_parsers(subparsers)
-    revideo.add_parsers(subparsers)
+
+def build_root_parser() -> argparse.ArgumentParser:
+    """Build only the top-level parser without importing any subcommand modules."""
+    parser, _subparsers = _create_root_parser()
+    return parser
+
+
+def build_parser() -> argparse.ArgumentParser:
+    """Build and return the full Kinocut CLI argument parser."""
+    parser, subparsers = _create_root_parser()
+    for module_name in _PARSER_COMMANDS:
+        importlib.import_module(f".{module_name}", __name__).add_parsers(subparsers)
     _enable_input_flag(subparsers)
+    return parser
 
+
+def build_fast_parser(command: str) -> argparse.ArgumentParser:
+    """Build a parser containing only the submodule owning ``command``.
+
+    Falls back to :func:`build_parser` for unknown command names so error
+    messages and ``Did you mean ...?`` suggestions remain unchanged.
+    """
+    module_name = COMMAND_TO_PARSER_MODULE.get(command)
+    if module_name is None:
+        return build_parser()
+    parser, subparsers = _create_root_parser()
+    importlib.import_module(f".{module_name}", __name__).add_parsers(subparsers)
+    _enable_input_flag(subparsers)
     return parser

@@ -21,15 +21,15 @@ def command(script):
 def test_byte_overflow_is_failure_and_sink_never_exceeds_budget(stream):
     sink = io.BytesIO()
     kwargs = {f"{stream}_limit": 1024, f"{stream}_sink": sink}
-    before = {thread.ident for thread in threading.enumerate()}
+    before = set(threading.enumerate())
     with pytest.raises(MCPVideoError) as error:
         run_bounded(
             command(f"import os; os.write({1 if stream == 'stdout' else 2}, b'x'*2000000)"), timeout=3, **kwargs
         )
     assert error.value.code == f"command_{stream}_limit_exceeded"
     assert len(sink.getvalue()) <= 1024
-    # Only threads started here are leaks; one left by an earlier test may exit meanwhile.
-    assert {thread.ident for thread in threading.enumerate()} - before == set()
+    # Compare live Thread objects: old threads may exit, and OS identifiers can be reused.
+    assert set(threading.enumerate()) - before == set()
 
 
 def test_concurrent_exact_budget_preserves_payload_exit_code_and_utf8():

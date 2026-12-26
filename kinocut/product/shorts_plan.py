@@ -14,6 +14,7 @@ from typing import Any, Literal, cast
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from ..errors import MCPVideoError
+from ..hashing import file_sha256 as _file_sha256
 from ..ffmpeg_helpers import (
     _atomic_artifact,
     _open_staged_writer,
@@ -387,14 +388,6 @@ def propose_shorts_plan(
             proposals=proposals,
         )
     )
-
-
-def _file_sha256(path: str) -> str:
-    digest = hashlib.sha256()
-    with open(path, "rb") as handle:
-        for chunk in iter(lambda: handle.read(1024 * 1024), b""):
-            digest.update(chunk)
-    return digest.hexdigest()
 
 
 def _normalise_plan_platforms(platforms: Sequence[str] | None) -> tuple[ShortsPlatform, ...]:

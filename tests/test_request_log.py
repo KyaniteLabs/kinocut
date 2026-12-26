@@ -186,6 +186,13 @@ def test_reader_limit(enabled_log: Path, capsys) -> None:
     assert [r["chosen_operation"] for r in emitted] == ["video_trim"]
 
 
+def test_reader_zero_limit_emits_no_records(enabled_log: Path, capsys) -> None:
+    log_invocation("video_info", {"input_path": "/home/alice/a.mp4"})
+    assert len(_records(enabled_log)) == 1
+    assert main(["--path", str(enabled_log), "--limit", "0"]) == 0
+    assert capsys.readouterr().out == ""
+
+
 def test_missing_log_reads_empty(tmp_path) -> None:
     assert iter_records(tmp_path / "absent.jsonl") == []
 
@@ -402,6 +409,16 @@ def test_unsafe_log_destinations_are_rejected(tmp_path: Path, monkeypatch: pytes
         monkeypatch.setenv(request_log.ENV_REQUEST_LOG, str(fifo))
         log_invocation("video_info", {"input_path": "/tmp/a.mp4"})
 
+        # 4. Hardlinked file must be rejected so another path cannot observe writes.
+        target = tmp_path / "hardlink_target.jsonl"
+        target.write_text("KEEP\n", encoding="utf-8")
+        target.chmod(0o600)
+        hardlink = tmp_path / "hardlink.jsonl"
+        os.link(target, hardlink)
+        monkeypatch.setenv(request_log.ENV_REQUEST_LOG, str(hardlink))
+        log_invocation("video_info", {"input_path": "/tmp/a.mp4"})
+        assert target.read_text(encoding="utf-8") == "KEEP\n"
+
 
 def test_unrecognized_or_cross_family_operation_is_not_logged(enabled_log: Path) -> None:
     from kinocut.tool_registry import configure_tool_surface
@@ -487,3 +504,31 @@ def test_preserialization_node_and_depth_budget_strictly_bound_both_branches() -
     assert trunc_out == {"<truncated>": True}
     assert _count_nodes(trunc_out) == 2
     assert trunc_budget.nodes == 1
+
+
+def test_tail_records_matches_iter_records_across_chunks_and_edges(tmp_path: Path, capsys) -> None:
+    log_path = tmp_path / "tail.jsonl"
+    lines: list[bytes] = []
+    for i in range(400):
+        text = f"剪辑视频 🎬 item-{i} " + ("x" * 120)
+        lines.append((json.dumps({"i": i, "request_text": text}, ensure_ascii=False) + "\n").encode("utf-8"))
+        if i % 50 == 0:
+            lines.append(b"\n   \n{bad json\n")
+    # Also omit trailing newline on final valid record.
+    lines.append(json.dumps({"i": 400, "request_text": "final-🚀"}, ensure_ascii=False).encode("utf-8"))
+    log_path.write_bytes(b"".join(lines))
+    assert log_path.stat().st_size > 16384 * 3
+
+    expected = iter_records(log_path)
+    capsys.readouterr()  # clear malformed-line warnings from reference scan
+    for lim in (1, 5, 60, 401, 1000):
+        got = request_log._tail_records(log_path, lim)
+        assert got == expected[-lim:], f"mismatch for limit={lim}"
+    assert request_log._tail_records(log_path, 0) == []
+    assert request_log._tail_records(tmp_path / "missing.jsonl", 5) == []
+
+    # Verify CLI path honours resolved env path with --limit and skips bad lines with stderr warning.
+    assert main(["--path", str(log_path), "--limit", "3"]) == 0
+    captured = capsys.readouterr()
+    assert [json.loads(ln)["i"] for ln in captured.out.splitlines()] == [398, 399, 400]
+    assert "skipping malformed line" in captured.err

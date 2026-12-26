@@ -11,38 +11,145 @@ This project follows a simple release-note style:
 
 ## Unreleased
 
+## 2.5.0 - 2026-12-25 (release candidate; not published)
+
+Kinocut aligns its UI surfaces onto the Edit-Bay Basalt × Resonant Thin-Membrane Cinema-Glass design
+system across Hermes Desktop Studio, Chrome Companion, human and blinded A/B review pages, inline
+review cards, offline audio audition pages, and `kino theme`. It also adds `O(1)`-buffer FFmpeg
+streaming sinks (`186.76x` aggregate peak heap reduction, up to `1,716.79x`), vectorized audio/mix/BPM
+DSP (`8.19x–564.35x`), a content-addressed Revideo `node_modules` cache (`300.20x` warm hit), durable
+reversible frame-indexed voice-editing sessions, and the Forgejo-to-GitHub port batch.
+
+### Agent-facing release summary
+
+- **What agents can do now:** Run `kino theme <status|list|set|mode|solid|css>` to pick between three
+  offline Edit-Bay grades (`01 Calcite` / `silver-halide`, `02 Edit Bay` default / `ecn2-bath`,
+  `03 Safelight` / `safelight-fixer`) across tuned Light/Dark polarities and opaque `.kc-solid` mode;
+  install Kinocut directly from repo-local Claude Code and Codex marketplaces
+  (`.claude-plugin/marketplace.json`, `.agents/plugins/marketplace.json`, #932); and compile reversible
+  frame-indexed removal edits through `kinocut.conversation` (#931).
+- **What got safer and faster:** Every bay state passes worst-case optical contrast floors across
+  `D1..D3` plate hotspots (live `text >= 11.75:1`, CI floor `>= 10.5:1`; `muted >= 10.54:1`, floor
+  `>= 7.5:1`; `dim >= 7.46:1`, floor `>= 6.02:1`; `accent >= 5.40:1`, floor `>= 4.5:1`), `D4` Bay
+  Inspector over both `#000000` and `#ffffff` frames (`text >= 5.21:1`, `muted/dim >= 4.65:1`),
+  semantic Video Receipt signals (`--kc-cyan`, `--kc-amber`, `--kc-magenta`, `--kc-mint`,
+  `>= 5.48:1`), and light primary controls (`--kc-action >= 7.60:1` resting / `>= 5.56:1` hover), with
+  zero external URLs, `forced-colors` / `prefers-reduced-transparency` / `prefers-reduced-motion`
+  resets, and `0o600` atomic theme persistence under `crush_home()/theme.json`. Streaming FFmpeg sinks
+  cut aggregate peak heap `186.76x` while preserving `_run_ffmpeg_bytes` and pure-Python fallbacks;
+  `revideo_deps_cache` keeps `KINOCUT_OFFLINE=1` fail-closed; and `kino doctor` flags newer PyPI
+  releases while honoring `--offline` and `KINOCUT_OFFLINE=1` (#934).
+- **Compat note:** CLI command count moves from 179 to **180** (`theme` added); MCP tool count stays
+  **210** (`all`) / **18** (default). Compatibility shim `mcp-video` advances to `1.6.28` pinning
+  `kinocut==2.5.0`.
+
 ### Added
 
+- **Edit-Bay Basalt × Resonant Thin-Membrane Cinema-Glass UI system and `kino theme` CLI.** Single-pass
+  thin-membrane optical glass (`D0..D4`) plus live low-resolution `<canvas>` video-bleed backlight
+  (`.kc-ambient-bleed`), `48px` blueprint etch grid, `2px` cyan→amber top playhead, bundled
+  zero-network OFL WOFF2 fonts (`Space Grotesk 700`, `Plus Jakarta Sans 400/700`, `JetBrains Mono
+  400/600`), HarfBuzz-outlined Chakra Petch Bold 700 `KINO`+`CUT` vector wordmark, faceted K-camera
+  crest, and named Video Receipt semantic signals (`--kc-cyan`, `--kc-amber`, `--kc-magenta`,
+  `--kc-mint`). Backed by `kinocut/film_chemistry_palettes.py`, `kinocut/film_chemistry_themes.py`,
+  `docs/DESIGN-SYSTEM.md`, `kino theme` (`status`, `list`, `set`, `mode`, `solid`, `css`, `--json`),
+  and `tests/test_film_chemistry_themes.py`. Three bay grades (`01 Calcite` / `silver-halide`,
+  `02 Edit Bay` default / `ecn2-bath`, `03 Safelight` / `safelight-fixer`, with short aliases
+  `calcite`, `spar`, `edit-bay`, `basalt`, `bay`, `finishing`, `01..03`) × two polarities (6 verified
+  states) plus `.kc-solid` opaque mode roll out across Hermes Desktop Studio
+  (`plugins/kinocut/desktop/plugin.js`, host `--ui-*` tokens and named-color `color-mix()` film tokens,
+  zero literal colors), Chrome MV3 Companion (`extensions/chrome/`),
+  `kinocut/multipliers/review_ui.py` (single + blinded A/B split-wipe), `kinocut/review_card.py`
+  (`< 4 KB` compact CSS preserving the 480 KB preview cap), and `kinocut/audio_sync/audition.py`.
+- **Claude Code and Codex repo marketplaces.** Ported Forgejo #464: added
+  `.claude-plugin/marketplace.json`, `.agents/plugins/marketplace.json`, and
+  `scripts/sync-host-manifests.mjs`. (#932)
+- **Release update check in `kino doctor`.** Ported Forgejo #468: warns when PyPI serves a newer Kinocut
+  release; skips network checks under `--offline` or `KINOCUT_OFFLINE=1`. (#934)
 - **Voice-editing conversation kernel (V02 of the KLH-278 epic): durable, reversible, frame-indexed removal
   sessions.** `kinocut.conversation` (controller, context, `time_ranges` D1 rule, compiler) and
   `kinocut.contracts.conversation` (contract version 1: `TurnEnvelope`, `EditProposal`, `SessionSnapshot`,
   `CommandReceipt`, `Clarification`) turn typed proposals into journalled commands; `kinocut.projectstore.conversation`
   is the append-only command journal with payload dedup, `stale_revision` / `superseded_epoch` / `command_id_reuse`
   rejections, exactly-once crash reconciliation, stable cut ids and labels, and undo/redo as forward revisions
-  (`projectstore.edit_projects.redo`). No public CLI/MCP tool changed.
+  (`projectstore.edit_projects.redo`). No public CLI/MCP tool changed. (#931)
 - **Frame-indexed `silence_cut` descriptors (`ranges_frames` + `frame_rate` + `frame_count`).** The kernel normaliser
   accepts the integer form beside the legacy float `keep_segments` form (legacy operation ids are unchanged) and lowers
   it to one internal `frame_cut` workflow step. Nothing is coerced: a float, bool or numeric string for any frame, rate
   term or count is refused with the typed `invalid_record`, never truncated into the id of the integer plan it
-  resembles.
+  resembles. (#931)
 
 ### Changed
 
+- **Performance, DSP, and CLI routing consolidation.** Vectorized audio/onset DSP kernels
+  (`kinocut/audio_sync/onsets.py`, `kinocut/audio_engine/`, `kinocut_sound/mix/_wav.py`) with stdlib
+  fallbacks; added NumPy pixel-energy reframe (`kinocut/engine_resize.py`), stat-keyed `outputs.jsonl`
+  ledger caching (`kinocut/publication/_ledger.py`), multi-input `-ss` contact-sheet seeking
+  (`kinocut/review_card.py`), and shared `file_sha256` / `_model_dump` helpers; switched all 180 CLI
+  commands to lazy single-parser/single-handler dispatch with deferred `rich` imports; and added
+  `O(limit)` reverse-chunk tailing plus hardlink rejection in `kinocut/request_log.py`. Verified median
+  hot-path timings (`benchmarks/v25_hotpaths_results.json`, 5 iterations, Python 3.14.6):
+  - `visual_intelligence.analysis._frame_mad_and_shift`: `0.865 ms -> 0.015 ms` (`57.69x`, `-98.27%`)
+  - `audio_sync.onsets._envelope` (cold first-call): `324.152 ms -> 1.722 ms` (`188.27x`, `-99.47%`)
+  - `audio_sync.onsets._envelope` (warm): `12.681 ms -> 0.690 ms` (`18.38x`, `-94.56%`)
+  - `kinocut_sound.mix.layer_ducking.duck_pcm_in_place`: `24.690 ms -> 0.587 ms` (`42.08x`, `-97.62%`)
+  - `kinocut_sound.mix.layers.fill_layer`: `40.746 ms -> 0.072 ms` (`564.35x`, `-99.82%`)
+  - `kinocut_sound.voice_consistency.distinctiveness`: `7.148 ms -> 0.296 ms` (`24.17x`, `-95.86%`)
+  - `audio_sync.phase_stack`: `6.799 ms -> 0.831 ms` (`8.19x`, `-87.78%`)
+  - `engine_resize._axis_energies`: `7.059 ms -> 0.113 ms` (`62.58x`, `-98.40%`)
+  - `publication._ledger._entries/owns`: `2.011 ms -> 0.017 ms` (`116.95x`, `-99.14%`)
+  - `request_log._tail_records` (opt-in diagnostic log, `KINOCUT_REQUEST_LOG`): `7.639 ms -> 0.050 ms` (`152.77x`, `-99.35%`)
+  - Cold CLI & MCP import median: `--version` `67.693 -> 41.401 ms` (`1.64x`, `-38.84%`), `--help` `66.209 -> 42.125 ms` (`1.57x`, `-36.38%`), `info --help` `64.914 -> 44.122 ms` (`1.47x`, `-32.03%`), `trim --help` `66.409 -> 43.984 ms` (`1.51x`, `-33.77%`), `import kinocut.server` (cold) `238.482 -> 246.260 ms` (`0.97x`, `+3.26%`).
+- **Streaming compute & memory pipeline optimizations.** Added bounded streaming FFmpeg pipe sink
+  (`kinocut/ffmpeg_helpers.py:_run_ffmpeg_sink`), `O(1)`-frame streaming & SIMD kernels for
+  `subtitle_ink_probe`, `temporal_checks` (fusing `showinfo` + `rawvideo` into one decode pass), and
+  `highlight_discovery`, chunked zero-copy WAV/PCM mixing across `kinocut_sound/mix/`, vectorized BPM
+  autocorrelation (`kinocut/music_grid/grid.py`), chunked compressor RMS (`kinocut/audio_engine/core.py`),
+  single-accumulator fallback reverb (`kinocut/audio_engine/_legacy_core.py`), and content-addressed
+  vendored Revideo `node_modules` caching (`kinocut/revideo_deps_cache.py`, preserving `KINOCUT_OFFLINE=1`
+  refusal). All pure-Python / stdlib fallbacks remain intact when NumPy is absent. Verified
+  (`benchmarks/v25_compute_memory_results.json`, median-of-5 ms and `tracemalloc` peak KiB, Python 3.14.6):
+  - Streaming rawvideo/PCM pipelines aggregate peak heap: `578,291.9 -> 3,096.5 KiB` (`186.76x` reduction)
+  - `subtitle_ink_probe._InkFrameSink`: `42.82 -> 7.97 ms` (`5.37x`), `131,640.4 -> 2,417.3 KiB` (`54.46x`)
+  - `temporal_checks._TemporalFrameSink`: `1,626.78 -> 39.36 ms` (`41.33x`), `67,635.1 -> 458.5 KiB` (`147.53x`)
+  - `highlight_discovery._PcmRmsWindowSink`: `503.77 -> 8.04 ms` (`62.63x`), `379,016.4 -> 220.8 KiB` (`1,716.79x`)
+  - `kinocut_sound.mix.pcm_ops`: `265.12 -> 4.10 ms` (`64.68x`), `15,000.3 -> 10,404.0 KiB` (`1.44x`)
+  - `kinocut_sound.mix.stems.recombine_stems`: `327.18 -> 3.06 ms` (`106.79x`), `22,970.2 -> 4,268.2 KiB` (`5.38x`)
+  - `kinocut_sound.mix.ducking.duck_bed_under_speech`: `321.28 -> 7.26 ms` (`44.25x`), `9,616.5 -> 4,094.7 KiB` (`2.35x`)
+  - `kinocut_sound.mix.crossfade.crossfade_pair`: `59.77 -> 1.56 ms` (`38.42x`), `14,321.9 -> 7,084.1 KiB` (`2.02x`)
+  - `music_grid.grid._estimate_bpm_from_pcm16`: `26.69 -> 0.70 ms` (`38.25x`), `1,168.6 -> 143.5 KiB` (`8.15x`)
+  - `kinocut_sound.mix.automated_routing`: `653.95 -> 12.62 ms` (`51.81x`), `7,736.5 -> 5,748.4 KiB` (`1.35x`)
+  - `revideo_deps_cache` (warm symlink hit vs 250-pkg copy, no network): `109.00 -> 0.36 ms` (`300.20x`), `542.6 -> 7.1 KiB` (`76.42x`)
+  - 9-kernel in-process aggregate: `3,827.36 -> 84.67 ms` (`45.20x`), `649,105.9 -> 34,839.4 KiB` (`18.63x`, includes immutable returned output WAV bytes).
+- **Grouped, scannable `kino --help` output.** Ported Forgejo #462: replaces the 179-command brace list
+  with task-grouped sections and close-match typo suggestions. (#933)
 - **Hermes Desktop safe-zone guide shows both vertical caption lines.** The 9:16 guide keeps its caption
   band (66 to 78 % of the picture height) and adds the bottom line the safe-area check enforces (92 %, the
   profile's 8 % margin). Kinocut draws a vertical caption's ink bottom at 90 %, between the two, by design:
   the band is a conservative keep-out whose source is unrecorded, and its overlap with a platform's own
   interface has never been measured. A test pins all three numbers and their order (78 < 90 < 92). No
   exported video changes. (#929)
+- **Post-`v2.4.0` documentation and maintenance.** Completed `v2.4.0` post-publish cutover (#926), added
+  Kyanite Labs contribution terms (#918), linked the fixed-price setup page (#902), pinned 210 tools for
+  `all` in both docs with a registry test (#927), refreshed competitive landscape docs (#928), documented
+  the local loopback OpenAI-compatible vision QC route (#936), bumped `actions/upload-pages-artifact` to
+  5.0.1 (#930), moved duplicate PR guard to `pull_request` (#935), and tightened thread-leak assertions (#937).
 
 ### Fixed
 
+- **Thread-identity leak assertions (integrated PR #938).** Replaced `.ident` integer snapshots with
+  live `Thread` object snapshots (`set(threading.enumerate())`) across `tests/test_bounded_process.py`,
+  `tests/test_ffmpeg_progress.py`, `tests/test_process_guardian.py`, and
+  `tests/test_quality_signal_reader.py`, preventing OS thread-ID recycling and `_limbo` `ident=None`
+  collisions.
+- **Pin sweep reads version statements.** Updated `sweep_install_pins.py` so fleet-upgrade and Smithery
+  configs advance cleanly during cutovers. (#924)
 - **Two-clip joins no longer start video one frame late on the frame-indexed path.** The stream-copy concat used by
   `trim + merge` carried the first clip's audio priming into the video timestamps (first video pts 0.020996 s, 361
   decoded frames for a 360-frame cut). The internal `engine_edit.frame_cut` keeps the listed half-open source frame
   ranges in one decode pass through the concat filter, re-stamped from zero; on the V01 1080p24 oracle fixture the cuts
   [53,77) and [54,78) decode to exactly 360 frames with ids 0..52,77..383 / 0..53,78..383 and audio onset within one
-  frame. The legacy float path keeps its previous behaviour.
+  frame. The legacy float path keeps its previous behaviour. (#931)
 
 
 ## 2.4.0 - 2026-12-12

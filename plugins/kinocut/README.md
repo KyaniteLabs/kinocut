@@ -146,8 +146,10 @@ server alone does not install the Desktop plugin.
 
 It is opt-in. Turn it on under Capabilities > Plugins > Kinocut. Once on, it shows:
 
+- an inline `TOOL_MEDIA_RENDERER_AREA` video QC card with audio, safe-zone overlay toggle, and Approve & export / Run QC / Re-cut buttons;
+- a `tool-panel` Studio drawer with `9:16` safe-zone and caption-band guides, QC badges, and Edit-Bay `01 Calcite` / `02 Edit Bay` / `03 Safelight` theme controls (`2.5.0+`);
 - a status bar item with live render progress (`Kinocut video_trim 42%`, then a
-  brief check mark or cross when the call finishes), and
+  brief check mark or cross when the call finishes); and
 - a "Kinocut renders" pane with active renders, the last ten outcomes and
   separate lookup activity. Open it from the right sidebar, render status
   button, or "Kinocut: Show renders" command.
@@ -182,7 +184,7 @@ mcp_servers:
     command: uvx
     args: ["kinocut==2.4.0"]
     # video_thumbnail (below) is a profile tool, not part of the default
-    # 18 tools: select the editor profile explicitly (115 tools).
+    # 18 tools: select the editor profile explicitly (117 tools).
     # The plugin's own .mcp.json launch deliberately stays on the
     # environment-unset 18-tool default.
     env:

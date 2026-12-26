@@ -9,7 +9,9 @@ from array import array
 from bisect import bisect_left
 from dataclasses import dataclass
 from decimal import ROUND_HALF_UP, Decimal
+from functools import lru_cache
 from pathlib import Path
+from typing import Any, cast
 
 from ..bounded_process import run_bounded
 from ..engine_runtime_utils import _ffmpeg
@@ -17,8 +19,14 @@ from ..errors import MCPVideoError
 from ..offline import offline_media_command
 from ..publication import record_operation_input
 
+try:
+    import numpy as _np  # type: ignore[import-not-found]
+except ImportError:  # pragma: no cover
+    _np = None
+
 _BANDS = {"kick": (40, 150), "snare": (180, 2000), "hat": (5000, 14000)}
 _PCM_BYTE_LIMIT = 256 * 1024 * 1024
+_BIQUAD_BLOCK = 256
 
 
 @dataclass(frozen=True, slots=True)
@@ -30,17 +38,42 @@ class Onset:
 
 
 def _pcm_frames(raw: bytes, width: int, channels: int) -> array:
+    if width not in (1, 2, 3, 4):
+        raise ValueError(f"Unsupported PCM sample width: {width}")
+    if _np is not None and raw:
+        frame_width = width * channels
+        n_frames = len(raw) // frame_width
+        if n_frames == 0:
+            return array("f")
+        usable = n_frames * frame_width
+        if width == 3:
+            octets = _np.frombuffer(raw, dtype=_np.uint8, count=usable).reshape(-1, 3)
+            signed = (
+                octets[:, 0].astype(_np.int32)
+                | (octets[:, 1].astype(_np.int32) << 8)
+                | (octets[:, 2].view(_np.int8).astype(_np.int32) << 16)
+            )
+            data = signed.astype(_np.float32)
+        else:
+            dtype = {1: _np.uint8, 2: "<i2", 4: "<i4"}[width]
+            data = _np.frombuffer(raw, dtype=dtype, count=n_frames * channels).astype(_np.float32)
+            if width == 1:
+                data -= _np.float32(128.0)
+        if channels > 1:
+            data = data.reshape(n_frames, channels).mean(axis=1)
+        data /= _np.float32(1 << (8 * width - 1))
+        result = array("f")
+        result.frombytes(memoryview(cast(Any, data)).cast("B"))
+        return result
     if width == 1:
         values = (value - 128 for value in raw)
     elif width == 3:
         values = (int.from_bytes(raw[start : start + 3], "little", signed=True) for start in range(0, len(raw), 3))
-    elif width in (2, 4):
+    else:
         values = array({2: "h", 4: "i"}[width])
         values.frombytes(raw)
         if sys.byteorder == "big":
             values.byteswap()
-    else:
-        raise ValueError(f"Unsupported PCM sample width: {width}")
     divisor = channels * (1 << (8 * width - 1))
     if channels == 1:
         return array("f", (value / divisor for value in values))
@@ -100,13 +133,93 @@ def _read_mono(path: str | Path, rate: int) -> array:
     return pcm
 
 
-def _biquad(samples, rate: int, cutoff: float, *, highpass: bool = False) -> array:
+def _biquad_coeffs(rate: int, cutoff: float, highpass: bool = False) -> tuple[float, float, float, float, float]:
     angle = math.tau * cutoff / rate
     cosine, alpha = math.cos(angle), math.sin(angle) / math.sqrt(2)
     factor = 1 / (1 + alpha)
     edge = (1 + cosine if highpass else 1 - cosine) * factor / 2
     middle = (-2 if highpass else 2) * edge
-    feedback1, feedback2 = -2 * cosine * factor, (1 - alpha) * factor
+    return edge, middle, edge, -2 * cosine * factor, (1 - alpha) * factor
+
+
+@lru_cache(maxsize=64)
+def _biquad_tables(rate: int, cutoff: float, highpass: bool, block: int = _BIQUAD_BLOCK):
+    np = _np
+    if np is None:
+        raise RuntimeError("NumPy is required for vectorized biquad tables")
+    b0, b1, b2, a1, a2 = _biquad_coeffs(rate, cutoff, highpass)
+    F = np.array([[-a1, 1.0], [-a2, 0.0]], dtype=np.float64)
+    g = np.array([b1 - a1 * b0, b2 - a2 * b0], dtype=np.float64)
+    U = np.empty((block, 2), dtype=np.float64)
+    v = np.array([1.0, 0.0], dtype=np.float64)
+    for m in range(block):
+        U[m] = v
+        v = v @ F
+    M = np.linalg.matrix_power(F, block)
+    h = np.empty(block, dtype=np.float64)
+    h[0] = b0
+    h[1:] = U[:-1] @ g
+    W = np.empty((block, 2), dtype=np.float64)
+    s = g.copy()
+    for j in range(block - 1, -1, -1):
+        W[j] = s
+        s = F @ s
+    idx = np.arange(block)
+    diff = idx[None, :] - idx[:, None]
+    H = np.where(diff >= 0, h[np.maximum(diff, 0)], 0.0)
+    return H, W, U, M
+
+
+def _biquad_np(x, rate: int, cutoff: float, *, highpass: bool = False):
+    np = _np
+    if np is None:
+        raise RuntimeError("NumPy is required for vectorized biquad filtering")
+    n = x.size
+    if n == 0:
+        return np.empty(0, dtype=np.float64)
+    block = _BIQUAD_BLOCK
+    k = (n + block - 1) // block
+    pad = k * block - n
+    xp = np.pad(x, (0, pad)) if pad else x
+    X = xp.reshape(k, block)
+    H, W, U, M = _biquad_tables(rate, cutoff, highpass, block)
+    Y = X @ H
+    if k > 1:
+        C = (X @ W).copy()
+        A = np.broadcast_to(M, (k, 2, 2)).copy()
+        step = 1
+        while step < k:
+            a00, a01 = A[step:, 0, 0], A[step:, 0, 1]
+            a10, a11 = A[step:, 1, 0], A[step:, 1, 1]
+            b00, b01 = A[:-step, 0, 0].copy(), A[:-step, 0, 1].copy()
+            b10, b11 = A[:-step, 1, 0].copy(), A[:-step, 1, 1].copy()
+            cp0, cp1 = C[:-step, 0].copy(), C[:-step, 1].copy()
+            c0 = a00 * cp0 + a01 * cp1 + C[step:, 0]
+            c1 = a10 * cp0 + a11 * cp1 + C[step:, 1]
+            na00 = a00 * b00 + a01 * b10
+            na01 = a00 * b01 + a01 * b11
+            na10 = a10 * b00 + a11 * b10
+            na11 = a10 * b01 + a11 * b11
+            C[step:, 0], C[step:, 1] = c0, c1
+            A[step:, 0, 0], A[step:, 0, 1] = na00, na01
+            A[step:, 1, 0], A[step:, 1, 1] = na10, na11
+            step <<= 1
+        Y[1:] += C[:-1] @ U.T
+    return Y.ravel()[:n]
+
+
+def _biquad(samples, rate: int, cutoff: float, *, highpass: bool = False) -> array:
+    if _np is not None:
+        arr = (
+            _np.frombuffer(samples, dtype=samples.typecode).astype(_np.float64)
+            if isinstance(samples, array)
+            else _np.asarray(samples, dtype=_np.float64)
+        )
+        filtered = _biquad_np(arr, rate, cutoff, highpass=highpass).astype(_np.float32)
+        result = array("f")
+        result.frombytes(memoryview(cast(Any, filtered)).cast("B"))
+        return result
+    edge, middle, _, feedback1, feedback2 = _biquad_coeffs(rate, cutoff, highpass)
     state1 = state2 = 0.0
     result = array("f")
     for sample in samples:
@@ -118,6 +231,25 @@ def _biquad(samples, rate: int, cutoff: float, *, highpass: bool = False) -> arr
 
 
 def _envelope(pcm: array, low: int, high: int, rate: int, hop: int) -> list[float]:
+    if _np is not None:
+        if not pcm:
+            return []
+        x = (
+            _np.frombuffer(pcm, dtype=pcm.typecode).astype(_np.float64)
+            if isinstance(pcm, array)
+            else _np.asarray(pcm, dtype=_np.float64)
+        )
+        filtered = x
+        for _ in range(2):
+            filtered = _biquad_np(_biquad_np(filtered, rate, low, highpass=True), rate, high)
+        n = filtered.size
+        full = n // hop
+        levels = _np.sqrt((filtered[: full * hop].reshape(full, hop) ** 2).mean(axis=1)).tolist() if full else []
+        rem = n - full * hop
+        if rem:
+            tail = filtered[full * hop :]
+            levels.append(math.sqrt(float((tail * tail).sum()) / hop))
+        return levels
     for _ in range(2):
         pcm = _biquad(_biquad(pcm, rate, low, highpass=True), rate, high)
     return [

@@ -1,0 +1,16 @@
+Bundled subsetted WOFF2 webfonts — SIL Open Font License 1.1
+
+- Space Grotesk (SpaceGrotesk-700.woff2)
+  Copyright (c) 2018-2020 Florian Karsten
+  Licensed under the SIL Open Font License, Version 1.1.
+
+- Plus Jakarta Sans (PlusJakartaSans-400.woff2, PlusJakartaSans-700.woff2)
+  Copyright (c) 2020 Tokotype
+  Licensed under the SIL Open Font License, Version 1.1.
+
+- JetBrains Mono (JetBrainsMono-400.woff2, JetBrainsMono-600.woff2)
+  Copyright (c) 2020 JetBrains s.r.o.
+  Licensed under the SIL Open Font License, Version 1.1.
+
+License text: SIL Open Font License 1.1 (OFL-1.1).
+No network requests are made at runtime; fonts are self-hosted locally.

@@ -210,8 +210,9 @@ the ONNX inferencer behind the same public command.
 
 ### Does this add another tool?
 
-The object model uses the existing remove-background command. The current
-catalog is 203 MCP tools / 177 CLI commands; see [TOOLS.md](TOOLS.md).
+The object model uses the existing remove-background command. Published 2.4.0
+serves 210 MCP tools / 179 CLI commands (180 CLI commands on the 2.5.0 candidate);
+see [TOOLS.md](TOOLS.md).
 
 ### Does this generate a new product photo?
 

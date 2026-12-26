@@ -226,3 +226,66 @@ def test_review_card_compact_basename_fallback_under_max_send_text(tmp_path):
         assert "my_final_clip.mp4" in actions[label]
     assert "video_qc_ops" in actions["Approve & export"]
     assert "video_release_checkpoint" in actions["Approve & export"]
+
+
+def test_review_card_six_frame_ragged_grid_and_long_seek_fallback(sample_video, tmp_path, monkeypatch):
+    import subprocess
+    from pathlib import Path
+
+    import kinocut.ffmpeg_helpers as ffmpeg_helpers
+    from kinocut.errors import ProcessingError
+    from kinocut.review_card import MAX_CARD_BYTES, _extract_sheet_and_frames
+
+    six_out = tmp_path / "six.html"
+    short_res = write_review_card(sample_video, output_path=str(six_out), frame_count=6)
+    assert short_res["success"] is True
+    assert short_res["frame_count"] == 6
+    assert 0 < len(six_out.read_bytes()) <= MAX_CARD_BYTES
+
+    long_clip = tmp_path / "long_32s.mp4"
+    subprocess.run(
+        [
+            "ffmpeg",
+            "-y",
+            "-v",
+            "error",
+            "-f",
+            "lavfi",
+            "-i",
+            "testsrc=duration=32:size=160x90:rate=8",
+            "-c:v",
+            "libx264",
+            "-preset",
+            "ultrafast",
+            "-pix_fmt",
+            "yuv420p",
+            str(long_clip),
+        ],
+        check=True,
+    )
+    long_out = tmp_path / "long_six.html"
+    long_res = write_review_card(str(long_clip), output_path=str(long_out), frame_count=6)
+    assert long_res["success"] is True
+    assert long_res["frame_count"] == 6
+    long_html = long_out.read_text(encoding="utf-8")
+    assert 'src="data:image/' in long_html
+    assert len(long_html.encode("utf-8")) <= MAX_CARD_BYTES
+
+    real_run = ffmpeg_helpers._run_ffmpeg
+    calls: list[list[str]] = []
+
+    def fail_first_seek(args, *a, **kw):
+        calls.append(list(args))
+        if len(calls) == 1:
+            raise ProcessingError("ffmpeg", 1, "simulated seek-sampling failure")
+        return real_run(args, *a, **kw)
+
+    monkeypatch.setattr(ffmpeg_helpers, "_run_ffmpeg", fail_first_seek)
+    fb_dir = tmp_path / "fb_frames"
+    fb_dir.mkdir()
+    sheet, frames = _extract_sheet_and_frames(str(long_clip), 32.0, 6, str(fb_dir))
+    assert len(calls) == 2
+    assert "concat=" in " ".join(calls[0]) and "tpad=stop=2" in " ".join(calls[0])
+    assert "fps=" in " ".join(calls[1]) and "concat=" not in " ".join(calls[1])
+    assert sheet is not None and Path(sheet).is_file() and Path(sheet).stat().st_size > 0
+    assert len(frames) == 6

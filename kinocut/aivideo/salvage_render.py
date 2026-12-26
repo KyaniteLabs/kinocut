@@ -43,10 +43,10 @@ def _trim_source(
     """Accurately trim a descriptor-backed source into a private output."""
 
     _validate_output_path(str(output))
-    args = ["-i", str(source)]
+    args: list[str] = []
     if start:
         args.extend(["-ss", str(start)])
-    args.extend(["-t", str(duration), *_build_ffmpeg_cmd(output_path=str(output))])
+    args.extend(["-i", str(source), "-t", str(duration), *_build_ffmpeg_cmd(output_path=str(output))])
     _run_ffmpeg(args, pass_fds=pass_fds)
 
 

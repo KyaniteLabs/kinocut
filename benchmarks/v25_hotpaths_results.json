@@ -1,0 +1,139 @@
+{
+  "schema_version": 1,
+  "iterations": 5,
+  "statistic": "median",
+  "python": "3.14.6",
+  "kinocut_file": "<worktree>/kinocut/__init__.py",
+  "worktree_root": "<worktree>",
+  "master_root": "<baseline>",
+  "hotpaths": [
+    {
+      "name": "visual_intelligence.analysis._frame_mad_and_shift",
+      "before_ms": 0.8653,
+      "after_ms": 0.015,
+      "speedup": 57.69,
+      "delta_pct": -98.27,
+      "fixture": "160x90 uint8 gray frame pair"
+    },
+    {
+      "name": "audio_sync.onsets._envelope (cold first-call)",
+      "before_ms": 324.152,
+      "after_ms": 1.7217,
+      "speedup": 188.27,
+      "delta_pct": -99.47,
+      "fixture": "1s @ 48kHz mono f32, subprocess cold first-call"
+    },
+    {
+      "name": "audio_sync.onsets._envelope (warm)",
+      "before_ms": 12.6809,
+      "after_ms": 0.6898,
+      "speedup": 18.38,
+      "delta_pct": -94.56,
+      "fixture": "1s @ 48kHz mono f32, snare band 180-2000Hz"
+    },
+    {
+      "name": "kinocut_sound.mix.layer_ducking.duck_pcm_in_place",
+      "before_ms": 24.69,
+      "after_ms": 0.5867,
+      "speedup": 42.08,
+      "delta_pct": -97.62,
+      "fixture": "1s stereo @ 48kHz PCM16, alternating active/quiet"
+    },
+    {
+      "name": "kinocut_sound.mix.layers.fill_layer",
+      "before_ms": 40.7464,
+      "after_ms": 0.0722,
+      "speedup": 564.35,
+      "delta_pct": -99.82,
+      "fixture": "0.2s -> 4.0s stereo loop @ 48kHz, 480f crossfade"
+    },
+    {
+      "name": "kinocut_sound.voice_consistency.distinctiveness",
+      "before_ms": 7.1477,
+      "after_ms": 0.2957,
+      "speedup": 24.17,
+      "delta_pct": -95.86,
+      "fixture": "two 1s @ 22.05kHz mono PCM16 WAVs"
+    },
+    {
+      "name": "audio_sync.phase_stack",
+      "before_ms": 6.7986,
+      "after_ms": 0.8305,
+      "speedup": 8.19,
+      "delta_pct": -87.78,
+      "fixture": "1s @ 48kHz accumulate + PCM16 WAV emit"
+    },
+    {
+      "name": "engine_resize._axis_energies",
+      "before_ms": 7.0595,
+      "after_ms": 0.1128,
+      "speedup": 62.58,
+      "delta_pct": -98.4,
+      "fixture": "8 frames of 96x54 uint8 gray"
+    },
+    {
+      "name": "publication._ledger._entries/owns",
+      "before_ms": 2.0115,
+      "after_ms": 0.0172,
+      "speedup": 116.95,
+      "delta_pct": -99.14,
+      "fixture": "2000-entry outputs.jsonl (warm stat-cache)"
+    },
+    {
+      "name": "request_log._tail_records",
+      "before_ms": 7.6386,
+      "after_ms": 0.05,
+      "speedup": 152.77,
+      "delta_pct": -99.35,
+      "fixture": "10000-line JSONL, tail limit=25",
+      "scope": "opt-in diagnostic log (KINOCUT_REQUEST_LOG)"
+    }
+  ],
+  "cold_cli": [
+    {
+      "name": "cli --version",
+      "before_ms": 67.6932,
+      "after_ms": 41.4014,
+      "speedup": 1.64,
+      "delta_pct": -38.84,
+      "baseline_root": "<baseline>",
+      "worktree_root": "<worktree>"
+    },
+    {
+      "name": "cli --help",
+      "before_ms": 66.209,
+      "after_ms": 42.1252,
+      "speedup": 1.57,
+      "delta_pct": -36.38,
+      "baseline_root": "<baseline>",
+      "worktree_root": "<worktree>"
+    },
+    {
+      "name": "cli info --help",
+      "before_ms": 64.9143,
+      "after_ms": 44.1218,
+      "speedup": 1.47,
+      "delta_pct": -32.03,
+      "baseline_root": "<baseline>",
+      "worktree_root": "<worktree>"
+    },
+    {
+      "name": "cli trim --help",
+      "before_ms": 66.4088,
+      "after_ms": 43.9836,
+      "speedup": 1.51,
+      "delta_pct": -33.77,
+      "baseline_root": "<baseline>",
+      "worktree_root": "<worktree>"
+    },
+    {
+      "name": "import kinocut.server (cold)",
+      "before_ms": 238.4815,
+      "after_ms": 246.2602,
+      "speedup": 0.97,
+      "delta_pct": 3.26,
+      "baseline_root": "<baseline>",
+      "worktree_root": "<worktree>"
+    }
+  ]
+}

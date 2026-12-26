@@ -546,8 +546,8 @@ def _open_log(path: Path) -> int:
     fd = os.open(path, flags, 0o600)
     try:
         st = os.fstat(fd)
-        if not stat.S_ISREG(st.st_mode):
-            raise OSError("Request log destination must be a regular file")
+        if not stat.S_ISREG(st.st_mode) or st.st_nlink != 1:
+            raise OSError("Request log destination must be a regular, unlinked file")
         if hasattr(os, "geteuid"):
             if st.st_uid != os.geteuid():
                 raise PermissionError("Request log destination is not owned by the current user")
@@ -604,6 +604,37 @@ def iter_records(path: Path | None = None) -> list[dict[str, Any]]:
     return records
 
 
+def _tail_records(path: Path, limit: int, *, chunk_size: int = 16384) -> list[dict[str, Any]]:
+    """Read the last ``limit`` valid JSON lines backward from EOF in fixed chunks."""
+    if limit <= 0 or not path.exists():
+        return []
+    collected: list[dict[str, Any]] = []
+    pending = b""
+    with path.open("rb") as stream:
+        stream.seek(0, os.SEEK_END)
+        pos = stream.tell()
+        while pos > 0 and len(collected) < limit:
+            read_size = min(chunk_size, pos)
+            pos -= read_size
+            stream.seek(pos)
+            lines = (stream.read(read_size) + pending).split(b"\n")
+            pending = lines[0] if pos > 0 else b""
+            complete = lines[1:] if pos > 0 else lines
+            for raw_line in reversed(complete):
+                stripped = raw_line.strip()
+                if not stripped:
+                    continue
+                try:
+                    collected.append(json.loads(stripped.decode("utf-8", errors="replace")))
+                except json.JSONDecodeError:
+                    print(f"{path}: skipping malformed line", file=sys.stderr)
+                    continue
+                if len(collected) >= limit:
+                    break
+    collected.reverse()
+    return collected
+
+
 def main(argv: list[str] | None = None) -> int:
     """Emit the request log as JSONL on stdout (``python -m kinocut.request_log``)."""
     parser = argparse.ArgumentParser(
@@ -615,9 +646,13 @@ def main(argv: list[str] | None = None) -> int:
     )
     parser.add_argument("--limit", type=int, default=None, help="Emit at most N records")
     args = parser.parse_args(argv)
-    records = iter_records(args.path)
-    if args.limit is not None:
-        records = records[-args.limit :] if args.limit >= 0 else records
+    if args.limit == 0:
+        return 0
+    if args.limit is not None and args.limit > 0:
+        target = args.path if args.path is not None else resolve_log_path()
+        records = _tail_records(Path(target), args.limit) if target is not None else []
+    else:
+        records = iter_records(args.path)
     for record in records:
         print(json.dumps(record, ensure_ascii=False, separators=(",", ":")))
     return 0

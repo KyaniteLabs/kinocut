@@ -7,13 +7,10 @@ from typing import Any
 from rich.markup import escape
 from rich.panel import Panel
 
+from .formatting import _model_dump
 from .home_paths import HomeCollapsingConsole
 
 console = HomeCollapsingConsole()
-
-
-def _model_dump(result: Any) -> Any:
-    return result.model_dump() if hasattr(result, "model_dump") else result
 
 
 def _format_success_panel(content: list[str], *, title: str, border_style: str) -> None:

@@ -104,6 +104,7 @@ stays local. If Puppeteer's downloaded browser cannot execute, point
 `KINOCUT_REVIDEO_EXECUTABLE_PATH` at a verified local Chrome or Chromium binary.
 Caller-provided scene files are trusted executable TypeScript.
 Each install or render entry point checks the Node.js floor before npm runs.
+In `2.5.0+`, `revideo-install` links verified warm installs from a content-addressed local `node_modules` cache (`kinocut/revideo_deps_cache.py`, keyed by `package.json`, `package-lock.json`, Node major, and platform/arch) after online preflight (`KINOCUT_OFFLINE=1` still fails closed).
 
 ## Python client
 
