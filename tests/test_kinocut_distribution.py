@@ -306,6 +306,7 @@ def test_npm_package_is_a_thin_uvx_bootstrap_not_a_second_runtime() -> None:
 
     assert package["name"] == "kinocut"
     assert package["version"] == KINOCUT_VERSION
+    assert package["mcpName"] == "tech.kyanitelabs/kinocut"
     assert package["bin"] == {"kino": "bin/kinocut.js", "kinocut": "bin/kinocut.js"}
     # Apache-2.0 §4(a): the declared license text must accompany the tarball.
     # `files` whitelists exactly what `npm pack` ships, so LICENSE must be
@@ -335,7 +336,19 @@ def test_registry_metadata_uses_the_new_immutable_identity() -> None:
             "version": KINOCUT_VERSION,
             "runtimeHint": "uvx",
             "transport": {"type": "stdio"},
-        }
+        },
+        {
+            "registryType": "npm",
+            "identifier": "kinocut",
+            "version": KINOCUT_VERSION,
+            "runtimeHint": "npx",
+            "transport": {"type": "stdio"},
+        },
+        {
+            "registryType": "oci",
+            "identifier": f"ghcr.io/kyanitelabs/kinocut:{KINOCUT_VERSION}",
+            "transport": {"type": "stdio"},
+        },
     ]
 
 
@@ -504,8 +517,9 @@ def test_release_workflow_builds_and_publishes_canonical_shim_and_npm_packages()
     assert "skip-existing: true" in workflow
     assert re.search(r"publish-npm:\n(?:.*\n)*?    needs: publish\n", workflow)
     assert 'npm view "kinocut@$version" version' in workflow
-    assert "needs: [publish, publish-npm, publish-npm-recovery]" in workflow
+    assert "needs: [publish, publish-npm, publish-npm-recovery, publish-ghcr, publish-ghcr-recovery]" in workflow
     assert "needs.publish-npm.result == 'success'" in workflow
+    assert "needs.publish-ghcr.result == 'success'" in workflow
     assert "github.event_name == 'workflow_dispatch'" in workflow
     # The release build validates the MCPB bundle before anything is published.
     assert "scripts/build-mcpb.py --output-dir mcpb-dist" in workflow
@@ -548,13 +562,19 @@ def test_release_recovery_authority_boundaries_are_unchanged() -> None:
     pypi = _workflow_job(workflow, "publish")
     npm = _workflow_job(workflow, "publish-npm")
     recovery = _workflow_job(workflow, "publish-npm-recovery")
+    ghcr = _workflow_job(workflow, "publish-ghcr")
+    ghcr_recovery = _workflow_job(workflow, "publish-ghcr-recovery")
     registry = _workflow_job(workflow, "publish-mcp-registry")
     assert "needs: build" in pypi and "environment: pypi" in pypi and "id-token: write" in pypi
     assert "needs: publish" in npm and "environment: npm" in npm and "id-token: write" in npm
     assert "if: github.event_name == 'workflow_dispatch'" in recovery
     assert "environment: npm" in recovery and "id-token: write" in recovery
-    assert "needs: [publish, publish-npm, publish-npm-recovery]" in registry
+    assert "needs: publish" in ghcr and "packages: write" in ghcr
+    assert "if: github.event_name == 'workflow_dispatch'" in ghcr_recovery
+    assert "packages: write" in ghcr_recovery and "Verify the dispatched ref is the release tag" in ghcr_recovery
+    assert "needs: [publish, publish-npm, publish-npm-recovery, publish-ghcr, publish-ghcr-recovery]" in registry
     assert "needs.publish-npm-recovery.result == 'success'" in registry
+    assert "needs.publish-ghcr-recovery.result == 'success'" in registry
     assert "github.event_name == 'workflow_dispatch'" in registry
     assert "id-token: write" in registry
 
@@ -659,5 +679,7 @@ def test_registry_metadata_is_local_package_only() -> None:
     assert "remotes" not in server, "server.json must not advertise a hosted remote"
     packages = server.get("packages") or []
     assert [(p.get("registryType"), p.get("identifier"), p.get("transport", {}).get("type")) for p in packages] == [
-        ("pypi", "kinocut", "stdio")
+        ("pypi", "kinocut", "stdio"),
+        ("npm", "kinocut", "stdio"),
+        ("oci", f"ghcr.io/kyanitelabs/kinocut:{KINOCUT_VERSION}", "stdio"),
     ]

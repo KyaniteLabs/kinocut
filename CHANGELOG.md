@@ -61,6 +61,7 @@ reversible frame-indexed voice-editing sessions, and the Forgejo-to-GitHub port 
   zero literal colors), Chrome MV3 Companion (`extensions/chrome/`),
   `kinocut/multipliers/review_ui.py` (single + blinded A/B split-wipe), `kinocut/review_card.py`
   (`< 4 KB` compact CSS preserving the 480 KB preview cap), and `kinocut/audio_sync/audition.py`.
+- **Track A pre-launch distribution & AgentReady discovery prep.** Added `"mcpName": "tech.kyanitelabs/kinocut"` to `npm/package.json`, expanded `server.json` with local `stdio` `npm` and `oci` (`ghcr.io/kyanitelabs/kinocut:2.5.0`) package entries plus matching `Dockerfile` OCI ownership labels and multi-arch GHCR release/recovery jobs in `.github/workflows/publish.yml` (with anonymous-pull fallback guard for first-time GHCR visibility). Added `.well-known/mcp.json`, RFC 9727 `.well-known/api-catalog`, Schema.org `application/ld+json` in `index.html`, and complete `llms.txt` / `docs/llms-full.txt` / `server.json` / `.well-known/` staging in `.github/workflows/pages.yml`. Added Windows `HKCU` Native Messaging registry registration and cleanup in `kinocut/native_messaging_install.py` (skipped when `--target-dir` is overridden unless opted in). Added root `flake.nix` (bundling `ffmpeg`) and `packaging/aur/{PKGBUILD,README.md}` (tracking published `2.4.0`). `published_version` remains `2.4.0` until release publication.
 - **Claude Code and Codex repo marketplaces.** Ported Forgejo #464: added
   `.claude-plugin/marketplace.json`, `.agents/plugins/marketplace.json`, and
   `scripts/sync-host-manifests.mjs`. (#932)

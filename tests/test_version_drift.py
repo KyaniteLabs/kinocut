@@ -96,7 +96,11 @@ def _retarget(surface, text: str) -> str:
         payload = json.loads(text)
         payload["version"] = WRONG
         for package in payload.get("packages", []):
-            package["version"] = WRONG
+            if "version" in package:
+                package["version"] = WRONG
+            if package.get("registryType") == "oci" and ":" in str(package.get("identifier", "")):
+                base = str(package["identifier"]).rsplit(":", 1)[0]
+                package["identifier"] = f"{base}:{WRONG}"
         return json.dumps(payload, indent=2) + "\n"
     if surface.kind == "claims_version":
         payload = json.loads(text)

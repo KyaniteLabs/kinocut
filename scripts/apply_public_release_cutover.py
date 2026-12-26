@@ -191,7 +191,12 @@ def prepare_phase(args: argparse.Namespace, ver: str, prev: str) -> None:
     server = json.loads(server_path.read_text(encoding="utf-8"))
     server["version"] = ver
     for pkg in server.get("packages", []):
-        pkg["version"] = ver
+        if pkg.get("registryType") == "oci" and "version" not in pkg:
+            ident = str(pkg.get("identifier", ""))
+            base = ident.rsplit(":", 1)[0] if ":" in ident else ident
+            pkg["identifier"] = f"{base}:{ver}"
+        else:
+            pkg["version"] = ver
     _write_json(server_path, server, apply=apply)
 
     _sub_file(ROOT / "npm" / "package.json", r'"version":\s*"[^"]+"', f'"version": "{ver}"', apply=apply)

@@ -111,13 +111,27 @@ jobs:
               failures.append("mcp-video shim must depend exactly on the release's Kinocut version")
           if npm_package.get("name") != "kinocut" or npm_package.get("version") != version:
               failures.append("npm package name/version does not match the Kinocut release")
+          if npm_package.get("mcpName") != "tech.kyanitelabs/kinocut":
+              failures.append("npm package mcpName does not match 'tech.kyanitelabs/kinocut'")
+          if 'io.modelcontextprotocol.server.name="tech.kyanitelabs/kinocut"' not in Path("Dockerfile").read_text():
+              failures.append("Dockerfile is missing io.modelcontextprotocol.server.name label")
           if tag != f"v{version}":
               failures.append(f"release tag {tag!r} does not match pyproject version v{version}")
           if package_version != version:
               failures.append(f"kinocut.__version__ {package_version!r} does not match {version!r}")
           if server.get("version") != version:
               failures.append(f"server.json version {server.get('version')!r} does not match {version!r}")
-          package_versions = {pkg.get("version") for pkg in server.get("packages", [])}
+
+          def _pkg_ver(pkg):
+              if "version" in pkg:
+                  return pkg.get("version")
+              if pkg.get("registryType") == "oci":
+                  ident = str(pkg.get("identifier", ""))
+                  if ":" in ident:
+                      return ident.rsplit(":", 1)[1]
+              return None
+
+          package_versions = {_pkg_ver(pkg) for pkg in server.get("packages", [])}
           if package_versions != {version}:
               failures.append(f"server.json package versions {sorted(package_versions)!r} do not match {version!r}")
 
@@ -386,9 +400,101 @@ jobs:
             npm publish ./npm-dist/kinocut-*.tgz --provenance --access public
           fi
 
+  publish-ghcr:
+    name: Publish multi-arch image to GHCR
+    needs: publish
+    if: github.event_name == 'release' && startsWith(github.event.release.tag_name, 'v')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.release.tag_name }}
+      - name: Resolve image version
+        id: meta
+        env:
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+        run: echo "version=${RELEASE_TAG#v}" >> "$GITHUB_OUTPUT"
+      - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: |
+            ghcr.io/kyanitelabs/kinocut:${{ steps.meta.outputs.version }}
+            ghcr.io/kyanitelabs/kinocut:latest
+
+  publish-ghcr-recovery:
+    name: Recover GHCR image publication
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+          ref: ${{ inputs.release_tag }}
+      - name: Verify the dispatched ref is the release tag
+        id: verify
+        env:
+          RELEASE_TAG: ${{ inputs.release_tag }}
+        run: |
+          set -euo pipefail
+          tag="$RELEASE_TAG"
+          if [[ ! "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::release_tag must be a full release tag (vX.Y.Z), got '$tag'."
+            exit 1
+          fi
+          if ! git rev-parse -q --verify "refs/tags/${tag}^{commit}" >/dev/null; then
+            echo "::error::tag $tag does not exist in this repository."
+            exit 1
+          fi
+          if [[ "$(git rev-parse HEAD)" != "$(git rev-parse "refs/tags/${tag}^{commit}")" ]]; then
+            echo "::error::checked out $(git rev-parse HEAD) is not tag $tag."
+            exit 1
+          fi
+          version="${tag#v}"
+          pyproject_version="$(python3 -c "import tomllib; print(tomllib.load(open('pyproject.toml','rb'))['project']['version'])")"
+          npm_version="$(node -p "require('./npm/package.json').version")"
+          if [[ "$pyproject_version" != "$version" || "$npm_version" != "$version" ]]; then
+            echo "::error::tag $tag tree carries pyproject $pyproject_version / npm $npm_version, not $version."
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "Recovery target verified: $tag (pyproject $pyproject_version, npm $npm_version)."
+      - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: |
+            ghcr.io/kyanitelabs/kinocut:${{ steps.verify.outputs.version }}
+
   publish-mcp-registry:
     name: Publish to MCP Registry
-    needs: [publish, publish-npm, publish-npm-recovery]
+    needs: [publish, publish-npm, publish-npm-recovery, publish-ghcr, publish-ghcr-recovery]
     if: >-
       ${{
         always() &&
@@ -397,11 +503,13 @@ jobs:
             github.event_name == 'release' &&
             needs.publish.result == 'success' &&
             needs.publish-npm.result == 'success' &&
+            needs.publish-ghcr.result == 'success' &&
             startsWith(github.event.release.tag_name, 'v')
           ) ||
           (
             github.event_name == 'workflow_dispatch' &&
-            needs.publish-npm-recovery.result == 'success'
+            needs.publish-npm-recovery.result == 'success' &&
+            needs.publish-ghcr-recovery.result == 'success'
           )
         )
       }}
@@ -465,8 +573,29 @@ jobs:
           # The secret holds a 32-byte Ed25519 seed as hex; drop anything else an openssl text dump may have added.
           registry_key="$(printf '%s' "$MCP_REGISTRY_DNS_PRIVATE_KEY" | tr -cd '0-9a-fA-F' | head -c 64)"
           if [ "${#registry_key}" -ne 64 ]; then echo "::error::MCP_REGISTRY_DNS_PRIVATE_KEY is not a 64-hex Ed25519 seed"; exit 1; fi
+          registry_metadata="server.json"
+          ghcr_tag="$(python3 -c "import json; print(json.load(open('server.json'))['version'])")"
+          ghcr_token="$(curl -fsSL "https://ghcr.io/token?scope=repository:kyanitelabs/kinocut:pull" | python3 -c "import json,sys; print(json.load(sys.stdin).get('token',''))" || true)"
+          if [ -n "$ghcr_token" ] && curl -fsSI \
+            -H "Authorization: Bearer ${ghcr_token}" \
+            -H "Accept: application/vnd.oci.image.index.v1+json, application/vnd.docker.distribution.manifest.list.v2+json" \
+            "https://ghcr.io/v2/kyanitelabs/kinocut/manifests/${ghcr_tag}" >/dev/null 2>&1; then
+            echo "GHCR image ghcr.io/kyanitelabs/kinocut:${ghcr_tag} is publicly readable; publishing pypi + npm + oci."
+          else
+            echo "::warning::ghcr.io/kyanitelabs/kinocut:${ghcr_tag} is not anonymously readable yet; publishing pypi + npm only."
+            registry_metadata="${RUNNER_TEMP}/server-no-oci.json"
+            python3 - "$registry_metadata" <<'PY'
+          import json
+          import pathlib
+          import sys
+
+          data = json.loads(pathlib.Path("server.json").read_text(encoding="utf-8"))
+          data["packages"] = [pkg for pkg in data.get("packages", []) if pkg.get("registryType") != "oci"]
+          pathlib.Path(sys.argv[1]).write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
+          PY
+          fi
           ./mcp-publisher login http --domain kyanitelabs.tech --private-key "$registry_key"
-          publish_if_new server.json
+          publish_if_new "$registry_metadata"
           ./mcp-publisher login github-oidc
           publish_if_new compat/mcp-video-shim/server.json
       - name: Verify prospective public claims after publication

@@ -171,6 +171,12 @@ The local Chrome Companion MV3 extension lives under [extensions/chrome/](../ext
 1. Install the local CLI: `pip install kinocut==2.4.0` (or `pip install -e .` from this checkout).
 2. Load `extensions/chrome/` as an unpacked extension at `chrome://extensions` (Developer mode) and copy its 32-character extension ID.
 3. Register the local Native Messaging host manifest: `python -m kinocut.native_messaging --install --extension-id <EXTENSION_ID>`.
+   - On Windows, `--install` and `--uninstall` automatically register and remove `HKCU\Software\<Browser>\NativeMessagingHosts\tech.kyanitelabs.kinocut` for Chrome, Chromium, Brave, and Edge (skipped when `--target-dir` is explicitly overridden unless requested programmatically).
+
+## Nix & Arch Linux (AUR)
+
+- **Nix Flake (hermetic with `ffmpeg` bundled):** `nix run github:KyaniteLabs/kinocut -- doctor` (or `-- --mcp` for stdio MCP mode). Supported systems: `x86_64-linux`, `aarch64-linux`, `x86_64-darwin`, `aarch64-darwin`.
+- **Arch Linux / Omarchy (`PKGBUILD`):** Build locally from [packaging/aur/PKGBUILD](../packaging/aur/PKGBUILD) via `cd packaging/aur && makepkg -si` (tracks the currently published `2.4.0` PyPI sdist). See [packaging/aur/README.md](../packaging/aur/README.md) for maintainer checksum refresh instructions.
 
 ## Omarchy (Arch / Hyprland)
 
