@@ -1354,14 +1354,14 @@ function SafeZoneOverlay({ ratio, videoAspect }) {
                   }, 'crop-frame'),
                   ratio === '9:16'
                     ? jsx('rect', {
-                        x: mapX(8),
-                        y: mapY(8),
-                        width: 0.84 * box.w,
-                        height: 0.84 * box.h,
+                        x: mapX(4.5),
+                        y: mapY(4.5),
+                        width: 0.91 * box.w,
+                        height: 0.91 * box.h,
                         fill: 'none',
                         stroke: 'white',
-                        strokeOpacity: 0.34,
-                        strokeDasharray: '4 3',
+                        strokeOpacity: 0.36,
+                        strokeDasharray: '5 3',
                         strokeWidth: 1,
                         vectorEffect: 'non-scaling-stroke'
                       }, 'safe-perimeter')
@@ -1424,7 +1424,7 @@ function SafeZoneOverlay({ ratio, videoAspect }) {
               jsx('span', {
                 className: 'kinocut-safe-label',
                 style: { left: `${mapX(10)}%`, top: `${mapY(14)}%` },
-                children: 'UI-CLEAR ZONE'
+                children: 'SAFE ZONE'
               }, 'lbl-safe'),
               jsx('span', {
                 className: 'kinocut-safe-label',
@@ -1434,7 +1434,7 @@ function SafeZoneOverlay({ ratio, videoAspect }) {
               jsx('span', {
                 className: 'kinocut-safe-label',
                 style: { left: `${mapX(50)}%`, top: `${mapY(90.6)}%`, transform: 'translate(-50%, -100%)' },
-                children: 'SAFE MARGIN · 92%'
+                children: 'CAPTION LIMIT · 92%'
               }, 'lbl-check')
             ]
           }, 'lbls-916')

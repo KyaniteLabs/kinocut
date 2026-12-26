@@ -67,7 +67,7 @@ Computed directly from `kinocut.film_chemistry_themes` and verified in CI (`test
 
 - Static & `D1..D3`: `text >= 10.5:1`, `muted >= 7.5:1`, `dim >= 6.02:1`, `accent >= 4.5:1`, `action >= 4.5:1`, `ok/warn/err >= 4.5:1`
 - `D4` over `#000000` and `#ffffff`: `text >= 4.8:1`, `muted >= 4.5:1` (with `--kc-dim: var(--kc-muted)` inside `.kc-film-d4`) in both dark and light modes
-- Floating video-scrim dock control/timecode capsules (`>= 0.66` timecode / `>= 0.68` button dark, `>= 0.82` light; scrim floor `alpha >= 0.62`) over `#000000` and `#ffffff`: `text >= 4.5:1` (live `>= 5.93:1` in-dock / `>= 4.67:1` standalone dark; `>= 12.02:1` light)
+- Floating video-scrim dock control/timecode capsules (`>= 0.64` timecode / `>= 0.68` button dark, `>= 0.84` light; CI test floor `alpha >= 0.62`) over `#000000` and `#ffffff`: `text >= 4.5:1` (live `>= 5.93:1` in-dock / `>= 4.67:1` standalone dark; `>= 12.02:1` light)
 - Dark `bg_void` luma `< 60 / 255`; dark plate avg luma `< 48 / 255`, max luma `< 165 / 255`
 
 ## Accessibility, State & Constraints
