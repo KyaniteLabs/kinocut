@@ -51,22 +51,25 @@ _CARD_OPTICS_CSS = (
     ".kc-media-well{position:relative;border-radius:var(--kc-rsm);overflow:hidden;background:color-mix(in srgb,var(--cc) 28%,#06070a);box-shadow:inset 0 0 0 1px var(--kc-line);aspect-ratio:16/9}\n"
     ".kc-media-well video,.kc-card-right img{display:block;width:100%;height:100%;object-fit:cover;margin:0;border:0;border-radius:var(--kc-rsm);background:#06070a}\n"
     "video::-webkit-media-controls,video::-webkit-media-controls-enclosure{display:none!important;opacity:0;pointer-events:none}\n"
-    ".kc-vp-dock{position:absolute;left:8px;right:8px;bottom:8px;z-index:3;display:flex;align-items:center;gap:6px;padding:5px 7px;border-radius:var(--kc-rsm);background:color-mix(in srgb,#0a0507 65%,transparent);backdrop-filter:blur(14px) saturate(180%);-webkit-backdrop-filter:blur(14px) saturate(180%);box-shadow:inset 0 1px 0 color-mix(in srgb,var(--kc-fg) 24%,transparent),0 0 0 1px var(--kc-line)}\n"
-    "[data-kc-mode='light'] .kc-vp-dock{background:color-mix(in srgb,#faf7f1 68%,transparent)}\n"
-    ".kc-vp-btn{min-height:32px;min-width:54px;padding:2px 8px;border:1px solid var(--kc-line);border-radius:var(--kc-rsm);background:color-mix(in srgb,var(--kc-accent) 20%,transparent);color:var(--kc-fg);font:500 11px/1 inherit;cursor:pointer}\n"
+    ".kc-vp-dock{position:absolute;left:0;right:0;bottom:0;z-index:3;display:flex;align-items:center;gap:6px;padding:6px 10px;border-radius:0;border-top:1px solid var(--kc-line);background:color-mix(in srgb,#0a0507 40%,transparent);backdrop-filter:blur(8px) saturate(180%);-webkit-backdrop-filter:blur(8px) saturate(180%);box-shadow:inset 0 1px 0 color-mix(in srgb,var(--kc-fg) 22%,transparent)}\n"
+    "[data-kc-mode='light'] .kc-vp-dock{background:color-mix(in srgb,#faf7f1 72%,transparent)}\n"
+    ".kc-vp-btn{min-height:32px;min-width:54px;padding:2px 8px;border:1px solid var(--kc-line);border-radius:var(--kc-rsm);background:color-mix(in srgb,var(--kc-accent) 26%,color-mix(in srgb,#0a0507 64%,transparent));color:var(--kc-fg);font:500 11px/1 inherit;cursor:pointer}\n"
+    "[data-kc-mode='light'] .kc-vp-btn{background:color-mix(in srgb,var(--kc-accent) 16%,color-mix(in srgb,#faf7f1 84%,transparent))}\n"
     ".kc-vp-bar{-webkit-appearance:none;appearance:none;flex:1;min-width:60px;height:4px;border-radius:2px;background:var(--kc-line);cursor:pointer}"
     ".kc-vp-bar::-webkit-slider-thumb{-webkit-appearance:none;appearance:none;width:16px;height:16px;border-radius:50%;background:radial-gradient(circle,var(--kc-accent) 28%,var(--kc-card) 32%);border:1.5px solid var(--kc-accent);cursor:grab}"
     ".kc-vp-bar::-moz-range-thumb{width:16px;height:16px;border-radius:50%;background:radial-gradient(circle,var(--kc-accent) 28%,var(--kc-card) 32%);border:1.5px solid var(--kc-accent);cursor:grab}"
-    ".kc-vp-time{font:400 10.5px/1 'JetBrains Mono','SF Mono',ui-monospace,'Menlo','Consolas',monospace;font-variant-numeric:tabular-nums;-webkit-font-smoothing:antialiased;color:var(--kc-fg);min-width:128px;text-align:right;white-space:nowrap}\n"
+    ".kc-vp-time{font:400 10.5px/1 'JetBrains Mono','SF Mono',ui-monospace,'Menlo','Consolas',monospace;font-variant-numeric:tabular-nums;-webkit-font-smoothing:antialiased;color:var(--kc-fg);background:color-mix(in srgb,#0a0507 60%,transparent);padding:4px 7px;border-radius:var(--kc-rsm);min-width:128px;text-align:center;white-space:nowrap}\n"
+    "[data-kc-mode='light'] .kc-vp-time{background:color-mix(in srgb,#faf7f1 84%,transparent)}\n"
     "dl{display:grid;gap:6px;margin:8px 0 0;grid-template-columns:repeat(auto-fit,minmax(88px,1fr))}\n"
     "dl>div{padding:5px 8px;border-radius:var(--kc-rsm);background:color-mix(in srgb,var(--cc) 38%,transparent);box-shadow:inset 0 0 0 1px var(--kc-line)}\n"
     "dt{font:500 10px/1.15 inherit;color:var(--kc-dim);margin-bottom:2px}dd{font:500 11.5px/1.25 inherit;font-variant-numeric:tabular-nums;color:var(--kc-fg)}\n"
     ".actions{gap:6px;margin-top:8px}.actions button{min-height:40px;padding:6px 14px;font:500 13px/1.1 inherit;background:color-mix(in srgb,var(--cc) 42%,transparent);color:var(--foreground,var(--kc-fg));border:1px solid var(--kc-line);border-radius:var(--kc-rsm)}\n"
     ".actions button:first-child{min-height:42px;font-weight:600;border-color:var(--kc-accent);background:color-mix(in srgb,var(--kc-accent) 20%,transparent)}\n"
+    ".send-status:empty{display:none}\n"
     '[data-kc-solid="true"] .kc-card-plate{display:none!important}\n'
-    '[data-kc-solid="true"] .kc-card-bezel>.card,[data-kc-solid="true"] .kc-vp-dock{background:var(--kc-card)!important;backdrop-filter:none!important;-webkit-backdrop-filter:none!important}\n'
-    "@media (prefers-reduced-transparency:reduce){.kc-card-plate{display:none!important}.kc-card-bezel>.card,[data-kc-mode='light'] .kc-card-bezel>.card,.kc-vp-dock{background:Canvas!important;color:CanvasText!important;backdrop-filter:none!important;-webkit-backdrop-filter:none!important}}\n"
-    "@media (forced-colors:active){.kc-card-plate{display:none!important}.kc-card-bezel>.card,[data-kc-mode='light'] .kc-card-bezel>.card,.kc-vp-dock{background:Canvas!important;color:CanvasText!important;border-color:CanvasText!important;backdrop-filter:none!important;-webkit-backdrop-filter:none!important;box-shadow:none!important}.actions button,.kc-vp-btn{background:ButtonFace!important;color:ButtonText!important;border-color:ButtonText!important;box-shadow:none!important}}\n"
+    '[data-kc-solid="true"] .kc-card-bezel>.card,[data-kc-solid="true"] .kc-vp-dock,[data-kc-solid="true"] .kc-vp-time{background:var(--kc-card)!important;backdrop-filter:none!important;-webkit-backdrop-filter:none!important}\n'
+    "@media (prefers-reduced-transparency:reduce){.kc-card-plate{display:none!important}.kc-card-bezel>.card,[data-kc-mode='light'] .kc-card-bezel>.card,.kc-vp-dock,.kc-vp-time{background:Canvas!important;color:CanvasText!important;backdrop-filter:none!important;-webkit-backdrop-filter:none!important}}\n"
+    "@media (forced-colors:active){.kc-card-plate{display:none!important}.kc-card-bezel>.card,[data-kc-mode='light'] .kc-card-bezel>.card,.kc-vp-dock,.kc-vp-time{background:Canvas!important;color:CanvasText!important;border-color:CanvasText!important;backdrop-filter:none!important;-webkit-backdrop-filter:none!important;box-shadow:none!important}.actions button,.kc-vp-btn{background:ButtonFace!important;color:ButtonText!important;border-color:ButtonText!important;box-shadow:none!important}}\n"
 )
 
 _VP_SCRIPT = (

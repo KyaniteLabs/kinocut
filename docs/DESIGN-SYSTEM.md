@@ -39,7 +39,8 @@ Translucent panes sit inside a transparent `3px` `.kc-bezel` rim (`background: t
 | `D3` | `.kc-film-d3` / `[data-kc-depth="3"]` | Floating video transport dock & trigger | `0.24` | `0.10` | `14px` | `165%` | `0.2750` | `0.3080` | `0.3400` |
 | `D4` | `.kc-film-d4` / `[data-kc-depth="4"]` | Floating Bath Inspector popover (dark & light) | `0.62` | `0.06` | `12px` | `180%` | `0.6410` | `0.6608` | `0.6800` |
 
-- **`D4` Popover Positioning**: `.kc-inspector-popover` anchors at `top: calc(100% + 32px)` (overridden to `top: calc(100% + 8px)` inside the compact `400×600` Chrome popup) so its border clears both the header and the hero stage top border by `~16px`, and maps `--kc-dim: var(--kc-muted)` so every label inside the translucent drawer clears `>= 4.64:1` over pure `#000000` and `#ffffff` video frames.
+- **`D4` Popover Positioning & Light-Mode Alabaster Scatter**: `.kc-inspector-popover` anchors at `top: calc(100% + 32px)` (overridden to `top: calc(100% + 6px)` inside the compact `400×600` Chrome popup) so its border clears both the header and the hero stage top border by `~16px`, and maps `--kc-dim: var(--kc-muted)` so every label inside the translucent drawer clears `>= 4.64:1` over pure `#000000` and `#ffffff` video frames. Under `[data-kc-mode="light"]`, `.kc-film-d4` adds a warm alabaster light-scatter veil with `backdrop-filter: blur(14px) saturate(175%) brightness(1.32)` so the Inspector stays sunlit ivory over dark footage instead of turning neutral grey.
+- **Flush-Bottom Translucent Transport Docks (`D3`)**: `.transport-dock`, `.ab-controls`, `.kc-transport-dock`, `.kc-vp-dock`, and `.kinocut-vp-dock` anchor flush to the bottom edge inside the rounded media frame (`border-radius: 0`, top hairline only) so no sliver of footage peeks beneath the bar. Dark dock bars use `0.36–0.44` alpha (`blur(8px) saturate(180%)`) while individual control buttons and timecode capsules carry `>= 0.64` frosted fills (`>= 5.17:1` over `#000000`/`#ffffff`); light-mode docks use warm alabaster (`0.68–0.72` alpha, `brightness(1.18)`) with `>= 0.82` ivory capsules (`>= 12.02:1`).
 - **`--kc-halation`** (`0.0–1.0`, default `0.55`): scales specular `.kc-sheen` opacity (`calc(var(--kc-halation) * var(--kc-sheen-strength) * 2.0)`).
 - **Single-pass `backdrop-filter`**: `.kc-film-surface > .kc-film` carries no nested `backdrop-filter`.
 
@@ -55,7 +56,7 @@ Computed directly from `kinocut.film_chemistry_themes` and verified in CI (`test
 | `silver-halide` | `light` | `#f3efe7` | `239.27 / 246.20 / 228.48` | `14.77:1` | `12.36:1` | `7.65:1` | `9.42:1` | `6.11 / 5.12 / 5.12` | `16.16 / 13.53 / 13.53` | `8.42:1` | `8.93:1` | `#ddd7ca` |
 | `silver-halide` | `dark` | `#090a0d` | `20.08 / 43.86 / 10.00` | `13.13:1` | `11.78:1` | `6.94:1` | `10.70:1` | `17.74 / 15.91 / 15.91` | `5.17 / 4.64 / 4.64` | `11.59:1` | `8.23:1` | `#1e222c` |
 | `ecn2-bath` | `light` | `#f4f1ea` | `238.78 / 246.20 / 225.95` | `14.57:1` | `12.34:1` | `7.67:1` | `6.84:1` | `6.24 / 5.29 / 5.29` | `16.30 / 13.81 / 13.81` | `5.76:1` | `8.42:1` | `#ded8c9` |
-| `ecn2-bath` | `dark` | `#07090d` | `23.23 / 55.75 / 8.86` | `11.41:1` | `10.22:1` | `6.53:1` | `7.63:1` | `18.17 / 16.28 / 16.28` | `5.36 / 4.80 / 4.80` | `11.46:1` | `8.22:1` | `#1a2332` |
+| `ecn2-bath` | `dark` | `#07090d` | `24.36 / 59.35 / 8.86` | `10.98:1` | `9.84:1` | `6.28:1` | `7.34:1` | `18.17 / 16.28 / 16.28` | `5.36 / 4.80 / 4.80` | `11.46:1` | `8.22:1` | `#1a2332` |
 | `safelight-fixer` | `light` | `#f4f0ee` | `240.13 / 246.49 / 226.19` | `14.71:1` | `12.60:1` | `8.15:1` | `7.06:1` | `6.30 / 5.39 / 5.39` | `16.52 / 14.15 / 14.15` | `6.63:1` | `8.33:1` | `#dfd4d2` |
 | `safelight-fixer` | `dark` | `#0a0507` | `12.60 / 27.08 / 6.21` | `13.23:1` | `11.79:1` | `7.39:1` | `4.83:1` | `18.11 / 16.14 / 16.14` | `5.45 / 4.86 / 4.86` | `14.17:1` | `7.48:1` | `#2a1218` |
 
@@ -65,7 +66,7 @@ Computed directly from `kinocut.film_chemistry_themes` and verified in CI (`test
 
 - Static & `D1..D3`: `text >= 10.5:1`, `muted >= 7.5:1`, `dim >= 6.02:1`, `accent >= 4.5:1`, `action >= 4.5:1`, `ok/warn/err >= 4.5:1`
 - `D4` over `#000000` and `#ffffff`: `text >= 4.8:1`, `muted >= 4.5:1` (with `--kc-dim: var(--kc-muted)` inside `.kc-film-d4`) in both dark and light modes
-- Floating video-scrim transport dock (`alpha >= 0.62`) over `#000000` and `#ffffff`: `text >= 4.5:1` in both dark and light modes
+- Floating video-scrim dock control/timecode capsules (`>= 0.64` dark / `>= 0.82` light; scrim floor `alpha >= 0.62`) over `#000000` and `#ffffff`: `text >= 4.5:1` (live `>= 5.17:1` dark / `>= 12.02:1` light)
 - Dark `bg_void` luma `< 60 / 255`; dark plate avg luma `< 48 / 255`, max luma `< 165 / 255`
 
 ## Accessibility, State & Constraints

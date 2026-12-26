@@ -242,11 +242,15 @@ h1{margin:0;font:600 1rem/1.1 var(--kc-font-display);letter-spacing:-.01em;white
 .kc-video-well{position:relative;aspect-ratio:16/9;width:100%;max-width:100%;max-height:min(54vh,520px);border-radius:var(--kc-radius);overflow:hidden;background:rgb(var(--kc-depth-tint-rgb-2)/.24);box-shadow:inset 0 1px 0 var(--kc-meniscus-top),0 0 0 1px var(--kc-line)}
 .kc-video-well.has-size{width:100%;height:auto;max-width:100%;max-height:min(54vh,520px)}
 video{display:block;width:100%;height:100%;object-fit:cover;background:transparent}
-.kc-transport-dock{position:absolute;left:.8rem;right:.8rem;bottom:.8rem;z-index:6;padding:.42rem .65rem;border-radius:var(--kc-radius);display:flex;align-items:center;gap:.45rem;background:linear-gradient(155deg,rgb(var(--kc-depth-tint-rgb)/.62),rgb(var(--kc-depth-tint-rgb-2)/.58));backdrop-filter:blur(12px) saturate(185%);-webkit-backdrop-filter:blur(12px) saturate(185%);box-shadow:inset 0 1px 0 var(--kc-meniscus-top),0 0 0 1px var(--kc-line-strong),0 14px 36px rgb(0 0 0/.34);transition:opacity 200ms var(--kc-ease-out),transform 200ms var(--kc-ease-out)}
+.kc-transport-dock{position:absolute;left:0;right:0;bottom:0;z-index:6;padding:.46rem .85rem;border-radius:0;border-top:1px solid var(--kc-line-strong);display:flex;align-items:center;gap:.45rem;background:linear-gradient(180deg,rgb(var(--kc-depth-tint-rgb)/.36),rgb(var(--kc-depth-tint-rgb-2)/.44));backdrop-filter:blur(8px) saturate(180%);-webkit-backdrop-filter:blur(8px) saturate(180%);box-shadow:inset 0 1px 0 var(--kc-meniscus-top);transition:opacity 200ms var(--kc-ease-out),transform 200ms var(--kc-ease-out)}
+.kc-transport-dock button{background:rgb(var(--kc-depth-tint-rgb)/.64);border-color:var(--kc-line-strong)}
+[data-kc-mode="light"] .kc-transport-dock{background:linear-gradient(180deg,rgb(255 253 249/.72),rgb(248 244 236/.68));backdrop-filter:blur(10px) saturate(165%) brightness(1.18);-webkit-backdrop-filter:blur(10px) saturate(165%) brightness(1.18);box-shadow:inset 0 1px 0 rgb(255 255 255/.92)}
+[data-kc-mode="light"] .kc-transport-dock button{background:rgb(255 253 249/.82);border-color:var(--kc-line-strong);color:var(--kc-text)}
 .kc-video-well.is-playing.is-idle .kc-transport-dock{opacity:0;transform:translateY(5px);pointer-events:none}
 .kc-video-well:hover .kc-transport-dock,.kc-video-well:focus-within .kc-transport-dock,.kc-video-well:not(.is-playing) .kc-transport-dock{opacity:1;transform:translateY(0);pointer-events:auto}
 .kc-scrub-wrap{flex:1 1 160px;min-width:90px;display:flex;align-items:center}
-.kc-tc{font:400 .78rem/1 var(--kc-font-mono);font-variant-numeric:tabular-nums;-webkit-font-smoothing:antialiased;color:var(--kc-text);padding:.36rem .56rem;border-radius:var(--kc-radius-sm);box-shadow:inset 0 0 0 1px var(--kc-line);min-width:6.8rem;text-align:center;white-space:nowrap}
+.kc-tc{font:400 .78rem/1 var(--kc-font-mono);font-variant-numeric:tabular-nums;-webkit-font-smoothing:antialiased;color:var(--kc-text);background:rgb(var(--kc-depth-tint-rgb)/.64);padding:.36rem .56rem;border-radius:var(--kc-radius-sm);box-shadow:inset 0 0 0 1px var(--kc-line);min-width:6.8rem;text-align:center;white-space:nowrap}
+[data-kc-mode="light"] .kc-tc{background:rgb(255 253 249/.86);box-shadow:inset 0 0 0 1px var(--kc-line-strong)}
 .kc-deck-card{padding:.75rem .85rem;border-radius:var(--kc-radius);display:flex;flex-direction:column;gap:.65rem;min-width:0;box-shadow:inset 0 1px 0 var(--kc-meniscus-top),0 0 0 1px var(--kc-line)}
 .kc-deck-head{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:.6rem}
 .kc-deck-title{margin:0;font:500 .78rem/1.2 var(--kc-font-body);color:var(--kc-muted)}
@@ -279,11 +283,11 @@ button:focus-visible,input:focus-visible{outline:2px solid var(--kc-accent);outl
 .kc-inspector-trigger{background:rgb(var(--kc-depth-tint-rgb-2)/.28);border:1px solid var(--kc-line)}
 .kc-bottom-rail{position:fixed;left:0;right:0;bottom:0;z-index:25;height:30px;padding:0 1rem;border-top:1px solid var(--kc-line);display:flex;align-items:center;justify-content:space-between;gap:.6rem;font:400 .72rem/1 var(--kc-font-body);color:var(--kc-muted)}
 .kc-rail-group{display:inline-flex;align-items:center;gap:.45rem;white-space:nowrap}.kc-rail-strong{color:var(--kc-text);font-weight:500}
-[data-kc-solid="true"] button,[data-kc-solid="true"] select,[data-kc-solid="true"] .kc-transport-dock{background:var(--kc-surface-1)!important;backdrop-filter:none!important;-webkit-backdrop-filter:none!important}
-@media (max-width:760px){.kc-lane{grid-template-columns:minmax(0,1fr);gap:.45rem}.kc-meter-col{flex-direction:row;align-items:center}.kc-meter-db{min-width:4.4rem}.kc-video-well.has-size{height:auto;width:100%}.kc-transport-dock{position:static;flex-wrap:wrap;margin-top:.45rem}.kc-video-well.is-playing.is-idle .kc-transport-dock{opacity:1;transform:none;pointer-events:auto}}
+[data-kc-solid="true"] button,[data-kc-solid="true"] select,[data-kc-solid="true"] .kc-transport-dock,[data-kc-solid="true"] .kc-tc{background:var(--kc-surface-1)!important;backdrop-filter:none!important;-webkit-backdrop-filter:none!important}
+@media (max-width:760px){.kc-lane{grid-template-columns:minmax(0,1fr);gap:.45rem}.kc-meter-col{flex-direction:row;align-items:center}.kc-meter-db{min-width:4.4rem}.kc-video-well.has-size{height:auto;width:100%}.kc-transport-dock{position:static;flex-wrap:wrap;margin-top:.45rem;border-radius:var(--kc-radius);border:1px solid var(--kc-line-strong)}.kc-video-well.is-playing.is-idle .kc-transport-dock{opacity:1;transform:none;pointer-events:auto}}
 @media (max-width:600px){body{padding:.45rem .45rem 3.4rem}.kc-topbar{flex-wrap:wrap}#status{max-width:none}.kc-bottom-rail{height:auto;padding:.35rem .55rem;flex-wrap:wrap;font-size:.68rem}}
-@media (prefers-reduced-transparency:reduce){button,select,.kc-transport-dock{background:Canvas!important;color:CanvasText!important;backdrop-filter:none!important;-webkit-backdrop-filter:none!important;box-shadow:0 0 0 1px CanvasText!important}}
-@media (forced-colors:active){.kc-led.is-live{box-shadow:none;border:1px solid CanvasText}.kc-lane,.kc-badge,.kc-transport-dock{background:Canvas!important;color:CanvasText!important;border:1px solid CanvasText!important;backdrop-filter:none!important;-webkit-backdrop-filter:none!important;box-shadow:none!important}button,select{background:ButtonFace!important;color:ButtonText!important;border:1px solid ButtonText!important;backdrop-filter:none!important;-webkit-backdrop-filter:none!important;box-shadow:none!important}}
+@media (prefers-reduced-transparency:reduce){button,select,.kc-transport-dock,.kc-tc{background:Canvas!important;color:CanvasText!important;backdrop-filter:none!important;-webkit-backdrop-filter:none!important;box-shadow:0 0 0 1px CanvasText!important}}
+@media (forced-colors:active){.kc-led.is-live{box-shadow:none;border:1px solid CanvasText}.kc-lane,.kc-badge,.kc-transport-dock,.kc-tc{background:Canvas!important;color:CanvasText!important;border:1px solid CanvasText!important;backdrop-filter:none!important;-webkit-backdrop-filter:none!important;box-shadow:none!important}button,select{background:ButtonFace!important;color:ButtonText!important;border:1px solid ButtonText!important;backdrop-filter:none!important;-webkit-backdrop-filter:none!important;box-shadow:none!important}}
 """.strip()
 
 _PLAYER = """
@@ -314,7 +318,7 @@ function computeBufferPeaks(buf, bins) {
   if (!buf || typeof buf.getChannelData !== 'function') return fallbackPeaks(0, 1);
   const chs = Math.max(1, buf.numberOfChannels || 1), len = buf.length || 0, step = Math.max(1, Math.floor(len / bins)), out = [];
   const data = []; for (let c = 0; c < chs; c++) data.push(buf.getChannelData(c));
-  for (let i = 0; i < bins; i++) { let peak = 0, s0 = i * step, s1 = Math.min(len, s0 + step); for (let j = s0; j < s1; j += Math.max(1, Math.floor((s1 - s0) / 32))) { for (let c = 0; c < chs; c++) { const v = Math.abs(data[c][j] || 0); if (v > peak) peak = v; } } out.push(Math.max(0.05, Math.min(1, peak))); }
+  for (let i = 0; i < bins; i++) { let peak = 0, s0 = i * step, s1 = Math.min(len, s0 + step); for (let j = s0; j < s1; j += Math.max(1, Math.floor((s1 - s0) / 256))) { for (let c = 0; c < chs; c++) { const v = Math.abs(data[c][j] || 0); if (v > peak) peak = v; } } out.push(Math.max(0.05, Math.min(1, peak))); }
   return out;
 }
 function redrawAllWaves() {
