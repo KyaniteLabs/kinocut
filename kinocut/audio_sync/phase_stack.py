@@ -14,7 +14,7 @@ from ..publication import atomic_output, open_staged_writer
 from .onsets import _biquad, _read_mono
 
 try:
-    import numpy as _np
+    import numpy as _np  # type: ignore[import-not-found]
 except ImportError:  # pragma: no cover
     _np = None
 

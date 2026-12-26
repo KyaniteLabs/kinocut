@@ -20,7 +20,7 @@ from ..offline import offline_media_command
 from ..publication import record_operation_input
 
 try:
-    import numpy as _np
+    import numpy as _np  # type: ignore[import-not-found]
 except ImportError:  # pragma: no cover
     _np = None
 
