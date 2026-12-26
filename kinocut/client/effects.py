@@ -6,13 +6,6 @@ import warnings
 
 from ..errors import MCPVideoError
 from ..models import EditResult
-from ..validation import (
-    VALID_GRID_LAYOUTS,
-    VALID_MOGRAPH_STYLES,
-    VALID_PIP_POSITIONS,
-    VALID_TEXT_ANIMATIONS,
-    VALID_TEXT_POSITIONS,
-)
 
 
 class ClientEffectsMixin:
@@ -132,6 +125,8 @@ class ClientEffectsMixin:
         Raises:
             ValueError: If layout is invalid
         """
+        from ..validation import VALID_GRID_LAYOUTS
+
         self._validate_choice("layout", layout, VALID_GRID_LAYOUTS)
         from ..effects_engine import layout_grid
 
@@ -167,6 +162,8 @@ class ClientEffectsMixin:
         Raises:
             ValueError: If position is invalid
         """
+        from ..validation import VALID_PIP_POSITIONS
+
         self._validate_choice("position", position, VALID_PIP_POSITIONS)
         from ..effects_engine import layout_pip
 
@@ -195,6 +192,8 @@ class ClientEffectsMixin:
         """Add animated text to video."""
         if not text or not text.strip():
             raise MCPVideoError("Text cannot be empty", error_type="validation_error", code="invalid_parameter")
+        from ..validation import VALID_TEXT_ANIMATIONS, VALID_TEXT_POSITIONS
+
         self._validate_choice("animation", animation, VALID_TEXT_ANIMATIONS)
         self._validate_choice("position", position, VALID_TEXT_POSITIONS)
         from ..effects_engine import text_animated
@@ -274,6 +273,8 @@ class ClientEffectsMixin:
             raise MCPVideoError("duration must be positive", error_type="validation_error", code="invalid_parameter")
         if fps <= 0:
             raise MCPVideoError("fps must be positive", error_type="validation_error", code="invalid_parameter")
+        from ..validation import VALID_MOGRAPH_STYLES
+
         self._validate_choice("style", style, VALID_MOGRAPH_STYLES)
         from ..effects_engine import mograph_progress
 

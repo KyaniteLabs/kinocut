@@ -427,3 +427,67 @@ def test_installed_launcher_script_preserves_venv_and_executes_ping(tmp_path: Pa
     assert response is not None
     assert response["success"] is True
     assert response["protocol"] == "kinocut-native-v1"
+
+
+def test_theme_action_roundtrip_omarchy_and_validation(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from kinocut.data_dirs import _resolve_override
+
+    data_dir = tmp_path / "data"
+    omarchy_dir = tmp_path / "omarchy"
+    theme_dir = omarchy_dir / "theme"
+    theme_dir.mkdir(parents=True)
+    (omarchy_dir / "theme.name").write_text("gruvbox-dark\n", encoding="utf-8")
+    (theme_dir / "colors.toml").write_text('background = "#282828"\naccent = "#d79921"\n', encoding="utf-8")
+    monkeypatch.setenv("KINOCUT_DATA_DIR", str(data_dir))
+    monkeypatch.setenv("KINOCUT_OMARCHY_DIR", str(omarchy_dir))
+    for k in (
+        "KINOCUT_THEME",
+        "KINOCUT_THEME_MODE",
+        "KINOCUT_THEME_SOLID",
+        "KINOCUT_THEME_PRESENCE",
+        "KINOCUT_THEME_HALATION",
+    ):
+        monkeypatch.delenv(k, raising=False)
+    _resolve_override.cache_clear()
+    try:
+        saved = dispatch_message(
+            {
+                "action": "theme",
+                "id": "t1",
+                "params": {
+                    "op": "set",
+                    "system": "omarchy",
+                    "polarity": "auto",
+                    "solid": True,
+                    "presence": 0.75,
+                    "halation": 0.4,
+                },
+            }
+        )
+        assert saved["success"] is True
+        assert saved["id"] == "t1"
+        assert saved["theme"]["requested_system"] == "omarchy"
+        assert saved["theme"]["system"] == "safelight-fixer"
+        assert saved["theme"]["resolved_polarity"] == "dark"
+        assert saved["theme"]["solid"] is True
+        assert saved["omarchy"]["theme_name"] == "gruvbox-dark"
+        assert str(Path.home()) not in json.dumps(saved)
+        assert "source_dir" not in (saved["omarchy"] or {})
+
+        got = dispatch_message({"action": "theme", "params": {"op": "get"}, "id": "t2"})
+        assert got["success"] is True
+        assert got["theme"]["system"] == "safelight-fixer"
+        assert got["theme"]["presence"] == pytest.approx(0.75)
+
+        bad_op = dispatch_message({"action": "theme", "params": {"op": "drop_secret_x77"}})
+        assert bad_op["success"] is False
+        assert "x77" not in json.dumps(bad_op)
+        bad_sys = dispatch_message({"action": "theme", "params": {"op": "set", "system": "bad_sys_z88"}})
+        assert bad_sys["success"] is False
+        assert "z88" not in json.dumps(bad_sys)
+        bad_solid = dispatch_message({"action": "theme", "params": {"op": "set", "solid": "true"}})
+        assert bad_solid["success"] is False
+        bad_pres = dispatch_message({"action": "theme", "params": {"op": "set", "presence": True}})
+        assert bad_pres["success"] is False
+    finally:
+        _resolve_override.cache_clear()

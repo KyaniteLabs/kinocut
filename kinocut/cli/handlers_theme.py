@@ -7,6 +7,7 @@ import sys
 from typing import Any
 
 from .. import film_chemistry_themes as fct
+from .. import omarchy_theme
 from ..validation_errors import rejected_value
 
 
@@ -34,17 +35,32 @@ def _emit(payload: Any, text: str, as_json: bool) -> None:
     print(json.dumps(payload, indent=2) if as_json else text)
 
 
+def _norm_set_system(raw: object) -> str | None:
+    if omarchy_theme.is_omarchy_request(raw):
+        return omarchy_theme.OMARCHY_SYSTEM_ID
+    return fct.normalize_theme_system(raw)
+
+
 def _payload(res: dict[str, Any], *, role: bool = False) -> dict[str, Any]:
     sp = fct.FILM_CHEMISTRY_SYSTEMS[res["system"]]
     keys = ("system", "polarity_preference", "resolved_polarity", "solid", "presence", "halation", "config_path")
-    return {**{k: res[k] for k in keys}, "title": sp.title, **({"role_label": sp.role_label} if role else {})}
+    extra: dict[str, Any] = {"role_label": sp.role_label} if role else {}
+    if res.get("requested_system") == omarchy_theme.OMARCHY_SYSTEM_ID:
+        extra["requested_system"] = omarchy_theme.OMARCHY_SYSTEM_ID
+        extra["omarchy"] = res.get("omarchy")
+    return {**{k: res[k] for k in keys}, "title": sp.title, **extra}
 
 
 def _apply(args: Any, action: str, as_json: bool) -> None:
     raw = getattr(args, "value", None) or getattr(args, "system" if action == "set" else action, None)
     p, h = _opt(args)
     specs = {
-        "set": (fct.normalize_theme_system, "system", "theme system", "silver-halide, ecn2-bath, or safelight-fixer"),
+        "set": (
+            _norm_set_system,
+            "system",
+            "theme system",
+            "silver-halide, ecn2-bath, safelight-fixer, or omarchy",
+        ),
         "mode": (fct.normalize_polarity_pref, "polarity", "polarity mode", "light, dark, or auto"),
         "solid": (fct.normalize_solid_flag, "solid", "solid mode", "on or off"),
     }
@@ -58,9 +74,10 @@ def _apply(args: Any, action: str, as_json: bool) -> None:
         kw["solid"] = fct.normalize_solid_flag(s) if s is not None else None
     saved = fct.save_theme_config(**kw)
     res = fct.resolve_active_theme(**{k: saved[k] for k in ("system", "polarity", "solid", "presence", "halation")})
-    sp, st = fct.FILM_CHEMISTRY_SYSTEMS[saved["system"]], ("on" if saved["solid"] else "off")
+    sp, st = fct.FILM_CHEMISTRY_SYSTEMS[res["system"]], ("on" if saved["solid"] else "off")
+    sys_disp = f"omarchy -> {res['system']}" if saved["system"] == omarchy_theme.OMARCHY_SYSTEM_ID else saved["system"]
     msgs = {
-        "set": f"Set theme to {sp.code} {sp.title} ({saved['system']}) [{saved['polarity']}, solid={st}, presence={saved['presence']:.2f}, halation={saved['halation']:.2f}]",
+        "set": f"Set theme to {sp.code} {sp.title} ({sys_disp}) [{saved['polarity']}, solid={st}, presence={saved['presence']:.2f}, halation={saved['halation']:.2f}]",
         "mode": f"Set theme mode to {saved['polarity']} (resolved: {res['resolved_polarity']})",
         "solid": f"Set solid readability mode to {st}",
     }
@@ -100,8 +117,34 @@ def handle_theme_command(args: Any, *, use_json: bool) -> bool:
     elif action == "status":
         r = fct.resolve_active_theme()
         sp = r["spec"]
-        txt = f"Theme: {sp.code} {sp.title} ({r['system']})\nPolarity: {r['polarity_preference']} (resolved: {r['resolved_polarity']})\nSolid mode: {'on' if r['solid'] else 'off'}\nPresence: {r['presence']:.2f}  Halation: {r['halation']:.2f}\nChemistry: {sp.chemistry_note}\nConfig: {r['config_path']}"
+        om_line = (
+            f"\nFollow: omarchy ({r['omarchy']['theme_name']} -> {r['system']}/{r['resolved_polarity']})"
+            if r.get("requested_system") == omarchy_theme.OMARCHY_SYSTEM_ID and r.get("omarchy")
+            else (
+                "\nFollow: omarchy (not detected; fallback active)"
+                if r.get("requested_system") == omarchy_theme.OMARCHY_SYSTEM_ID
+                else ""
+            )
+        )
+        txt = f"Theme: {sp.code} {sp.title} ({r['system']}){om_line}\nPolarity: {r['polarity_preference']} (resolved: {r['resolved_polarity']})\nSolid mode: {'on' if r['solid'] else 'off'}\nPresence: {r['presence']:.2f}  Halation: {r['halation']:.2f}\nChemistry: {sp.chemistry_note}\nConfig: {r['config_path']}"
         _emit(_payload(r, role=True), txt, as_json)
+    elif action == "omarchy":
+        om = omarchy_theme.detect_omarchy_theme(include_path=True)
+        if om is None:
+            fb_sys, fb_pol = fct.DEFAULT_FILM_CHEMISTRY_SYSTEM, "dark"
+            _emit(
+                {"detected": False, "fallback_system": fb_sys, "fallback_polarity": fb_pol},
+                f"Omarchy theme not detected; fallback is {fb_sys} ({fb_pol}).",
+                as_json,
+            )
+        else:
+            txt = (
+                f"Omarchy theme: {om['theme_name']}\n"
+                f"Mapped: {om['system']} ({om['polarity']})\n"
+                f"Reason: {om['reason']}\n"
+                f"Source: {om['source_dir']}"
+            )
+            _emit({**om, "detected": True}, txt, as_json)
     elif action in {"set", "mode", "solid"}:
         _apply(args, action, as_json)
     elif action == "css":

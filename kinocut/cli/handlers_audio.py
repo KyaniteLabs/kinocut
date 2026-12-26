@@ -4,9 +4,10 @@ from __future__ import annotations
 
 from typing import Any
 
-from .common import _parse_json_arg, _with_spinner
-from .formatting import _format_path_panel
-from .runner import CommandRunner, _out
+from ._dispatch import run_path_panel, run_with_output
+from .common import _parse_json_arg, _with_spinner as _with_spinner
+from .formatting import _format_path_panel as _format_path_panel
+from .runner import CommandRunner, _out as _out
 
 
 def _register_synthesis_commands(runner: CommandRunner) -> None:
@@ -16,9 +17,11 @@ def _register_synthesis_commands(runner: CommandRunner) -> None:
         from ..audio_engine import audio_synthesize
 
         effects = _parse_json_arg(a.effects, "effects", json_mode=j) if a.effects else None
-        r = _with_spinner(
+        run_path_panel(
             "Synthesizing audio...",
+            "Audio synthesized",
             audio_synthesize,
+            j,
             a.output,
             waveform=a.waveform,
             frequency=a.frequency,
@@ -26,62 +29,37 @@ def _register_synthesis_commands(runner: CommandRunner) -> None:
             volume=a.volume,
             effects=effects,
         )
-        _out(
-            r,
-            j,
-            lambda res: _format_path_panel("Audio synthesized", res),
-            json_transform=lambda r: {"success": True, "output_path": r},
-        )
-
-    runner.register("audio-synthesize", _synthesize)
 
     def _compose(a, j):
         from ..audio_engine import audio_compose
 
         tracks = _parse_json_arg(a.tracks, "tracks", json_mode=j)
-        r = _with_spinner("Composing audio...", audio_compose, tracks, a.duration, a.output)
-        _out(
-            r,
-            j,
-            lambda res: _format_path_panel("Audio composed", res),
-            json_transform=lambda r: {"success": True, "output_path": r},
-        )
-
-    runner.register("audio-compose", _compose)
+        run_path_panel("Composing audio...", "Audio composed", audio_compose, j, tracks, a.duration, a.output)
 
     def _preset(a, j):
         from ..audio_engine import audio_preset
 
-        r = _with_spinner(
+        run_path_panel(
             f"Generating preset '{a.preset}'...",
+            f"Preset '{a.preset}'",
             audio_preset,
+            j,
             a.preset,
             a.output,
             pitch=a.pitch,
             duration=a.duration,
             intensity=a.intensity,
         )
-        _out(
-            r,
-            j,
-            lambda res: _format_path_panel(f"Preset '{a.preset}'", res),
-            json_transform=lambda r: {"success": True, "output_path": r},
-        )
-
-    runner.register("audio-preset", _preset)
 
     def _sequence(a, j):
         from ..audio_engine import audio_sequence
 
         sequence = _parse_json_arg(a.sequence, "sequence", json_mode=j)
-        r = _with_spinner("Composing audio sequence...", audio_sequence, sequence, a.output)
-        _out(
-            r,
-            j,
-            lambda res: _format_path_panel("Audio sequence", res),
-            json_transform=lambda r: {"success": True, "output_path": r},
-        )
+        run_path_panel("Composing audio sequence...", "Audio sequence", audio_sequence, j, sequence, a.output)
 
+    runner.register("audio-synthesize", _synthesize)
+    runner.register("audio-compose", _compose)
+    runner.register("audio-preset", _preset)
     runner.register("audio-sequence", _sequence)
 
 
@@ -92,44 +70,41 @@ def _register_application_commands(runner: CommandRunner) -> None:
         from ..audio_engine import audio_effects
 
         effects = _parse_json_arg(a.effects, "effects", json_mode=j)
-        r = _with_spinner("Applying audio effects...", audio_effects, a.input, a.output, effects)
-        _out(
-            r,
-            j,
-            lambda res: _format_path_panel("Audio effects applied", res),
-            json_transform=lambda r: {"success": True, "output_path": r},
+        run_path_panel(
+            "Applying audio effects...", "Audio effects applied", audio_effects, j, a.input, a.output, effects
         )
-
-    runner.register("audio-effects", _effects)
 
     def _add_generated(a, j):
         from ..audio_engine import add_generated_audio
 
         audio_config = _parse_json_arg(a.audio_config, "audio-config", json_mode=j)
-        r = _with_spinner("Adding generated audio...", add_generated_audio, a.input, audio_config, a.output)
-        _out(
-            r,
+        run_path_panel(
+            "Adding generated audio...",
+            "Generated audio added",
+            add_generated_audio,
             j,
-            lambda res: _format_path_panel("Generated audio added", res),
-            json_transform=lambda r: {"success": True, "output_path": r},
+            a.input,
+            audio_config,
+            a.output,
         )
-
-    runner.register("video-add-generated-audio", _add_generated)
 
     def _spatial(a, j):
         from ..ai_engine import audio_spatial
 
         positions = _parse_json_arg(a.positions, "positions", json_mode=j)
-        r = _with_spinner(
-            "Applying spatial audio...", audio_spatial, a.input, a.output, positions=positions, method=a.method
-        )
-        _out(
-            r,
+        run_path_panel(
+            "Applying spatial audio...",
+            f"Spatial audio ({a.method})",
+            audio_spatial,
             j,
-            lambda res: _format_path_panel(f"Spatial audio ({a.method})", res),
-            json_transform=lambda r: {"success": True, "output_path": r},
+            a.input,
+            a.output,
+            positions=positions,
+            method=a.method,
         )
 
+    runner.register("audio-effects", _effects)
+    runner.register("video-add-generated-audio", _add_generated)
     runner.register("video-audio-spatial", _spatial)
 
 
@@ -139,9 +114,10 @@ def _register_bed_commands(runner: CommandRunner) -> None:
     def _audio_bed(a, j):
         from ..engine_audio_bed import audio_bed
 
-        r = _with_spinner(
+        run_with_output(
             "Rendering audio bed...",
             audio_bed,
+            j,
             a.voice_source,
             a.music_path,
             a.output,
@@ -156,11 +132,7 @@ def _register_bed_commands(runner: CommandRunner) -> None:
             duck_release=a.duck_release,
             music_volume=a.music_volume,
             save_receipt=a.save_receipt,
-        )
-        _out(
-            r,
-            j,
-            lambda res: _format_path_panel("Audio bed rendered", res),
+            formatter=lambda res: _format_path_panel("Audio bed rendered", res),
             json_transform=lambda res: {"success": True, **res},
         )
 

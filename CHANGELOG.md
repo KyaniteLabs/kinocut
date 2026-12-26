@@ -135,8 +135,46 @@ reversible frame-indexed voice-editing sessions, and the Forgejo-to-GitHub port 
   the local loopback OpenAI-compatible vision QC route (#936), bumped `actions/upload-pages-artifact` to
   5.0.1 (#930), moved duplicate PR guard to `pull_request` (#935), and tightened thread-leak assertions (#937).
 
+- **2-shard Python 3.14 CI coverage critical path.** Added deterministic size-balanced `--shard K/N`
+  partitioning in `scripts/run_full_suite.py` and sharded `Test (Python 3.14)` coverage collection in
+  `.github/workflows/ci.yml` (`test-shard` 1/2 & 2/2 -> `coverage combine` fail-closed gate).
+- **Omarchy live theme bridge & multi-host GUI parity.** Added `kinocut/omarchy_theme.py`
+  (`kino theme set omarchy` / `kino theme omarchy [--json]`, `KINOCUT_THEME=omarchy`) mapping light,
+  warm-accent dark, and cool-basalt dark Omarchy setups onto `01 Calcite`, `03 Safelight`, and
+  `02 Edit Bay` with safe fallback; added `"theme"` action to `kinocut/native_messaging.py` and
+  Chrome/Chromium/Brave Companion live bidirectional sync; deduplicated directory-backed review
+  bundle fonts into a shared `kinocut-fonts.css` (`-49.7 KB` per additional HTML page) with font
+  sync verification in `scripts/sync-host-manifests.mjs`; and added `packaging/omarchy/` plus
+  multi-host GUI parity guides (`Hermes Desktop`, `T3 Code`, `Claude`, `Codex`, `Cursor`, `OpenCode`,
+  `Gemini CLI`, `Kimi`, `MiniMax`, `Chrome/Chromium/Brave`, `Omarchy`).
+
 ### Fixed
 
+- **Christmas Gift runtime, media-quality, startup & token efficiency blitz (measured on Apple Silicon, Python 3.14.6, FFmpeg 9.1).**
+  - **Stat-keyed `ffprobe` LRU cache, concurrent `VisualQualityGuardrails`, & single-pass storyboard:**
+    `Client.quality_check` dropped from `1,144.8 ms -> 623.4 ms` (`1.84x`), `Client.release_checkpoint`
+    from `1,492.5 ms -> 867.6 ms` (`1.72x`), and `Client.trim` cold encoder probes from
+    `483.5 ms (4 spawns) -> 188.4 ms (2 spawns)` (`2.57x`) via atomic `0o600` disk caching of FFmpeg
+    capabilities in `crush_home()/ffmpeg_capabilities.json` (cold `kino trim` `537.4 -> 452.9 ms`).
+  - **Compiled POSIX C `process_guardian` fast path (`kinocut/process_guardian_native.py`):** Drops
+    macOS/BSD per-spawn watchdog cost from `15.57 ms -> 4.54 ms/spawn` (`3.43x`) with exact protocol
+    parity and automatic fallback (`KINOCUT_NATIVE_GUARDIAN=0`).
+  - **Streaming subject tracking, vectorized `mp4_faststart`, & chunked policy hashing:**
+    `visual_intelligence._GrayFrameEvidenceSink` drops 600-frame `320x180` peak RAM from `67,500+ KiB -> 5,718.9 KiB`
+    (with `O(1)` 2-frame sliding buffer); `mp4_faststart._table` (50k chunks) drops `11.936 -> 0.042 ms`
+    (`284.2x`, bit-exact); `repurpose_policy.py` switches to chunked `prefixed_file_sha256`; and
+    `highlight_discovery.py` switches to zero-copy NumPy `<i2` views.
+  - **Public `merge` zero `start_time` & 10-bit HDR -> BT.709 SDR tone-mapping:** Re-stamps multi-clip
+    AAC concat joins so `start_time` lands at `0.000000` (fixing the `0.021322 s` edit-list head lag);
+    automatically tone-maps 10-bit HLG/PQ (`zscale`+Hable) or partially tagged `bt2020nc` (`colorspace`)
+    inputs to tagged 8-bit `bt709` SDR (or preserves 10-bit HEVC with `KINOCUT_PRESERVE_10BIT=1`); and
+    adds opt-in hardware encoder dispatch (`auto_hw` / `KINOCUT_HWACCEL`).
+  - **Lazy `engine`/`client` startup & MCP wire token compression:** Added PEP 562
+    `kinocut/engine_exports.py` and deferred `client/*` imports (cold `import kinocut.client`
+    `190.0 -> 91.9 ms`, `2.07x`; cold `kino info -i` `220.1 -> 141.7 ms`, `1.55x`), extracted
+    `kinocut/cli/_dispatch.py` across 10 CLI handlers, and compacted wire `tools/list` descriptions
+    (`all` 210 tools `196,448 B -> 177,119 B`, `-9.8%` with byte-identical `inputSchema`;
+    `KINOCUT_COMPACT_SCHEMAS=1` drops to `127,244 B`, `-35.2%` / `~17.3k` fewer tokens/turn).
 - **Audio DSP key collisions, FFmpeg 9.1 AAC TNS true-peak overshoot, and oscillator/filter parity (#941).** Added `"mode"` alongside `"type"` for `audio_effects` `distortion` (`soft|tube|bit`) and `lowpass` (`static|sweep_up|sweep_down` + `"to"`), exposed all 9 `VALID_WAVEFORMS` on `kino audio-synthesize -w`, rejected non-positive/non-finite frequencies (`freq=0`) while preserving `None -> 440 Hz` defaults in `audio_sequence`, disabled native AAC TNS (`-aac_tns 0`) across `_build_ffmpeg_cmd`, `engine_audio_bed`, and `engine_runtime_utils` so two-pass `loudnorm` clears `-1.0 dBTP`, and aligned NumPy/`scipy` short-buffer and validation guards with `_legacy_core`.
 - **Review-card SHA-256 preservation on long paths and POSIX long-venv onboarding shebangs (#943).** Compacted `review_card` approval prompts so long workspace/temp paths preserve full 64-hex `sha256` binding and export destinations under Hermes's 500-char limit, accepted `pip`/`uv` POSIX `/bin/sh` long-path console-script trampolines fail-closed in `verify_onboarding_release.py`, and skipped nested git worktrees and local agent dot-directories in `test_version_drift.py`.
 - **Test-suite slimming and retained store/ownership safety contracts (#940, #942).** Removed 40% of redundant tests (`~30%` faster hosted CI, `88%` coverage with zero `0%` modules) while retaining distinct conversation-journal, agent-home ownership, and transactional index-rollback safety regressions.

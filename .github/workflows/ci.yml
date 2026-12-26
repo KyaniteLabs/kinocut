@@ -164,15 +164,70 @@ jobs:
       - name: Check built artifact contents
         run: .venv/bin/python .github/scripts/check-built-artifacts.py dist
 
-  test:
-    name: Test (Python 3.14)
+  test-shard:
+    name: Test shard ${{ matrix.shard }} (Python 3.14)
     needs: changes
+    if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: ["1/2", "2/2"]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.14'
+          cache: 'pip'
+          cache-dependency-path: 'pyproject.toml'
+      - name: Create venv
+        run: python -m venv .venv
+      - name: Cache Ubuntu FFmpeg packages
+        uses: ./.github/actions/cache-ffmpeg
+      - name: Ensure FFmpeg
+        timeout-minutes: 20
+        run: |
+          bash .github/scripts/install-ffmpeg-ubuntu.sh
+          ffmpeg -version
+          ffprobe -version
+      - name: Install dependencies
+        run: .venv/bin/pip install -e ".[dev]"
+      - name: Run test shard
+        id: pytest
+        env:
+          COVERAGE_FILE: .coverage.shard-${{ strategy.job-index }}
+          KINOCUT_DEFER_COV_FAIL_UNDER: "1"
+        run: >
+          .venv/bin/python scripts/run_full_suite.py --workers 4
+          --shard "${{ matrix.shard }}" -m "not slow"
+          --cov=kinocut --cov=kinocut_sound
+          --junitxml="$RUNNER_TEMP/kinocut-pytest-shard-${{ strategy.job-index }}.xml"
+      - name: Annotate failing tests
+        if: failure() && steps.pytest.outcome == 'failure'
+        run: .venv/bin/python scripts/annotate-pytest-failures.py "$RUNNER_TEMP/kinocut-pytest-shard-${{ strategy.job-index }}.xml"
+      - name: Upload shard coverage
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: coverage-shard-${{ strategy.job-index }}
+          path: .coverage.shard-${{ strategy.job-index }}
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 1
+
+  test:
+    name: Test (Python 3.14)
+    needs: [changes, test-shard]
+    if: always() && !cancelled()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
     steps:
       - name: Skip tests
         if: needs.changes.outputs.code != 'true'
         run: echo "Code inputs unchanged; marking Python 3.14 test check successful."
+      - name: Require passing test shards
+        if: needs.changes.outputs.code == 'true'
+        run: test "${{ needs.test-shard.result }}" = "success"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         if: needs.changes.outputs.code == 'true'
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
@@ -184,34 +239,22 @@ jobs:
       - name: Create venv
         if: needs.changes.outputs.code == 'true'
         run: python -m venv .venv
-      - name: Cache Ubuntu FFmpeg packages
+      - name: Install coverage
         if: needs.changes.outputs.code == 'true'
-        uses: ./.github/actions/cache-ffmpeg
-      - name: Ensure FFmpeg
+        run: .venv/bin/pip install coverage
+      - name: Download shard coverage
         if: needs.changes.outputs.code == 'true'
-        timeout-minutes: 20
-        run: |
-          bash .github/scripts/install-ffmpeg-ubuntu.sh
-          ffmpeg -version
-          ffprobe -version
-      - name: Install dependencies
-        if: needs.changes.outputs.code == 'true'
-        run: .venv/bin/pip install -e ".[dev]"
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          pattern: coverage-shard-*
+          merge-multiple: true
       - name: Run full suite with coverage
-        id: pytest
         if: needs.changes.outputs.code == 'true'
-        # Two phases: parallel xdist for everything except process_timing, then
-        # the 47 process_timing files serially (their sub-second deadlines flake
-        # under xdist). --cov-report is deferred to the serial phase so the
-        # combined data is reported once; the runner enforces fail_under itself
-        # if the serial phase collects nothing.
-        run: >
-          .venv/bin/python scripts/run_full_suite.py --workers 4 -m "not slow"
-          --cov=kinocut --cov=kinocut_sound --cov-report=term
-          --junitxml="$RUNNER_TEMP/kinocut-pytest.xml"
-      - name: Annotate failing tests
-        if: failure() && needs.changes.outputs.code == 'true' && steps.pytest.outcome == 'failure'
-        run: .venv/bin/python scripts/annotate-pytest-failures.py "$RUNNER_TEMP/kinocut-pytest.xml"
+        run: |
+          set -euo pipefail
+          ls -la .coverage.shard-*
+          .venv/bin/python -m coverage combine .coverage.shard-0 .coverage.shard-1
+          .venv/bin/python -m coverage report --include="*/kinocut/*,*/kinocut_sound/*" --show-missing
 
   golden-path:
     name: Golden path (render + quality gate)

@@ -9,14 +9,7 @@ from functools import wraps
 from typing import Any, Self
 
 from ..errors import MCPVideoError
-from ..engine import (
-    probe as _probe,
-    probe_exact as _probe_exact,
-)
-from ..models import (
-    EditResult,
-    VideoInfo,
-)
+from ..models import EditResult, VideoInfo
 from .contracts import CLIENT_METHOD_CONTRACTS, MEDIA_RETURN
 from ..validation_errors import rejected_value
 
@@ -104,7 +97,9 @@ class ClientBase:
         ``frame_count`` and the raw ``r_frame_rate``/``avg_frame_rate`` strings; this decodes
         the whole video stream, so it is slower than the default.
         """
-        return _probe_exact(input_path) if exact else _probe(input_path)
+        from ..engine_probe import probe, probe_exact
+
+        return probe_exact(input_path) if exact else probe(input_path)
 
     def _to_edit_result(self, result: Any, operation: str | None = None) -> EditResult:
         """Normalize media-producing client returns to EditResult."""

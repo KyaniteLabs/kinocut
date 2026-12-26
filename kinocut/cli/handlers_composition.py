@@ -4,9 +4,13 @@ from __future__ import annotations
 
 from typing import Any
 
-from .common import _parse_json_arg, _with_spinner
-from .formatting import _format_composite_layers_text, _format_path_panel
-from .runner import CommandRunner, _out
+from ._dispatch import model_dict, run_path_panel, run_with_output
+from .common import _parse_json_arg, _with_spinner as _with_spinner
+from .formatting import (
+    _format_composite_layers_text,
+    _format_path_panel as _format_path_panel,
+)
+from .runner import CommandRunner, _out as _out
 
 
 def _register_mograph_commands(runner: CommandRunner) -> None:
@@ -15,9 +19,11 @@ def _register_mograph_commands(runner: CommandRunner) -> None:
     def _text_animated(a, j):
         from ..effects_engine import text_animated
 
-        r = _with_spinner(
+        run_path_panel(
             "Adding animated text...",
+            f"Animated text ({a.animation})",
             text_animated,
+            j,
             a.input,
             a.text,
             a.output,
@@ -30,37 +36,32 @@ def _register_mograph_commands(runner: CommandRunner) -> None:
             duration=a.duration,
             typewriter_speed=getattr(a, "typewriter_speed", 0.08),
         )
-        _out(
-            r,
-            j,
-            lambda res: _format_path_panel(f"Animated text ({a.animation})", res),
-            json_transform=lambda r: {"success": True, "output_path": r},
-        )
-
-    runner.register("video-text-animated", _text_animated)
 
     def _mograph_count(a, j):
         from ..effects_engine import mograph_count
 
         style = _parse_json_arg(a.style, "style", json_mode=j) if a.style else None
-        r = _with_spinner(
-            "Generating counter...", mograph_count, a.start, a.end, a.duration, a.output, style=style, fps=a.fps
-        )
-        _out(
-            r,
+        run_path_panel(
+            "Generating counter...",
+            f"Counter ({a.start}-{a.end})",
+            mograph_count,
             j,
-            lambda res: _format_path_panel(f"Counter ({a.start}-{a.end})", res),
-            json_transform=lambda r: {"success": True, "output_path": r},
+            a.start,
+            a.end,
+            a.duration,
+            a.output,
+            style=style,
+            fps=a.fps,
         )
-
-    runner.register("video-mograph-count", _mograph_count)
 
     def _mograph_progress(a, j):
         from ..effects_engine import mograph_progress
 
-        r = _with_spinner(
+        run_path_panel(
             "Generating progress animation...",
+            f"Progress bar ({a.style})",
             mograph_progress,
+            j,
             a.duration,
             a.output,
             style=a.style,
@@ -68,13 +69,9 @@ def _register_mograph_commands(runner: CommandRunner) -> None:
             track_color=a.track_color,
             fps=a.fps,
         )
-        _out(
-            r,
-            j,
-            lambda res: _format_path_panel(f"Progress bar ({a.style})", res),
-            json_transform=lambda r: {"success": True, "output_path": r},
-        )
 
+    runner.register("video-text-animated", _text_animated)
+    runner.register("video-mograph-count", _mograph_count)
     runner.register("video-mograph-progress", _mograph_progress)
 
 
@@ -84,9 +81,11 @@ def _register_layout_commands(runner: CommandRunner) -> None:
     def _layout_grid(a, j):
         from ..effects_engine import layout_grid
 
-        r = _with_spinner(
+        run_path_panel(
             "Creating grid layout...",
+            f"Grid layout ({a.layout})",
             layout_grid,
+            j,
             a.inputs,
             a.layout,
             a.output,
@@ -94,21 +93,15 @@ def _register_layout_commands(runner: CommandRunner) -> None:
             padding=a.padding,
             background=a.background,
         )
-        _out(
-            r,
-            j,
-            lambda res: _format_path_panel(f"Grid layout ({a.layout})", res),
-            json_transform=lambda r: {"success": True, "output_path": r},
-        )
-
-    runner.register("video-layout-grid", _layout_grid)
 
     def _layout_pip(a, j):
         from ..effects_engine import layout_pip
 
-        r = _with_spinner(
+        run_path_panel(
             "Creating PIP layout...",
+            f"PIP ({a.position})",
             layout_pip,
+            j,
             a.main,
             a.pip,
             a.output,
@@ -120,13 +113,8 @@ def _register_layout_commands(runner: CommandRunner) -> None:
             border_width=a.border_width,
             rounded_corners=a.rounded_corners,
         )
-        _out(
-            r,
-            j,
-            lambda res: _format_path_panel(f"PIP ({a.position})", res),
-            json_transform=lambda r: {"success": True, "output_path": r},
-        )
 
+    runner.register("video-layout-grid", _layout_grid)
     runner.register("video-layout-pip", _layout_pip)
 
 
@@ -136,19 +124,16 @@ def _register_composite_commands(runner: CommandRunner) -> None:
     def _composite_layers(a, j):
         from ..engine_composite_layers import composite_layers
 
-        r = _with_spinner(
+        run_with_output(
             "Compositing layers...",
             composite_layers,
+            j,
             a.spec,
             output_path=a.output,
             save_layer_plan=a.save_layer_plan,
             dry_run=a.dry_run,
-        )
-        _out(
-            r,
-            j,
-            _format_composite_layers_text,
-            json_transform=lambda r: r.model_dump(),
+            formatter=_format_composite_layers_text,
+            json_transform=model_dict,
         )
 
     runner.register("composite-layers", _composite_layers)

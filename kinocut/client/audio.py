@@ -12,14 +12,8 @@ from ..defaults import (
     DEFAULT_DUCK_RELEASE_MS,
     DEFAULT_DUCK_THRESHOLD,
 )
-from ..engine import (
-    audio_waveform as _audio_waveform,
-)
 from ..errors import MCPVideoError
-from ..models import (
-    EditResult,
-    WaveformResult,
-)
+from ..models import EditResult, WaveformResult
 
 
 class ClientAudioMixin:
@@ -80,7 +74,9 @@ class ClientAudioMixin:
         bins: int = 50,
     ) -> WaveformResult:
         """Extract audio waveform data (peaks and silence regions)."""
-        return _audio_waveform(video, bins=bins)
+        from ..engine_audio_waveform import audio_waveform
+
+        return audio_waveform(video, bins=bins)
 
     def audio_synthesize(
         self,

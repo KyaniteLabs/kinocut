@@ -5,8 +5,6 @@ from __future__ import annotations
 from collections.abc import Callable, Mapping, Sequence
 from typing import Any
 
-from ..postrescue import call_post_rescue
-
 Request = Mapping[str, Any]
 
 
@@ -73,6 +71,8 @@ class ClientPlanningMixin:
 
     @staticmethod
     def _post_rescue(function: Callable[[Request], dict[str, Any]], request: Request) -> dict[str, Any]:
+        from ..postrescue import call_post_rescue
+
         return call_post_rescue(function, request)
 
     def semantic_timeline(self, request: Request) -> dict[str, Any]:

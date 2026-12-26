@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import Any
 
 from . import film_chemistry_palettes as _pal
+from . import omarchy_theme as _omarchy
 from .data_dirs import crush_home
 from .film_chemistry_palettes import (
     DEFAULT_FILM_CHEMISTRY_SYSTEM,
@@ -377,7 +378,12 @@ def load_theme_config(config_path: Path | None = None) -> dict[str, Any]:
     d = raw if isinstance(raw, dict) else {}
     p, h = normalize_presence(d.get("presence")), normalize_halation(d.get("halation"))
     return {
-        "system": normalize_theme_system(d.get("system")) or DEFAULT_FILM_CHEMISTRY_SYSTEM,
+        "system": normalize_theme_system(d.get("system"))
+        or (
+            _omarchy.OMARCHY_SYSTEM_ID
+            if _omarchy.is_omarchy_request(d.get("system"))
+            else DEFAULT_FILM_CHEMISTRY_SYSTEM
+        ),
         "polarity": normalize_polarity_pref(d.get("polarity")) or DEFAULT_POLARITY_PREF,
         "solid": bool(normalize_solid_flag(d.get("solid"))) if d.get("solid") is not None else False,
         "presence": DEFAULT_PRESENCE if p is None else p,
@@ -388,7 +394,7 @@ def load_theme_config(config_path: Path | None = None) -> dict[str, Any]:
 
 def save_theme_config(
     *,
-    system: ThemeSystemId | None = None,
+    system: ThemeSystemId | str | None = None,
     polarity: ThemePolarityPref | None = None,
     solid: bool | None = None,
     presence: float | None = None,
@@ -430,11 +436,21 @@ def resolve_active_theme(
     config_path: Path | None = None,
 ) -> dict[str, Any]:
     cfg = load_theme_config(config_path)
-    r_sys = _pick_setting(system, "KINOCUT_THEME", cfg["system"], normalize_theme_system)
+    rs, req_sys, om = _omarchy.resolve_system_request(
+        system, os.environ.get("KINOCUT_THEME"), cfg["system"], normalize_theme_system, DEFAULT_FILM_CHEMISTRY_SYSTEM
+    )
+    r_sys = normalize_theme_system(rs) or DEFAULT_FILM_CHEMISTRY_SYSTEM
     r_pref = _pick_setting(polarity, "KINOCUT_THEME_MODE", cfg["polarity"], normalize_polarity_pref)
-    r_pol, spec = resolve_polarity(r_sys, r_pref), FILM_CHEMISTRY_SYSTEMS[r_sys]
+    r_pol: ThemePolarity = (
+        (om["polarity"] if om else "dark")
+        if req_sys == _omarchy.OMARCHY_SYSTEM_ID and r_pref == "auto"
+        else resolve_polarity(r_sys, r_pref)
+    )
+    spec = FILM_CHEMISTRY_SYSTEMS[r_sys]
     return {
         "system": r_sys,
+        "requested_system": req_sys,
+        "omarchy": om,
         "polarity_preference": r_pref,
         "resolved_polarity": r_pol,
         "solid": bool(_pick_setting(solid, "KINOCUT_THEME_SOLID", cfg["solid"], normalize_solid_flag)),

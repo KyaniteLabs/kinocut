@@ -40,6 +40,19 @@ function sync(path, next) {
   console.log(`wrote ${path.replace(root + "/", "")}`);
 }
 
+function syncBinary(srcPath, dstPath) {
+  const srcBuf = readFileSync(srcPath);
+  const dstBuf = existsSync(dstPath) ? readFileSync(dstPath) : null;
+  if (dstBuf !== null && Buffer.compare(srcBuf, dstBuf) === 0) return;
+  if (check) {
+    problems.push(`${dstPath.replace(root + "/", "")} is out of sync with ${srcPath.replace(root + "/", "")}`);
+    return;
+  }
+  mkdirSync(dirname(dstPath), { recursive: true });
+  writeFileSync(dstPath, srcBuf);
+  console.log(`wrote ${dstPath.replace(root + "/", "")}`);
+}
+
 const pluginsDir = join(root, "plugins");
 for (const entry of readdirSync(pluginsDir, { withFileTypes: true })) {
   if (!entry.isDirectory()) continue;
@@ -87,6 +100,27 @@ for (const entry of readdirSync(pluginsDir, { withFileTypes: true })) {
         problems.push(
           `${entry.name}: server "${name}" launcher must be uvx ${runtimeRequirement}`,
         );
+      }
+    }
+  }
+}
+
+// 4. Sync canonical self-hosted WOFF2 fonts into Chrome Companion bundle.
+const srcFontsDir = join(root, "kinocut", "fonts");
+const dstFontsDir = join(root, "extensions", "chrome", "fonts");
+if (existsSync(srcFontsDir)) {
+  const srcFiles = readdirSync(srcFontsDir, { withFileTypes: true })
+    .filter((entry) => entry.isFile())
+    .map((entry) => entry.name)
+    .sort();
+  const srcSet = new Set(srcFiles);
+  for (const name of srcFiles) {
+    syncBinary(join(srcFontsDir, name), join(dstFontsDir, name));
+  }
+  if (existsSync(dstFontsDir)) {
+    for (const entry of readdirSync(dstFontsDir, { withFileTypes: true })) {
+      if (entry.isFile() && !srcSet.has(entry.name)) {
+        problems.push(`extensions/chrome/fonts/${entry.name} has no canonical source in kinocut/fonts/`);
       }
     }
   }

@@ -331,6 +331,7 @@ def test_approval_never_drops_full_digest_or_truncates_export_target():
         document = render_review_card(**payload)
         buttons = re.findall(r'data-hermes-send="([^"]*)">([^<]*)</button>', document)
         return {unescape(label): unescape(message) for message, label in buttons}
+
     for length in (240, 270, 300, 330, 350, 500):
         path = "/" + "d" * (length // 2) + "/" + "e" * (length // 2) + "/clip.mp4"
         actions = actions_from_card(path)

@@ -111,7 +111,7 @@ function buildSystemCards() {
     sw.appendChild(fillSwatches(Object.assign(mkEl("span", "kc-swatches"), { ariaHidden: "true" }), sys.swatches.dark));
     sw.firstChild.setAttribute("aria-hidden", "true");
     btn.append(createLabCrestSvg(sys.id, 22), meta, sw);
-    btn.addEventListener("click", () => { applyFilmTheme({ system: sys.id }); persistFilmTheme(); });
+    btn.addEventListener("click", () => { remoteRequestedSystem = null; applyFilmTheme({ system: sys.id }); persistFilmTheme(); });
     return btn;
   }));
 }
@@ -161,7 +161,11 @@ function applyFilmTheme(patch = {}) {
   }
 }
 
-function persistFilmTheme() {
+let themeSyncTimer = null;
+let remoteRequestedSystem = null;
+let state = createInitialState();
+
+function persistLocalTheme() {
   if (!hasStore()) return;
   chrome.storage.local.set({
     filmTheme: themeState.system,
@@ -171,6 +175,56 @@ function persistFilmTheme() {
     filmPresence: themeState.presence,
     filmHalation: themeState.halation,
   }).catch(() => {});
+}
+
+async function sendThemeRequest(params) {
+  if (!hasRuntime()) return null;
+  let payload;
+  try { payload = buildNativeRequest("theme", params); } catch { return null; }
+  try {
+    const response = await chrome.runtime.sendMessage({ type: "native_request", payload });
+    if (!response || response.disconnected || response.success === false) return null;
+    return response;
+  } catch { return null; }
+}
+
+function scheduleNativeThemePush() {
+  if (!hasRuntime() || !state.hostVersion || state.status === "disconnected") return;
+  if (themeSyncTimer !== null) clearTimeout(themeSyncTimer);
+  themeSyncTimer = setTimeout(() => {
+    themeSyncTimer = null;
+    void sendThemeRequest({
+      op: "set",
+      system: remoteRequestedSystem === "omarchy" ? "omarchy" : themeState.system,
+      polarity: themeState.polarity,
+      solid: themeState.solid,
+      presence: themeState.presence,
+      halation: themeState.halation,
+    });
+  }, 80);
+}
+
+function persistFilmTheme() {
+  persistLocalTheme();
+  scheduleNativeThemePush();
+}
+
+async function syncThemeFromHost() {
+  const response = await sendThemeRequest({ op: "get" });
+  const remote = response?.theme;
+  if (!remote || typeof remote !== "object") return;
+  remoteRequestedSystem = typeof remote.requested_system === "string" ? remote.requested_system : null;
+  const patch = {};
+  if (SYSTEM_BY_ID[remote.system]) patch.system = remote.system;
+  if (VALID_MODES.has(remote.polarity)) patch.polarity = remote.polarity;
+  if (typeof remote.solid === "boolean") patch.solid = remote.solid;
+  if (remote.presence !== undefined) patch.presence = remote.presence;
+  if (remote.halation !== undefined) patch.halation = remote.halation;
+  if (Object.keys(patch).length) {
+    applyFilmTheme(patch);
+    persistLocalTheme();
+  }
+  state = reduceCompanionState(state, { type: "ACTION_SUCCESS", action: "theme", payload: response });
 }
 
 function bindBathInspector() {
@@ -244,7 +298,6 @@ const el = Object.fromEntries([
   ["statusLine", "status-line"], ["resultBody", "result-body"], ["copyFeedback", "copy-feedback"],
 ].map(([k, id]) => [k, $(id)]));
 
-let state = createInitialState();
 const dispatch = (event) => { state = reduceCompanionState(state, event); render(); };
 const addKv = (key, value, mono = false) => {
   const row = mkEl("div", "kv-row");
@@ -389,7 +442,10 @@ async function bootstrap() {
   await refreshDownloads();
   dispatch({ type: "CONNECTING" });
   const ping = await runNativeAction("ping");
-  if (ping?.success) await runNativeAction("doctor");
+  if (ping?.success) {
+    await runNativeAction("doctor");
+    await syncThemeFromHost();
+  }
 }
 
 async function copyText(text, label) {

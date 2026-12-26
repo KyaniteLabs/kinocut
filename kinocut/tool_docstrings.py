@@ -63,3 +63,60 @@ def fold_args(description: str | None, parameters: dict[str, Any]) -> str | None
     while kept and not kept[-1].strip():
         kept.pop()
     return "\n".join(kept)
+
+
+def compact_wire_description(description: str | None) -> str | None:
+    """Keep only the concise first summary paragraph for MCP ``tools/list``.
+
+    Full docstrings stay on the Python handler and in ``ToolSurface.catalog``
+    for discovery/``describe_operation``; this strips trailing ``Returns:``,
+    ``Raises:``, ``Yields:``, ``Examples:``, ``Notes:`` blocks and secondary
+    tutorial paragraphs from the wire payload.
+    """
+
+    if not description:
+        return description
+    lines = inspect.cleandoc(description).splitlines()
+    kept: list[str] = []
+    for line in lines:
+        stripped = line.strip()
+        if not stripped:
+            if kept:
+                break
+            continue
+        if _SECTION.match(stripped):
+            break
+        kept.append(line)
+    return "\n".join(kept) if kept else "\n".join(lines)
+
+
+def _strip_property_descriptions(node: Any) -> Any:
+    if isinstance(node, list):
+        return [_strip_property_descriptions(item) for item in node]
+    if not isinstance(node, dict):
+        return node
+    out: dict[str, Any] = {}
+    for key, value in node.items():
+        if key == "properties" and isinstance(value, dict):
+            out[key] = {
+                prop: (
+                    {pk: _strip_property_descriptions(pv) for pk, pv in spec.items() if pk != "description"}
+                    if isinstance(spec, dict)
+                    else spec
+                )
+                for prop, spec in value.items()
+            }
+        else:
+            out[key] = _strip_property_descriptions(value)
+    return out
+
+
+def compact_input_schema(schema: dict[str, Any]) -> dict[str, Any]:
+    """Return a copy of ``schema`` without per-property description prose.
+
+    Preserves ``type``, ``enum``, ``default``, ``required``, ``title``, and
+    nested structure. Opt-in only (``KINOCUT_COMPACT_SCHEMAS=1``); default
+    registration leaves ``inputSchema`` byte-for-byte identical to baseline.
+    """
+
+    return _strip_property_descriptions(schema)

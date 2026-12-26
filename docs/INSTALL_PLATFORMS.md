@@ -171,3 +171,31 @@ The local Chrome Companion MV3 extension lives under [extensions/chrome/](../ext
 1. Install the local CLI: `pip install kinocut==2.4.0` (or `pip install -e .` from this checkout).
 2. Load `extensions/chrome/` as an unpacked extension at `chrome://extensions` (Developer mode) and copy its 32-character extension ID.
 3. Register the local Native Messaging host manifest: `python -m kinocut.native_messaging --install --extension-id <EXTENSION_ID>`.
+
+## Omarchy (Arch / Hyprland)
+
+Run Kinocut natively on Omarchy with live Hyprland/Waybar theme sync, Chromium/Brave Companion support, and zero cloud account:
+
+1. Install prerequisites: `sudo pacman -S ffmpeg uv && uv tool install kinocut==2.4.0`
+2. Run the helper script: `./packaging/omarchy/install-omarchy.sh --browser chromium --extension-id <EXTENSION_ID>` (supports `--dry-run` and `--skip-theme`).
+3. Enable live theme tracking: `kino theme set omarchy` (inspect with `kino theme omarchy --json`).
+
+See [packaging/omarchy/README.md](../packaging/omarchy/README.md) for the full Omarchy theme-mapping table and MCP host wiring.
+
+## Edit-Bay Cinema-Glass GUI & Theme Parity Across Hosts
+
+All hosts launch the same published `kinocut==2.4.0` runtime and share the Edit-Bay cinema-glass theme engine (`01 Calcite` / `02 Edit Bay` / `03 Safelight`, plus `omarchy` live follow, `kino theme`, and self-hosted fonts):
+
+| Host / Surface | Launcher / Package | Edit-Bay Cinema-Glass GUI | Theme Control & Sync |
+| --- | --- | --- | --- |
+| Hermes Desktop | `hermes plugins install kinocut` | Inline QC card + Studio drawer + renders pane | `kino theme` + Studio drawer (`01`/`02`/`03`) |
+| T3 Code | `plugins/kinocut/t3-code/.mcp.json` | `video_review_card`, `review.html`, `build_ab_audition` | `kino theme` (`theme.json` / env) |
+| Claude Code / Desktop MCPB | `uvx --from kinocut==2.4.0 kino --mcp` / `.mcpb` | `video_review_card`, `review.html`, `build_ab_audition` | `kino theme` (`theme.json` / env) |
+| Codex CLI | `uvx --from kinocut==2.4.0 kino --mcp` | `video_review_card`, `review.html`, `build_ab_audition` | `kino theme` (`theme.json` / env) |
+| Cursor | `uvx --from kinocut==2.4.0 kino --mcp` | `video_review_card`, `review.html`, `build_ab_audition` | `kino theme` (`theme.json` / env) |
+| OpenCode | `uvx kinocut==2.4.0` | `video_review_card`, `review.html`, `build_ab_audition` | `kino theme` (`theme.json` / env) |
+| Gemini CLI | `uvx kinocut==2.4.0` | `video_review_card`, `review.html`, `build_ab_audition` | `kino theme` (`theme.json` / env) |
+| Kimi Code | `plugins/kinocut/kimi.plugin.json` (`uvx kinocut==2.4.0`) | `video_review_card`, `review.html`, `build_ab_audition` | `kino theme` (`theme.json` / env) |
+| MiniMax | `plugins/kinocut/.minimax-plugin/plugin.json` (`uvx kinocut==2.4.0`) | `video_review_card`, `review.html`, `build_ab_audition` | `kino theme` (`theme.json` / env) |
+| Chrome / Chromium / Brave Companion | `extensions/chrome/` + Native Messaging | MV3 popup with Bay Inspector (`B`) | Bidirectional `theme` Native Messaging sync + offline `chrome.storage.local` |
+| Omarchy (Arch / Hyprland) | `packaging/omarchy/install-omarchy.sh` | Companion + `review.html` + `video_review_card` | `kino theme set omarchy` (live `~/.config/omarchy/current`) |

@@ -8,6 +8,9 @@ import {
   ALLOWED_ACTIONS,
   NATIVE_HOST_NAME,
   QUALITY_PROFILES,
+  THEME_OPS,
+  THEME_POLARITIES,
+  THEME_SYSTEMS,
   basenameFromPath,
   buildNativeRequest,
   createInitialState,
@@ -77,6 +80,7 @@ test("buildNativeRequest enforces action allowlist without echoing unknown strin
     "direct_plan",
     "direct_apply",
     "review_card",
+    "theme",
   ]);
   assert.deepEqual(buildNativeRequest("ping"), { action: "ping", params: {} });
   assert.deepEqual(buildNativeRequest("doctor", {}, { id: "req-1" }), {
@@ -275,4 +279,64 @@ test("display and download helpers sanitize safely", () => {
   ]);
   assert.equal(filtered.length, 1);
   assert.equal(filtered[0].basename, "a.mp4");
+});
+
+test("buildNativeRequest validates theme sync payloads without echoing rejected strings", () => {
+  assert.deepEqual(THEME_OPS, ["get", "set"]);
+  assert.deepEqual(THEME_SYSTEMS, ["silver-halide", "ecn2-bath", "safelight-fixer", "omarchy"]);
+  assert.deepEqual(THEME_POLARITIES, ["light", "dark", "auto"]);
+  assert.deepEqual(buildNativeRequest("theme"), { action: "theme", params: { op: "get" } });
+  assert.deepEqual(
+    buildNativeRequest("theme", {
+      op: "set",
+      system: "omarchy",
+      polarity: "auto",
+      solid: true,
+      presence: 0.72,
+      halation: 0.4,
+    }),
+    {
+      action: "theme",
+      params: {
+        op: "set",
+        system: "omarchy",
+        polarity: "auto",
+        solid: true,
+        presence: 0.72,
+        halation: 0.4,
+      },
+    }
+  );
+  assert.throws(
+    () => buildNativeRequest("theme", { op: "delete_secret_88a1" }),
+    (err) => err instanceof Error && !err.message.includes("88a1")
+  );
+  assert.throws(
+    () => buildNativeRequest("theme", { op: "set", system: "evil_theme_99z2" }),
+    (err) => err instanceof Error && !err.message.includes("99z2")
+  );
+  assert.throws(() => buildNativeRequest("theme", { op: "set", presence: 0.1 }));
+  assert.throws(() => buildNativeRequest("theme", { op: "set", halation: 1.5 }));
+  assert.throws(() => buildNativeRequest("theme", { op: "set", solid: "yes" }));
+});
+
+test("reduceCompanionState stores synced theme state without clobbering lastAction", () => {
+  let state = createInitialState();
+  state = reduceCompanionState(state, {
+    type: "ACTION_SUCCESS",
+    action: "doctor",
+    payload: { success: true, required_ok: true, ffmpeg: { ok: true } },
+  });
+  state = reduceCompanionState(state, {
+    type: "ACTION_SUCCESS",
+    action: "theme",
+    payload: {
+      success: true,
+      theme: { system: "safelight-fixer", polarity: "auto", resolved_polarity: "dark", solid: false, presence: 0.7, halation: 0.5 },
+      omarchy: { theme_name: "gruvbox", system: "safelight-fixer", polarity: "dark" },
+    },
+  });
+  assert.equal(state.lastAction, "doctor");
+  assert.equal(state.theme.system, "safelight-fixer");
+  assert.equal(state.omarchy.theme_name, "gruvbox");
 });

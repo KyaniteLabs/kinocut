@@ -19,6 +19,20 @@ from .doctor import run_diagnostics
 from .engine_probe import probe
 from .errors import MCPVideoError, ValidationError
 from .ffmpeg_helpers import _validate_input_path
+from .film_chemistry_themes import (
+    MAX_HALATION,
+    MAX_PRESENCE,
+    MIN_HALATION,
+    MIN_PRESENCE,
+    THEME_SYSTEM_IDS,
+    load_theme_config,
+    normalize_halation,
+    normalize_polarity_pref,
+    normalize_presence,
+    normalize_theme_system,
+    resolve_active_theme,
+    save_theme_config,
+)
 from .native_messaging_install import (
     NATIVE_HOST_NAME,
     SUPPORTED_BROWSERS,
@@ -26,6 +40,7 @@ from .native_messaging_install import (
     uninstall_native_host,
 )
 from .offline import is_offline_mode
+from .omarchy_theme import OMARCHY_SYSTEM_ID, detect_omarchy_theme, is_omarchy_request
 from .output_policy import output_operation
 from .quality_guardrails import quality_check
 from .request_log import redact_text
@@ -43,8 +58,10 @@ ALLOWED_ACTIONS = frozenset(
         "direct_plan",
         "direct_apply",
         "review_card",
+        "theme",
     }
 )
+ALLOWED_THEME_OPS = frozenset({"get", "set"})
 ALLOWED_QUALITY_PROFILES = frozenset({"default", "dark-grade", "ui-capture-dark", "ui-capture-light"})
 
 
@@ -285,6 +302,84 @@ def _handle_review_card(params: dict[str, Any]) -> dict[str, Any]:
         return write_review_card(validated, output_path=output_path, frame_count=frame_count)
 
 
+def _theme_response_payload(res: dict[str, Any]) -> dict[str, Any]:
+    om = res.get("omarchy")
+    if om is None:
+        om = detect_omarchy_theme(include_path=False)
+    return {
+        "success": True,
+        "theme": {
+            "system": res["system"],
+            "requested_system": res.get("requested_system", res["system"]),
+            "polarity": res["polarity_preference"],
+            "resolved_polarity": res["resolved_polarity"],
+            "solid": bool(res["solid"]),
+            "presence": float(res["presence"]),
+            "halation": float(res["halation"]),
+        },
+        "omarchy": om,
+    }
+
+
+def _handle_theme(params: dict[str, Any]) -> dict[str, Any]:
+    op = _optional_str(params, "op") or "get"
+    if op not in ALLOWED_THEME_OPS:
+        raise ValidationError("op", "must be get or set")
+    if op == "get":
+        return _theme_response_payload(resolve_active_theme())
+    system_val: str | None = None
+    if "system" in params and params["system"] is not None:
+        raw_sys = params["system"]
+        if not isinstance(raw_sys, str):
+            raise ValidationError("system", "must be silver-halide, ecn2-bath, safelight-fixer, or omarchy")
+        if is_omarchy_request(raw_sys):
+            system_val = OMARCHY_SYSTEM_ID
+        else:
+            norm_sys = normalize_theme_system(raw_sys)
+            if norm_sys is None or raw_sys.strip().lower() not in THEME_SYSTEM_IDS:
+                raise ValidationError("system", "must be silver-halide, ecn2-bath, safelight-fixer, or omarchy")
+            system_val = norm_sys
+    polarity_val = None
+    if "polarity" in params and params["polarity"] is not None:
+        polarity_val = normalize_polarity_pref(params["polarity"])
+        if polarity_val is None:
+            raise ValidationError("polarity", "must be light, dark, or auto")
+    solid_val = None
+    if "solid" in params and params["solid"] is not None:
+        if type(params["solid"]) is not bool:
+            raise ValidationError("solid", "must be an explicit boolean")
+        solid_val = params["solid"]
+    presence_val = None
+    if "presence" in params and params["presence"] is not None:
+        presence_val = normalize_presence(params["presence"])
+        if presence_val is None:
+            raise ValidationError("presence", f"must be a number between {MIN_PRESENCE:.2f} and {MAX_PRESENCE:.2f}")
+    halation_val = None
+    if "halation" in params and params["halation"] is not None:
+        halation_val = normalize_halation(params["halation"])
+        if halation_val is None:
+            raise ValidationError("halation", f"must be a number between {MIN_HALATION:.2f} and {MAX_HALATION:.2f}")
+    saved = (
+        save_theme_config(
+            system=system_val,
+            polarity=polarity_val,
+            solid=solid_val,
+            presence=presence_val,
+            halation=halation_val,
+        )
+        if any(v is not None for v in (system_val, polarity_val, solid_val, presence_val, halation_val))
+        else load_theme_config()
+    )
+    resolved = resolve_active_theme(
+        system=saved["system"],
+        polarity=saved["polarity"],
+        solid=saved["solid"],
+        presence=saved["presence"],
+        halation=saved["halation"],
+    )
+    return _theme_response_payload(resolved)
+
+
 _ACTION_HANDLERS = {
     "ping": _handle_ping,
     "doctor": _handle_doctor,
@@ -293,6 +388,7 @@ _ACTION_HANDLERS = {
     "direct_plan": _handle_direct_plan,
     "direct_apply": _handle_direct_apply,
     "review_card": _handle_review_card,
+    "theme": _handle_theme,
 }
 
 
