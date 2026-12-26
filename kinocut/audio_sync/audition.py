@@ -230,28 +230,33 @@ def _mux(
 _AUDITION_CSS = """*{box-sizing:border-box}html,body{max-width:100%;overflow-x:hidden}
 body{margin:0;padding:.65rem 1rem 2.65rem;min-height:100vh;background-color:var(--kc-bg-void);color:var(--kc-text);font:400 .88rem/1.45 var(--kc-font-body)}
 .kc-audition-shell{position:relative;z-index:2;max-width:1184px;margin:0 auto;display:flex;flex-direction:column;gap:.55rem;min-width:0}
-.kc-topbar{position:relative;z-index:30;min-height:52px;padding:.35rem .85rem;display:flex;align-items:center;justify-content:space-between;gap:.75rem;overflow:visible;border-radius:var(--kc-radius)}
-.kc-brand{display:flex;align-items:center;gap:.6rem;min-width:0}
+.kc-topbar{position:relative;z-index:30;min-height:54px;padding:.3rem 0 .5rem;display:flex;align-items:center;justify-content:space-between;gap:.75rem;overflow:visible;border:0;border-bottom:1px solid var(--kc-line);border-radius:0;background:transparent;backdrop-filter:none;-webkit-backdrop-filter:none;box-shadow:none}
+.kc-brand{display:flex;align-items:center;gap:.65rem;min-width:0}.kc-bath-index{font:italic 600 1.4rem/1 var(--kc-font-display);color:var(--kc-accent);letter-spacing:-.02em}
 .kc-crest-well{width:30px;height:30px;flex:0 0 30px;display:grid;place-items:center;border-radius:var(--kc-radius-sm);color:var(--kc-accent);box-shadow:inset 0 1px 0 var(--kc-meniscus-top),0 0 0 1px var(--kc-line)}
 .kc-crest-well svg{width:18px;height:18px;display:block}
-h1{margin:0;font:600 1rem/1.1 var(--kc-font-display);letter-spacing:-.01em;white-space:nowrap}
+h1{margin:0;font:500 1.38rem/1.05 var(--kc-font-display);letter-spacing:-.018em;white-space:nowrap}
 .kc-badge{font:500 .74rem/1.15 var(--kc-font-body);padding:.26rem .55rem;border-radius:var(--kc-radius-sm);color:var(--kc-muted);box-shadow:inset 0 0 0 1px var(--kc-line);white-space:nowrap}
 .kc-stage-wrap{position:relative;width:100%;display:flex;justify-content:center}
 .kc-stage-wrap::before{content:"";position:absolute;inset:-12px 4% -8px;z-index:0;pointer-events:none;border-radius:24px;background:radial-gradient(ellipse 68% 58% at 50% 48%,rgb(var(--kc-accent-rgb)/.16),transparent 72%);filter:blur(24px);opacity:calc(.28 + .48 * var(--kc-halation))}
-.kc-stage-bezel{position:relative;z-index:1;width:100%;display:flex;justify-content:center}
+.kc-stage-bezel{position:relative;z-index:1;width:100%;padding:0;display:flex;justify-content:center}
 .kc-video-well{position:relative;aspect-ratio:16/9;width:100%;max-width:100%;max-height:min(54vh,520px);border-radius:var(--kc-radius);overflow:hidden;background:rgb(var(--kc-depth-tint-rgb-2)/.24);box-shadow:inset 0 1px 0 var(--kc-meniscus-top),0 0 0 1px var(--kc-line)}
 .kc-video-well.has-size{width:100%;height:auto;max-width:100%;max-height:min(54vh,520px)}
 video{display:block;width:100%;height:100%;object-fit:cover;background:transparent}
-.kc-transport-dock{position:absolute;left:0;right:0;bottom:0;z-index:6;padding:.46rem .85rem;border-radius:0;border-top:1px solid var(--kc-line-strong);display:flex;align-items:center;gap:.45rem;background:linear-gradient(180deg,rgb(var(--kc-depth-tint-rgb)/.36),rgb(var(--kc-depth-tint-rgb-2)/.44));backdrop-filter:blur(8px) saturate(180%);-webkit-backdrop-filter:blur(8px) saturate(180%);box-shadow:inset 0 1px 0 var(--kc-meniscus-top);transition:opacity 200ms var(--kc-ease-out),transform 200ms var(--kc-ease-out)}
-.kc-transport-dock button{background:rgb(var(--kc-depth-tint-rgb)/.64);border-color:var(--kc-line-strong)}
+.kc-film-rail{position:absolute;top:0;bottom:0;width:24px;z-index:6;pointer-events:none;display:flex;align-items:center;justify-content:center;background:linear-gradient(90deg,rgb(0 0 0/.56),rgb(0 0 0/.26));border-color:rgb(255 255 255/.14);border-style:solid;border-width:0}.kc-film-rail::before{content:"";position:absolute;inset:0;background-image:url("data:image/svg+xml,%3Csvg xmlns='http:%2F%2Fwww.w3.org%2F2000%2Fsvg' width='24' height='28' fill='none'%3E%3Crect x='8' y='8.5' width='8' height='11' rx='2' fill='%23050608' fill-opacity='.72' stroke='%23ffffff' stroke-opacity='.24' stroke-width='.7'/%3E%3C/svg%3E");background-repeat:repeat-y;background-position:center 6px;opacity:.62}.kc-film-rail.rail-l{left:0;border-right-width:1px}.kc-film-rail.rail-r{right:0;border-left-width:1px;background:linear-gradient(270deg,rgb(0 0 0/.56),rgb(0 0 0/.26))}.kc-rail-edge{position:relative;z-index:2;writing-mode:vertical-rl;transform:rotate(180deg);font:400 .56rem/1 var(--kc-font-mono);letter-spacing:.15em;color:rgb(var(--kc-accent-rgb)/.82);background:rgb(0 0 0/.58);padding:6px 2px;border-radius:3px;white-space:nowrap}
+.kc-transport-dock{position:absolute;left:24px;right:24px;bottom:0;z-index:6;padding:.46rem .85rem;border-radius:0;border-top:1px solid var(--kc-line-strong);display:flex;align-items:center;gap:.45rem;background:linear-gradient(180deg,rgb(var(--kc-depth-tint-rgb)/.36),rgb(var(--kc-depth-tint-rgb-2)/.44));backdrop-filter:blur(8px) saturate(180%);-webkit-backdrop-filter:blur(8px) saturate(180%);box-shadow:inset 0 1px 0 var(--kc-meniscus-top);transition:opacity 200ms var(--kc-ease-out),transform 200ms var(--kc-ease-out)}
+.kc-transport-dock button{background:rgb(var(--kc-depth-tint-rgb)/.68);border-color:var(--kc-line-strong)}
+.kc-transport-dock button:hover{border-color:var(--kc-accent);background:linear-gradient(180deg,rgb(var(--kc-accent-rgb)/.18),rgb(var(--kc-accent-rgb)/.10)),rgb(var(--kc-depth-tint-rgb)/.74)}
+.kc-transport-dock button.kc-primary{background:linear-gradient(180deg,rgb(var(--kc-accent-rgb)/.18),rgb(var(--kc-accent-rgb)/.08)),rgb(var(--kc-depth-tint-rgb)/.74);border-color:var(--kc-accent)}
+.kc-transport-dock button.kc-primary:hover{background:linear-gradient(180deg,rgb(var(--kc-accent-rgb)/.24),rgb(var(--kc-accent-rgb)/.12)),rgb(var(--kc-depth-tint-rgb)/.76)}
 [data-kc-mode="light"] .kc-transport-dock{background:linear-gradient(180deg,rgb(255 253 249/.72),rgb(248 244 236/.68));backdrop-filter:blur(10px) saturate(165%) brightness(1.18);-webkit-backdrop-filter:blur(10px) saturate(165%) brightness(1.18);box-shadow:inset 0 1px 0 rgb(255 255 255/.92)}
 [data-kc-mode="light"] .kc-transport-dock button{background:rgb(255 253 249/.82);border-color:var(--kc-line-strong);color:var(--kc-text)}
+[data-kc-mode="light"] .kc-transport-dock button:hover{background:rgb(255 253 249/.94);border-color:var(--kc-accent)}
 .kc-video-well.is-playing.is-idle .kc-transport-dock{opacity:0;transform:translateY(5px);pointer-events:none}
 .kc-video-well:hover .kc-transport-dock,.kc-video-well:focus-within .kc-transport-dock,.kc-video-well:not(.is-playing) .kc-transport-dock{opacity:1;transform:translateY(0);pointer-events:auto}
 .kc-scrub-wrap{flex:1 1 160px;min-width:90px;display:flex;align-items:center}
 .kc-tc{font:400 .78rem/1 var(--kc-font-mono);font-variant-numeric:tabular-nums;-webkit-font-smoothing:antialiased;color:var(--kc-text);background:rgb(var(--kc-depth-tint-rgb)/.64);padding:.36rem .56rem;border-radius:var(--kc-radius-sm);box-shadow:inset 0 0 0 1px var(--kc-line);min-width:6.8rem;text-align:center;white-space:nowrap}
 [data-kc-mode="light"] .kc-tc{background:rgb(255 253 249/.86);box-shadow:inset 0 0 0 1px var(--kc-line-strong)}
-.kc-deck-card{padding:.75rem .85rem;border-radius:var(--kc-radius);display:flex;flex-direction:column;gap:.65rem;min-width:0;box-shadow:inset 0 1px 0 var(--kc-meniscus-top),0 0 0 1px var(--kc-line)}
+.kc-deck-card{position:relative;z-index:2;padding:.75rem .85rem;border-radius:var(--kc-radius);display:flex;flex-direction:column;gap:.65rem;min-width:0;box-shadow:inset 0 1px 0 var(--kc-meniscus-top),0 0 0 1px var(--kc-line)}
 .kc-deck-head{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:.6rem}
 .kc-deck-title{margin:0;font:500 .78rem/1.2 var(--kc-font-body);color:var(--kc-muted)}
 .kc-controls{display:inline-flex;flex-wrap:wrap;gap:.5rem;align-items:center}
@@ -284,10 +289,10 @@ button:focus-visible,input:focus-visible{outline:2px solid var(--kc-accent);outl
 .kc-bottom-rail{position:fixed;left:0;right:0;bottom:0;z-index:25;height:30px;padding:0 1rem;border-top:1px solid var(--kc-line);display:flex;align-items:center;justify-content:space-between;gap:.6rem;font:400 .72rem/1 var(--kc-font-body);color:var(--kc-muted)}
 .kc-rail-group{display:inline-flex;align-items:center;gap:.45rem;white-space:nowrap}.kc-rail-strong{color:var(--kc-text);font-weight:500}
 [data-kc-solid="true"] button,[data-kc-solid="true"] select,[data-kc-solid="true"] .kc-transport-dock,[data-kc-solid="true"] .kc-tc{background:var(--kc-surface-1)!important;backdrop-filter:none!important;-webkit-backdrop-filter:none!important}
-@media (max-width:760px){.kc-lane{grid-template-columns:minmax(0,1fr);gap:.45rem}.kc-meter-col{flex-direction:row;align-items:center}.kc-meter-db{min-width:4.4rem}.kc-video-well.has-size{height:auto;width:100%}.kc-transport-dock{position:static;flex-wrap:wrap;margin-top:.45rem;border-radius:var(--kc-radius);border:1px solid var(--kc-line-strong)}.kc-video-well.is-playing.is-idle .kc-transport-dock{opacity:1;transform:none;pointer-events:auto}}
+@media (max-width:760px){.kc-film-rail{display:none}.kc-lane{grid-template-columns:minmax(0,1fr);gap:.45rem}.kc-meter-col{flex-direction:row;align-items:center}.kc-meter-db{min-width:4.4rem}.kc-video-well.has-size{height:auto;width:100%}.kc-transport-dock{position:static;left:0;right:0;flex-wrap:wrap;margin-top:.45rem;border-radius:var(--kc-radius);border:1px solid var(--kc-line-strong)}.kc-video-well.is-playing.is-idle .kc-transport-dock{opacity:1;transform:none;pointer-events:auto}}
 @media (max-width:600px){body{padding:.45rem .45rem 3.4rem}.kc-topbar{flex-wrap:wrap}#status{max-width:none}.kc-bottom-rail{height:auto;padding:.35rem .55rem;flex-wrap:wrap;font-size:.68rem}}
 @media (prefers-reduced-transparency:reduce){button,select,.kc-transport-dock,.kc-tc{background:Canvas!important;color:CanvasText!important;backdrop-filter:none!important;-webkit-backdrop-filter:none!important;box-shadow:0 0 0 1px CanvasText!important}}
-@media (forced-colors:active){.kc-led.is-live{box-shadow:none;border:1px solid CanvasText}.kc-lane,.kc-badge,.kc-transport-dock,.kc-tc{background:Canvas!important;color:CanvasText!important;border:1px solid CanvasText!important;backdrop-filter:none!important;-webkit-backdrop-filter:none!important;box-shadow:none!important}button,select{background:ButtonFace!important;color:ButtonText!important;border:1px solid ButtonText!important;backdrop-filter:none!important;-webkit-backdrop-filter:none!important;box-shadow:none!important}}
+@media (forced-colors:active){.kc-led.is-live{box-shadow:none;border:1px solid CanvasText}.kc-film-rail{display:none}.kc-lane,.kc-badge,.kc-transport-dock,.kc-tc{background:Canvas!important;color:CanvasText!important;border:1px solid CanvasText!important;backdrop-filter:none!important;-webkit-backdrop-filter:none!important;box-shadow:none!important}button,select{background:ButtonFace!important;color:ButtonText!important;border:1px solid ButtonText!important;backdrop-filter:none!important;-webkit-backdrop-filter:none!important;box-shadow:none!important}}
 """.strip()
 
 _PLAYER = """
@@ -297,20 +302,21 @@ let context, masterGain, buffers, gains, analysers = [], voices = [], anchor, fl
 const byId = (id) => (typeof document !== 'undefined' && typeof document.getElementById === 'function' ? document.getElementById(id) : null);
 const qAll = (sel) => (typeof document !== 'undefined' && typeof document.querySelectorAll === 'function' ? [...document.querySelectorAll(sel)] : []);
 const fmtTc = (sec) => { const s = Number.isFinite(sec) && sec > 0 ? sec : 0, w = Math.floor(s); return [Math.floor(w / 3600), Math.floor((w % 3600) / 60), w % 60, Math.floor((s - w) * 24)].map(n => String(n).padStart(2, '0')).join(':'); };
-function fallbackPeaks(idx, seedLen) { const out = []; for (let i = 0; i < 144; i++) { const p = Math.abs(Math.sin(i * 0.16 + idx * 1.9 + seedLen * 0.001)) * 0.55 + Math.abs(Math.cos(i * 0.43 + idx * 2.7)) * 0.35; out.push(Math.min(1, Math.max(0.12, p))); } return out; }
+function fallbackPeaks(idx, seedLen) { const out = []; for (let i = 0; i < 192; i++) { const p = Math.abs(Math.sin(i * 0.16 + idx * 1.9 + seedLen * 0.001)) * 0.55 + Math.abs(Math.cos(i * 0.43 + idx * 2.7)) * 0.35; out.push(Math.min(1, Math.max(0.12, p))); } return out; }
 function drawWave(canvas, peaks, active, progress) {
   if (!canvas || typeof canvas.getContext !== 'function') return;
   const ctx2d = canvas.getContext('2d'); if (!ctx2d) return;
-  const w = canvas.width || 480, h = canvas.height || 44, mid = h / 2, count = peaks.length || 144, step = w / count, bw = Math.max(2, step * 0.74);
+  const w = canvas.width || 480, h = canvas.height || 44, mid = Math.round(h * 0.56), count = peaks.length || 192, step = w / count, bw = Math.max(1.5, step * 0.66);
   ctx2d.clearRect(0, 0, w, h);
   const root = typeof document !== 'undefined' && document.documentElement;
   const cs = typeof getComputedStyle === 'function' && root ? getComputedStyle(root) : null;
   const acc = (cs && cs.getPropertyValue('--kc-accent').trim()) || 'currentColor';
   const dim = (cs && cs.getPropertyValue('--kc-muted').trim()) || 'silver';
+  ctx2d.fillStyle = dim; ctx2d.globalAlpha = 0.18; ctx2d.fillRect(0, mid, w, 1);
   for (let i = 0; i < count; i++) {
-    const bh = Math.max(2, peaks[i] * (h - 6)), x = i * step + (step - bw) / 2, played = i / count <= progress;
-    ctx2d.fillStyle = active && played ? acc : dim; ctx2d.globalAlpha = active ? (played ? 0.96 : 0.62) : 0.46;
-    ctx2d.fillRect(x, mid - bh / 2, bw, bh);
+    const amp = peaks[i], up = Math.max(1.5, amp * (h - 8) * 0.58), dn = Math.max(1, amp * (h - 8) * 0.36 * (0.86 + 0.14 * Math.sin(i * 1.73))), x = i * step + (step - bw) / 2, played = i / count <= progress;
+    ctx2d.fillStyle = active && played ? acc : dim; ctx2d.globalAlpha = active ? (played ? 0.96 : 0.62) : 0.48;
+    ctx2d.fillRect(x, mid - up, bw, up + dn);
   }
   ctx2d.globalAlpha = 1;
 }
@@ -325,7 +331,7 @@ function redrawAllWaves() {
   const dur = picture && Number.isFinite(picture.duration) && picture.duration > 0 ? picture.duration : 1;
   const prog = Math.min(1, Math.max(0, (picture.currentTime || 0) / dur));
   const idx = picker ? (picker.selectedIndex || 0) : 0;
-  qAll('.kc-wave-canvas').forEach((cv, i) => { if (cv && cv.getContext) drawWave(cv, peaksByMix[i] || fallbackPeaks(i, 144), i === idx, prog); });
+  qAll('.kc-wave-canvas').forEach((cv, i) => { if (cv && cv.getContext) drawWave(cv, peaksByMix[i] || fallbackPeaks(i, 192), i === idx, prog); });
   qAll('.kc-wave-playhead').forEach((ph) => { if (ph && ph.style) ph.style.left = (prog * 100).toFixed(2) + '%'; });
 }
 function syncDeckUi() {
@@ -392,7 +398,7 @@ async function enableAudioAndPlay() {
     context ??= new AudioContext(); await context.resume();
     if (!masterGain && typeof context.createGain === 'function') { masterGain = context.createGain(); masterGain.connect(context.destination); }
     buffers ??= await Promise.all(tracks.map(track => { const payload = track.textContent.replace(/^data:[^;]+;base64,/, ''); const bytes = Uint8Array.from(atob(payload), character => character.charCodeAt(0)); return context.decodeAudioData(bytes.buffer); }));
-    peaksByMix = buffers.map(b => computeBufferPeaks(b, 144));
+    peaksByMix = buffers.map(b => computeBufferPeaks(b, 192));
     gains ??= buffers.map((_, i) => {
       const bus = context.createGain();
       if (typeof context.createAnalyser === 'function') { const an = context.createAnalyser(); an.fftSize = 256; bus.connect(an); an.connect(masterGain || context.destination); analysers[i] = an; meterBufs[i] = new Uint8Array(an.frequencyBinCount); }
@@ -535,12 +541,14 @@ def _write_page(path: Path, picture: str, entries: list[dict], tracks: list[Path
             f"<title>Mix audition</title><style>\n{build_all_states_css()}\n{_AUDITION_CSS}\n</style></head>"
             '<body class="kc-weave"><div class="kc-darkroom-plate" aria-hidden="true"></div>'
             '<div class="kc-film-grain" aria-hidden="true"></div><main class="kc-audition-shell">'
-            '<header class="kc-topbar kc-film kc-film-d3 kc-collar">'
-            f'<div class="kc-brand"><div class="kc-crest-well kc-film-d1">{crest}</div>'
+            '<header class="kc-topbar">'
+            f'<div class="kc-brand"><span class="kc-bath-index" data-kc-index="true">{spec.code}</span><div class="kc-crest-well kc-film-d1">{crest}</div>'
             f'<h1>Mix audition</h1><span class="kc-badge">{html.escape(loop_badge)}</span></div>'
             f"{inspector}</header>"
             '<div class="kc-stage-wrap"><div class="kc-bezel kc-stage-bezel">'
             f'<div id="videoWell" class="kc-video-well"><video muted playsinline preload="metadata" src="{html.escape(picture)}"></video>'
+            '<div class="kc-film-rail rail-l" aria-hidden="true"><span class="kc-rail-edge" data-kc-edge-code="true">03 · ORTHO 650NM · SAFELIGHT ◆ 24A</span></div>'
+            '<div class="kc-film-rail rail-r" aria-hidden="true"><span class="kc-rail-edge">24 FPS · 35MM ◆ 24A</span></div>'
             '<div class="kc-transport-dock kc-film kc-film-d3" aria-label="Audition transport">'
             '<button id="playPause" type="button" class="kc-primary kc-icon-btn" title="Play or pause (Space)">Play</button>'
             '<div class="kc-scrub-wrap"><input id="auditionScrub" class="kc-range" type="range" min="0" max="100" step="0.02" value="0" aria-label="Playback scrubber"></div>'
