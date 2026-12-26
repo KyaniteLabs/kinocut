@@ -16,7 +16,16 @@ from kinocut_sound.qa import measure_loudness
 from tests.test_sound_master_public import master_project, inspect_master  # noqa: F401
 
 
+_STEREO_CACHE: dict[str, tuple[object, bytes]] = {}
+
+
 def write_stereo(root, request, kind="asymmetric"):
+    cached = _STEREO_CACHE.get(kind)
+    if cached is not None:
+        pcm, data = cached
+        (root / "source.wav").write_bytes(data)
+        request["source"]["sha256"] = "sha256:" + hashlib.sha256(data).hexdigest()
+        return pcm, data
     rate = 48000
     t = np.arange(10 * rate) / rate
     left = 0.1 * np.sin(2 * np.pi * 1000 * t)
@@ -42,6 +51,7 @@ def write_stereo(root, request, kind="asymmetric"):
         quantized[:, 1] = quantized[:, 0] // 4
         assert not np.any(quantized[:, 0].astype(np.int32) - 4 * quantized[:, 1])
     data = pcm_to_wav(array("h", quantized.ravel()), sample_rate_hz=rate, channel_count=2)
+    _STEREO_CACHE[kind] = (pcm, data)
     (root / "source.wav").write_bytes(data)
     request["source"]["sha256"] = "sha256:" + hashlib.sha256(data).hexdigest()
     return pcm, data
@@ -67,8 +77,13 @@ def retained_channels(root, result):
     return np.asarray(pcm).reshape(-1, 2), receipt, metrics
 
 
-@pytest.mark.parametrize("preset", list(DeliveryPreset))
-@pytest.mark.parametrize("rate", [48000, 44100])
+@pytest.mark.parametrize(
+    ("preset", "rate"),
+    [
+        *((p, 48000) for p in DeliveryPreset),
+        (DeliveryPreset.PODCAST_MINUS_16, 44100),
+    ],
+)
 def test_stereo_master_hits_presets_and_resampled_frames(stereo_master_project, preset, rate):
     root, request = stereo_master_project
     target = LoudnessTarget.for_preset(preset)

@@ -12,21 +12,9 @@ CHECKER = Path(__file__).resolve().parents[1] / ".github/scripts/check-hyperfram
 check_results = runpy.run_path(str(CHECKER))["check_results"]
 
 
-@pytest.mark.parametrize(
-    "source,pytest_status,accepted",
-    [
-        ("def test_one(): pass\ndef test_two(): pass\n", 0, True),
-        (
-            "import pytest\npytestmark=pytest.mark.skip(reason='CLI unavailable')\ndef test_one(): pass\ndef test_two(): pass\n",
-            0,
-            False,
-        ),
-        ("def test_one(): pass\n", 0, False),
-    ],
-)
-def test_real_pytest_junit_requires_executed_success(tmp_path, source, pytest_status, accepted):
+def test_real_pytest_junit_requires_executed_success(tmp_path):
     fixture = tmp_path / "test_fixture.py"
-    fixture.write_text(source)
+    fixture.write_text("def test_one(): pass\ndef test_two(): pass\n")
     report = tmp_path / "results.xml"
     result = subprocess.run(
         [sys.executable, "-m", "pytest", "-c", os.devnull, "-q", str(fixture), f"--junitxml={report}"],
@@ -37,17 +25,19 @@ def test_real_pytest_junit_requires_executed_success(tmp_path, source, pytest_st
         timeout=15,
         check=False,
     )
-    assert result.returncode == pytest_status, result.stderr
-    if accepted:
-        assert check_results(report) == 2
-    else:
-        with pytest.raises(SystemExit, match="Hyperframes integration report rejected"):
-            check_results(report)
+    assert result.returncode == 0, result.stderr
+    assert check_results(report) == 2
 
 
 @pytest.mark.parametrize(
     "payload",
-    [b"", b"<!DOCTYPE testsuites [<!ENTITY cases 'anything'>]><testsuites />", b"x" * (64 * 1024 + 1)],
+    [
+        b"",
+        b"<!DOCTYPE testsuites [<!ENTITY cases 'anything'>]><testsuites />",
+        b"x" * (64 * 1024 + 1),
+        b'<testsuite tests="2" skipped="2" failures="0" errors="0"><testcase><skipped /></testcase><testcase><skipped /></testcase></testsuite>',
+        b'<testsuite tests="1" skipped="0" failures="0" errors="0"><testcase /></testsuite>',
+    ],
 )
 def test_invalid_or_contradictory_reports_fail_closed(tmp_path, payload):
     report = tmp_path / "results.xml"

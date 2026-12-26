@@ -305,11 +305,45 @@ jobs:
           export XDG_DATA_HOME="$isolated/data"
           .venv/bin/python -m pytest tests/test_golden_path.py::test_audio_quality_gate_rejects_true_peak_over_limit -q --tb=short
 
+  compatibility-shard:
+    name: Compatibility shard ${{ matrix.shard }} (Python ${{ matrix.python-version }})
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.11", "3.12", "3.13"]
+        shard: ["1/2", "2/2"]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: ${{ matrix.python-version }}
+          cache: 'pip'
+          cache-dependency-path: 'pyproject.toml'
+      - name: Create venv
+        run: python -m venv .venv
+      - name: Cache Ubuntu FFmpeg packages
+        uses: ./.github/actions/cache-ffmpeg
+      - name: Ensure FFmpeg
+        timeout-minutes: 20
+        run: |
+          bash .github/scripts/install-ffmpeg-ubuntu.sh
+          ffmpeg -version
+          ffprobe -version
+      - name: Install dependencies
+        run: .venv/bin/pip install -e ".[dev]"
+      - name: Run compatibility shard
+        run: .venv/bin/python scripts/run_full_suite.py --workers 4 --shard "${{ matrix.shard }}" -m "not slow"
+
   compatibility:
     name: Compatibility (Python ${{ matrix.python-version }})
-    needs: changes
+    needs: [changes, compatibility-shard]
+    if: always() && !cancelled()
     runs-on: ubuntu-24.04
-    timeout-minutes: 35
+    timeout-minutes: 5
     strategy:
       fail-fast: false
       matrix:
@@ -318,33 +352,9 @@ jobs:
       - name: Skip compatibility tests
         if: needs.changes.outputs.code != 'true'
         run: echo "Code inputs unchanged; marking Python ${{ matrix.python-version }} compatibility check successful."
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Require passing compatibility shards
         if: needs.changes.outputs.code == 'true'
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        if: needs.changes.outputs.code == 'true'
-        with:
-          python-version: ${{ matrix.python-version }}
-          cache: 'pip'
-          cache-dependency-path: 'pyproject.toml'
-      - name: Create venv
-        if: needs.changes.outputs.code == 'true'
-        run: python -m venv .venv
-      - name: Cache Ubuntu FFmpeg packages
-        if: needs.changes.outputs.code == 'true'
-        uses: ./.github/actions/cache-ffmpeg
-      - name: Ensure FFmpeg
-        if: needs.changes.outputs.code == 'true'
-        timeout-minutes: 20
-        run: |
-          bash .github/scripts/install-ffmpeg-ubuntu.sh
-          ffmpeg -version
-          ffprobe -version
-      - name: Install dependencies
-        if: needs.changes.outputs.code == 'true'
-        run: .venv/bin/pip install -e ".[dev]"
-      - name: Run full suite
-        if: needs.changes.outputs.code == 'true'
-        run: .venv/bin/python scripts/run_full_suite.py --workers 4 -m "not slow"
+        run: test "${{ needs.compatibility-shard.result }}" = "success"
 
   minimal-install:
     name: Minimal install (no extras)

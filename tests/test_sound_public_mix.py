@@ -93,7 +93,6 @@ def test_python_supplied_media_roundtrip_and_old_plan_identity(mix_project):
     _inspect(root, result)
 
 
-@pytest.mark.process_timing
 def test_actual_cli_and_mcp_match_python_audio(mix_project):
     from mcp import ClientSession, StdioServerParameters
     from mcp.client.stdio import stdio_client

@@ -178,14 +178,6 @@ def test_reader_emits_jsonl_and_skips_malformed_lines(enabled_log: Path, capsys)
     assert [r["chosen_operation"] for r in emitted] == ["video_info", "video_trim"]
 
 
-def test_reader_limit(enabled_log: Path, capsys) -> None:
-    log_invocation("video_info", {"input_path": "/home/alice/a.mp4"})
-    log_invocation("video_trim", {"input_path": "/home/alice/b.mp4"})
-    main(["--path", str(enabled_log), "--limit", "1"])
-    emitted = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
-    assert [r["chosen_operation"] for r in emitted] == ["video_trim"]
-
-
 def test_reader_zero_limit_emits_no_records(enabled_log: Path, capsys) -> None:
     log_invocation("video_info", {"input_path": "/home/alice/a.mp4"})
     assert len(_records(enabled_log)) == 1

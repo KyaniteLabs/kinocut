@@ -66,7 +66,6 @@ def _inspect(root, result):
 
 
 @pytest.mark.parametrize("language", ["en", "es"])
-@pytest.mark.process_timing
 def test_real_python_cli_mcp_speech_and_public_mix_handoff(dub_project, language):
     from mcp import ClientSession, StdioServerParameters
     from mcp.client.stdio import stdio_client

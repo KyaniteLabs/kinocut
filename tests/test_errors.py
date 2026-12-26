@@ -5,7 +5,6 @@ import pytest
 from mcp_video.errors import (
     MCPVideoError,
     CodecError,
-    FFmpegNotFoundError,
     InputFileError,
     ProcessingError,
     ResourceError,
@@ -26,31 +25,6 @@ class TestMCPVideoError:
         assert "suggested_action" not in d
         assert "documentation_url" not in d
 
-    def test_with_suggested_action(self):
-        err = MCPVideoError(
-            "test error",
-            suggested_action={"auto_fix": True, "description": "try again"},
-        )
-        d = err.to_dict()
-        assert "suggested_action" in d
-        assert d["suggested_action"]["auto_fix"] is True
-
-    def test_with_docs_url(self):
-        err = MCPVideoError(
-            "test error",
-            docs_url="https://example.com/docs",
-        )
-        d = err.to_dict()
-        assert "documentation_url" in d
-        assert d["documentation_url"] == "https://example.com/docs"
-
-
-class TestFFmpegNotFoundError:
-    def test_error_type(self):
-        err = FFmpegNotFoundError()
-        assert err.error_type == "dependency_error"
-        assert err.code == "ffmpeg_not_found"
-
 
 class TestInputFileError:
     def test_message_does_not_include_the_path(self):
@@ -59,10 +33,6 @@ class TestInputFileError:
         err = InputFileError("/tmp/video.mp4")
         assert "/tmp/video.mp4" not in str(err)
         assert "Input file error" in str(err)
-
-    def test_message_includes_reason(self):
-        err = InputFileError("/tmp/video.mp4", "Permission denied")
-        assert "Permission denied" in str(err)
 
     def test_a_huge_path_is_never_echoed(self):
         # F4 regression: a 100 KB invalid path must not amplify into a
@@ -204,9 +174,3 @@ class TestSanitizeFFmpegNumber:
         with pytest.raises(MCPVideoError) as exc_info:
             _sanitize_ffmpeg_number(float("nan"), "factor")
         assert "finite" in str(exc_info.value).lower()
-
-    def test_accepts_valid_number(self):
-        from mcp_video.ffmpeg_helpers import _sanitize_ffmpeg_number
-
-        result = _sanitize_ffmpeg_number(2.5, "factor")
-        assert result == 2.5

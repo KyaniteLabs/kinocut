@@ -25,6 +25,7 @@ def resampled_asr(fake_asr):  # noqa: F811
     return root, request, payload, original
 
 
+@pytest.mark.process_timing
 def test_actual_preprocessing_recorded_in_receipt_with_private_source_excluded(resampled_asr, monkeypatch):
     root, request, _, original = resampled_asr
     calls = []
@@ -44,6 +45,7 @@ def test_actual_preprocessing_recorded_in_receipt_with_private_source_excluded(r
     assert (root / "output.zip").is_file()
 
 
+@pytest.mark.process_timing
 @pytest.mark.parametrize("kind", ["oversized", "missing", "nonzero"])
 def test_invalid_preprocessor_output_never_publishes(resampled_asr, monkeypatch, kind):
     root, request, _, original = resampled_asr
@@ -73,6 +75,7 @@ def test_invalid_preprocessor_output_never_publishes(resampled_asr, monkeypatch,
     assert not list(root.glob(".kinocut-mix-*"))
 
 
+@pytest.mark.process_timing
 def test_preprocessing_timeout_reaps_child_and_cleans_workspace(resampled_asr, monkeypatch):
     root, request, _, original = resampled_asr
     pid, workspaces = root / "child.pid", []
@@ -92,6 +95,7 @@ def test_preprocessing_timeout_reaps_child_and_cleans_workspace(resampled_asr, m
     assert_gone(root, pid, workspaces)
 
 
+@pytest.mark.process_timing
 def test_preprocessing_repeated_cancellation_reaps_child(resampled_asr, monkeypatch):
     root, request, _, original = resampled_asr
     pid, workspaces = root / "child.pid", []

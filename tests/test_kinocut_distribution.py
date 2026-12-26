@@ -67,6 +67,8 @@ def built_distributions(tmp_path_factory: pytest.TempPathFactory) -> tuple[Path,
     out_dir = tmp_path_factory.mktemp("dist")
     if importlib.util.find_spec("build") is not None:
         command = [sys.executable, "-m", "build", "--outdir", str(out_dir)]
+        if importlib.util.find_spec("hatchling") is not None:
+            command.append("--no-isolation")
     elif uv := shutil.which("uv"):
         command = [uv, "build", "--out-dir", str(out_dir), str(ROOT)]
     else:
@@ -273,6 +275,8 @@ def test_shim_sdist_and_wheel_ship_the_apache_license_text(tmp_path) -> None:
     out_dir = tmp_path / "dist"
     if importlib.util.find_spec("build") is not None:
         command = [sys.executable, "-m", "build", "--wheel", "--sdist", "--outdir", str(out_dir), str(shim_dir)]
+        if importlib.util.find_spec("hatchling") is not None:
+            command.append("--no-isolation")
     elif uv := shutil.which("uv"):
         command = [uv, "build", "--wheel", "--sdist", "--out-dir", str(out_dir), str(shim_dir)]
     else:

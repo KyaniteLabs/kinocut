@@ -65,6 +65,7 @@ def _sample(tmp_path):
     return [{"time": 0.5, "path": str(frame)}]
 
 
+@pytest.mark.process_timing
 def test_provider_executes_one_bounded_request_with_no_retries(tmp_path, monkeypatch):
     payload = json.dumps(
         {
@@ -137,6 +138,7 @@ def test_configured_provider_result_is_sampled_evidence_not_film_acceptance(tmp_
     assert result["blocked"] == (verdict in {"fail", "inconclusive"})
 
 
+@pytest.mark.process_timing
 def test_provider_failure_redacts_messages_and_never_passes(tmp_path, monkeypatch):
     source = tmp_path / "source.mp4"
     source.write_bytes(b"source")
@@ -172,6 +174,7 @@ def test_source_replacement_invalidates_provider_pass(tmp_path, monkeypatch):
     assert result["reason"] == "source_changed_during_assessment"
 
 
+@pytest.mark.process_timing
 @pytest.mark.parametrize("trickle", [False, True])
 def test_hard_worker_deadline_bounds_hanging_or_trickling_response_and_cleans_request(tmp_path, monkeypatch, trickle):
     import sys

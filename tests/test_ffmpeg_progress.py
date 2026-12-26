@@ -10,6 +10,7 @@ from kinocut.errors import ProcessingError
 from kinocut.ffmpeg_progress import run_progress
 
 
+@pytest.mark.process_timing
 @pytest.mark.parametrize(("environment", "override", "expected"), [("0.2", None, "0.2"), ("30", 0.3, "0.3")])
 def test_timeout_policy_reaps_progress_process(monkeypatch, environment, override, expected):
     children = []
@@ -33,6 +34,7 @@ def test_timeout_policy_reaps_progress_process(monkeypatch, environment, overrid
     assert set(threading.enumerate()) - before == set()
 
 
+@pytest.mark.process_timing
 def test_callback_timeout_expired_is_preserved_after_cleanup(monkeypatch):
     children = []
     popen = subprocess.Popen

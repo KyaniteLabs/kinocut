@@ -99,3 +99,26 @@ def test_two_phase_ci_reports_and_selection(tmp_path):
     data = CoverageData(basename=str(tmp_path / ".coverage"))
     data.read()
     assert {2, 5} <= set(data.lines(str(package)) or [])
+
+
+def test_select_shard_targets_balances_process_timing_files(tmp_path, monkeypatch):
+    tests = tmp_path / "tests"
+    tests.mkdir()
+    (tests / "conftest.py").write_text('PROCESS_TIMING_FILES = frozenset({"test_pt_a.py", "test_pt_b.py"})\n')
+    for name, body in (
+        ("test_pt_a.py", "def test_a(): pass\n" + "# pad\n" * 40),
+        ("test_pt_b.py", "def test_b(): pass\n" + "# pad\n" * 35),
+        ("test_pt_c.py", "import pytest\n@pytest.mark.process_timing\ndef test_c(): pass\n"),
+        ("test_pt_d.py", "import pytest\n@pytest.mark.process_timing\ndef test_d(): pass\n"),
+        ("test_fast_1.py", "def test_f1(): pass\n" + "# pad\n" * 100),
+        ("test_fast_2.py", "def test_f2(): pass\n" + "# pad\n" * 100),
+    ):
+        (tests / name).write_text(body)
+    monkeypatch.chdir(tmp_path)
+    runner = _runner()
+    s1 = runner._select_shard_targets((1, 2))
+    s2 = runner._select_shard_targets((2, 2))
+    assert set(s1).isdisjoint(s2)
+    assert sorted(s1 + s2) == sorted(p.relative_to(tmp_path).as_posix() for p in tests.glob("test_*.py"))
+    assert sum("test_pt_" in f for f in s1) == 2
+    assert sum("test_pt_" in f for f in s2) == 2

@@ -52,6 +52,7 @@ def test_both_pipe_caps_are_inclusive(run):
     assert code == 0 and output == b"a" * MAX_MIX_WORKER_MESSAGE_BYTES
 
 
+@pytest.mark.process_timing
 @pytest.mark.parametrize("pipe", [1, 2])
 def test_flood_is_stopped_before_deadline(run, children, pipe):
     with pytest.raises(MixError) as error:
@@ -67,6 +68,7 @@ def test_each_eof_is_independent(run, closed):
     assert code == 0 and output == (b"alive" if other == 1 else b"")
 
 
+@pytest.mark.process_timing
 def test_both_outputs_closed_still_waits_for_child(run, children):
     with pytest.raises(MixError) as error:
         run("import os,time; os.close(1); os.close(2); time.sleep(10)", timeout=0.2)
@@ -74,6 +76,7 @@ def test_both_outputs_closed_still_waits_for_child(run, children):
     assert children and all(child.poll() is not None for child in children)
 
 
+@pytest.mark.process_timing
 def test_unread_stdin_obeys_total_deadline(run, children):
     with pytest.raises(MixError) as error:
         run("import time; time.sleep(10)", encoded=b"x" * 1_000_000, timeout=0.2)
@@ -110,6 +113,7 @@ def test_partial_and_temporarily_blocked_writes(monkeypatch):
     assert calls > 2
 
 
+@pytest.mark.process_timing
 def test_selector_interruption_keeps_deadline(monkeypatch):
     from kinocut_sound.public import mix_process
 
@@ -128,6 +132,7 @@ def test_selector_interruption_keeps_deadline(monkeypatch):
     assert run_worker_sync([sys.executable, "-c", "print('ready')"], b"{}", (), 3) == (0, b"ready\n")
 
 
+@pytest.mark.process_timing
 def test_sync_interruption_reaps_only_owned_child(monkeypatch, children):
     from kinocut_sound.public import mix_process
 
@@ -145,6 +150,7 @@ def test_sync_interruption_reaps_only_owned_child(monkeypatch, children):
     assert len(children) == 2 and children[1].poll() is not None
 
 
+@pytest.mark.process_timing
 def test_repeated_sync_interrupt_during_reaping(monkeypatch, children):
     original = subprocess.Popen
     waits = []

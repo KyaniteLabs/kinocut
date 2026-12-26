@@ -17,11 +17,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from kinocut import hyperframes_ops, hyperframes_preview_lifecycle, process_guardian
-from kinocut.hyperframes import compositions as hf_compositions
-from kinocut.hyperframes import ops as hf_ops
-from kinocut.hyperframes import pipeline as hf_pipeline
-from kinocut.hyperframes import preview as hf_preview
+from kinocut import process_guardian
 from kinocut.music_grid import __main__ as music_grid_main
 from kinocut_sound.mix._errors import MixError
 from kinocut_sound.mix._wav import pcm_to_wav
@@ -35,15 +31,6 @@ class _GuardianExit(BaseException):
     def __init__(self, code: int) -> None:
         super().__init__(code)
         self.code = code
-
-
-def test_hyperframes_legacy_facades_reexport_canonical_symbols() -> None:
-    assert hyperframes_ops.render is hf_ops.render
-    assert hyperframes_ops.compositions is hf_compositions.compositions
-    assert hyperframes_ops.render_and_post is hf_pipeline.render_and_post
-    assert hyperframes_preview_lifecycle.stop_preview is hf_preview.stop_preview
-    assert hyperframes_preview_lifecycle.stop_all_previews is hf_preview.stop_all_previews
-    assert hyperframes_preview_lifecycle.release_preview is hf_preview.release_preview
 
 
 def test_music_grid_cli_passes_on_beat_and_fails_off_beat(

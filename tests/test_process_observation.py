@@ -32,6 +32,7 @@ def fallback(request, monkeypatch):
     return request.param
 
 
+@pytest.mark.process_timing
 def test_completed_native_leader_retains_authority_until_descendants_stopped(tmp_path, fallback, monkeypatch):
     heartbeat = tmp_path / "beat"
     descendant = f"import pathlib,time; p=pathlib.Path({str(heartbeat)!r});\nwhile True:p.write_text(str(time.monotonic()));time.sleep(.02)"
@@ -80,6 +81,7 @@ def test_completed_native_leader_retains_authority_until_descendants_stopped(tmp
         tree.process.stderr.close()
 
 
+@pytest.mark.process_timing
 def test_external_kernel_reap_refuses_all_numeric_signals(fallback, monkeypatch):
     tree = ProcessTree([sys.executable, "-c", "raise SystemExit(7)"])
     assert tree.wait(timeout=3) == 7
@@ -130,6 +132,7 @@ def test_fallback_status_eof_malformed_and_oversized_are_not_success(payload):
         guardian.close()
 
 
+@pytest.mark.process_timing
 @pytest.mark.parametrize("stream", ["stdout", "stderr"])
 def test_fallback_overflow_preserves_original_failure_after_safe_cleanup(fallback, stream):
     from kinocut.bounded_process import run_bounded

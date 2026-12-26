@@ -35,6 +35,8 @@ def _make_test_video(dest: Path, *, duration: float = 2.0, width: int = 320, hei
         f"sine=frequency=440:duration={duration}",
         "-c:v",
         "libx264",
+        "-preset",
+        "ultrafast",
         "-pix_fmt",
         "yuv420p",
         "-c:a",

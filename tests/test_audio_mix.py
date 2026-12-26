@@ -29,10 +29,11 @@ def _ffmpeg(*args: str) -> str:
     ).stderr
 
 
-@pytest.fixture
-def media(tmp_path):
+@pytest.fixture(scope="module")
+def media(tmp_path_factory):
     # A quiet, bright drone (two low sawtooths, like a music bed) under a grey picture, encoded once like any rush.
-    video = tmp_path / "bed.mp4"
+    root = tmp_path_factory.mktemp("audio-mix-media")
+    video = root / "bed.mp4"
     drone = r"aevalsrc='0.02*(2*mod(110*t\,1)-1)+0.015*(2*mod(164.8*t\,1)-1)':s=48000:d=4"
     _ffmpeg(
         "-f",
@@ -51,13 +52,15 @@ def media(tmp_path):
         "yuv420p",
         "-c:v",
         "libx264",
+        "-preset",
+        "ultrafast",
         "-c:a",
         "aac",
         "-b:a",
         "128k",
         str(video),
     )
-    tick = tmp_path / "tick.wav"
+    tick = root / "tick.wav"
     _ffmpeg("-f", "lavfi", "-i", "sine=frequency=440:sample_rate=48000", "-t", "0.05", str(tick))
     return video, tick
 

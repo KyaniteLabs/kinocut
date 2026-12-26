@@ -145,12 +145,16 @@ def test_nix_flake_and_aur_pkgbuild_present_and_excluded_from_python_artifacts(t
     assert "'ffmpeg'" in pkgbuild
     assert "sha256sums=('4d9276b9128e9712490e3343a86675bb859cd5d2c2d3acc0170e76d032b34119')" in pkgbuild
 
+    import importlib.util
     import subprocess
     import sys
 
     out_dir = tmp_path / "dist"
+    cmd = [sys.executable, "-m", "build", "--sdist", "--wheel", "--outdir", str(out_dir)]
+    if importlib.util.find_spec("hatchling") is not None:
+        cmd.append("--no-isolation")
     res = subprocess.run(
-        [sys.executable, "-m", "build", "--sdist", "--wheel", "--outdir", str(out_dir)],
+        cmd,
         cwd=ROOT,
         capture_output=True,
         text=True,

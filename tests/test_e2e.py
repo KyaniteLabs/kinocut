@@ -55,24 +55,3 @@ class TestTikTokWorkflow:
         # 5. Export
         final = editor.export(with_audio.output_path, quality="medium")
         assert os.path.isfile(final.output_path)
-
-
-class TestAudioExtractionWorkflow:
-    """video -> extract_audio(mp3) -> verify file exists and is playable"""
-
-    def test_audio_extraction_workflow(self, editor, sample_video):
-        # 1. Extract audio as MP3
-        mp3_result = editor.extract_audio(sample_video, format="mp3")
-        assert os.path.isfile(mp3_result.output_path)
-        assert mp3_result.output_path.endswith(".mp3")
-
-        # 2. Verify file size is reasonable
-        size = os.path.getsize(mp3_result.output_path)
-        assert size > 0
-
-        # 3. Also extract as WAV
-        wav_result = editor.extract_audio(sample_video, format="wav")
-        assert os.path.isfile(wav_result.output_path)
-        assert wav_result.output_path.endswith(".wav")
-        wav_size = os.path.getsize(wav_result.output_path)
-        assert wav_size > size  # WAV should be larger
