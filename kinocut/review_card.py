@@ -9,13 +9,21 @@ embedded as a ``data:`` URI, and so is the muted preview player. A ``<button dat
 from __future__ import annotations
 
 import base64
-import hashlib
+import contextlib
 import html
 import os
 import tempfile
 from typing import Any
 
 from .errors import MCPVideoError
+from .film_chemistry_themes import (
+    build_brand_fonts_css,
+    build_compact_card_style,
+    get_kinocut_wordmark_svg,
+    get_lab_crest_svg,
+    resolve_active_theme,
+)
+from .hashing import file_sha256 as _sha256_file
 from .validation_errors import exception_kind, rejected_value
 
 MAX_SEND_TEXT = 500
@@ -31,30 +39,46 @@ MAX_PREVIEW_BITRATE = 400_000
 # A poster darker than this mean luma (0-255) reads as a black frame.
 MIN_POSTER_LUMA = 24
 
-_STYLE = """
-body{margin:0;padding:12px;font-family:system-ui,sans-serif;color:var(--foreground,#111);background:transparent}
-.card{background:var(--card,#fff);border:1px solid var(--border,#ddd);border-radius:10px;padding:14px;max-width:960px}
-h1{font-size:16px;margin:0 0 10px}
-dl{display:grid;grid-template-columns:max-content 1fr;gap:2px 12px;font-size:13px;margin:0 0 10px}
-dt{color:var(--muted-foreground,#666)}
-dd{margin:0}
-video{display:block;width:100%;height:auto;background:#000;border-radius:6px;margin:0 0 8px}
-img{display:block;width:100%;height:auto;border:1px solid var(--border,#ddd);border-radius:6px;margin:0 0 8px}
-.actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:6px}
-.send-status{font-size:12px;color:var(--muted-foreground,#666);margin-top:6px;min-height:1em}
-button{font:inherit;font-size:13px;padding:6px 12px;border-radius:6px;cursor:pointer;
-color:var(--accent,#2563eb);background:transparent;border:1px solid var(--accent,#2563eb)}
-button:disabled{opacity:.6;cursor:default}
-dd,h1{overflow-wrap:anywhere}
-@media (max-width:480px){
-body{padding:8px}
-.card{padding:12px}
-dl{grid-template-columns:1fr;gap:0}
-dt{font-size:12px;margin-top:6px}
-.actions{flex-direction:column}
-button{width:100%;min-height:44px;font-size:15px}
+_CARD_OPTICS_CSS = (
+    "\n:root[data-kc-theme='silver-halide']{--kc-c1:rgba(143,201,210,.16);--kc-c2:rgba(79,214,228,.11);--kc-plate-bg:#06090d}\n:root[data-kc-theme='silver-halide'][data-kc-mode='light']{--kc-c1:rgba(168,228,236,.24);--kc-c2:rgba(214,234,240,.22);--kc-plate-bg:#f2f6f7}\n:root[data-kc-theme='ecn2-bath']{--kc-c1:rgba(79,214,228,.14);--kc-c2:rgba(10,111,173,.16);--kc-plate-bg:#030508}\n:root[data-kc-theme='ecn2-bath'][data-kc-mode='light']{--kc-c1:rgba(126,214,226,.20);--kc-c2:rgba(233,201,96,.16);--kc-plate-bg:#f1f4f6}\n:root[data-kc-theme='safelight-fixer']{--kc-c1:rgba(176,16,58,.28);--kc-c2:rgba(138,12,44,.22);--kc-plate-bg:#080407}\n:root[data-kc-theme='safelight-fixer'][data-kc-mode='light']{--kc-c1:rgba(218,162,178,.22);--kc-c2:rgba(234,218,224,.22);--kc-plate-bg:#f5f1f3}\n.kc-card-plate{position:fixed;inset:0;z-index:0;pointer-events:none;background:radial-gradient(ellipse 76% 54% at 14% 12%,var(--kc-c1),transparent 62%),radial-gradient(ellipse 68% 50% at 86% 82%,var(--kc-c2),transparent 62%),var(--kc-plate-bg,var(--kc-card))}\n.kc-card-bezel{position:relative;z-index:1;max-width:960px;margin:0 auto;padding:0;border-radius:var(--kc-radius)}\n.kc-card-bezel>.card{--cc:var(--card,var(--kc-card));max-width:none;margin:0;padding:12px 14px;border:1px solid var(--kc-line);border-radius:var(--kc-radius);background:color-mix(in srgb,var(--cc) 56%,transparent);backdrop-filter:blur(20px) saturate(168%);-webkit-backdrop-filter:blur(20px) saturate(168%);box-shadow:inset 0 1px 0 color-mix(in srgb,var(--kc-fg) 14%,transparent),0 14px 34px color-mix(in srgb,#000 32%,transparent)}\n[data-kc-mode='light'] .kc-card-bezel>.card{background:color-mix(in srgb,var(--cc) 80%,transparent);box-shadow:inset 0 1px 0 color-mix(in srgb,#fff 75%,transparent),0 10px 26px color-mix(in srgb,#000 10%,transparent)}\n.kc-card-head{display:flex;align-items:center;gap:10px;margin:0 0 10px;padding-bottom:8px;border-bottom:1px solid var(--kc-line)}\n.kc-crest-well{width:28px;height:28px;flex:0 0 28px;display:grid;place-items:center;border-radius:var(--kc-rsm);color:var(--kc-accent);box-shadow:inset 0 0 0 1px var(--kc-line)}\n.kc-card-titlebox{min-width:0;flex:1}.kc-eyebrow{display:flex;align-items:center;gap:6px;font:600 10px/1.2 'JetBrains Mono','SF Mono',ui-monospace,'Menlo','Consolas',monospace;text-transform:uppercase;letter-spacing:.1em;color:var(--kc-amber,var(--kc-accent));margin:0 0 3px}.kc-wordmark{display:block;color:var(--kc-fg)}.kc-card-head h1{margin:0;font:700 16px/1.18 'Space Grotesk','Plus Jakarta Sans',system-ui,sans-serif;letter-spacing:-.015em}\n.kc-card-grid{display:flex;flex-direction:column;gap:10px;margin:0 0 8px}\n@media (min-width:740px){.kc-card-grid.has-both{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-items:stretch;gap:12px}.kc-card-right{display:flex;flex-direction:column}}\n.kc-media-well{position:relative;border-radius:var(--kc-rsm);overflow:hidden;background:color-mix(in srgb,var(--cc) 28%,#06070a);box-shadow:inset 0 0 0 1px var(--kc-line);aspect-ratio:16/9}\n.kc-media-well video,.kc-card-right img{display:block;width:100%;height:100%;object-fit:cover;margin:0;border:0;border-radius:var(--kc-rsm);background:#06070a}\nvideo::-webkit-media-controls,video::-webkit-media-controls-enclosure{display:none!important;opacity:0;pointer-events:none}\n"
+    ".kc-card-rail{position:absolute;top:0;bottom:0;width:26px;z-index:4;pointer-events:none;display:flex;align-items:center;justify-content:center;background:color-mix(in srgb,var(--kc-plate-bg,#030508) 96%,#000);border-color:color-mix(in srgb,#c8dce6 14%,transparent);border-style:solid;border-width:0}.kc-card-rail::before{content:'';position:absolute;top:5px;bottom:5px;width:11px;background-image:url(\"data:image/svg+xml,%3Csvg xmlns='http:%2F%2Fwww.w3.org%2F2000%2Fsvg' width='11' height='22' fill='none'%3E%3Crect x='2' y='6' width='7' height='10' rx='1.6' fill='%23050608' fill-opacity='.88' stroke='%23ffffff' stroke-opacity='.32' stroke-width='.65'/%3E%3C/svg%3E\");background-repeat:no-repeat space;background-position:center top;opacity:.88}.kc-card-rail.rail-l{left:0;border-right-width:1px}.kc-card-rail.rail-l::before{left:1px}.kc-card-rail.rail-r{right:0;border-left-width:1px}.kc-card-rail.rail-r::before{right:1px}.kc-card-edge{position:relative;z-index:2;writing-mode:vertical-rl;transform:rotate(180deg);font:400 7px/1 'JetBrains Mono','SF Mono',ui-monospace,'Menlo','Consolas',monospace;letter-spacing:.12em;color:color-mix(in srgb,var(--kc-accent) 88%,transparent);white-space:nowrap}.kc-card-rail.rail-l .kc-card-edge{margin-left:11px}.kc-card-rail.rail-r .kc-card-edge{margin-right:11px}[data-kc-mode='light'] .kc-card-rail{background:color-mix(in srgb,#e4edf2 97%,#f2f6f7);border-color:color-mix(in srgb,#1b2d38 24%,transparent)}[data-kc-mode='light'] .kc-card-rail::before{background-image:url(\"data:image/svg+xml,%3Csvg xmlns='http:%2F%2Fwww.w3.org%2F2000%2Fsvg' width='11' height='22' fill='none'%3E%3Crect x='2' y='6' width='7' height='10' rx='1.6' fill='%23eef4f7' fill-opacity='.96' stroke='%231b2d38' stroke-opacity='.42' stroke-width='.65'/%3E%3C/svg%3E\")}\n.kc-card-optics{position:absolute;inset:8px 32px 48px 32px;z-index:4;pointer-events:none;color:var(--kc-accent);display:flex;align-items:center;justify-content:center}.kc-card-reticle{width:100%;height:100%;display:block}\n.kc-card-hud{position:absolute;top:6px;left:50%;transform:translateX(-50%);z-index:4;pointer-events:none;font:400 9.5px/1 'JetBrains Mono','SF Mono',ui-monospace,'Menlo','Consolas',monospace;letter-spacing:.1em;color:var(--kc-fg);background:color-mix(in srgb,#0a0507 58%,transparent);padding:3px 7px;border-radius:5px;box-shadow:inset 0 0 0 1px var(--kc-line);white-space:nowrap}[data-kc-mode='light'] .kc-card-hud{background:color-mix(in srgb,#faf7f1 82%,transparent)}\n.kc-vp-dock{position:absolute;left:26px;right:26px;bottom:0;z-index:5;display:flex;align-items:center;gap:6px;padding:6px 10px;border-radius:0;border-top:1px solid var(--kc-line);background:color-mix(in srgb,#0a0507 40%,transparent);backdrop-filter:blur(8px) saturate(180%);-webkit-backdrop-filter:blur(8px) saturate(180%);box-shadow:inset 0 1px 0 color-mix(in srgb,var(--kc-fg) 22%,transparent)}\n[data-kc-mode='light'] .kc-vp-dock{background:color-mix(in srgb,#faf7f1 72%,transparent)}\n.kc-vp-btn{min-height:32px;min-width:54px;padding:2px 8px;border:1px solid var(--kc-line);border-radius:var(--kc-rsm);background:color-mix(in srgb,var(--kc-accent) 20%,color-mix(in srgb,#0a0507 74%,transparent));color:var(--kc-fg);font:500 11px/1 inherit;cursor:pointer}\n.kc-vp-btn:hover{background:color-mix(in srgb,var(--kc-accent) 26%,color-mix(in srgb,#0a0507 76%,transparent))}\n[data-kc-mode='light'] .kc-vp-btn{background:var(--kc-action);border-color:var(--kc-action);color:#faf8f4}[data-kc-mode='light'] .kc-vp-btn:hover{background:var(--kc-action-hi);border-color:var(--kc-action-hi)}\n.kc-vp-bar{-webkit-appearance:none;appearance:none;flex:1;min-width:60px;height:4px;border-radius:2px;background:rgb(4 5 8/.92);box-shadow:0 0 0 1px rgb(244 245 248/.82);cursor:pointer}.kc-vp-bar::-webkit-slider-thumb{-webkit-appearance:none;appearance:none;width:16px;height:16px;border-radius:50%;background:radial-gradient(circle,var(--kc-accent) 28%,var(--kc-card) 32%);border:1.5px solid var(--kc-accent);cursor:grab}.kc-vp-bar::-moz-range-thumb{width:16px;height:16px;border-radius:50%;background:radial-gradient(circle,var(--kc-accent) 28%,var(--kc-card) 32%);border:1.5px solid var(--kc-accent);cursor:grab}.kc-vp-time{font:400 10.5px/1 'JetBrains Mono','SF Mono',ui-monospace,'Menlo','Consolas',monospace;font-variant-numeric:tabular-nums;-webkit-font-smoothing:antialiased;color:var(--kc-fg);background:color-mix(in srgb,#0a0507 66%,transparent);padding:4px 7px;border-radius:var(--kc-rsm);min-width:128px;text-align:center;white-space:nowrap}\n[data-kc-mode='light'] .kc-vp-time{background:color-mix(in srgb,#faf7f1 84%,transparent)}\ndl{display:grid;gap:6px;margin:8px 0 0;grid-template-columns:repeat(auto-fit,minmax(88px,1fr))}\ndl>div{padding:5px 8px;border-radius:var(--kc-rsm);background:color-mix(in srgb,var(--cc) 38%,transparent);box-shadow:inset 0 0 0 1px var(--kc-line)}\ndt{font:500 10px/1.15 inherit;color:var(--kc-dim);margin-bottom:2px}dd{font:500 11.5px/1.25 inherit;font-variant-numeric:tabular-nums;color:var(--kc-fg)}\n.actions{gap:6px;margin-top:8px}.actions button{min-height:40px;padding:6px 14px;font:500 13px/1.1 inherit;background:color-mix(in srgb,var(--cc) 42%,transparent);color:var(--foreground,var(--kc-fg));border:1px solid var(--kc-line);border-radius:var(--kc-rsm)}\n.actions button:first-child{min-height:42px;font-weight:600;border-color:var(--kc-accent);background:color-mix(in srgb,var(--kc-accent) 20%,transparent)}\n.send-status:empty{display:none}\n[data-kc-solid=\"true\"] .kc-card-plate,[data-kc-solid=\"true\"] .kc-card-rail,[data-kc-solid=\"true\"] .kc-card-optics{display:none!important}\n[data-kc-solid=\"true\"] .kc-vp-dock{left:0!important;right:0!important}\n[data-kc-solid=\"true\"] .kc-card-bezel>.card,[data-kc-solid=\"true\"] .kc-vp-dock,[data-kc-solid=\"true\"] .kc-vp-time,[data-kc-solid=\"true\"] .kc-card-hud{background:var(--kc-card)!important;backdrop-filter:none!important;-webkit-backdrop-filter:none!important}\n@media (prefers-reduced-transparency:reduce){.kc-card-plate,.kc-card-rail,.kc-card-optics{display:none!important}.kc-vp-dock{left:0!important;right:0!important}.kc-card-bezel>.card,[data-kc-mode='light'] .kc-card-bezel>.card,.kc-vp-dock,.kc-vp-time,.kc-card-hud{background:Canvas!important;color:CanvasText!important;backdrop-filter:none!important;-webkit-backdrop-filter:none!important}}\n@media (forced-colors:active){.kc-card-plate,.kc-card-rail,.kc-card-optics{display:none!important}.kc-vp-dock{left:0!important;right:0!important}.kc-card-bezel>.card,[data-kc-mode='light'] .kc-card-bezel>.card,.kc-vp-dock,.kc-vp-time,.kc-card-hud{background:Canvas!important;color:CanvasText!important;border-color:CanvasText!important;backdrop-filter:none!important;-webkit-backdrop-filter:none!important;box-shadow:none!important}.actions button,.kc-vp-btn{background:ButtonFace!important;color:ButtonText!important;border-color:ButtonText!important;box-shadow:none!important}}\n"
+)
+
+_VP_SCRIPT = (
+    "<script>(function(){document.querySelectorAll('.kc-media-well').forEach(function(w){"
+    "var v=w.querySelector('video'),b=w.querySelector('.kc-vp-btn'),r=w.querySelector('.kc-vp-bar'),t=w.querySelector('.kc-vp-time');if(!v||!b||!r)return;v.controls=false;var pad=function(n){return String(n).padStart(2,'0');};var fmt=function(s){s=isFinite(s)&&s>0?s:0;var w0=Math.floor(s);return pad(Math.floor(w0/3600))+':'+pad(Math.floor((w0%3600)/60))+':'+pad(w0%60)+':'+pad(Math.floor((s-w0)*24));};var sync=function(){b.textContent=v.paused?'Play':'Pause';if(isFinite(v.duration)&&v.duration>0)r.value=String(v.currentTime/v.duration*100);if(t)t.textContent=fmt(v.currentTime)+(isFinite(v.duration)&&v.duration>0?' / '+fmt(v.duration):'');};b.addEventListener('click',function(){v.paused?v.play():v.pause();});r.addEventListener('input',function(){if(isFinite(v.duration))v.currentTime=v.duration*Number(r.value)/100;});['play','pause','timeupdate','loadedmetadata'].forEach(function(ev){v.addEventListener(ev,sync);});sync();});})();</script>"
+)
+
+
+_CARD_EDGE_CODES = {
+    "silver-halide": "BAY 01 · AG · CALCITE ◆ 24FPS",
+    "ecn2-bath": "BAY 02 · KYANITE BASALT ◆ 24FPS",
+    "safelight-fixer": "BAY 03 · 650NM · GATE ◆ 24FPS",
 }
-""".strip()
+
+
+def _render_video_well(video: bytes, poster: bytes | None, title: str, edge_code: str = "") -> str:
+    poster_attr = f' poster="data:image/jpeg;base64,{base64.b64encode(poster).decode("ascii")}"' if poster else ""
+    left_edge = _esc(edge_code or _CARD_EDGE_CODES["ecn2-bath"])
+    return (
+        '<div class="kc-media-well">'
+        f'<video src="data:video/mp4;base64,{base64.b64encode(video).decode("ascii")}"{poster_attr}'
+        f' muted autoplay loop playsinline controls aria-label="Preview of {_esc(title)}"></video>'
+        f'<div class="kc-card-rail rail-l" aria-hidden="true"><span class="kc-card-edge">{left_edge}</span></div>'
+        '<div class="kc-card-rail rail-r" aria-hidden="true"><span class="kc-card-edge">24 FPS · 35MM ◆ 24A</span></div>'
+        '<div class="kc-card-optics" aria-hidden="true"><svg class="kc-card-reticle" viewBox="0 0 640 360" fill="none" preserveAspectRatio="xMidYMid meet" aria-hidden="true"><path d="M16 40V9h30M594 9h30v31M16 320v31h30M594 351h30v-31" fill="none" stroke="currentColor" stroke-opacity=".68" stroke-width="1.6" stroke-linecap="square"/></svg></div>'
+        '<span class="kc-card-hud" aria-hidden="true">GATE 16:9 · 24 FPS</span>'
+        '<div class="kc-vp-dock"><button type="button" class="kc-vp-btn" aria-label="Play or pause preview">Pause</button>'
+        '<input type="range" class="kc-vp-bar" min="0" max="100" step="0.5" value="0" aria-label="Preview timeline">'
+        '<span class="kc-vp-time">0:00</span></div></div>'
+    )
+
+
+def _card_style_sheet() -> str:
+    return build_compact_card_style() + _CARD_OPTICS_CSS
+
+
+_STYLE = _card_style_sheet()
 
 
 def _esc(value: object) -> str:
@@ -86,59 +110,65 @@ def render_review_card(
     poster: bytes | None = None,
     input_sha256: str | None = None,
 ) -> str:
-    """Return one self-contained HTML document with no external URLs.
-
-    Visible text names the file by ``title`` only. The full path rides in the
-    hidden ``data-hermes-send`` text, so a screenshot of the card shows no
-    local directory names.
-    """
+    """Return one self-contained HTML document with no external URLs."""
+    resolved = resolve_active_theme()
+    spec = resolved["spec"]
+    crest_svg = get_lab_crest_svg(resolved["system"], 18)
+    card_attrs = f' class="card" data-input-sha256="{_esc(input_sha256)}"' if input_sha256 else ' class="card"'
     parts = [
         "<!doctype html>",
-        '<html lang="en"><head><meta charset="utf-8">',
+        f'<html lang="en" data-kc-theme="{resolved["system"]}" data-kc-mode="{resolved["resolved_polarity"]}" data-kc-solid="{"true" if resolved["solid"] else "false"}"><head><meta charset="utf-8">',
         '<meta name="viewport" content="width=device-width,initial-scale=1">',
     ]
     if input_sha256:
         parts.append(f'<meta name="kinocut-input-sha256" content="{_esc(input_sha256)}">')
-    card_attrs = f' class="card" data-input-sha256="{_esc(input_sha256)}"' if input_sha256 else ' class="card"'
     parts.extend(
         [
-            f"<title>{_esc(title)}</title>",
-            f"<style>{_STYLE}</style></head><body>",
-            f"<div{card_attrs}>",
-            f"<h1>{_esc(title)}</h1>",
+            f"<title>{_esc(title)}</title><style>{_card_style_sheet()}</style></head><body>",
+            '<div class="kc-card-plate" aria-hidden="true"></div><div class="kc-card-bezel">',
+            f'<div{card_attrs}><div class="kc-card-head"><div class="kc-crest-well">{crest_svg}</div>',
+            f'<div class="kc-card-titlebox"><p class="kc-eyebrow">{get_kinocut_wordmark_svg(11)}<span>VIDEO RECEIPT · {_esc(spec.code)} {_esc(spec.short_label)}</span></p>',
+            f"<h1>{_esc(title)}</h1></div></div>",
         ]
     )
+    grid_cls = "kc-card-grid has-both" if (video and images) else "kc-card-grid"
+    parts.append(f'<div class="{grid_cls}">')
     if video:
-        poster_attr = f' poster="data:image/jpeg;base64,{base64.b64encode(poster).decode("ascii")}"' if poster else ""
-        parts.append(
-            f'<video src="data:video/mp4;base64,{base64.b64encode(video).decode("ascii")}"{poster_attr}'
-            f' muted autoplay loop playsinline controls aria-label="Preview of {_esc(title)}"></video>'
-        )
-    if facts:
-        parts.append("<dl>")
-        for key, value in facts.items():
-            parts.append(f"<dt>{_esc(key)}</dt><dd>{_esc(value)}</dd>")
-        parts.append("</dl>")
-    for alt, data, mime in images:
-        if mime not in _ALLOWED_MIME:
-            raise MCPVideoError(
-                f"Unsupported image type for review card: {rejected_value(mime)}",
-                error_type="validation_error",
-                code="invalid_parameter",
-            )
-        encoded = base64.b64encode(data).decode("ascii")
-        parts.append(f'<img src="data:{mime};base64,{encoded}" alt="{_esc(alt)}">')
-    if actions:
-        parts.append('<div class="actions">')
-        for label, send in actions:
-            parts.append(
-                f'<button type="button" data-hermes-send="{_esc(send[:MAX_SEND_TEXT])}">{_esc(label)}</button>'
-            )
+        edge_code = _CARD_EDGE_CODES.get(resolved["system"], _CARD_EDGE_CODES["ecn2-bath"])
+        parts.append('<div class="kc-card-left">' + _render_video_well(video, poster, title, edge_code) + "</div>")
+    if images:
+        parts.append('<div class="kc-card-right">')
+        for alt, data, mime in images:
+            if mime not in _ALLOWED_MIME:
+                raise MCPVideoError(
+                    f"Unsupported image type for review card: {rejected_value(mime)}",
+                    error_type="validation_error",
+                    code="invalid_parameter",
+                )
+            encoded = base64.b64encode(data).decode("ascii")
+            parts.append(f'<div class="kc-media-well"><img src="data:{mime};base64,{encoded}" alt="{_esc(alt)}"></div>')
         parts.append("</div>")
-        parts.append('<div class="send-status" role="status" aria-live="polite"></div>')
-        parts.append(_INTENT_ACK_SCRIPT)
-    parts.append("</div></body></html>")
-    return "\n".join(parts) + "\n"
+    parts.append("</div>")
+    if facts:
+        parts.append(
+            "<dl>" + "".join(f"<div><dt>{_esc(k)}</dt><dd>{_esc(v)}</dd></div>" for k, v in facts.items()) + "</dl>"
+        )
+    if actions:
+        btns = "".join(
+            f'<button type="button" data-hermes-send="{_esc(s[:MAX_SEND_TEXT])}">{_esc(lbl)}</button>'
+            for lbl, s in actions
+        )
+        parts.append(
+            f'<div class="actions">{btns}</div><div class="send-status" role="status" aria-live="polite"></div>{_INTENT_ACK_SCRIPT}'
+        )
+    if video:
+        parts.append(_VP_SCRIPT)
+    parts.append("</div></div></body></html>")
+    doc = "\n".join(parts) + "\n"
+    fonts = build_brand_fonts_css()
+    if fonts and len(doc.encode("utf-8")) + len(fonts.encode("utf-8")) <= MAX_CARD_BYTES:
+        doc = doc.replace("<style>", f"<style>{fonts}", 1)
+    return doc
 
 
 def _jpeg(image_path: str, width: int, qscale: int) -> bytes:
@@ -216,15 +246,6 @@ def _poster_bytes(frames: list[str], *, preencoded_jpeg: bool = False) -> bytes 
     return _jpeg(best[1], POSTER_WIDTH, 6)
 
 
-def _sha256_file(path: str) -> str:
-    """Compute hex SHA-256 of ``path`` in bounded chunks."""
-    digest = hashlib.sha256()
-    with open(path, "rb") as fh:
-        while chunk := fh.read(65536):
-            digest.update(chunk)
-    return digest.hexdigest()
-
-
 def _coerce_probe_info(input_path: str, probe_info: Any) -> Any:
     """Reuse already-available render metadata when complete, avoiding a redundant ffprobe."""
     from .models import VideoInfo
@@ -291,30 +312,52 @@ def _single_frame_command(input_path: str, output_path: str) -> list[str]:
     ]
 
 
+_SEEK_SAMPLING_MAX_FRAMES = 16
+_SEEK_SAMPLING_MIN_DURATION = 30.0
+
+
 def _sheet_and_frames_command(
     input_path: str,
     duration: float,
     frame_count: int,
     sheet_path: str,
     frame_pattern: str,
+    *,
+    seek_sampling: bool = True,
 ) -> list[str]:
     cols = min(4, frame_count)
     rows = (frame_count + cols - 1) // cols
     tile_w = min(480, max(160, (MAX_IMAGE_WIDTH // cols) & ~1))
     tile_h = max(90, int(tile_w * 9 / 16) & ~1)
     interval = duration / (frame_count + 1)
-    fps_expr = f"{1.0 / interval:.6f}"
-    filter_complex = (
-        f"[0:v]fps={fps_expr},split=2[for_sheet][for_frames];"
+    use_seek = seek_sampling and frame_count <= _SEEK_SAMPLING_MAX_FRAMES and duration >= _SEEK_SAMPLING_MIN_DURATION
+    pad_n = cols * rows - frame_count
+    tpad = f"tpad=stop={pad_n}:stop_mode=add:color=black," if (use_seek and pad_n > 0) else ""
+    sheet_tail = (
         f"[for_sheet]scale={tile_w}:{tile_h}:force_original_aspect_ratio=decrease,"
-        f"pad={tile_w}:{tile_h}:(ow-iw)/2:(oh-ih)/2,tile={cols}x{rows},format=yuvj420p[sheet];"
+        f"pad={tile_w}:{tile_h}:(ow-iw)/2:(oh-ih)/2,{tpad}tile={cols}x{rows},format=yuvj420p[sheet];"
         f"[for_frames]scale=w='min({POSTER_WIDTH},iw)':h=-2,format=yuvj420p[poster_frames]"
     )
+    if use_seek:
+        inputs: list[str] = []
+        trims: list[str] = []
+        labels: list[str] = []
+        for idx in range(frame_count):
+            inputs.extend(["-ss", f"{interval * (idx + 1):.3f}", "-i", input_path])
+            trims.append(f"[{idx}:v]trim=end_frame=1,setpts=PTS-STARTPTS[f{idx}]")
+            labels.append(f"[f{idx}]")
+        filter_complex = (
+            ";".join(trims)
+            + f";{''.join(labels)}concat=n={frame_count}:v=1:a=0,settb=1/25,setpts=N,fps=25,split=2[for_sheet][for_frames];"
+            + sheet_tail
+        )
+        prefix = inputs
+    else:
+        fps_expr = f"{1.0 / interval:.6f}"
+        filter_complex = f"[0:v]fps={fps_expr},split=2[for_sheet][for_frames];" + sheet_tail
+        prefix = ["-ss", f"{interval:.3f}", "-i", input_path]
     return [
-        "-ss",
-        f"{interval:.3f}",
-        "-i",
-        input_path,
+        *prefix,
         "-filter_complex",
         filter_complex,
         "-map",
@@ -348,18 +391,40 @@ def _extract_sheet_and_frames(
     sheet_path = os.path.join(out_dir, "review_sheet.jpg")
     frame_pattern = os.path.join(out_dir, "review_frame_%03d.jpg")
 
+    def _list_frames() -> list[str]:
+        return sorted(
+            os.path.join(out_dir, name)
+            for name in os.listdir(out_dir)
+            if name.startswith("review_frame_")
+            and name.endswith(".jpg")
+            and os.path.getsize(os.path.join(out_dir, name)) > 0
+        )
+
     if frame_count > 1 and duration > 0:
-        _run_ffmpeg(_sheet_and_frames_command(input_path, duration, frame_count, sheet_path, frame_pattern))
+        use_seek = frame_count <= _SEEK_SAMPLING_MAX_FRAMES and duration >= _SEEK_SAMPLING_MIN_DURATION
+        need_fallback = not use_seek
+        if use_seek:
+            try:
+                _run_ffmpeg(_sheet_and_frames_command(input_path, duration, frame_count, sheet_path, frame_pattern))
+                need_fallback = not (os.path.isfile(sheet_path) and os.path.getsize(sheet_path) > 0 and _list_frames())
+            except MCPVideoError:
+                need_fallback = True
+            if need_fallback:
+                for name in os.listdir(out_dir):
+                    if name == "review_sheet.jpg" or (name.startswith("review_frame_") and name.endswith(".jpg")):
+                        with contextlib.suppress(OSError):
+                            os.unlink(os.path.join(out_dir, name))
+        if need_fallback:
+            cmd = _sheet_and_frames_command(
+                input_path, duration, frame_count, sheet_path, frame_pattern, seek_sampling=False
+            )
+            _run_ffmpeg(cmd)
     else:
         single_frame = os.path.join(out_dir, "review_frame_001.jpg")
         _run_ffmpeg(_single_frame_command(input_path, single_frame))
         sheet_path = single_frame
 
-    frames = sorted(
-        os.path.join(out_dir, name)
-        for name in os.listdir(out_dir)
-        if name.startswith("review_frame_") and name.endswith(".jpg")
-    )
+    frames = _list_frames()
     if not frames:
         fallback = os.path.join(out_dir, "review_frame_001.jpg")
         _run_ffmpeg(_single_frame_command(input_path, fallback))
@@ -400,9 +465,11 @@ def _preview_bytes(input_path: str, duration: float, budget: int) -> bytes | Non
     return None
 
 
-def _format_duration(seconds: float) -> str:
-    minutes, secs = divmod(seconds, 60)
-    return f"{int(minutes)}:{secs:04.1f}"
+def _format_duration(seconds: float, fps: float = 24.0) -> str:
+    s = max(0.0, float(seconds))
+    w = int(s)
+    rate = fps if fps > 0 else 24.0
+    return f"{w // 3600:02d}:{(w % 3600) // 60:02d}:{w % 60:02d}:{int((s - w) * rate):02d}"
 
 
 def _format_size(size_bytes: int | None) -> str:
@@ -437,11 +504,14 @@ def _build_review_card_payload(
     sheet_mime: str,
 ) -> dict[str, Any]:
     name = os.path.basename(input_path)
+    codec_label = {"h264": "H.264", "hevc": "H.265", "h265": "H.265", "av1": "AV1", "vp9": "VP9"}.get(
+        str(info.codec).lower(), info.codec
+    )
     facts = {
-        "Duration": _format_duration(info.duration),
-        "Resolution": info.resolution,
+        "Duration": _format_duration(info.duration, info.fps or 24.0),
+        "Resolution": str(info.resolution).replace("x", "\u00d7"),
         "FPS": f"{info.fps:g}",
-        "Codec": info.codec,
+        "Codec": codec_label,
         "Size": _format_size(info.size_bytes),
         "SHA-256": input_sha256[:16],
     }
@@ -636,8 +706,6 @@ _MEDIA_EXTS = _AV_MEDIA_EXTS | _IMAGE_MEDIA_EXTS
 
 
 def _probe_output_metadata(abs_path: str) -> Any:
-    import contextlib
-
     from .engine_probe import probe
     from .publication import preserve_operation_inputs
 

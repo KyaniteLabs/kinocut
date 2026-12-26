@@ -9,7 +9,7 @@ A local-first Chrome Manifest V3 extension that talks exclusively to your local 
 Ensure Python 3.11+, FFmpeg, and Kinocut are installed in the Python environment you want Chrome to launch:
 
 ```bash
-pip install kinocut==2.0.1
+pip install kinocut==2.4.0
 ```
 
 (When testing from a local checkout, use that checkout's virtual environment Python executable in step 4.)
@@ -39,6 +39,7 @@ Optional flags:
 1. Return to `chrome://extensions` and click **Reload** on **Kinocut Companion**.
 2. Open the **Kinocut Companion** popup from the browser toolbar.
 3. Confirm the **Host** and **FFmpeg** pills show green, select a recent local video download or paste a local file path, and run **Inspect**, **Quality Check** (`dark-grade` supported), **Review Card**, or **Preview Plan -> Confirm & Render**.
+4. In `2.5.0+`, use the header **Bay Inspector** switcher to choose between `01 Calcite`, `02 Edit Bay` (default), and `03 Safelight`, toggle light/dark polarity or solid mode, and adjust emulsion density and halation sliders.
 
 ### Uninstall the Native Host
 

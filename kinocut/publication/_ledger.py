@@ -18,6 +18,7 @@ import hashlib
 import json
 import os
 import secrets
+import stat
 import threading
 from collections.abc import Iterator
 
@@ -32,7 +33,8 @@ _COMPACT_BYTES = 1024 * 1024
 # Windows has no O_NOFOLLOW; there the realpath() resolution is the guard.
 _NOFOLLOW = getattr(os, "O_NOFOLLOW", 0)
 _Snapshot = frozenset[tuple[str, tuple[int, ...]]]
-_cached: tuple[bytes, _Snapshot] | None = None
+_StatKey = tuple[int, int, int, int]
+_cached: tuple[str, _StatKey, bytes, _Snapshot] | None = None
 _THREAD_LOCK = threading.Lock()
 
 
@@ -105,16 +107,30 @@ def _record_identity(resolved: str, current: os.stat_result) -> None:
 
 def _entries() -> _Snapshot:
     global _cached
+    path = _ledger_path()
+    key_path = path if os.path.isabs(path) else os.path.abspath(path)
+    try:
+        st = os.stat(path, follow_symlinks=False)
+    except OSError:
+        return frozenset()
+    if not stat.S_ISREG(st.st_mode):
+        return frozenset()
+    stat_key: _StatKey = (st.st_dev, st.st_ino, st.st_size, st.st_mtime_ns)
+    cached = _cached
+    if cached is not None and cached[0] == key_path and cached[1] == stat_key:
+        return cached[3]
     try:
         fd = _open_ledger(os.O_RDONLY)
     except OSError:
         return frozenset()
     with os.fdopen(fd, "rb") as stream:
+        f_st = os.fstat(stream.fileno())
+        stat_key = (f_st.st_dev, f_st.st_ino, f_st.st_size, f_st.st_mtime_ns)
         raw = stream.read()
     digest = hashlib.blake2b(raw, digest_size=16).digest()
-    cached = _cached
-    if cached is not None and cached[0] == digest:
-        return cached[1]
+    if cached is not None and cached[0] == key_path and cached[2] == digest:
+        _cached = key_path, stat_key, digest, cached[3]
+        return cached[3]
     rows = set()
     for line in raw.decode("utf-8", errors="replace").split("\n"):
         if not line:
@@ -123,7 +139,7 @@ def _entries() -> _Snapshot:
             row = json.loads(line)
             rows.add((str(row["path"]), tuple(int(v) for v in row["id"])))
     snapshot = frozenset(rows)
-    _cached = digest, snapshot
+    _cached = key_path, stat_key, digest, snapshot
     return snapshot
 
 

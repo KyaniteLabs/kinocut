@@ -10,7 +10,9 @@ from rich.table import Table
 
 
 def _model_dump(result: Any) -> Any:
-    return result.model_dump() if hasattr(result, "model_dump") else result
+    from .formatting import _model_dump as _shared_model_dump
+
+    return _shared_model_dump(result)
 
 
 def _console() -> Any:
@@ -62,7 +64,8 @@ def _format_hyperframes_compositions(result: Any, project_path: str) -> None:
 
 
 def _format_hyperframes_preview(result: Any) -> None:
-    data = _model_dump(result) if hasattr(result, "model_dump") else (result if isinstance(result, dict) else {})
+    dumped = _model_dump(result)
+    data = dumped if isinstance(dumped, dict) else {}
     _success_panel(
         f"[bold green]Preview running:[/bold green] {data.get('url', 'N/A')}\n"
         f"[bold green]Port:[/bold green] {data.get('port', 'N/A')}\n"

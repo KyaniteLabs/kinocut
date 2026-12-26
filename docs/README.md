@@ -12,6 +12,7 @@ versions and commands they actually verified.
 **Start here**
 
 - [Install matrix](INSTALL.md) - FFmpeg, Python, extras and host setup.
+- [Install across platforms](INSTALL_PLATFORMS.md) - one-click and copy-paste MCP configs for VS Code, Cursor, Codex, Claude, Gemini, Zed, Windsurf, OpenCode, Hermes, T3 Code, and Chrome Companion.
 - [Golden path](GOLDEN_PATH.md) - a first run that ends in a checked clip and a receipt.
 - [Integrations](INTEGRATIONS.md) - Claude Code, Claude Desktop, Cursor, Gemini CLI and other MCP clients.
 - [FAQ](faq.md)
@@ -24,6 +25,7 @@ versions and commands they actually verified.
 - [Tool surface baseline](MCP_TOOL_SURFACE_BASELINE.md) - measured tool counts and listing sizes per mode.
 - [Python client](PYTHON_CLIENT.md) - `from kinocut import Client`.
 - [CLI reference](CLI_REFERENCE.md) - `kino` commands and flags.
+- [Design system](DESIGN-SYSTEM.md) - Edit-Bay Basalt × Resonant Thin-Membrane Cinema-Glass tokens, contrast matrix, and `kino theme`.
 - [Video Receipts](VIDEO_RECEIPT.md) - receipt kinds and what they prove.
 - [Public claims](public_claims.json) - published version, counts, registry id and canonical URLs.
 - [Agent discovery](AI_AGENT_DISCOVERY.md) and the [extended agent guide](llms-full.txt).
@@ -40,6 +42,7 @@ versions and commands they actually verified.
 - [Audio mixing](AUDIO_MIXING.md) and the sound request guides ([mix](SOUND_MIX_REQUESTS.md), [loudness](SOUND_LOUDNESS_REQUESTS.md), [master](SOUND_MASTER_REQUESTS.md), [caption speech](SOUND_DUB_REQUESTS.md)).
 - [Quality evidence](QUALITY_EVIDENCE.md) - what is measured, what is unavailable, what is not evaluated.
 - [C2PA provenance](C2PA_PROVENANCE.md) - signed manifests on final exports.
+- [Hermes Gadget TV review](HERMES_TV.md) - approve or reject a cut on a paired TV.
 - [Vision and network controls](VISION_PRIVACY.md)
 - [Project store lifecycle](PROJECTSTORE_LIFECYCLE.md) - CAS repair, stop requests and resumable jobs.
 - [Desktop extension (MCPB)](MCPB.md)

@@ -52,4 +52,8 @@ Kinocut renders.
 `kinocut/revideo_engine.py` materializes a copy of this template per job
 (without `node_modules/`/`out/`), optionally swaps in a scene, writes the job,
 runs `npm ci` + `npm run render` under timeouts with a closed stdin, then
-ffprobe-verifies the output and records its SHA-256.
+ffprobe-verifies the output and records its SHA-256. In `2.5.0+`,
+`revideo-install` reuses verified warm installs through a content-addressed
+local `node_modules` cache (`kinocut/revideo_deps_cache.py`, keyed by
+`package.json`, `package-lock.json`, Node major, and platform/arch) after
+online preflight (`KINOCUT_OFFLINE=1` still refuses).

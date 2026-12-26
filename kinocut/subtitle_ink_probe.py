@@ -10,8 +10,15 @@ import tempfile
 from collections.abc import Callable, Sequence
 
 from .errors import MCPVideoError
-from .ffmpeg_helpers import _escape_ffmpeg_filter_path, _run_ffmpeg_bytes
+from .ffmpeg_helpers import _escape_ffmpeg_filter_path, _run_ffmpeg_bytes, _run_ffmpeg_sink
 from .limits import MAX_FFMPEG_PIPE_BYTES
+
+try:
+    import numpy as _np  # type: ignore[import-not-found]
+except ImportError:  # pragma: no cover
+    _np = None
+
+_REAL_RUN_FFMPEG_BYTES = _run_ffmpeg_bytes
 
 # Ink-measurement protocol, not tunable defaults. Each burned event gets one frame of a probe
 # clip whose events are re-timed 1/_PROBE_FPS seconds apart on a flat gray field. A pixel is ink
@@ -74,15 +81,62 @@ def _probe_script(header: list[str], events: list[list[str]], first: int, count:
     return "\n".join(lines) + "\n"
 
 
-def _ink_box(frame: bytes, width: int, height: int) -> tuple[int, int, int, int] | None:
+def _ink_box_np(
+    frame: bytes | bytearray | memoryview, width: int, height: int, np_mod: object
+) -> tuple[int, int, int, int] | None:
+    """Block-scanned uint64/uint8 SIMD ink bounding box with minimal scratch allocation."""
+    arr = np_mod.frombuffer(frame, dtype=np_mod.uint8, count=width * height).reshape(height, width)  # type: ignore[attr-defined]
+    bg = int(arr[0, 0])
+    use_u64 = (width & 7) == 0
+    view = arr.view(np_mod.uint64) if use_u64 else arr  # type: ignore[attr-defined]
+    target = np_mod.uint64(bg * 0x0101010101010101) if use_u64 else np_mod.uint8(bg)  # type: ignore[attr-defined]
+    step = 64
+    y0 = -1
+    for b0 in range(0, height, step):
+        blk = view[b0 : b0 + step]
+        if (blk != target).any():
+            nz = np_mod.flatnonzero((blk != target).any(axis=1))  # type: ignore[attr-defined]
+            y0 = b0 + int(nz[0])
+            break
+    if y0 < 0:
+        return None
+    y1 = y0 + 1
+    for b1 in range(((height - 1) // step) * step, -1, -step):
+        if b1 + step <= y0:
+            break
+        lo_r = max(y0, b1)
+        blk = view[lo_r : b1 + step]
+        if (blk != target).any():
+            nz = np_mod.flatnonzero((blk != target).any(axis=1))  # type: ignore[attr-defined]
+            y1 = lo_r + int(nz[-1]) + 1
+            break
+    sub = arr[y0:y1]
+    if bg <= _PROBE_INK_DELTA:
+        mask = sub > np_mod.uint8(bg + _PROBE_INK_DELTA)  # type: ignore[attr-defined]
+    elif bg >= 255 - _PROBE_INK_DELTA:
+        mask = sub < np_mod.uint8(bg - _PROBE_INK_DELTA)  # type: ignore[attr-defined]
+    else:
+        mask = (sub < np_mod.uint8(bg - _PROBE_INK_DELTA)) | (sub > np_mod.uint8(bg + _PROBE_INK_DELTA))  # type: ignore[attr-defined]
+    rows = np_mod.flatnonzero(mask.any(axis=1))  # type: ignore[attr-defined]
+    if rows.size == 0:
+        return None
+    r0, r1 = int(rows[0]), int(rows[-1]) + 1
+    cols = np_mod.flatnonzero(mask[r0:r1].any(axis=0))  # type: ignore[attr-defined]
+    left, right = int(cols[0]), int(cols[-1]) + 1
+    return left, y0 + r0, right - left, r1 - r0
+
+
+def _ink_box(frame: bytes | bytearray | memoryview, width: int, height: int) -> tuple[int, int, int, int] | None:
     """Ink box ``(x, y, w, h)`` of the pixels that differ from the top-left background pixel."""
+    if _np is not None and width > 0 and height > 0:
+        return _ink_box_np(frame, width, height, _np)
     background = frame[0]
     table = bytes(255 if abs(value - background) > _PROBE_INK_DELTA else 0 for value in range(256))
     blank = bytes((background,)) * width
     top = None
     bottom = left = right = 0
     for y in range(height):
-        row = frame[y * width : (y + 1) * width]
+        row = bytes(frame[y * width : (y + 1) * width])
         if row == blank:
             continue
         marked = row.translate(table).rstrip(b"\x00")
@@ -96,6 +150,84 @@ def _ink_box(frame: bytes, width: int, height: int) -> tuple[int, int, int, int]
     if top is None:
         return None
     return left, top, right - left, bottom - top
+
+
+class _InkFrameSink:
+    """Stream raw gray frames through a single reusable buffer."""
+
+    def __init__(self, width: int, height: int) -> None:
+        self._width = width
+        self._height = height
+        self._frame_bytes = width * height
+        self._buf = bytearray(self._frame_bytes)
+        self._mv = memoryview(self._buf)
+        self._filled = 0
+        self.boxes: list[tuple[int, int, int, int] | None] = []
+
+    @property
+    def remainder(self) -> int:
+        return self._filled
+
+    def write(self, chunk: memoryview) -> int:
+        total = len(chunk)
+        pos = 0
+        frame_bytes = self._frame_bytes
+        while pos < total:
+            take = min(frame_bytes - self._filled, total - pos)
+            self._mv[self._filled : self._filled + take] = chunk[pos : pos + take]
+            self._filled += take
+            pos += take
+            if self._filled == frame_bytes:
+                self.boxes.append(_ink_box(self._mv, self._width, self._height))
+                self._filled = 0
+        return total
+
+    def flush(self) -> None:
+        pass
+
+
+def _stream_probe_boxes(
+    script: str,
+    *,
+    workdir: str,
+    build_args: Callable[[str], list[str]],
+    expected_frames: int,
+    width: int,
+    height: int,
+) -> list[tuple[int, int, int, int] | None]:
+    """Stage ``script`` in ``workdir`` and stream raw gray frames into ink boxes."""
+    if _run_ffmpeg_bytes is not _REAL_RUN_FFMPEG_BYTES:
+        raw = _run_probe_ffmpeg(
+            script,
+            workdir=workdir,
+            build_args=build_args,
+            expected_frames=expected_frames,
+            width=width,
+            height=height,
+        )
+        frame_bytes = width * height
+        return [
+            _ink_box(raw[index * frame_bytes : (index + 1) * frame_bytes], width, height)
+            for index in range(expected_frames)
+        ]
+    sink = _InkFrameSink(width, height)
+    fd, path = tempfile.mkstemp(suffix=".ass", dir=workdir)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            fd = -1
+            handle.write(script)
+        _run_ffmpeg_sink(build_args(_escape_ffmpeg_filter_path(path)), sink)
+    except OSError as exc:
+        raise _ink_error("the probe frame could not be staged") from exc
+    finally:
+        if fd >= 0:
+            with contextlib.suppress(OSError):
+                os.close(fd)
+        with contextlib.suppress(OSError):
+            os.unlink(path)
+    if len(sink.boxes) != expected_frames or sink.remainder != 0:
+        raise _ink_error(f"the probe returned {len(sink.boxes)} of {expected_frames} frames")
+    return sink.boxes
 
 
 def _run_probe_ffmpeg(
@@ -136,7 +268,7 @@ def _probe(
     ``options`` is appended to the ``subtitles`` filter exactly as a burn appended it (its
     ``force_style``), so a styled burn is rendered with the style it was burned with.
     """
-    raw = _run_probe_ffmpeg(
+    return _stream_probe_boxes(
         script,
         workdir=workdir,
         expected_frames=count,
@@ -160,8 +292,6 @@ def _probe(
             "pipe:1",
         ],
     )
-    frame_bytes = width * height
-    return [_ink_box(raw[index * frame_bytes : (index + 1) * frame_bytes], width, height) for index in range(count)]
 
 
 def _parse_ass_timestamp(value: str) -> float | None:
@@ -293,7 +423,7 @@ def _probe_animated(
         if not selected_indices:
             continue
         select_expr = "+".join(f"eq(n,{frame_n})" for _, _, frame_n in selected_indices)
-        raw = _run_probe_ffmpeg(
+        boxes = _stream_probe_boxes(
             script_text,
             workdir=workdir,
             expected_frames=len(selected_indices),
@@ -317,10 +447,8 @@ def _probe_animated(
                 "pipe:1",
             ],
         )
-        frame_bytes = width * height
-        for sample_idx, (ev_idx, offset, _frame_n) in enumerate(selected_indices):
-            box = _ink_box(raw[sample_idx * frame_bytes : (sample_idx + 1) * frame_bytes], width, height)
-            event_samples[ev_idx].append((offset, box))
+        for (_ev_idx, offset, _frame_n), box in zip(selected_indices, boxes, strict=True):
+            event_samples[_ev_idx].append((offset, box))
 
     return event_samples
 

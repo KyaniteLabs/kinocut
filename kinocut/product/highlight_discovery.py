@@ -27,12 +27,14 @@ from __future__ import annotations
 import math
 import re
 import struct
+import sys
+from array import array
 from collections.abc import Sequence
 from dataclasses import dataclass
 from itertools import pairwise
 from typing import Literal
 
-from ..ffmpeg_helpers import _run_ffmpeg_bytes, _validate_input_path
+from ..ffmpeg_helpers import _run_ffmpeg_bytes, _run_ffmpeg_sink, _validate_input_path
 from .models import (
     CandidateMoment,
     HighlightDiscoveryConfig,
@@ -42,6 +44,13 @@ from .models import (
     TranscriptSegment,
     canonical_dedup_key,
 )
+
+try:
+    import numpy as _np  # type: ignore[import-not-found]
+except ImportError:  # pragma: no cover
+    _np = None
+
+_REAL_RUN_FFMPEG_BYTES = _run_ffmpeg_bytes
 
 ClipMode = Literal["auto", "highlight", "full"]
 _VALID_CLIP_MODES = frozenset({"auto", "highlight", "full"})
@@ -512,6 +521,57 @@ def resolve_effective_ceiling(
     return _DEFAULT_AUTO_CEILING_SECONDS
 
 
+def _window_rms_pcm16(buf: bytes | bytearray | memoryview, count: int) -> float:
+    if _np is not None:
+        arr = _np.frombuffer(buf, dtype="<i2", count=count).astype(_np.float64)
+        return math.sqrt(float(_np.dot(arr, arr)) / count) / 32768.0
+    samples = array("h")
+    samples.frombytes(buf[: count * 2])
+    if sys.byteorder == "big":
+        samples.byteswap()
+    return math.sqrt(sum(s * s for s in samples) / count) / 32768.0
+
+
+class _PcmRmsWindowSink:
+    """Stream mono PCM16 bytes through a single RMS window buffer."""
+
+    def __init__(self, win_samples: int, sample_rate: int) -> None:
+        self._win_samples = win_samples
+        self._win_bytes = win_samples * 2
+        self._sample_rate = sample_rate
+        self._buf = bytearray(self._win_bytes)
+        self._mv = memoryview(self._buf)
+        self._filled = 0
+        self._cursor_samples = 0
+        self.rms_values: list[tuple[float, float]] = []
+
+    def _emit_window(self, n_samples: int) -> None:
+        rms = _window_rms_pcm16(self._mv, n_samples)
+        ts = round((self._cursor_samples + n_samples / 2.0) / self._sample_rate, 3)
+        self.rms_values.append((ts, rms))
+        self._cursor_samples += n_samples
+
+    def write(self, chunk: memoryview) -> int:
+        total = len(chunk)
+        pos = 0
+        win_bytes = self._win_bytes
+        while pos < total:
+            take = min(win_bytes - self._filled, total - pos)
+            self._mv[self._filled : self._filled + take] = chunk[pos : pos + take]
+            self._filled += take
+            pos += take
+            if self._filled == win_bytes:
+                self._emit_window(self._win_samples)
+                self._filled = 0
+        return total
+
+    def flush(self) -> None:
+        n_samples = self._filled // 2
+        if n_samples > 0:
+            self._emit_window(n_samples)
+        self._filled = 0
+
+
 def extract_audio_energy_signals(
     media_path: str,
     *,
@@ -521,37 +581,41 @@ def extract_audio_energy_signals(
     """Measure local RMS + prosody contrast per window via bounded FFmpeg PCM decode."""
     _validate_positive_finite(window_seconds, "window_seconds")
     source = _validate_input_path(media_path)
-    raw = _run_ffmpeg_bytes(
-        [
-            "-v",
-            "error",
-            "-i",
-            source,
-            "-vn",
-            "-acodec",
-            "pcm_s16le",
-            "-ar",
-            str(sample_rate),
-            "-ac",
-            "1",
-            "-f",
-            "s16le",
-            "pipe:1",
-        ]
-    )
-    if len(raw) < 2:
-        return ()
-    total_samples = len(raw) // 2
-    samples = struct.unpack(f"<{total_samples}h", raw[: total_samples * 2])
     win_samples = max(1, round(window_seconds * sample_rate))
-    rms_values: list[tuple[float, float]] = []
-    for start_idx in range(0, total_samples, win_samples):
-        chunk = samples[start_idx : start_idx + win_samples]
-        if not chunk:
-            continue
-        rms = math.sqrt(sum(s * s for s in chunk) / len(chunk)) / 32768.0
-        ts = round((start_idx + len(chunk) / 2.0) / sample_rate, 3)
-        rms_values.append((ts, rms))
+    args = [
+        "-v",
+        "error",
+        "-i",
+        source,
+        "-vn",
+        "-acodec",
+        "pcm_s16le",
+        "-ar",
+        str(sample_rate),
+        "-ac",
+        "1",
+        "-f",
+        "s16le",
+        "pipe:1",
+    ]
+    if _run_ffmpeg_bytes is _REAL_RUN_FFMPEG_BYTES:
+        sink = _PcmRmsWindowSink(win_samples, sample_rate)
+        _run_ffmpeg_sink(args, sink)
+        rms_values = sink.rms_values
+    else:
+        raw = _run_ffmpeg_bytes(args)
+        if len(raw) < 2:
+            return ()
+        total_samples = len(raw) // 2
+        samples = struct.unpack(f"<{total_samples}h", raw[: total_samples * 2])
+        rms_values = []
+        for start_idx in range(0, total_samples, win_samples):
+            chunk = samples[start_idx : start_idx + win_samples]
+            if not chunk:
+                continue
+            rms = math.sqrt(sum(s * s for s in chunk) / len(chunk)) / 32768.0
+            ts = round((start_idx + len(chunk) / 2.0) / sample_rate, 3)
+            rms_values.append((ts, rms))
     if not rms_values:
         return ()
     sorted_rms = sorted(val for _, val in rms_values)

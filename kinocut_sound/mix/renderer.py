@@ -63,7 +63,7 @@ class MixResult:
 
 
 def _blank(length: int) -> array:
-    return array("d", [0.0] * length)
+    return array("d", [0.0]) * length
 
 
 class MixRenderer:

@@ -771,7 +771,7 @@ test('plugin.js full SDK integration: TOOL_MEDIA_RENDERER_AREA, tool-panel drawe
   const rtStatus = createReactRuntime()
   const statusEl = statusContrib.render()
   const statusTree = rtStatus.render(() => statusEl.type(statusEl.props))
-  assert.equal(textOf(statusTree), 'Kinocut')
+  assert.equal(textOf(statusTree), 'Kinocut · Edit Bay')
   rtStatus.cleanup()
 
   // TOOL_MEDIA_RENDERER_AREA returns fallback for non-video.
@@ -829,25 +829,28 @@ test('plugin.js full SDK integration: TOOL_MEDIA_RENDERER_AREA, tool-panel drawe
   let els = collectElements(mediaTree)
   const videoEl = els.find(e => e.type === 'video')
   assert.ok(videoEl, 'video element rendered')
-  assert.equal(videoEl.props.controls, true)
+  assert.equal(videoEl.props.controls, undefined)
+  assert.ok(els.some(e => e.type === 'button' && textOf(e) === 'Play'), 'custom optical dock Play button rendered')
   assert.equal(videoEl.props.playsInline, true)
   assert.equal(videoEl.props.src, 'https://gateway.local/api/media/stream?id=1')
   const cardText = textOf(mediaTree)
-  assert.ok(cardText.includes('1080x1920'))
+  assert.ok(cardText.includes('1080\u00d71920'))
   assert.ok(cardText.includes('30 fps'))
-  assert.ok(cardText.includes('h264'))
-  assert.ok(cardText.includes('-14.2 LUFS'))
-  assert.ok(cardText.includes('captions: pass'))
+  assert.ok(cardText.includes('H.264'))
+  assert.ok(cardText.includes('\u221214.2 LUFS'))
+  assert.ok(cardText.includes('Captions: pass'))
   assert.ok(cardText.includes('QC: pass'))
-  assert.ok(cardText.includes('sha256:cccccccccccc'))
+  assert.ok(cardText.includes('Verified'))
+  assert.ok(els.some(e => e.type === 'span' && e.props.title === 'c'.repeat(64) && textOf(e) === 'Verified'))
 
   // Safe-zone toggle adds CSS SVG overlay.
-  assert.equal(els.some(e => e.type === 'svg'), false)
+  const isSafeZoneSvg = e => e.type === 'svg' && e.props.viewBox === '0 0 100 100'
+  assert.equal(els.some(isSafeZoneSvg), false)
   const btn916 = els.find(e => e.type === 'button' && textOf(e) === '9:16')
   btn916.props.onClick()
   mediaTree = rtMedia.render(renderMedia)
   els = collectElements(mediaTree)
-  assert.ok(els.some(e => e.type === 'svg'), '9:16 safe-zone SVG rendered')
+  assert.ok(els.some(isSafeZoneSvg), '9:16 safe-zone SVG rendered')
 
   // Approve & export submits full untruncated path (>260 chars) + explicit family verbs via host.composer.submit.
   const approveBtn = els.find(e => e.type === 'button' && textOf(e) === 'Approve & export')
@@ -893,7 +896,7 @@ test('plugin.js full SDK integration: TOOL_MEDIA_RENDERER_AREA, tool-panel drawe
       clips: [{ platform: 'tiktok', output: 'tiktok.mp4', output_path: '/proj/r/tiktok.mp4' }]
     }
   })
-  assert.ok(calls.petSay.some(p => p.text.includes('Finished video_repurpose')))
+  assert.ok(calls.petSay.some(p => p.text.includes('Finished Repurpose pack')))
 
   const rtPane = createReactRuntime()
   const paneEl = calls.openWorkspace[0].opts.render()
@@ -901,7 +904,8 @@ test('plugin.js full SDK integration: TOOL_MEDIA_RENDERER_AREA, tool-panel drawe
   const paneEls = collectElements(paneTree)
   const paneText = textOf(paneTree)
   assert.ok(paneText.includes('card.html'), 'reviewCardPath rendered')
-  assert.ok(paneText.includes('sha256:dddddddddddd'), 'artifactSha256 rendered')
+  assert.ok(paneText.includes('Verified'), 'artifactSha256 Verified badge rendered')
+  assert.ok(paneEls.some(e => e.type === 'span' && e.props.title === 'd'.repeat(64) && textOf(e) === 'Verified'), 'artifactSha256 digest preserved in title')
   assert.ok(paneText.includes('tiktok: tiktok.mp4'), 'clips[] rendered')
   assert.ok(paneText.includes('has no recent updates'), 'disconnected run marked stale')
 
@@ -920,7 +924,7 @@ test('plugin.js full SDK integration: TOOL_MEDIA_RENDERER_AREA, tool-panel drawe
   const rtStatus2 = createReactRuntime()
   const status2El = host2.contribs.find(c => c.area === 'statusBar.right').render()
   const status2 = rtStatus2.render(() => status2El.type(status2El.props))
-  assert.equal(textOf(status2), 'Kinocut (1)')
+  assert.equal(textOf(status2), 'Kinocut · Edit Bay · 1 ready')
   rtStatus2.cleanup()
 
   // Legacy fallback: without host.openWorkspace, pane registers in 'panes'.
@@ -958,25 +962,26 @@ test('9:16 safe-zone guide draws the caption band to 78 % and the caption check 
   assert.ok(media, 'tool media contribution registered')
 
   const rt = createReactRuntime()
+  const mediaProps = {
+    file: { kind: 'video', path: '/proj/r/v.mp4', name: 'v.mp4', mime: 'video/mp4', resolveUrl: async () => 'blob:v' },
+    toolName: 'mcp__kinocut__video_trim',
+    args: {},
+    result: '{}',
+    sessionId: 'sess_1',
+    fallback: null
+  }
   const render = () => {
-    const el = media.data.render({
-      file: { kind: 'video', path: '/proj/r/v.mp4', name: 'v.mp4', mime: 'video/mp4', resolveUrl: async () => 'blob:v' },
-      toolName: 'mcp__kinocut__video_trim',
-      args: {},
-      result: '{}',
-      sessionId: 'sess_1',
-      fallback: null
-    })
+    const el = media.data.render(mediaProps)
     return el.type(el.props)
   }
   rt.render(render)
   await new Promise(resolve => setTimeout(resolve, 0))
   let els = collectElements(rt.render(render))
-  assert.equal(els.some(e => e.type === 'svg'), false, 'guide stays off until a ratio is chosen')
+  assert.equal(els.some(e => e.type === 'svg' && e.props.viewBox === '0 0 100 100'), false, 'guide stays off until a ratio is chosen')
   els.find(e => e.type === 'button' && textOf(e) === '9:16').props.onClick()
 
   els = collectElements(rt.render(render))
-  const band = els.find(e => e.type === 'rect' && e.props.x === 10 && e.props.y === 66)
+  const band = els.find(e => e.type === 'rect' && e.props.x === 8 && e.props.y === 66 && e.props.width === 84 && e.props.height === 12)
   const checkLine = els.find(e => e.type === 'line')
   assert.ok(band, 'caption band drawn')
   assert.ok(checkLine, 'caption check line drawn')

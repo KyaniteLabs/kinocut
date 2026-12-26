@@ -17,6 +17,7 @@ from typing import Any, Literal
 
 from .engine_probe import probe
 from .errors import MCPVideoError
+from .hashing import file_sha256 as _file_sha256
 
 ClipMode = Literal["auto", "highlight", "full"]
 VALID_CLIP_MODES: tuple[str, ...] = ("auto", "highlight", "full")
@@ -122,14 +123,6 @@ class SourceAnalysis:
             audio_signals=[dict(s) for s in (data.get("audio_signals") or []) if isinstance(s, Mapping)],
             cache_dir=cache_dir,
         )
-
-
-def _file_sha256(path: str) -> str:
-    digest = hashlib.sha256()
-    with open(path, "rb") as handle:
-        for chunk in iter(lambda: handle.read(1024 * 1024), b""):
-            digest.update(chunk)
-    return digest.hexdigest()
 
 
 def _analysis_cache_path(cache_dir: str, source_digest: str) -> Path:

@@ -78,6 +78,7 @@ _RUN_OUTPUT_ENV = "KINOCUT_REVIDEO_OUTPUT_FILE"
 _PRIVATE_NAME_ATTEMPTS = 8
 _PROBE_INTEGER_MAX = 2**63 - 1
 _REAL_COPYFILE = shutil.copyfile
+_REAL_SUBPROCESS_RUN = subprocess.run
 logger = logging.getLogger(__name__)
 
 
@@ -359,6 +360,9 @@ def _run_npm(
         ) from exc
 
 
+_REAL_RUN_NPM = _run_npm
+
+
 def _require_revideo_online() -> None:
     if is_offline_mode():
         raise MCPVideoError(
@@ -379,6 +383,15 @@ def install_deps(project_dir: str | Path, timeout: int = DEFAULT_REVIDEO_INSTALL
 
 def _install_validated(project: Path, timeout: int | float) -> None:
     _require_revideo_online()
+    if (
+        _run_npm is _REAL_RUN_NPM
+        and subprocess.run is _REAL_SUBPROCESS_RUN
+        and os.environ.get("KINOCUT_REVIDEO_NO_DEPS_CACHE") != "1"
+    ):
+        from .revideo_deps_cache import ensure_cached_template_node_modules
+
+        if ensure_cached_template_node_modules(project, timeout, _run_npm, template_dir=TEMPLATE_DIR):
+            return
     result = _run_npm(["ci", "--no-audit", "--no-fund"], project, timeout)
     if result.returncode != 0:
         raise RevideoRenderError("npm ci", result.returncode, result.stderr)

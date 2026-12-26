@@ -11,7 +11,7 @@ import math
 import os
 import re
 import subprocess
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from typing import Any, BinaryIO
 
 from .errors import InputFileError, MCPVideoError, ProcessingError, parse_ffmpeg_error
@@ -240,6 +240,47 @@ def _run_ffmpeg_bytes(args: list[str]) -> bytes:
     if proc.returncode != 0:
         raise parse_ffmpeg_error(stderr, command=cmd)
     return proc.stdout
+
+
+def _run_ffmpeg_sink(
+    args: list[str],
+    sink: Any,
+    *,
+    pre_args: Sequence[str] = (),
+) -> str:
+    """Stream FFmpeg binary ``pipe:1`` stdout into ``sink`` without buffering the full output."""
+    from .engine_runtime_utils import _ffmpeg
+    from .limits import resolve_ffmpeg_timeout
+
+    if not args or args[-1] != "pipe:1":
+        raise MCPVideoError(
+            "binary FFmpeg output must target pipe:1",
+            error_type="validation_error",
+            code="invalid_ffmpeg_pipe",
+        )
+    cmd = _offline_media_command([_ffmpeg(), "-y", *pre_args, *args])
+    effective_timeout = resolve_ffmpeg_timeout(default=DEFAULT_FFMPEG_TIMEOUT)
+    try:
+        from .bounded_process import run_bounded
+
+        proc = run_bounded(
+            cmd,
+            timeout=effective_timeout,
+            text=False,
+            stdout_sink=sink,
+            stdout_limit=MAX_FFMPEG_PIPE_BYTES,
+        )
+    except subprocess.TimeoutExpired as exc:
+        raise ProcessingError(
+            " ".join(cmd),
+            -1,
+            "",
+            reason=f"FFmpeg command timed out after {effective_timeout}s",
+        ) from exc
+    stderr = proc.stderr.decode("utf-8", errors="replace")
+    if proc.returncode != 0:
+        raise parse_ffmpeg_error(stderr, command=cmd)
+    return stderr
 
 
 def _parse_ffmpeg_time(time_str: str) -> float:

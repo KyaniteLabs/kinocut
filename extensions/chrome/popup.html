@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-kc-theme="ecn2-bath" data-kc-mode="dark" data-kc-solid="false">
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
@@ -7,132 +7,182 @@
     <link rel="stylesheet" href="popup.css" />
   </head>
   <body>
-    <header class="header">
-      <div class="brand">
-        <img src="icons/icon-48.png" alt="" width="24" height="24" class="brand-icon" />
-        <div>
-          <h1 class="brand-title">Kinocut Companion</h1>
-          <p class="brand-sub" id="host-meta">Connecting to local host…</p>
-        </div>
-      </div>
-      <div class="pills" aria-label="Host readiness">
-        <span class="pill" id="pill-host" data-state="neutral">Host</span>
-        <span class="pill" id="pill-ffmpeg" data-state="neutral">FFmpeg</span>
-        <span class="pill" id="pill-offline" data-state="neutral">Local</span>
-      </div>
-    </header>
+    <div class="kc-bay-playhead" aria-hidden="true"></div>
+    <div class="kc-darkroom-plate" aria-hidden="true"></div>
+    <div class="kc-film-grain" aria-hidden="true"></div>
 
-    <main class="main">
-      <section class="banner banner-setup" id="setup-banner" hidden aria-live="polite">
-        <p class="banner-title">Local Native Messaging host not connected</p>
-        <p class="banner-body">Register this extension ID once in your terminal, then click Reconnect:</p>
-        <code class="setup-cmd" id="setup-cmd"></code>
-        <div class="row-actions">
-          <button type="button" class="btn btn-secondary" id="btn-copy-setup">Copy command</button>
-          <button type="button" class="btn btn-primary" id="btn-reconnect">Reconnect</button>
-        </div>
-      </section>
-
-      <section class="panel" aria-labelledby="source-heading">
-        <div class="panel-header">
-          <h2 id="source-heading" class="panel-title">Media source</h2>
-          <button type="button" class="btn btn-ghost" id="btn-refresh-downloads">Refresh downloads</button>
-        </div>
-
-        <label class="field-label" for="download-select">Recent local media downloads</label>
-        <select id="download-select" class="input">
-          <option value="">Select a downloaded clip…</option>
-        </select>
-
-        <label class="field-label" for="input-path">Local file path</label>
-        <input
-          id="input-path"
-          class="input mono"
-          type="text"
-          autocomplete="off"
-          spellcheck="false"
-          placeholder="/path/to/clip.mp4"
-        />
-      </section>
-
-      <section class="panel" aria-labelledby="actions-heading">
-        <div class="panel-header">
-          <h2 id="actions-heading" class="panel-title">Quick actions</h2>
-          <label class="toggle-inline" for="dark-grade-toggle">
-            <input type="checkbox" id="dark-grade-toggle" />
-            <span>dark-grade</span>
-          </label>
+    <div class="popup-shell">
+      <div class="popup-film-rail rail-l" aria-hidden="true"><span class="popup-rail-code" id="kc-popup-rail-code">BAY 02 · BASALT ◆ 24FPS</span></div>
+      <div class="popup-film-rail rail-r" aria-hidden="true"><span class="popup-rail-code">24 FPS · 35MM ◆ 24A</span></div>
+      <div class="topbar-wrap">
+        <div class="kc-bezel">
+          <header class="topbar kc-film-surface kc-film-d3 kc-bezel-core kc-corner-reticles kc-collar">
+            <span class="kc-film" aria-hidden="true"></span>
+            <span class="kc-sheen" aria-hidden="true"></span>
+            <div class="brand">
+              <span class="brand-index" id="kc-brand-index" aria-hidden="true">02</span>
+              <span class="brand-crest-box" id="kc-header-crest" aria-hidden="true"></span>
+              <div class="brand-copy">
+                <h1 class="brand-title"><svg class="kc-wordmark" viewBox="0 0 4283 800" width="75" height="14" role="img" aria-label="Kinocut" data-typeface="Chakra Petch" data-weight="700"><g transform="translate(-15 750) scale(1 -1)"><g fill="currentColor"><path d="M65 700H201V407H307L476 700H629L424 351L646 0H490L306 291H201V0H65Z" transform="translate(0 0)"/><path d="M70 700H206V0H70Z" transform="translate(651 0)"/><path d="M65 700H187L499 225H501V700H632V0H510L198 474H196V0H65Z" transform="translate(927 0)"/><path d="M55 115V585L170 700H530L645 585V115L530 0H170ZM458 116 509 167V533L458 584H242L191 533V167L242 116Z" transform="translate(1624 0)"/></g><g fill="var(--kc-cyan,var(--kc-accent))"><path d="M55 115V585L170 700H512L625 587V480H489V537L442 584H242L191 533V167L242 116H442L489 163V220H625V113L512 0H170Z" transform="translate(2324 0)"/><path d="M65 120V700H201V167L252 116H448L499 167V700H635V120L515 0H185Z" transform="translate(2979 0)"/><path d="M224 585H15V700H569V585H360V0H224Z" transform="translate(3679 0)"/></g></g></svg></h1>
+                <p class="brand-sub" id="host-meta">Connecting host…</p>
+              </div>
+            </div>
+            <button type="button" class="bath-trigger" id="btn-bath-inspector" aria-expanded="false" aria-controls="bath-inspector" title="Open Edit Bay Inspector (B)">
+              <span id="kc-trigger-crest" aria-hidden="true"></span>
+              <span class="bath-trigger-text">
+                <span class="bath-trigger-name" id="kc-trigger-name">02 Edit Bay</span>
+                <span class="bath-trigger-mode" id="kc-trigger-mode">Dark</span>
+              </span>
+              <span class="kc-swatches" id="kc-trigger-swatches" aria-hidden="true"></span>
+            </button>
+          </header>
         </div>
 
-        <label class="field-label" for="profile-select">Quality profile</label>
-        <select id="profile-select" class="input">
-          <option value="default">default</option>
-          <option value="dark-grade">dark-grade</option>
-          <option value="ui-capture-dark">ui-capture-dark</option>
-          <option value="ui-capture-light">ui-capture-light</option>
-        </select>
-
-        <div class="action-grid">
-          <button type="button" class="btn btn-secondary" id="btn-inspect">Inspect</button>
-          <button type="button" class="btn btn-secondary" id="btn-quality">Quality Check</button>
-          <button type="button" class="btn btn-secondary" id="btn-review-card">Review Card</button>
-        </div>
-      </section>
-
-      <section class="panel" aria-labelledby="direct-heading">
-        <div class="panel-header">
-          <h2 id="direct-heading" class="panel-title">Spoken direction</h2>
-          <span class="hint-tag">Plan first · confirm to render</span>
-        </div>
-
-        <label class="field-label" for="direction-input">Direction</label>
-        <textarea
-          id="direction-input"
-          class="input textarea"
-          rows="2"
-          placeholder="e.g. cut to 10 seconds and normalize audio"
-        ></textarea>
-
-        <div class="row-actions">
-          <button type="button" class="btn btn-primary" id="btn-direct-plan">Preview Plan</button>
-          <button type="button" class="btn btn-ghost" id="btn-doctor">Doctor</button>
-        </div>
-
-        <div class="plan-box" id="plan-box" hidden>
-          <div class="panel-header">
-            <h3 class="sub-title">Planned edit (read-only preview)</h3>
-            <code class="digest" id="plan-id-badge"></code>
-          </div>
-          <p class="plan-question" id="plan-question" hidden></p>
-          <ul class="list" id="plan-steps"></ul>
-          <ul class="list list-muted" id="plan-assumptions"></ul>
-
-          <label class="checkbox-row" for="overwrite-toggle">
-            <input type="checkbox" id="overwrite-toggle" />
-            <span>Allow overwriting an existing output file</span>
-          </label>
-
-          <div class="row-actions">
-            <button type="button" class="btn btn-confirm" id="btn-direct-apply">Confirm &amp; Render</button>
-            <button type="button" class="btn btn-ghost" id="btn-cancel-plan">Cancel</button>
+        <div id="bath-inspector" class="kc-bezel kc-inspector-popover" role="dialog" aria-label="Edit Bay Inspector" hidden>
+          <div class="kc-film-surface kc-film-d4 kc-bezel-core kc-corner-reticles kc-collar kc-inspector-inner">
+            <span class="kc-film" aria-hidden="true"></span>
+            <span class="kc-sheen" aria-hidden="true"></span>
+            <div class="kc-inspector-head">
+              <h2 class="kc-inspector-title">Bay Inspector</h2>
+              <span class="kc-inspector-hint">Key: B · Esc</span>
+            </div>
+            <div class="kc-inspector-cards" id="kc-inspector-cards" role="group" aria-label="Edit bay grade preset"></div>
+            <div class="kc-seg-row" role="group" aria-label="Polarity preference">
+              <button type="button" class="kc-seg-btn" data-mode-pref="light" aria-pressed="false">Light</button>
+              <button type="button" class="kc-seg-btn" data-mode-pref="dark" aria-pressed="false">Dark</button>
+              <button type="button" class="kc-seg-btn" data-mode-pref="auto" aria-pressed="true">Auto</button>
+            </div>
+            <div class="kc-slider-row">
+              <div class="kc-slider-head"><label for="kc-presence-slider">Emulsion Density</label><span id="kc-presence-val">68%</span></div>
+              <input id="kc-presence-slider" class="kc-range" type="range" min="0.35" max="1.00" step="0.01" value="0.68" />
+            </div>
+            <div class="kc-slider-row">
+              <div class="kc-slider-head"><label for="kc-halation-slider">Halation Sheen</label><span id="kc-halation-val">55%</span></div>
+              <input id="kc-halation-slider" class="kc-range" type="range" min="0.00" max="1.00" step="0.01" value="0.55" />
+            </div>
+            <button type="button" class="kc-seg-btn kc-solid-toggle" id="btn-theme-solid" aria-pressed="false">
+              <span>Solid Readability</span>
+              <span class="kc-solid-state" id="kc-solid-state">Off</span>
+            </button>
+            <div class="kc-tick-rail" aria-hidden="true"></div>
           </div>
         </div>
-      </section>
+      </div>
 
-      <section class="panel result-panel" aria-labelledby="result-heading" aria-live="polite">
-        <div class="panel-header">
-          <h2 id="result-heading" class="panel-title">Status &amp; output</h2>
-          <button type="button" class="btn btn-ghost" id="btn-copy-path" disabled>Copy Path</button>
+      <main class="main">
+        <div class="kc-bezel" id="setup-bezel" hidden>
+          <section class="banner banner-setup kc-film-surface kc-film-d2 kc-bezel-core" id="setup-banner" hidden aria-live="polite">
+            <span class="kc-film" aria-hidden="true"></span>
+            <p class="banner-title">Local Native Messaging host not connected</p>
+            <p class="banner-body">Register this extension ID once in your terminal, then click Reconnect:</p>
+            <code class="setup-cmd" id="setup-cmd"></code>
+            <div class="row-actions">
+              <button type="button" class="btn btn-secondary" id="btn-copy-setup">Copy command</button>
+              <button type="button" class="btn btn-primary" id="btn-reconnect">Reconnect</button>
+            </div>
+          </section>
         </div>
-        <p class="status-line" id="status-line">Ready.</p>
-        <div class="result-body" id="result-body"></div>
-      </section>
-    </main>
 
-    <footer class="footer">
-      <span>100% local stdio · zero web access</span>
-      <span id="copy-feedback" aria-live="polite"></span>
-    </footer>
+        <div class="kc-bezel">
+          <section class="panel kc-film-surface kc-film-d2 kc-bezel-core kc-collar" aria-labelledby="source-heading">
+            <span class="kc-film" aria-hidden="true"></span>
+            <span class="kc-sheen" aria-hidden="true"></span>
+            <div class="panel-header">
+              <h2 id="source-heading" class="panel-title">Media source</h2>
+              <button type="button" class="btn btn-ghost" id="btn-refresh-downloads">Refresh</button>
+            </div>
+            <label class="field-label" for="download-select">Recent local media downloads</label>
+            <select id="download-select" class="input"><option value="">Select a downloaded clip…</option></select>
+            <label class="field-label" for="input-path">Local file path</label>
+            <input id="input-path" class="input mono" type="text" autocomplete="off" spellcheck="false" placeholder="/path/to/clip.mp4" />
+          </section>
+        </div>
+
+        <div class="kc-bezel">
+          <section class="panel kc-film-surface kc-film-d2 kc-bezel-core" aria-labelledby="actions-heading">
+            <span class="kc-film" aria-hidden="true"></span>
+            <span class="kc-sheen" aria-hidden="true"></span>
+            <div class="panel-header">
+              <h2 id="actions-heading" class="panel-title">Capture &amp; quality</h2>
+              <label class="toggle-inline" for="dark-grade-toggle"><input type="checkbox" id="dark-grade-toggle" /><span>dark-grade</span></label>
+            </div>
+            <label class="field-label" for="profile-select">Quality profile</label>
+            <select id="profile-select" class="input">
+              <option value="default">default</option>
+              <option value="dark-grade">dark-grade</option>
+              <option value="ui-capture-dark">ui-capture-dark</option>
+              <option value="ui-capture-light">ui-capture-light</option>
+            </select>
+            <div class="action-grid">
+              <button type="button" class="btn btn-secondary" id="btn-inspect">Inspect</button>
+              <button type="button" class="btn btn-secondary" id="btn-quality">Quality</button>
+              <button type="button" class="btn btn-secondary" id="btn-review-card">Review</button>
+            </div>
+          </section>
+        </div>
+
+        <div class="kc-bezel">
+          <section class="panel kc-film-surface kc-film-d2 kc-bezel-core" aria-labelledby="direct-heading">
+            <span class="kc-film" aria-hidden="true"></span>
+            <span class="kc-sheen" aria-hidden="true"></span>
+            <div class="panel-header">
+              <h2 id="direct-heading" class="panel-title">Timeline direction</h2>
+              <span class="hint-tag">Plan first · confirm</span>
+            </div>
+            <label class="field-label" for="direction-input">Direction</label>
+            <textarea id="direction-input" class="input textarea" rows="2" placeholder="e.g. cut to 10 seconds and normalize audio"></textarea>
+            <div class="row-actions">
+              <button type="button" class="btn btn-primary" id="btn-direct-plan">Preview Plan</button>
+              <button type="button" class="btn btn-secondary" id="btn-doctor">Doctor</button>
+            </div>
+            <div class="plan-box kc-film-surface kc-film-d3 kc-pending" id="plan-box" hidden>
+              <span class="kc-film" aria-hidden="true"></span>
+              <span class="kc-sheen" aria-hidden="true"></span>
+              <div class="panel-header">
+                <h3 class="sub-title">Planned edit (read-only preview)</h3>
+                <code class="digest" id="plan-id-badge"></code>
+              </div>
+              <p class="plan-question" id="plan-question" hidden></p>
+              <ul class="list" id="plan-steps"></ul>
+              <ul class="list list-muted" id="plan-assumptions"></ul>
+              <label class="checkbox-row" for="overwrite-toggle"><input type="checkbox" id="overwrite-toggle" /><span>Allow overwriting an existing output file</span></label>
+              <div class="row-actions">
+                <button type="button" class="btn btn-confirm" id="btn-direct-apply">Confirm &amp; Render</button>
+                <button type="button" class="btn btn-secondary" id="btn-cancel-plan">Cancel</button>
+              </div>
+            </div>
+          </section>
+        </div>
+
+        <div class="kc-bezel">
+          <section class="panel kc-film-surface kc-film-d2 kc-bezel-core" aria-labelledby="result-heading">
+            <span class="kc-film" aria-hidden="true"></span>
+            <span class="kc-sheen" aria-hidden="true"></span>
+            <div class="panel-header">
+              <h2 id="result-heading" class="panel-title">Status &amp; output</h2>
+              <button type="button" class="btn btn-ghost" id="btn-copy-path">Copy path</button>
+            </div>
+            <p class="status-line" id="status-line" role="status" aria-live="polite">Ready.</p>
+            <div class="result-body" id="result-body"></div>
+          </section>
+        </div>
+      </main>
+
+      <footer class="status-rail kc-film-d3" id="status-rail" data-host-live="false" data-host-state="neutral">
+        <div class="kc-tick-rail" aria-hidden="true"></div>
+        <div class="status-rail-inner">
+          <div class="status-rail-left">
+            <span class="kc-live-led" id="kc-live-led" aria-hidden="true"></span>
+            <div class="pills" aria-label="Host readiness">
+              <span class="pill" id="pill-host" data-state="neutral">Host</span>
+              <span class="pill" id="pill-ffmpeg" data-state="neutral">FFmpeg</span>
+              <span class="pill" id="pill-offline" data-state="neutral">Local</span>
+            </div>
+          </div>
+          <span class="rail-meta" id="copy-feedback" aria-live="polite">local-only</span>
+        </div>
+      </footer>
+    </div>
 
     <script type="module" src="popup.js"></script>
   </body>
