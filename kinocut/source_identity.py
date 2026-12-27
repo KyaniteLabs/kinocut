@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import os
+import sys
 from collections.abc import Iterator
 from contextlib import contextmanager, suppress
 from dataclasses import dataclass
@@ -31,30 +32,42 @@ class SourceIdentity:
 
 @dataclass
 class VerifiedSource:
-    """Held anonymous read-only source inherited by trusted subprocesses."""
+    """Held read-only source that nothing else can rewrite, handed to trusted subprocesses."""
 
     fd: int
     identity: SourceIdentity
+    named_path: str | None = None
+    """Only on Windows, where an open file keeps its name: the private copy, removed when the handle closes."""
 
     @property
     def path(self) -> str:
+        if self.named_path is not None:
+            return self.named_path
         path = f"/dev/fd/{self.fd}"
         if not os.path.isdir("/dev/fd") or not os.path.exists(path):
             raise _identity_error("descriptor-backed sources are unavailable")
+        if sys.platform == "darwin":
+            # A reopened /dev/fd entry shares this descriptor's offset, so every hand-off starts at byte zero.
+            _rewind(self.fd)
         return path
 
     @property
     def pass_fds(self) -> tuple[int, ...]:
-        return (self.fd,)
+        return () if self.named_path is not None else (self.fd,)
 
     def close(self) -> None:
         if self.fd < 0:
             return
         fd, self.fd = self.fd, -1
+        _HELD_SOURCES.discard(fd)
         try:
             os.close(fd)
         except OSError:
             raise _identity_error("verified source descriptor cleanup failed") from None
+        if self.named_path is not None:
+            path, self.named_path = self.named_path, None
+            with suppress(OSError):
+                os.unlink(path)
 
     def verify(self) -> SourceIdentity:
         """Re-hash the held descriptor and require its bound identity."""
@@ -138,8 +151,31 @@ def _stream_fd_identity(fd: int) -> SourceIdentity:
     return SourceIdentity("sha256:" + digest.hexdigest(), size)
 
 
-def immutable_verified_snapshot_available() -> bool:
-    """Return whether this host can make a kernel-immutable verified snapshot."""
+def _rewind(fd: int) -> None:
+    try:
+        os.lseek(fd, 0, os.SEEK_SET)
+    except OSError:
+        raise _identity_error("verified source descriptor cannot be read") from None
+
+
+_HELD_SOURCES: set[int] = set()
+
+
+def rewind_held_sources(pass_fds: tuple[int, ...]) -> None:
+    """Start each held source at byte zero before a child reopens it.
+
+    macOS hands a child the same open file description, offset included, so a source read by one
+    command would hand the next one an empty file. Linux gives every reopen its own offset.
+    """
+    if sys.platform != "darwin":
+        return
+    for fd in pass_fds:
+        if fd in _HELD_SOURCES:
+            _rewind(fd)
+
+
+def kernel_seals_available() -> bool:
+    """Return whether this host can seal an anonymous memory file against every write (Linux)."""
     os_names = ("memfd_create", "MFD_ALLOW_SEALING")
     fcntl_names = ("F_ADD_SEALS", "F_SEAL_WRITE", "F_SEAL_GROW", "F_SEAL_SHRINK", "F_SEAL_SEAL")
     return (
@@ -149,10 +185,31 @@ def immutable_verified_snapshot_available() -> bool:
     )
 
 
+def _snapshot_mechanism() -> str | None:
+    if kernel_seals_available():
+        return "sealed"
+    if sys.platform == "darwin" and os.path.isdir("/dev/fd"):
+        return "unlinked"
+    if os.name == "nt":
+        return "unshared"
+    return None
+
+
+def immutable_verified_snapshot_available() -> bool:
+    """Return whether this host can hold a verified snapshot that nothing can rewrite while it is rendered.
+
+    Each host gets the strongest mechanism its kernel offers. Linux seals an anonymous memory file.
+    macOS holds an unlinked file by a read-only descriptor, which its kernel refuses to reopen for
+    writing. Windows keeps the private copy open without write or delete sharing, so no other process
+    can change, replace or remove it until the handle closes.
+    """
+    return _snapshot_mechanism() is not None
+
+
 def _sealed_snapshot_fd(source_fd: int) -> int:
     """Copy one descriptor into an immutable memfd when the kernel supports it."""
 
-    if not immutable_verified_snapshot_available():
+    if not kernel_seals_available():
         raise _identity_error("immutable verified source snapshots are unavailable")
 
     flags = os.MFD_ALLOW_SEALING | getattr(os, "MFD_CLOEXEC", 0)
@@ -177,8 +234,58 @@ def _sealed_snapshot_fd(source_fd: int) -> int:
         raise
 
 
+def _unshared_read_fd(path: Path) -> int:
+    """Open the private copy for reading and let no other process write, replace or remove it until it closes."""
+    import ctypes
+    import msvcrt
+    from ctypes import wintypes
+
+    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+    create = kernel.CreateFileW
+    create.argtypes = [
+        wintypes.LPCWSTR,
+        wintypes.DWORD,
+        wintypes.DWORD,
+        ctypes.c_void_p,
+        wintypes.DWORD,
+        wintypes.DWORD,
+        wintypes.HANDLE,
+    ]
+    create.restype = wintypes.HANDLE
+    close = kernel.CloseHandle
+    close.argtypes, close.restype = [wintypes.HANDLE], wintypes.BOOL
+    generic_read, share_read_only, open_existing = 0x80000000, 0x1, 3
+    # FILE_FLAG_OPEN_REPARSE_POINT opens a planted reparse point itself, never its target, so the
+    # identity check below sees the bytes that are really there.
+    handle = create(str(path), generic_read, share_read_only, None, open_existing, 0x00200000, None)
+    if handle == ctypes.c_void_p(-1).value:
+        raise OSError(ctypes.get_last_error(), "verified source snapshot cannot be opened")
+    try:
+        return msvcrt.open_osfhandle(handle, os.O_RDONLY | os.O_BINARY)
+    except BaseException:
+        close(handle)
+        raise
+
+
+def _held_snapshot_fd(snapshot_fd: int, destination: Path, mechanism: str | None) -> int:
+    """Return the descriptor Kinocut will hold; ``snapshot_fd`` is closed unless it is that descriptor."""
+    if mechanism == "unlinked":
+        os.fchmod(snapshot_fd, 0o400)
+        destination.unlink()
+        return snapshot_fd
+    try:
+        if mechanism == "sealed":
+            return _sealed_snapshot_fd(snapshot_fd)
+        if mechanism == "unshared":
+            return _unshared_read_fd(destination)
+        raise _identity_error("verified source snapshots are unavailable on this operating system")
+    finally:
+        with suppress(OSError):
+            os.close(snapshot_fd)
+
+
 def copy_verified_snapshot(source_path: str, destination: Path, expected: SourceIdentity) -> VerifiedSource:
-    """Copy, verify, reopen read-only, unlink, and return a held descriptor."""
+    """Copy, verify, and return the copy as a held descriptor that nothing else can rewrite."""
 
     try:
         source = _validate_input_path(source_path)
@@ -187,6 +294,8 @@ def copy_verified_snapshot(source_path: str, destination: Path, expected: Source
     digest = hashlib.sha256()
     size = 0
     held_fd = -1
+    handed_over = False
+    mechanism = _snapshot_mechanism()
     try:
         source_fd = os.open(source, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0))
         try:
@@ -212,24 +321,27 @@ def copy_verified_snapshot(source_path: str, destination: Path, expected: Source
             after.st_ctime_ns,
         )
         snapshot_fd = os.open(destination, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0))
-        try:
-            held_fd = _sealed_snapshot_fd(snapshot_fd)
-        finally:
-            os.close(snapshot_fd)
+        held_fd = _held_snapshot_fd(snapshot_fd, destination, mechanism)
         completed = _stream_fd_identity(held_fd)
         if not stable or copied != expected or completed != expected:
             raise _identity_error("source changed while creating verified snapshot")
-        os.fchmod(held_fd, 0o400)
-        destination.unlink()
-        handle = VerifiedSource(fd=held_fd, identity=completed)
+        if mechanism == "unshared":
+            handle = VerifiedSource(fd=held_fd, identity=completed, named_path=str(destination))
+        else:
+            os.fchmod(held_fd, 0o400)
+            destination.unlink(missing_ok=True)
+            _HELD_SOURCES.add(held_fd)
+            handle = VerifiedSource(fd=held_fd, identity=completed)
         _ = handle.path
         held_fd = -1
+        handed_over = True
         return handle
     except OSError:
         raise _identity_error("verified source snapshot cannot be created") from None
     finally:
         if held_fd >= 0:
+            _HELD_SOURCES.discard(held_fd)
             with suppress(OSError):
                 os.close(held_fd)
-        with suppress(OSError):
+        if not handed_over:
             destination.unlink(missing_ok=True)

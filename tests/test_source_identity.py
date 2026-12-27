@@ -1,13 +1,25 @@
-"""Hostile tests for anonymous verified source handles."""
+"""Hostile tests for verified source handles on every platform Kinocut ships on."""
 
 from __future__ import annotations
 
 import os
+import sys
+from pathlib import Path
 
 import pytest
 
 from kinocut.errors import MCPVideoError
 from kinocut.ffmpeg_helpers import _run_command
+
+_CHILD_READS = "import sys; sys.stdout.buffer.write(open(sys.argv[1], 'rb').read(16))"
+
+
+def _payload_source(tmp_path, payload: bytes):
+    import kinocut.source_identity as identity
+
+    source = tmp_path / "source.mp4"
+    source.write_bytes(payload)
+    return str(source), identity.stream_source_identity(str(source))
 
 
 def test_verified_snapshot_copy_fails_closed_on_source_race(monkeypatch, tmp_path):
@@ -86,26 +98,27 @@ def test_verified_snapshot_identity_is_bound_to_exact_returned_fd(monkeypatch, t
     assert not destination.exists()
 
 
-def test_verified_snapshot_fails_closed_without_kernel_seals(monkeypatch, tmp_path):
+def test_verified_snapshot_fails_closed_where_no_mechanism_exists(monkeypatch, tmp_path):
     import kinocut.source_identity as identity
 
     source = tmp_path / "source.mp4"
     source.write_bytes(b"verified-source-bytes")
     expected = identity.stream_source_identity(str(source))
     destination = tmp_path / "snapshot.mp4"
-    monkeypatch.setattr(identity, "fcntl", None)
+    monkeypatch.setattr(identity, "_snapshot_mechanism", lambda: None)
 
     with pytest.raises(MCPVideoError) as excinfo:
         identity.copy_verified_snapshot(str(source), destination, expected)
 
     assert excinfo.value.code == "source_identity_changed"
+    assert "unavailable on this operating system" in str(excinfo.value)
     assert not destination.exists()
 
 
 def test_verified_snapshot_is_kernel_write_sealed(tmp_path):
     import kinocut.source_identity as identity
 
-    if not identity.immutable_verified_snapshot_available():
+    if not identity.kernel_seals_available():
         pytest.skip("kernel write seals are unavailable")
 
     fcntl = pytest.importorskip("fcntl")
@@ -123,6 +136,82 @@ def test_verified_snapshot_is_kernel_write_sealed(tmp_path):
         handle.close()
 
 
+def test_verified_snapshot_without_kernel_seals_is_unnamed_and_read_only(tmp_path):
+    import kinocut.source_identity as identity
+
+    if identity._snapshot_mechanism() != "unlinked":
+        pytest.skip("only macOS holds its snapshot as an unlinked read-only file")
+
+    source, expected = _payload_source(tmp_path, b"unlinked-source-bytes")
+    work = tmp_path / "work"
+    work.mkdir()
+    handle = identity.copy_verified_snapshot(source, work / "snapshot.mp4", expected)
+    try:
+        assert list(work.iterdir()) == [], "the copy has no name left to reach it by"
+        assert os.fstat(handle.fd).st_mode & 0o777 == 0o400
+        assert handle.path == f"/dev/fd/{handle.fd}" and handle.pass_fds == (handle.fd,)
+        with pytest.raises(OSError):
+            os.write(handle.fd, b"x")
+        with pytest.raises(OSError):
+            os.open(handle.path, os.O_WRONLY)  # a child holding the descriptor cannot reopen it for writing
+        os.fchmod(handle.fd, 0o600)
+        with pytest.raises(OSError):
+            os.open(handle.path, os.O_WRONLY | os.O_TRUNC)
+        os.fchmod(handle.fd, 0o400)
+        assert handle.verify() == expected, "still the verified bytes afterwards"
+    finally:
+        handle.close()
+
+
+def test_verified_snapshot_on_windows_cannot_be_changed_replaced_or_removed_while_held(tmp_path):
+    import kinocut.source_identity as identity
+
+    if identity._snapshot_mechanism() != "unshared":
+        pytest.skip("only Windows holds its snapshot by a handle that denies write and delete sharing")
+
+    payload = b"windows-source-bytes"
+    source, expected = _payload_source(tmp_path, payload)
+    work = tmp_path / "work"
+    work.mkdir()
+    handle = identity.copy_verified_snapshot(source, work / "snapshot.mp4", expected)
+    path = work / "snapshot.mp4"
+    try:
+        assert Path(path).read_bytes() == payload
+        assert handle.path == str(path) and handle.pass_fds == ()
+
+        def write_to_the_held_copy() -> None:
+            with open(path, "r+b") as writer:
+                writer.write(b"x")
+
+        with pytest.raises(OSError):
+            write_to_the_held_copy()
+        with pytest.raises(OSError):
+            path.unlink()
+        with pytest.raises(OSError):
+            path.rename(work / "moved.mp4")
+        assert handle.verify() == expected, "still the verified bytes afterwards"
+    finally:
+        handle.close()
+    assert not path.exists(), "the private copy goes away with the handle"
+
+
+def test_every_hand_off_starts_at_byte_zero_after_an_earlier_reader_stopped_where_it_pleased(tmp_path):
+    import kinocut.source_identity as identity
+
+    if not identity.immutable_verified_snapshot_available():
+        pytest.skip("verified source snapshots are unavailable")
+
+    payload = b"0123456789" * 100
+    source, expected = _payload_source(tmp_path, payload)
+    handle = identity.copy_verified_snapshot(source, tmp_path / "snapshot.mp4", expected)
+    try:
+        for _ in range(2):
+            done = _run_command([sys.executable, "-c", _CHILD_READS, handle.path], timeout=60, pass_fds=handle.pass_fds)
+            assert (done.returncode, done.stdout) == (0, payload[:16].decode())
+    finally:
+        handle.close()
+
+
 def test_verified_snapshot_fd_starts_at_zero_and_remains_inheritable(tmp_path):
     import kinocut.source_identity as identity
 
@@ -130,15 +219,14 @@ def test_verified_snapshot_fd_starts_at_zero_and_remains_inheritable(tmp_path):
         pytest.skip("immutable verified source snapshots are unavailable")
 
     payload = b"anonymous-descriptor-payload"
-    source = tmp_path / "source.mp4"
-    source.write_bytes(payload)
-    expected = identity.stream_source_identity(str(source))
-    handle = identity.copy_verified_snapshot(str(source), tmp_path / "snapshot.mp4", expected)
+    source, expected = _payload_source(tmp_path, payload)
+    handle = identity.copy_verified_snapshot(source, tmp_path / "snapshot.mp4", expected)
     fd = handle.fd
     try:
         assert os.read(fd, len(payload)) == payload
         os.lseek(fd, 0, os.SEEK_SET)
-        result = _run_command(["cat", handle.path], timeout=10, pass_fds=handle.pass_fds)
+        reader = "import sys; sys.stdout.buffer.write(open(sys.argv[1], 'rb').read())"
+        result = _run_command([sys.executable, "-c", reader, handle.path], timeout=60, pass_fds=handle.pass_fds)
         assert result.stdout.encode() == payload
         assert handle.identity == expected
     finally:

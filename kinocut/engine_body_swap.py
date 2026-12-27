@@ -118,15 +118,35 @@ def _audio_streams_with_counts(path: str, *, pass_fds: tuple[int, ...] = ()) -> 
     return streams
 
 
+def _hex64(value: str) -> bool:
+    return len(value) == 64 and all(character in "0123456789abcdef" for character in value)
+
+
 def _parse_stream_hashes(stdout: str) -> list[str]:
-    """Normalize ffmpeg ``-f streamhash`` lines into ``sha256:`` tokens, in order."""
+    """Normalize ffmpeg ``-f streamhash`` lines into ``sha256:`` tokens, in order.
+
+    Version 1 of the format writes ``0,a,SHA256=<hex>`` per stream. Version 2, FFmpeg 9's default,
+    names the algorithm once in a ``#hash: SHA256`` header and then writes ``0, <size>, <hex>``.
+    Both are read; any other format yields no hashes, so the caller fails closed.
+    """
+    header_hash = next(
+        (line.split(":", 1)[1].strip().upper() for line in stdout.splitlines() if line.startswith("#hash:")), ""
+    )
     hashes: list[str] = []
     for line in stdout.splitlines():
-        marker = "SHA256="
-        if marker not in line:
+        if line.startswith("#"):
             continue
-        value = line.split(marker, 1)[1].strip().lower()
-        if len(value) == 64 and all(character in "0123456789abcdef" for character in value):
+        last = line.split(",")[-1].strip()
+        name, separator, value = last.partition("=")
+        if separator:
+            if name.upper() != "SHA256":
+                continue
+        else:
+            if header_hash != "SHA256":
+                continue
+            value = last
+        value = value.strip().lower()
+        if _hex64(value):
             hashes.append("sha256:" + value)
     return hashes
 
@@ -482,7 +502,7 @@ def _render_from_descriptors(
     authorization_decision_ids: tuple[str, ...],
 ) -> PreservationProof:
     video, audio = sources
-    pass_fds = (video.fd, audio.fd)
+    pass_fds = video.pass_fds + audio.pass_fds
     video_duration = _get_video_duration(video.path, pass_fds=pass_fds)
     audio_duration = _get_video_duration(audio.path, pass_fds=pass_fds)
     mismatch = abs(video_duration - audio_duration) > DEFAULT_BODY_SWAP_DURATION_TOLERANCE_SECONDS
