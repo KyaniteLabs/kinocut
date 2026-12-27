@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import math
 import os
@@ -264,6 +265,77 @@ def test_mix_pcm_ops_stems_ducking_crossfade_and_routing_bit_exact() -> None:
     finally:
         pcm_mod._np = old_pcm_np
     assert canvases_a == canvases_b
+
+
+@contextlib.contextmanager
+def _pcm_ops_numpy(enabled: bool):
+    """Run a block with the numpy fast path on, or forced off so the pure-Python path answers."""
+    saved = pcm_mod._np
+    if not enabled:
+        pcm_mod._np = None
+    try:
+        yield
+    finally:
+        pcm_mod._np = saved
+
+
+_BOTH_PATHS = pytest.mark.parametrize("use_numpy", [True, False])
+
+
+@_BOTH_PATHS
+@pytest.mark.parametrize(
+    "sample,error",
+    [(float("nan"), ValueError), (float("inf"), OverflowError), (float("-inf"), OverflowError)],
+)
+def test_mix_pcm_ops_reject_non_finite_samples_on_both_paths(use_numpy: bool, sample: float, error: type) -> None:
+    """A sample that cannot be rounded to an integer fails the render; it never becomes silence or a click."""
+    if use_numpy and pcm_mod._np is None:
+        pytest.skip("numpy is not installed")
+    source = array("d", [0.0, 1000.0, sample, -2000.0])
+    with _pcm_ops_numpy(use_numpy), pytest.raises(error):
+        pcm_mod._quantize_into_pcm16(array("h", [0]) * 4, source)
+
+
+@_BOTH_PATHS
+@pytest.mark.parametrize(
+    "sample,error",
+    [(float("nan"), ValueError), (float("inf"), OverflowError), (float("-inf"), OverflowError)],
+)
+def test_mix_overlay_scaled_rejects_non_finite_source_on_both_paths(
+    use_numpy: bool, sample: float, error: type
+) -> None:
+    if use_numpy and pcm_mod._np is None:
+        pytest.skip("numpy is not installed")
+    with _pcm_ops_numpy(use_numpy), pytest.raises(error):
+        pcm_mod._overlay_scaled(array("h", [0]) * 4, array("d", [0.0, 0.5, sample, 0.0]), 1.0)
+
+
+@_BOTH_PATHS
+@pytest.mark.parametrize(
+    "factor,error", [(float("nan"), ValueError), (float("inf"), OverflowError), (float("-inf"), OverflowError)]
+)
+def test_mix_scale_in_place_rejects_non_finite_gain_on_both_paths(use_numpy: bool, factor: float, error: type) -> None:
+    if use_numpy and pcm_mod._np is None:
+        pytest.skip("numpy is not installed")
+    with _pcm_ops_numpy(use_numpy), pytest.raises(error):
+        pcm_mod._scale_in_place(array("h", [100, -100, 200, -200]), (factor,))
+
+
+@_BOTH_PATHS
+def test_mix_quantize_rejects_a_short_target_on_both_paths(use_numpy: bool) -> None:
+    """A sample buffer longer than its target is a caller bug; the tail is not dropped silently."""
+    if use_numpy and pcm_mod._np is None:
+        pytest.skip("numpy is not installed")
+    with _pcm_ops_numpy(use_numpy), pytest.raises(IndexError):
+        pcm_mod._quantize_into_pcm16(array("h", [0]) * 4, array("d", [0.0] * 8))
+
+
+@_BOTH_PATHS
+def test_mix_overlay_scaled_rejects_a_short_canvas_on_both_paths(use_numpy: bool) -> None:
+    if use_numpy and pcm_mod._np is None:
+        pytest.skip("numpy is not installed")
+    with _pcm_ops_numpy(use_numpy), pytest.raises(IndexError):
+        pcm_mod._overlay_scaled(array("d", [50.0] * 4), array("d", [1.0] * 8), 1.0)
 
 
 def test_revideo_deps_cache_hits_rejects_symlinks_and_respects_offline(
