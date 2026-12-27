@@ -30,6 +30,7 @@ def _classification_script(workflow):
     script = textwrap.dedent("\n".join(body))
     script = script.replace("${{ github.event.pull_request.base.sha }}", "${FIXTURE_PR_BASE_SHA:-}")
     script = script.replace("${{ github.event.before }}", "${FIXTURE_BASE_SHA}")
+    script = script.replace("${{ github.event_name }}", "${FIXTURE_EVENT_NAME}")
     for expression in ("github.sha", "github.event.pull_request.head.sha"):
         script = script.replace("${{ " + expression + " }}", "${FIXTURE_HEAD_SHA}")
     assert script and "${{" not in script
@@ -96,7 +97,7 @@ def workflow(request):
     return request.param
 
 
-def _classify(repository, workflow, tmp_path, head, base=None, pr_base=""):
+def _classify(repository, workflow, tmp_path, head, base=None, pr_base="", event="push"):
     # The real workflow runs from a full checkout; mirror the classifier it calls.
     (repository.directory / "scripts").mkdir(exist_ok=True)
     shutil.copy(CI_SCOPE, repository.directory / "scripts" / "ci_scope.py")
@@ -109,6 +110,7 @@ def _classify(repository, workflow, tmp_path, head, base=None, pr_base=""):
         "FIXTURE_BASE_SHA": repository.base if base is None else base,
         "FIXTURE_PR_BASE_SHA": pr_base,
         "FIXTURE_HEAD_SHA": head,
+        "FIXTURE_EVENT_NAME": event,
     }
     result = subprocess.run(
         ["bash", "-euo", "pipefail", "-c", _classification_script(workflow)],
@@ -157,7 +159,17 @@ def _assert_classification(result, values, workflow, code, docker):
         (".github/scripts/future-guard.py", True, True, False),
         ("scripts/annotate-pytest-failures.py", True, True, False),
         ("docs/guide.md", False, False, False),
-        ("CHANGELOG.md", False, False, False),
+        # Files the tests read and pin: a change here must run the suite too.
+        ("CHANGELOG.md", True, False, False),
+        ("ROADMAP.md", True, False, False),
+        ("index.html", True, False, False),
+        ("flake.nix", True, False, False),
+        ("gemini-extension.json", True, False, False),
+        ("smithery.yaml", True, False, False),
+        ("packaging/aur/PKGBUILD", True, False, False),
+        ("skills/kinocut/SKILL.md", True, False, False),
+        ("extensions/chrome/manifest.json", True, False, False),
+        (".github/actions/kinocut-video-ci/action.yml", True, False, False),
     ],
 )
 def test_classifier_preserves_selected_root_mappings(repository, workflow, tmp_path, path, ci_code, pr_code, docker):
@@ -270,6 +282,33 @@ def test_pr_uses_pull_request_base_not_latest_push_delta(repository, tmp_path):
     latest_head = repository.commit()
     result, values = _classify(repository, "ci.yml", tmp_path, latest_head, base=prior_head, pr_base=pr_base)
     _assert_classification(result, values, "ci.yml", True, True)
+
+
+@pytest.mark.parametrize("path", ["docs/guide.md", "kinocut/feature.py"])
+def test_manual_dispatch_runs_every_check(repository, tmp_path, path):
+    """A manual run asked for one: it tests everything, whatever the commit it was started from touched."""
+    repository.write(path)
+    result, values = _classify(repository, "ci.yml", tmp_path, repository.commit(), event="workflow_dispatch")
+    _assert_classification(result, values, "ci.yml", True, True)
+    assert "running every check" in result.stdout
+
+
+def test_a_classification_that_did_not_succeed_runs_everything():
+    """A broken detector must never read as "nothing changed".
+
+    The required test jobs pass unrun when ``code`` is not ``true``, so the job's own
+    outputs say ``true`` whenever the classify step did not succeed.
+    """
+    import re
+
+    text = (WORKFLOWS / "ci.yml").read_text()
+    for name in ("code", "docker"):
+        expression = re.search(rf"^\s+{name}: \$\{{\{{ (.*) \}}\}}$", text, re.MULTILINE).group(1)
+        compact = re.sub(r"[\s()]", "", expression)
+        assert compact == (
+            "steps.premerge.outputs.tested=='true'&&'false'"
+            f"||steps.classify.outcome!='success'&&'true'||steps.classify.outputs.{name}"
+        )
 
 
 @pytest.mark.parametrize(

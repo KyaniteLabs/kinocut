@@ -53,8 +53,18 @@ CODE_GLOBS = (
     "Dockerfile.ci",
     ".github/workflows/*",
     ".github/scripts/*",
-    ".github/actions/cache-ffmpeg/*",
+    ".github/actions/*",
     ".forgejo/*",
+    # Tests read and pin these, so a change to one can break the suite without touching a .py file.
+    "CHANGELOG.md",
+    "ROADMAP.md",
+    "index.html",
+    "flake.nix",
+    "gemini-extension.json",
+    "smithery.yaml",
+    "packaging/*",
+    "skills/*",
+    "extensions/*",
 )
 #: Pathnames whose change requires rebuilding the CI runner image.
 DOCKER_GLOBS = (

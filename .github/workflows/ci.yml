@@ -28,8 +28,10 @@ jobs:
       # A master push whose tree its pull request head already passed re-tests
       # nothing: every code job reports a skip instead (see merged_tree_tested.py).
       tested: ${{ steps.premerge.outputs.tested }}
-      code: ${{ steps.premerge.outputs.tested == 'true' && 'false' || steps.classify.outputs.code }}
-      docker: ${{ steps.premerge.outputs.tested == 'true' && 'false' || steps.classify.outputs.docker }}
+      # A classification that did not succeed runs everything: a broken detector
+      # must never read as "nothing changed".
+      code: ${{ steps.premerge.outputs.tested == 'true' && 'false' || (steps.classify.outcome != 'success' && 'true' || steps.classify.outputs.code) }}
+      docker: ${{ steps.premerge.outputs.tested == 'true' && 'false' || (steps.classify.outcome != 'success' && 'true' || steps.classify.outputs.docker) }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -46,6 +48,12 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          # A manual run asked for one: test everything, whatever the last commit touched.
+          if [[ "${{ github.event_name }}" == "workflow_dispatch" ]]; then
+            printf 'code=true\ndocker=true\n' >> "$GITHUB_OUTPUT"
+            echo "Manual run: running every check."
+            exit 0
+          fi
           pr_base="${{ github.event.pull_request.base.sha }}"
           head="${{ github.sha }}"
           if [[ -n "$pr_base" ]]; then

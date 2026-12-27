@@ -56,6 +56,11 @@ This project follows a simple release-note style:
 
 ### Fixed
 
+- A release is published only from a commit whose newest completed CI runs passed. The required test
+  jobs no longer report success for checks they skipped: when the change classifier does not
+  succeed, or the run is started by hand, every check runs. A shared media fixture that an installed
+  FFmpeg cannot encode now fails the tests that need it instead of letting them skip, and each
+  system's runtime lane fails when too few of its tests ran.
 - `video_audio_bed`, `video_body_swap` and `video_salvage` work on macOS and Windows. Since 2026-07-13
   they had failed there with "immutable verified source snapshots are unavailable" and a retry hint that
   no parameter could satisfy, because the tamper-proof copy of the approved source was built with Linux
