@@ -109,7 +109,13 @@ def _add_media_tool_parsers(subparsers: argparse._SubParsersAction) -> None:
     otio_i = subparsers.add_parser("otio-import", help="Import OTIO JSON to Timeline IR")
     otio_i.add_argument("path")
 
-    subparsers.add_parser("review-ui", help="Write hot-reload review HTML").add_argument("output_dir")
+    review_ui = subparsers.add_parser("review-ui", help="Write hot-reload review HTML")
+    review_ui.add_argument("output_dir", nargs="?", default=None, help="Directory for review.html (default: Kinocut's)")
+    review_ui.add_argument("--open", action="store_true", help="Open the page in the default browser")
+    review_ui.add_argument("--media", default=None, metavar="PATH", help="Show this clip in the bay")
+    review_ui.add_argument(
+        "--latest-recording", action="store_true", dest="latest_recording", help="Show the newest screen recording"
+    )
 
     sess = subparsers.add_parser("edit-session", help="Open/step/close conversational edit session")
     sess.add_argument("action", choices=["open", "step", "close"])

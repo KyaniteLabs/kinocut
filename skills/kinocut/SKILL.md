@@ -83,6 +83,7 @@ own line.
 
 - Use `video_review_card` (compact QC card), `write_review_surface` / `write_blinded_review_surface` (`review.html` with shared `kinocut-fonts.css` with `B` switching bays and `Shift+B` opening the Bay Inspector), or `build_ab_audition` (`kinocut.audio_sync`) for zero-network human review across every MCP host.
 - Theme selection is shared via `kino theme` (`list`, `status`, `set`, `mode`, `solid`, `css`, `omarchy`), supporting `silver-halide`, `ecn2-bath`, `safelight-fixer`, and `omarchy` (live Arch/Hyprland follow with `ecn2-bath`/`dark` fallback).
+- On Omarchy, `kino theme omarchy --install` hooks the theme switch so open pages follow the desktop theme, adds the `Kinocut Studio` launcher entry and links this skill into every agent skill directory (`kino theme omarchy --remove` undoes it). `kino review-ui --open --media <clip>` opens the Edit Bay on a clip; `--latest-recording` takes the newest screen recording.
 
 ## Vision review and network permission (1.16.5)
 

@@ -43,7 +43,10 @@ def test_kinocut_is_the_canonical_distribution_with_compatible_commands() -> Non
     }
     wheel = project["tool"]["hatch"]["build"]["targets"]["wheel"]
     assert wheel["packages"] == ["kinocut", "kinocut_sound"]
-    assert wheel["force-include"] == {"mcp_video.py": "mcp_video.py"}
+    # The agent skill rides inside the package so an installed Kinocut can link it (kino theme omarchy --install).
+    assert wheel["force-include"] == {"mcp_video.py": "mcp_video.py", "skills/kinocut": "kinocut/skills/kinocut"}
+    sdist = project["tool"]["hatch"]["build"]["targets"]["sdist"]["only-include"]
+    assert "/skills/kinocut" in sdist, "a wheel built from the sdist carries the skill too"
 
 
 def _no_build_frontend():

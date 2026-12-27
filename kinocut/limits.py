@@ -24,6 +24,7 @@ DOCTOR_COMMAND_TIMEOUT = 10  # Short version/probe commands should not hang
 FFPROBE_TIMEOUT = 30  # Metadata probes should fail quickly
 FFPROBE_EXACT_TIMEOUT = 600  # Opt-in exact probe decodes the whole stream to count frames
 QUALITY_GUARDRAILS_TIMEOUT = 120  # Quality check commands
+VAAPI_PROBE_TIMEOUT = 5  # one uploaded frame per render node; a device that cannot answer must not hold the doctor
 MAX_BATCH_SIZE = 50
 MAX_EXPORT_FRAMES_FPS = 60
 MAX_IMAGE_SEQUENCE_FRAMES = 18000  # create-from-images inputs: 10 minutes at 30 fps

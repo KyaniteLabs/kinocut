@@ -17,6 +17,11 @@ This project follows a simple release-note style:
   audio audition deck, the Chrome companion and the Hermes Desktop Studio pane (while that pane has
   focus). The Bay Inspector moved to `Shift+B`; its header switcher still opens it, and its cards
   still pick a bay directly.
+- `packaging/omarchy/install-omarchy.sh` now runs `kino theme omarchy --install` (and passes `--dry-run`
+  through) instead of only switching the theme to follow Omarchy.
+- The audio audition deck builds its page script through the same path as the review page, so it
+  follows the live theme as well.
+- `kino review-ui` takes its output directory as optional; without one it uses Kinocut's own review folder.
 
 ### Added
 
@@ -25,6 +30,29 @@ This project follows a simple release-note style:
   actions: **Recheck audio** and **Adjust grade**.
 - `video_export` returns a Video Receipt for the finished export by default (`review=False` skips it),
   as `video_trim`, `video_merge` and `video_shorts` already did.
+- **Kinocut hooks into Omarchy with one command.** `kino theme omarchy --install` puts a script where
+  Omarchy runs it after every theme switch, adds a *Kinocut Studio* launcher entry with its icon, links
+  the packaged `kinocut` skill into every agent skill directory Omarchy links its own skills into, and
+  switches the theme to follow Omarchy. `--remove` takes every piece out again. A file that is not
+  Kinocut's is never replaced or removed, each piece can be left out (`--no-hook`, `--no-launcher`,
+  `--no-skill`, `--no-follow`), `--dry-run` prints what would be written, and off Omarchy it refuses.
+- **Open pages follow the desktop theme live.** While the theme follows Omarchy, a review page or
+  audition deck opened from disk picks up a theme switch within about 1.5 seconds, without being
+  rebuilt. A bay picked on the page itself stays until the theme really changes.
+- `kino review-ui --open [--media PATH | --latest-recording]` opens the Edit Bay on a clip, which is
+  what the launcher entry calls. The clip is linked beside the page, never copied. `--latest-recording`
+  takes the newest Omarchy screen recording.
+- A CLI command that runs for 10 seconds or longer posts a desktop notice when it finishes, through
+  Omarchy's notifier or `notify-send`. Lookups and viewers stay quiet, and `KINOCUT_NOTIFY=0` turns
+  notices off.
+- On Omarchy, `kino doctor` reports the Omarchy version, the active theme and the bay it maps to, and
+  the state of the follow, hook, launcher, skill and notifier. Its VA-API row encodes one real frame on
+  each render node instead of trusting FFmpeg's encoder list, so a machine that lists `h264_vaapi`
+  without a usable encoder is told so.
+- `kino theme omarchy` reports the integration state next to the theme mapping, and `--sync` writes the
+  live theme file; `kino theme set`, `mode` and `solid` keep that file current.
+- The `kinocut` skill ships inside the wheel (`kinocut/skills/kinocut`), so an installed Kinocut has a
+  skill to link.
 
 ## 2.5.0 - 2026-12-26
 

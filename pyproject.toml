@@ -204,6 +204,9 @@ packages = ["kinocut", "kinocut_sound"]
 
 [tool.hatch.build.targets.wheel.force-include]
 "mcp_video.py" = "mcp_video.py"
+# The agent skill rides inside the package, so an installed Kinocut (pipx, uv tool, the Arch
+# package) can link it into every agent harness with `kino theme omarchy --install`.
+"skills/kinocut" = "kinocut/skills/kinocut"
 
 [tool.hatch.build.targets.sdist]
 # Do not ship /docs/ in the sdist — publish artifact check forbids that path
@@ -222,6 +225,7 @@ only-include = [
     "/README.md",
     "/README-PYPI.md",
     "/pyproject.toml",
+    "/skills/kinocut",
     "/scripts/build-mcpb.py",
     "/scripts/mcpb",
     "/server.json",

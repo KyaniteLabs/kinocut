@@ -8,6 +8,7 @@ import json
 import logging
 import re
 import sys
+import time
 from collections.abc import Callable
 from typing import Any
 
@@ -636,6 +637,23 @@ def _emit_cli_error(exc: Exception, args: object, *, use_json: bool) -> None:
     )
 
 
+#: Commands that stay quiet however long they take: lookups, and the two a person opens to look at.
+_NO_NOTICE_FOR = frozenset({"doctor", "info", "theme", "review-ui", "edit-session"})
+
+
+def _notice_when_slow(args: Any, seconds: float) -> None:
+    """Tell the desktop a long command finished (Omarchy notice, else libnotify), where there is one."""
+    command = getattr(args, "command", None)
+    if command is None or command in _NO_NOTICE_FOR or getattr(args, "mcp", False):
+        return
+    try:
+        from .omarchy_native import notice_when_slow
+
+        notice_when_slow(command, seconds)
+    except Exception:  # noqa: S110 - a notice is a courtesy; it must never fail the command it reports on
+        pass
+
+
 def main() -> None:
     _force_utf8_stdio()
     raw_argv = sys.argv[1:]
@@ -664,6 +682,7 @@ def main() -> None:
 
     use_json = resolve_use_json(args.format, sys.stdout.isatty())
 
+    started = time.monotonic()
     try:
         if args.command in {"doctor", "info"}:
             from .cli.handlers_core import handle_initial_command
@@ -684,6 +703,8 @@ def main() -> None:
     except Exception as e:
         _emit_cli_error(e, args, use_json=use_json)
         sys.exit(1)
+    finally:
+        _notice_when_slow(args, time.monotonic() - started)
 
 
 if __name__ == "__main__":

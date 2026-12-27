@@ -229,6 +229,12 @@ RELEASE_CHECK_TIMEOUT = 1.5
 RELEASE_INDEX_MAX_BYTES = 1_000_000
 
 
+# Omarchy: a CLI command slower than this posts a desktop notice when it finishes (KINOCUT_NOTIFY=0
+# turns notices off), and how long a notice command may take before Kinocut stops waiting for it.
+DEFAULT_OMARCHY_NOTICE_MIN_SECONDS = 10.0
+DEFAULT_OMARCHY_NOTICE_TIMEOUT = 5.0
+
+
 # Graphics canvas defaults (applied when the caller omits the field).
 DEFAULT_GRAPHICS_CANVAS_FPS = 24.0
 DEFAULT_GRAPHICS_CANVAS_DURATION = 2.0

@@ -720,7 +720,8 @@ def build_bath_inspector_html(
 
 
 @cache
-def build_bath_inspector_js() -> str:
+def build_bath_inspector_js(live_src: str = "") -> str:
+    """The shared page script. ``live_src`` is the live theme file a ``file:`` page polls, or nothing."""
     js = _pal.BATH_INSPECTOR_JS
     for tag, sid in (
         ("__CREST_HALIDE__", "silver-halide"),
@@ -728,11 +729,14 @@ def build_bath_inspector_js() -> str:
         ("__CREST_SAFELIGHT__", "safelight-fixer"),
     ):
         js = js.replace(tag, json.dumps(get_lab_crest_svg(sid, 18)))
-    return js
+    return js.replace("__LIVE_THEME_SRC__", json.dumps(live_src))
 
 
 def build_review_theme_bootstrap_js() -> str:
-    return build_bath_inspector_js()
+    """The page script as a page gets it: wired to Kinocut's live theme file while the theme follows Omarchy."""
+    from .omarchy_native import live_theme_source
+
+    return build_bath_inspector_js(live_theme_source())
 
 
 __all__ = [

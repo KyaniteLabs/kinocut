@@ -17,7 +17,7 @@ Usage: install-omarchy.sh [options]
 Options:
   --extension-id <id>   Register Chrome/Chromium/Brave Native Messaging host (32 chars, a-p)
   --browser <name>      Target browser: chromium (default), chrome, brave, edge
-  --skip-theme          Do not run `kino theme set omarchy`
+  --skip-theme          Do not run `kino theme omarchy --install`
   --dry-run             Print actions without modifying system state
   -h, --help            Show this help
 EOF
@@ -105,13 +105,16 @@ else
 fi
 
 if ((SKIP_THEME)); then
-  echo "[info] Skipping theme sync (--skip-theme)"
+  echo "[info] Skipping Omarchy integration (--skip-theme)"
 elif command -v kino >/dev/null 2>&1; then
-  echo "== Setting Kinocut theme to follow Omarchy =="
-  run_cmd kino theme set omarchy
+  echo "== Hooking Kinocut into Omarchy: theme follow, launcher entry, agent skill =="
+  extra=()
+  ((DRY_RUN)) && extra=(--dry-run)
+  # ${extra[@]+...} keeps `set -u` happy on Bash 4.3 and older when the array is empty.
+  run_cmd kino theme omarchy --install ${extra[@]+"${extra[@]}"}
 else
   echo "[hint] kino CLI not on PATH. Install with: uv tool install ${RUNTIME_PIN}"
-  echo "[hint] Then enable live theme sync: kino theme set omarchy"
+  echo "[hint] Then: kino theme omarchy --install"
 fi
 
 echo "== Done =="

@@ -1,0 +1,73 @@
+"""Open the Edit Bay on a clip: put the clip beside the review page and hand the page to the browser.
+
+The review page shows ``?media=<file>`` when the file sits next to ``review.html`` under a plain name,
+so a clip opened this way is linked in as ``media.<ext>`` and never copied or moved.
+"""
+
+from __future__ import annotations
+
+import os
+import re
+import sys
+import webbrowser
+from pathlib import Path
+from typing import Any
+
+from .data_dirs import crush_home
+from .errors import MCPVideoError
+from .ffmpeg_helpers import _validate_input_path
+from .output_ledger import owns as owns_output
+
+MEDIA_LINK = re.compile(r"^media(\.[a-z0-9]{1,5})?$")
+
+
+def review_dir() -> Path:
+    """Where the bay lives when no directory is named: Kinocut's own review folder."""
+    return crush_home() / "review"
+
+
+def clear_media(page_dir: Path) -> None:
+    """Drop the links earlier openings left, and nothing else that lives in the folder."""
+    if not page_dir.is_dir():
+        return
+    for stale in page_dir.iterdir():
+        if stale.is_symlink() and MEDIA_LINK.fullmatch(stale.name):
+            stale.unlink()
+
+
+def forget_page(page_dir: Path) -> None:
+    """Drop the page and font sheet Kinocut itself wrote earlier, so the bay can be written again.
+
+    Only files the output ledger proves Kinocut wrote go. Anything else by those names stays, and the
+    writer's own guard then refuses to replace it.
+    """
+    for name in ("review.html", "kinocut-fonts.css"):
+        page = page_dir / name
+        if page.is_file() and owns_output(str(page)):
+            page.unlink()
+
+
+def link_media(page_dir: Path, media: str) -> dict[str, Any]:
+    """Validate *media* and link it beside the page as ``media.<ext>``."""
+    resolved = Path(_validate_input_path(media, record_operation=False))
+    suffix = re.sub(r"[^a-z0-9]", "", resolved.suffix.lower())[:5] or "mp4"
+    page_dir.mkdir(parents=True, exist_ok=True)
+    clear_media(page_dir)
+    link = page_dir / f"media.{suffix}"
+    if link.exists():
+        raise MCPVideoError(
+            f"{link.name} in the review folder is a file of your own, not a clip Kinocut linked; rename or move it",
+            error_type="validation_error",
+            code="media_name_taken",
+        )
+    os.symlink(resolved, link)
+    return {"path": str(resolved), "link": str(link), "name": link.name}
+
+
+def open_page(html_path: str, media_name: str | None = None) -> dict[str, Any]:
+    """Hand the page to the desktop's browser. Over ssh there is no desktop to hand it to."""
+    page = Path(html_path).resolve()
+    url = page.as_uri() + (f"?media={media_name}" if media_name else "")
+    graphical = sys.platform == "darwin" or any(os.environ.get(key) for key in ("DISPLAY", "WAYLAND_DISPLAY"))
+    opened = bool(graphical and webbrowser.open(url, new=2))
+    return {"html_path": str(page), "url": url if opened else None, "opened": opened}

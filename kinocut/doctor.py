@@ -652,6 +652,9 @@ def run_diagnostics(
         ]
     )
     checks.extend(_check_package(*definition, probes=probes) for definition in PACKAGE_CHECKS)
+    from .omarchy_native import doctor_checks
+
+    checks.extend(doctor_checks(which=probes.which))
     checks.append(_check_crush(probes))
     checks.append(_check_audio_engine(probes))
     checks.append(_check_still_plates(probes.find_spec, probes.package_version))
