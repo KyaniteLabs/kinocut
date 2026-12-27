@@ -31,8 +31,13 @@ def _payload_source(tmp_path, payload: bytes):
     return str(source), _identity_of(payload)
 
 
-def test_this_platform_can_hold_a_verified_snapshot():
-    """Never skipped: a platform that lost its mechanism must fail here, not skip a hundred tests."""
+def test_this_platform_can_hold_a_verified_snapshot(tmp_path):
+    """Never skipped: a platform that lost its mechanism must fail here, not skip a hundred tests.
+
+    Asking which mechanism this kernel is supposed to offer is not enough: the probe only checks that
+    the calls exist. A one-byte copy proves the mechanism works here and now, for example where a
+    container policy forbids the call Linux needs.
+    """
     import kinocut.source_identity as identity
 
     mechanism = identity._snapshot_mechanism()
@@ -40,6 +45,26 @@ def test_this_platform_can_hold_a_verified_snapshot():
         f"{sys.platform} can no longer hold a verified source snapshot; "
         "video_audio_bed, video_body_swap and video_salvage refuse to run here"
     )
+    source, expected = _payload_source(tmp_path, b"x")
+    handle = identity.copy_verified_snapshot(source, tmp_path / "one-byte.mp4", expected)
+    try:
+        assert handle.verify() == expected
+    finally:
+        handle.close()
+
+
+def test_the_unavailable_message_names_the_system(tmp_path):
+    import kinocut.source_identity as identity
+
+    source, expected = _payload_source(tmp_path, b"no-mechanism-bytes")
+    monkeypatch_set = identity._snapshot_mechanism
+    try:
+        identity._snapshot_mechanism = lambda: None
+        with pytest.raises(MCPVideoError, match="unavailable on this operating system") as excinfo:
+            identity.copy_verified_snapshot(source, tmp_path / "snapshot.mp4", expected)
+    finally:
+        identity._snapshot_mechanism = monkeypatch_set
+    assert sys.platform in str(excinfo.value)
 
 
 @pytest.mark.parametrize(
@@ -291,3 +316,96 @@ def test_verified_snapshot_fd_starts_at_zero_and_remains_inheritable(tmp_path):
 
     with pytest.raises(OSError):
         os.fstat(fd)
+
+
+def _open_descriptors() -> list[str]:
+    return sorted(os.listdir("/dev/fd"))
+
+
+def test_an_unlinked_snapshot_closes_its_descriptor_when_the_unlink_is_refused(tmp_path, monkeypatch):
+    import kinocut.source_identity as identity
+
+    if identity._snapshot_mechanism() != "unlinked":
+        pytest.skip("only macOS holds its snapshot as an unlinked read-only file")
+    source, expected = _payload_source(tmp_path, b"unlink-refused-bytes")
+    before = _open_descriptors()
+    monkeypatch.setattr(
+        identity.os, "unlink", lambda path, *args, **options: (_ for _ in ()).throw(PermissionError(13, "refused"))
+    )
+    with pytest.raises(MCPVideoError, match="operating system error 13"):
+        identity.copy_verified_snapshot(source, tmp_path / "snapshot.mp4", expected)
+    assert _open_descriptors() == before, "the descriptor of the copy must not leak"
+
+
+def test_held_sources_are_rewound_before_each_hand_off(tmp_path):
+    import kinocut.source_identity as identity
+
+    if sys.platform != "darwin":
+        pytest.skip("only macOS hands a child the same open file description, offset included")
+    source, expected = _payload_source(tmp_path, b"0123456789" * 10)
+    handle = identity.copy_verified_snapshot(source, tmp_path / "snapshot.mp4", expected)
+    other = os.open(source, os.O_RDONLY)
+    try:
+        assert os.read(handle.fd, 5) == b"01234"
+        identity.rewind_held_sources(handle.pass_fds)
+        assert os.lseek(handle.fd, 0, os.SEEK_CUR) == 0, "a held source starts over for the next child"
+        assert os.read(other, 3) == b"012"
+        identity.rewind_held_sources((other,))
+        assert os.lseek(other, 0, os.SEEK_CUR) == 3, "a descriptor Kinocut does not hold is left alone"
+    finally:
+        os.close(other)
+        handle.close()
+
+
+def _open_for_writing(path) -> None:
+    with open(path, "r+b"):
+        pass
+
+
+def test_verified_snapshot_on_windows_holds_against_other_named_routes_to_the_same_file(tmp_path):
+    import ctypes
+
+    import kinocut.source_identity as identity
+
+    if identity._snapshot_mechanism() != "unshared":
+        pytest.skip("only Windows holds its snapshot by a handle that denies write and delete sharing")
+    source, expected = _payload_source(tmp_path, b"windows-source-bytes")
+    work = tmp_path / "work"
+    work.mkdir()
+    handle = identity.copy_verified_snapshot(source, work / "snapshot.mp4", expected)
+    path = work / "snapshot.mp4"
+    try:
+        with pytest.raises(OSError):
+            _open_for_writing(f"{path}::$DATA")  # the main data stream, named explicitly
+        alias = work / "alias.mp3"
+        try:
+            os.link(path, alias)
+        except OSError:
+            pass
+        else:
+            with pytest.raises(OSError):
+                _open_for_writing(alias)  # another name for the same file is no way in
+        with pytest.raises(OSError):
+            work.rename(tmp_path / "moved-workspace")  # the workspace cannot be moved out from under the render
+        kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        kernel32.CreateFileW.restype = ctypes.c_void_p
+        kernel32.CreateFileW.argtypes = [
+            ctypes.c_wchar_p,
+            ctypes.c_ulong,
+            ctypes.c_ulong,
+            ctypes.c_void_p,
+            ctypes.c_ulong,
+            ctypes.c_ulong,
+            ctypes.c_void_p,
+        ]
+        generic_write, share_everything, open_existing, backup_semantics = 0x40000000, 7, 3, 0x02000000
+        assert (
+            kernel32.CreateFileW(
+                str(path), generic_write, share_everything, None, open_existing, backup_semantics, None
+            )
+            == ctypes.c_void_p(-1).value
+        )
+        assert handle.verify() == expected, "still the verified bytes afterwards"
+    finally:
+        handle.close()
+    assert not path.exists()

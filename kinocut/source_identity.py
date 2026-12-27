@@ -37,7 +37,12 @@ class VerifiedSource:
     fd: int
     identity: SourceIdentity
     named_path: str | None = None
-    """Only on Windows, where an open file keeps its name: the private copy, removed when the handle closes."""
+    """Only on Windows, where an open file keeps its name: the private copy.
+
+    It sits in the operation's workspace next to the output, with that folder's permissions, for as
+    long as the render runs. It is removed when this handle closes; a process killed outright
+    mid-render leaves it behind.
+    """
 
     @property
     def path(self) -> str:
@@ -270,15 +275,20 @@ def _unshared_read_fd(path: Path) -> int:
 def _held_snapshot_fd(snapshot_fd: int, destination: Path, mechanism: str | None) -> int:
     """Return the descriptor Kinocut will hold; ``snapshot_fd`` is closed unless it is that descriptor."""
     if mechanism == "unlinked":
-        os.fchmod(snapshot_fd, 0o400)
-        destination.unlink()
+        try:
+            os.fchmod(snapshot_fd, 0o400)
+            destination.unlink()
+        except BaseException:
+            with suppress(OSError):
+                os.close(snapshot_fd)
+            raise
         return snapshot_fd
     try:
         if mechanism == "sealed":
             return _sealed_snapshot_fd(snapshot_fd)
         if mechanism == "unshared":
             return _unshared_read_fd(destination)
-        raise _identity_error("verified source snapshots are unavailable on this operating system")
+        raise _identity_error(f"verified source snapshots are unavailable on this operating system ({sys.platform})")
     finally:
         with suppress(OSError):
             os.close(snapshot_fd)
@@ -336,12 +346,14 @@ def copy_verified_snapshot(source_path: str, destination: Path, expected: Source
         held_fd = -1
         handed_over = True
         return handle
-    except OSError:
-        raise _identity_error("verified source snapshot cannot be created") from None
+    except OSError as error:
+        code = getattr(error, "winerror", None) or error.errno
+        raise _identity_error(f"verified source snapshot cannot be created (operating system error {code})") from None
     finally:
         if held_fd >= 0:
             _HELD_SOURCES.discard(held_fd)
             with suppress(OSError):
                 os.close(held_fd)
         if not handed_over:
-            destination.unlink(missing_ok=True)
+            with suppress(OSError):
+                destination.unlink(missing_ok=True)

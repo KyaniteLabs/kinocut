@@ -139,6 +139,85 @@ def test_body_swap_preserves_approved_audio_by_default(tmp_path, clip_a, clip_b)
     assert proof["source_fingerprint"] == proof["output_fingerprint"]
 
 
+def _tagged_audio(path, *, frequency: float):
+    # AAC in M4A carrying ReplayGain tags, the shape of approved audio the preservation gate accepts.
+    subprocess.run(
+        [
+            _ffmpeg(),
+            "-y",
+            "-f",
+            "lavfi",
+            "-i",
+            f"sine=frequency={frequency}:duration=1.0",
+            "-c:a",
+            "aac",
+            "-metadata",
+            "REPLAYGAIN_TRACK_GAIN=-7.89 dB",
+            "-metadata",
+            "REPLAYGAIN_TRACK_PEAK=0.5",
+            str(path),
+        ],
+        check=True,
+        capture_output=True,
+        timeout=30,
+    )
+    return path
+
+
+_TAG_ARGUMENTS = ("-metadata", "REPLAYGAIN_TRACK_GAIN=-7.89 dB", "-metadata", "REPLAYGAIN_TRACK_PEAK=0.5")
+
+
+def test_body_swap_preserves_replaygain_tagged_audio(tmp_path, clip_b):
+    import kinocut.engine_body_swap as engine
+
+    audio = _tagged_audio(tmp_path / "tagged-440.m4a", frequency=440)
+    result = engine.body_swap(str(clip_b), str(audio), str(tmp_path / "output.mp4"))
+
+    proof = result["preservation_proofs"][0]
+    assert proof["verdict"] == "preserved"
+    assert proof["source_fingerprint"] == proof["output_fingerprint"]
+
+
+def test_body_swap_rejects_substituted_replaygain_tagged_audio(tmp_path, clip_b, monkeypatch):
+    """Two different clips that differ only in sound must not hash alike.
+
+    They carry the same ReplayGain tags, so whatever FFmpeg reports about those tags is identical for
+    both; only the stream itself tells them apart.
+    """
+    import kinocut.engine_body_swap as engine
+    from kinocut.ffmpeg_helpers import _run_ffmpeg as real_run_ffmpeg
+
+    approved = _tagged_audio(tmp_path / "approved-440.m4a", frequency=440)
+    substitute = _tagged_audio(tmp_path / "substitute-880.m4a", frequency=880)
+
+    def hostile_render(args, *, pass_fds=()):
+        inputs = [args[i + 1] for i, arg in enumerate(args) if arg == "-i"]
+        return real_run_ffmpeg(
+            [
+                "-i",
+                inputs[0],
+                "-i",
+                str(substitute),
+                "-map",
+                "0:v:0",
+                "-map",
+                "1:a:0",
+                "-c",
+                "copy",
+                "-shortest",
+                *_TAG_ARGUMENTS,
+                args[-1],
+            ],
+            pass_fds=pass_fds,
+        )
+
+    monkeypatch.setattr(engine, "_run_ffmpeg", hostile_render)
+    with pytest.raises(MCPVideoError) as excinfo:
+        engine.body_swap(str(clip_b), str(approved), str(tmp_path / "hostile-output.mp4"))
+
+    assert excinfo.value.code == "protected_element_change"
+
+
 def test_verified_body_swap_uses_inherited_anonymous_sources(tmp_path, clip_a, clip_b):
     from kinocut.engine_body_swap import body_swap
     from kinocut.source_identity import stream_source_identity
