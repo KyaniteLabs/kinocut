@@ -74,10 +74,22 @@ else
   echo "[hint] ffmpeg/ffprobe not found. Install on Arch/Omarchy: sudo pacman -S ffmpeg"
 fi
 
-if [[ -d "${KINOCUT_OMARCHY_DIR:-$HOME/.config/omarchy/current}" ]]; then
-  echo "[ok] Omarchy current theme directory detected"
+# Same lookup order as kino (kinocut.omarchy_theme): KINOCUT_OMARCHY_DIR when set,
+# then the modern state directory, then the legacy config directory.
+OMARCHY_DIR="${KINOCUT_OMARCHY_DIR:-}"
+OMARCHY_DIR="${OMARCHY_DIR/#\~/$HOME}"
+if [[ -z "$OMARCHY_DIR" ]]; then
+  OMARCHY_DIR="${XDG_STATE_HOME:-$HOME/.local/state}/omarchy/current"
+  if [[ ! -d "$OMARCHY_DIR" && -d "${XDG_CONFIG_HOME:-$HOME/.config}/omarchy/current" ]]; then
+    OMARCHY_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/omarchy/current"
+  fi
+fi
+
+if [[ -d "$OMARCHY_DIR" ]]; then
+  echo "[ok] Omarchy current theme directory detected: ${OMARCHY_DIR}"
 else
   echo "[info] Omarchy theme directory not found; kino will fall back to ecn2-bath (dark)"
+  echo "[info] Non-standard Omarchy layout? Set KINOCUT_OMARCHY_DIR to its current theme directory"
 fi
 
 if [[ -n "$EXT_ID" ]]; then

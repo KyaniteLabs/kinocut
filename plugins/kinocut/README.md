@@ -178,7 +178,7 @@ Manage the persisted theme (`2.5.0+`) from any shell with:
 ```bash
 kino theme list
 kino theme set ecn2-bath --mode auto
-kino theme set omarchy   # follow ~/.config/omarchy/current on Arch/Hyprland
+kino theme set omarchy   # follow ~/.local/state/omarchy/current (legacy: ~/.config/omarchy/current)
 ```
 
 On `2.5.0+`, every plugin host also picks up the streaming/vectorized engine
