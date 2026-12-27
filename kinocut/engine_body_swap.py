@@ -557,9 +557,10 @@ def _guarded_render(
 
     with _atomic_output(output_path) as staging:
         try:
+            # The workspace leaves last: on Windows a held copy cannot be removed while its handle is open.
             with (
-                ExitStack() as source_stack,
                 tempfile.TemporaryDirectory(dir=Path(output_path).parent, prefix=".body-swap.") as workspace,
+                ExitStack() as source_stack,
             ):
                 root = Path(workspace)
                 video = copy_verified_snapshot(video_source, root / f"video{Path(video_source).suffix}", identities[0])

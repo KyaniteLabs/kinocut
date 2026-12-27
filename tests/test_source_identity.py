@@ -12,6 +12,9 @@ from kinocut.errors import MCPVideoError
 from kinocut.ffmpeg_helpers import _run_command
 
 _CHILD_READS = "import sys; sys.stdout.buffer.write(open(sys.argv[1], 'rb').read(16))"
+_ACCESS_MODE = getattr(
+    os, "O_ACCMODE", 0o3
+)  # Windows names no O_ACCMODE; the low two bits are the access mode everywhere
 
 
 def _payload_source(tmp_path, payload: bytes):
@@ -84,7 +87,7 @@ def test_verified_snapshot_identity_is_bound_to_exact_returned_fd(monkeypatch, t
 
     def replace_before_returned_fd_open(path, flags, *args):
         nonlocal read_opens
-        if os.fspath(path) == os.fspath(destination) and flags & os.O_ACCMODE == os.O_RDONLY:
+        if os.fspath(path) == os.fspath(destination) and flags & _ACCESS_MODE == os.O_RDONLY:
             read_opens += 1
             if read_opens == 1:
                 destination.write_bytes(b"different-returned-fd-bytes")
