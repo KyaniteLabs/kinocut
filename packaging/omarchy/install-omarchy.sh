@@ -8,7 +8,7 @@ DRY_RUN=0
 SKIP_THEME=0
 EXT_ID=""
 BROWSER="chromium"
-RUNTIME_PIN="kinocut==2.4.0"
+RUNTIME_PIN="kinocut==2.5.0"
 
 usage() {
   cat <<'EOF'

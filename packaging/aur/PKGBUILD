@@ -1,6 +1,6 @@
 # Maintainer: Kyanite Labs <https://github.com/KyaniteLabs/kinocut>
 pkgname=kinocut
-pkgver=2.4.0
+pkgver=2.5.0
 pkgrel=1
 pkgdesc='Guardrailed local video editing MCP server, Python library, and kino CLI for AI agents'
 arch=('any')
@@ -26,7 +26,7 @@ makedepends=(
 provides=('kinocut' 'python-kinocut')
 conflicts=('python-kinocut')
 source=("https://files.pythonhosted.org/packages/source/k/${pkgname}/${pkgname}-${pkgver}.tar.gz")
-sha256sums=('4d9276b9128e9712490e3343a86675bb859cd5d2c2d3acc0170e76d032b34119')
+sha256sums=('0f176576c64b7c45ccd619bf71d91f070f4fee649af1b1820e32009bf21e18be')
 
 build() {
   cd "${srcdir}/${pkgname}-${pkgver}"
