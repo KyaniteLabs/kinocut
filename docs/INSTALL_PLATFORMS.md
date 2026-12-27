@@ -204,4 +204,4 @@ All hosts launch the same published `kinocut==2.5.0` runtime and share the Edit-
 | Kimi Code | `plugins/kinocut/kimi.plugin.json` (`uvx kinocut==2.5.0`) | `video_review_card`, `review.html`, `build_ab_audition` | `kino theme` (`theme.json` / env) |
 | MiniMax | `plugins/kinocut/.minimax-plugin/plugin.json` (`uvx kinocut==2.5.0`) | `video_review_card`, `review.html`, `build_ab_audition` | `kino theme` (`theme.json` / env) |
 | Chrome / Chromium / Brave Companion | `extensions/chrome/` + Native Messaging | MV3 popup with Bay Inspector (`B`) | Bidirectional `theme` Native Messaging sync + offline `chrome.storage.local` |
-| Omarchy (Arch / Hyprland) | `packaging/omarchy/install-omarchy.sh` | Companion + `review.html` + `video_review_card` | `kino theme set omarchy` (live `~/.config/omarchy/current`) |
+| Omarchy (Arch / Hyprland) | `packaging/omarchy/install-omarchy.sh` | Companion + `review.html` + `video_review_card` | `kino theme set omarchy` (live `~/.local/state/omarchy/current`, falling back to `~/.config/omarchy/current`) |
