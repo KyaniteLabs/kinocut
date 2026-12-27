@@ -3,12 +3,13 @@
 from __future__ import annotations
 
 import os
+import shutil
 import subprocess
 from pathlib import Path
 
 import pytest
 
-from kinocut.errors import MCPVideoError
+from kinocut.errors import MCPVideoError, ProcessingError
 from kinocut.engine_runtime_utils import _ffmpeg, _ffprobe
 from kinocut.ffmpeg_helpers import _get_video_duration, _run_ffprobe_json
 from kinocut.source_identity import immutable_verified_snapshot_available
@@ -140,7 +141,7 @@ def test_body_swap_preserves_approved_audio_by_default(tmp_path, clip_a, clip_b)
 
 
 def _tagged_audio(path, *, frequency: float):
-    # AAC in M4A carrying ReplayGain tags, the shape of approved audio the preservation gate accepts.
+    # AAC in M4A carrying ReplayGain tags.
     subprocess.run(
         [
             _ffmpeg(),
@@ -216,6 +217,580 @@ def test_body_swap_rejects_substituted_replaygain_tagged_audio(tmp_path, clip_b,
         engine.body_swap(str(clip_b), str(approved), str(tmp_path / "hostile-output.mp4"))
 
     assert excinfo.value.code == "protected_element_change"
+
+
+# One second of a 440 Hz tone, encoded the way a mix is delivered: a standalone audio file.
+_STANDALONE_AUDIO = {
+    "wav": ("-c:a", "pcm_s16le"),
+    "mp3": ("-c:a", "libmp3lame", "-b:a", "128k"),
+    "flac": ("-c:a", "flac"),
+    "ogg": ("-c:a", "libvorbis", "-q:a", "4"),
+    "opus": ("-c:a", "libopus", "-b:a", "96k"),
+    "m4a": ("-c:a", "aac", "-b:a", "128k"),
+}
+
+# Every pairing of a delivered audio format with an output container that carries its packets
+# unchanged, of those that did not pass before this change. M4A into MP4 and MOV passed before, so
+# it is left out; so is ADTS, which every container rewrites.
+_STANDALONE_INTO_CONTAINER = [
+    (audio_format, container)
+    for audio_format, containers in {
+        "wav": ("mp4", "mkv", "mov"),
+        "mp3": ("mp4", "mkv", "mov"),
+        "flac": ("mp4", "mkv"),
+        "ogg": ("mp4", "mkv", "mov"),
+        "opus": ("mp4", "mkv"),
+        "m4a": ("mkv",),
+    }.items()
+    for container in containers
+]
+
+
+def _standalone_audio(path, audio_format, *, duration: float = 1.0):
+    subprocess.run(
+        [
+            _ffmpeg(),
+            "-y",
+            "-f",
+            "lavfi",
+            "-i",
+            f"sine=frequency=440:duration={duration}",
+            *_STANDALONE_AUDIO[audio_format],
+            str(path),
+        ],
+        check=True,
+        capture_output=True,
+        timeout=30,
+    )
+    return path
+
+
+def _packet_data(path) -> bytes:
+    """A file's encoded audio, as FFmpeg hands its packets to a muxer, one after another.
+
+    The raw-data muxer writes packet payloads and nothing else, so this is independent of every
+    hash muxer the proof reads.
+    """
+    return subprocess.run(
+        [
+            _ffmpeg(),
+            "-v",
+            "error",
+            "-i",
+            str(path),
+            "-map",
+            "0:a:0",
+            "-c",
+            "copy",
+            "-f",
+            "data",
+            "-",
+        ],
+        check=True,
+        capture_output=True,
+        timeout=30,
+    ).stdout
+
+
+def _decoded_audio(path) -> bytes:
+    """A file's first audio stream decoded to mono 16-bit PCM."""
+    return subprocess.run(
+        [
+            _ffmpeg(),
+            "-v",
+            "error",
+            "-i",
+            str(path),
+            "-map",
+            "0:a:0",
+            "-ac",
+            "1",
+            "-c:a",
+            "pcm_s16le",
+            "-f",
+            "s16le",
+            "-",
+        ],
+        check=True,
+        capture_output=True,
+        timeout=30,
+    ).stdout
+
+
+def _pcm_wav(path, channels: int, *, layout: str | None = None):
+    """A one-second PCM WAV with ``channels`` channels, each carrying the same tone.
+
+    With ``layout`` the WAV states that layout. FFmpeg's WAV writer records the mask of the layout it
+    is given, and its WAV reader hands the mask back.
+    """
+    if layout is None:
+        filters = f"aformat=channel_layouts={channels}c"
+    else:
+        filters = f"aformat=channel_layouts={layout},pan={layout}|" + "|".join(f"c{i}=c0" for i in range(channels))
+    built = subprocess.run(
+        [
+            _ffmpeg(),
+            "-v",
+            "error",
+            "-y",
+            "-f",
+            "lavfi",
+            "-i",
+            "sine=frequency=440:duration=1.0",
+            "-af",
+            filters,
+            "-c:a",
+            "pcm_s16le",
+            str(path),
+        ],
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+    if built.returncode != 0:
+        path.unlink(missing_ok=True)
+        pytest.skip(f"this FFmpeg cannot write {layout or channels} channels into WAV: {built.stderr.strip()[-120:]}")
+    return path
+
+
+def _stated_layout(path) -> str | None:
+    """The channel layout a file's first audio stream states, or None when it states none."""
+    audio = next(stream for stream in _run_ffprobe_json(str(path))["streams"] if stream["codec_type"] == "audio")
+    return audio.get("channel_layout")
+
+
+def _layout_after_decoding(path, work) -> str | None:
+    """The channel layout FFmpeg states for a stream once it has decoded it to PCM and written WAV.
+
+    This does not use the proof's table: FFmpeg's own PCM writer names the layout.
+    """
+    decoded = work / "decoded.wav"
+    decoded.unlink(missing_ok=True)
+    subprocess.run(
+        [_ffmpeg(), "-v", "error", "-y", "-i", str(path), "-map", "0:a:0", "-c:a", "pcm_s16le", str(decoded)],
+        check=True,
+        capture_output=True,
+        timeout=30,
+    )
+    return _stated_layout(decoded)
+
+
+@pytest.mark.parametrize(("audio_format", "container"), _STANDALONE_INTO_CONTAINER)
+def test_body_swap_preserves_standalone_audio_in_another_container(tmp_path, clip_b, audio_format, container):
+    """The approved audio may be a delivered file. The proof compares the audio, not the container.
+
+    Before this, every one of these renders was rejected as ``protected_element_change`` although
+    not a byte of audio differed: the proof compared the codec tag and the time base, which the
+    output container chooses, and the packet count, which for PCM the container decides too.
+
+    A container passes here when it carries the codec's packets unchanged and gives the stream the
+    same channel layout, or none.
+    """
+    from kinocut.engine_body_swap import body_swap
+
+    approved = _standalone_audio(tmp_path / f"mix.{audio_format}", audio_format)
+    output = tmp_path / f"output.{container}"
+    result = body_swap(str(clip_b), str(approved), str(output))
+
+    proof = result["preservation_proofs"][0]
+    assert proof["verdict"] == "preserved"
+    assert proof["source_fingerprint"] == proof["output_fingerprint"]
+    # Two oracles the proof does not use. The encoded audio is the same bytes.
+    assert _packet_data(approved) == _packet_data(output)
+    # And the approved sound is in the output, whole. A container may keep what the codec's own
+    # padding decodes to, before or after the sound: 25 ms for MP3 into MKV, measured on FFmpeg 9.1.
+    # That is an example, not a bound; this one allows two codec frames of 1152 samples, in mono 16-bit.
+    sound, rendered = _decoded_audio(approved), _decoded_audio(output)
+    assert sound in rendered
+    assert len(rendered) - len(sound) <= 2 * 1152 * 2
+
+
+def test_the_kept_identity_still_names_the_container_and_the_preserved_audio_does_not(tmp_path):
+    """Projects persist ``_audio_fingerprint`` in protection locks and human decisions.
+
+    A lock on a WAV mix must keep matching after this change, so that identity still covers the
+    container. The preservation proof is what reads the audio apart from its container.
+    """
+    import kinocut.engine_body_swap as engine
+
+    mix = _standalone_audio(tmp_path / "mix.wav", "wav")
+    remuxed = tmp_path / "mix.mkv"
+    subprocess.run(
+        [_ffmpeg(), "-y", "-i", str(mix), "-map", "0:a", "-c", "copy", str(remuxed)],
+        check=True,
+        capture_output=True,
+        timeout=30,
+    )
+    in_wav = engine._audio_evidence(str(mix), private_data=True)
+    in_mkv = engine._audio_evidence(str(remuxed), private_data=True)
+
+    # The identity is these ten fields per stream, the stream count and the whole-stream hashes.
+    assert engine._AUDIO_STREAM_FIELDS == (
+        "codec_name",
+        "codec_tag_string",
+        "sample_fmt",
+        "sample_rate",
+        "channels",
+        "channel_layout",
+        "bits_per_sample",
+        "time_base",
+        "extradata_size",
+        "nb_read_packets",
+    )
+    assert set(in_wav["identity"]) == {"streams", "audio_stream_count", "whole_stream_hashes"}
+    assert engine._audio_fingerprint(str(mix)) != engine._audio_fingerprint(str(remuxed))
+    assert engine._fingerprint(engine._preserved_audio(in_wav)) == engine._fingerprint(engine._preserved_audio(in_mkv))
+
+
+def test_body_swap_rejects_a_substituted_standalone_mix(tmp_path, clip_b, monkeypatch):
+    """A hostile renderer puts a different WAV in the output: same codec, rate and channels, other sound."""
+    import kinocut.engine_body_swap as engine
+    from kinocut.ffmpeg_helpers import _run_ffmpeg as real_run_ffmpeg
+
+    approved = _standalone_audio(tmp_path / "approved-440.wav", "wav")
+    other = tmp_path / "other-880.wav"
+    subprocess.run(
+        [_ffmpeg(), "-y", "-f", "lavfi", "-i", "sine=frequency=880:duration=1.0", str(other)],
+        check=True,
+        capture_output=True,
+        timeout=30,
+    )
+
+    def hostile_render(args, *, pass_fds=()):
+        inputs = [args[i + 1] for i, arg in enumerate(args) if arg == "-i"]
+        return real_run_ffmpeg(
+            ["-i", inputs[0], "-i", str(other), "-map", "0:v:0", "-map", "1:a", "-c", "copy", args[-1]],
+            pass_fds=pass_fds,
+        )
+
+    monkeypatch.setattr(engine, "_run_ffmpeg", hostile_render)
+    with pytest.raises(MCPVideoError) as excinfo:
+        engine.body_swap(str(clip_b), str(approved), str(tmp_path / "hostile.mkv"))
+
+    assert excinfo.value.code == "protected_element_change"
+
+
+def test_body_swap_rejects_a_re_encoded_standalone_mix(tmp_path, clip_b, monkeypatch):
+    """A hostile renderer re-encodes the approved MP3 on the way into the output.
+
+    The sound is nearly the same, and every field the proof compares but the encoded bytes is the
+    same. This replaces a test that faked a changed fingerprint.
+    """
+    import kinocut.engine_body_swap as engine
+    from kinocut.ffmpeg_helpers import _run_ffmpeg as real_run_ffmpeg
+
+    approved = _standalone_audio(tmp_path / "approved.mp3", "mp3")
+
+    def hostile_render(args, *, pass_fds=()):
+        # The engine's own arguments up to "-c:a copy", with the copy replaced by an encode.
+        assert args[-3:-1] == ["-c:a", "copy"]
+        return real_run_ffmpeg(
+            [*args[:-3], "-c:a", "libmp3lame", "-b:a", "128k", args[-1]],
+            pass_fds=pass_fds,
+        )
+
+    monkeypatch.setattr(engine, "_run_ffmpeg", hostile_render)
+    with pytest.raises(MCPVideoError) as excinfo:
+        engine.body_swap(str(clip_b), str(approved), str(tmp_path / "hostile.mp4"))
+
+    assert excinfo.value.code == "protected_element_change"
+
+
+def test_trim_audio_takes_a_standalone_mix_whose_container_states_no_layout(tmp_path):
+    """PCM mono in WAV reports no channel layout; the same stream in MOV reports ``mono``.
+
+    The trim proof gates topology on its own, so its layout rule has to read both as the layout
+    FFmpeg gives them.
+    """
+    from kinocut.engine_body_swap import body_swap
+
+    short_video = _clip(tmp_path / "short-video.mp4", duration=0.6, color="blue")
+    mix = _standalone_audio(tmp_path / "mix.wav", "wav")
+    result = body_swap(str(short_video), str(mix), str(tmp_path / "output.mov"), duration_policy="trim_audio")
+
+    proof = result["preservation_proofs"][0]
+    assert proof["verdict"] == "preserved"
+    assert proof["expected"] == "approved_audio_prefix_preserved"
+
+
+@pytest.mark.parametrize(
+    ("stated", "channels", "assumed"),
+    [
+        ("stereo", 2, "stereo"),
+        ("5.1(side)", 6, "5.1(side)"),
+        ("2 channels (FL+FC)", 2, "2 channels (FL+FC)"),
+        ("unknown", 1, "mono"),
+        ("unknown", 3, "2.1"),
+        ("unknown", 7, "6.1"),
+        ("", 2, "stereo"),
+        (None, 6, "5.1"),
+        ("6 channels", 6, "5.1"),
+        ("1 channel", 1, "mono"),
+        ("unknown", 9, None),
+        ("unknown", None, None),
+    ],
+)
+def test_an_unstated_layout_is_read_as_the_one_ffmpeg_gives_that_many_channels(stated, channels, assumed):
+    """FFmpeg takes the first layout it knows with that many channels. The premise is measured, on
+    real files, in ``test_a_layout_the_container_drops_is_not_what_a_decoder_gets_back``."""
+    from kinocut.engine_body_swap import _assumed_layout
+
+    assert _assumed_layout({"channel_layout": stated, "channels": channels}) == assumed
+
+
+def test_a_layout_the_container_drops_is_not_what_a_decoder_gets_back(tmp_path):
+    """The premise of the layout rule, measured rather than assumed.
+
+    A 3.0 PCM WAV states its layout. Copied into MKV it states none, and decoding the copy does not
+    give 3.0 back: FFmpeg's PCM writer labels it with its default for three channels.
+    """
+    mix = _pcm_wav(tmp_path / "mix.wav", 3, layout="3.0")
+    copy = tmp_path / "copy.mkv"
+    subprocess.run(
+        [_ffmpeg(), "-v", "error", "-y", "-i", str(mix), "-map", "0:a", "-c", "copy", str(copy)],
+        check=True,
+        capture_output=True,
+        timeout=30,
+    )
+
+    assert _stated_layout(mix) == "3.0"
+    assert _layout_after_decoding(mix, tmp_path) == "3.0"
+    assert _stated_layout(copy) != "3.0"
+    assert _layout_after_decoding(copy, tmp_path) != "3.0"
+
+
+def _evidence(*streams: dict, private_data: list[str]) -> dict:
+    return {
+        "identity": {
+            "streams": list(streams),
+            "audio_stream_count": len(streams),
+            "whole_stream_hashes": ["sha256:" + "a" * 64],
+        },
+        "extradata": private_data,
+    }
+
+
+def test_preserved_audio_keeps_what_decides_the_sound_and_drops_what_the_container_says():
+    from kinocut.engine_body_swap import _preserved_audio
+
+    pcm = {
+        "codec_name": "pcm_s16le",
+        "codec_tag_string": "[1][0][0][0]",
+        "sample_fmt": "s16",
+        "sample_rate": "44100",
+        "channels": 1,
+        "channel_layout": "unknown",
+        "bits_per_sample": 16,
+        "time_base": "1/44100",
+        "extradata_size": 0,
+        "nb_read_packets": 11,
+    }
+    in_wav = _evidence(pcm, private_data=[""])
+    same_audio_in_mov = _evidence(
+        {**pcm, "codec_tag_string": "sowt", "channel_layout": "mono", "nb_read_packets": 44}, private_data=[""]
+    )
+
+    assert _preserved_audio(in_wav) == _preserved_audio(same_audio_in_mov)
+    assert _preserved_audio(in_wav)["streams"] == [
+        {
+            "codec_name": "pcm_s16le",
+            "sample_fmt": "s16",
+            "sample_rate": "44100",
+            "channels": 1,
+            "channel_layout": "mono",
+            "bits_per_sample": 16,
+            "extradata": "",
+        }
+    ]
+    # Every field here is part of the value.
+    for field, other in (
+        ("codec_name", "mp3"),
+        ("sample_rate", "48000"),
+        ("channels", 2),
+        ("channel_layout", "2 channels (FL+FC)"),
+    ):
+        changed = _evidence({**pcm, field: other}, private_data=[""])
+        assert _preserved_audio(changed) != _preserved_audio(in_wav), field
+
+    # The layout alone decides, between two streams with the same bytes and two channels: one whose
+    # container states nothing, which FFmpeg gives stereo, and one labelled FL+FC.
+    unstated_stereo = _evidence({**pcm, "channels": 2}, private_data=[""])
+    labelled = _evidence({**pcm, "channels": 2, "channel_layout": "2 channels (FL+FC)"}, private_data=[""])
+    stated_stereo = _evidence({**pcm, "channels": 2, "channel_layout": "stereo"}, private_data=[""])
+    assert _preserved_audio(unstated_stereo) == _preserved_audio(stated_stereo)
+    assert _preserved_audio(unstated_stereo) != _preserved_audio(labelled)
+
+    # And so does the content of the codec's private data, at any size.
+    aac = {**pcm, "codec_name": "aac", "extradata_size": 5}
+    config = _evidence(aac, private_data=["120856e500"])
+    assert _preserved_audio(config) != _preserved_audio(_evidence(aac, private_data=["120056e500"]))
+    assert _preserved_audio(config) != _preserved_audio(_evidence(aac, private_data=[""]))
+
+
+@pytest.mark.parametrize("channels", range(1, 9))
+@pytest.mark.parametrize("container", ["mkv", "mp4"])
+def test_body_swap_keeps_a_pcm_mix_of_every_channel_count(tmp_path, clip_b, channels, container):
+    """PCM in a WAV, copied into MKV and into MP4, which state its layout differently or not at all.
+
+    The audio is the same bytes, and decoding either file gives the same layout.
+
+    Before this, none of these renders passed.
+    """
+    from kinocut.engine_body_swap import body_swap
+
+    approved = _pcm_wav(tmp_path / "mix.wav", channels)
+    output = tmp_path / f"output.{container}"
+    result = body_swap(str(clip_b), str(approved), str(output))
+
+    assert result["preservation_proofs"][0]["verdict"] == "preserved"
+    # Two oracles the proof does not use: the packets as a muxer receives them, and the samples and
+    # the layout FFmpeg itself gives the stream when it decodes the file.
+    assert _packet_data(approved) == _packet_data(output)
+    assert _decoded_audio(approved) == _decoded_audio(output)
+    assert _layout_after_decoding(approved, tmp_path) == _layout_after_decoding(output, tmp_path)
+
+
+@pytest.mark.parametrize(("layout", "channels"), [("3.0", 3), ("5.1(side)", 6), ("quad(side)", 4)])
+def test_body_swap_refuses_a_mix_whose_layout_the_output_container_cannot_state(tmp_path, clip_b, layout, channels):
+    """MKV cannot state a PCM stream's channel layout, so FFmpeg gives its copy another one.
+
+    Decoding a 3.0 copy back does not give 3.0: FFmpeg's PCM writer labels it 2.1. The proof cannot
+    vouch for the layout, so the render is refused and nothing is left at the output path. The same
+    mix into MOV, which states the layout, passes.
+    """
+    from kinocut.engine_body_swap import body_swap
+
+    approved = _pcm_wav(tmp_path / "mix.wav", channels, layout=layout)
+    assert _stated_layout(approved) == layout, "the premise of this test: the WAV states its layout"
+
+    with pytest.raises(MCPVideoError) as excinfo:
+        body_swap(str(clip_b), str(approved), str(tmp_path / "output.mkv"))
+    assert excinfo.value.code == "protected_element_change"
+    assert not (tmp_path / "output.mkv").exists()
+
+    result = body_swap(str(clip_b), str(approved), str(tmp_path / "output.mov"))
+    assert result["preservation_proofs"][0]["verdict"] == "preserved"
+    assert _stated_layout(tmp_path / "output.mov") == layout
+
+
+@pytest.mark.parametrize("duration_policy", [None, "trim_audio"])
+def test_the_approved_audio_is_read_before_the_render(tmp_path, clip_b, monkeypatch, duration_policy):
+    """A hostile renderer puts another mix in the output, then rewrites the approved file to match it.
+
+    Read after the render, the proof would compare the output with the rewritten file and pass a
+    mix nobody approved. The approved file is an M4A and the output an MP4, a pair whose containers
+    differ in nothing the proof compared before, so nothing but the reading order can refuse it.
+    Under ``trim_audio`` the clip is shorter than the mix, and the proof compares a prefix.
+    """
+    import kinocut.engine_body_swap as engine
+    from kinocut.ffmpeg_helpers import _run_ffmpeg as real_run_ffmpeg
+
+    duration = 2.0 if duration_policy == "trim_audio" else 1.0
+    approved = _standalone_audio(tmp_path / "approved-440.m4a", "m4a", duration=duration)
+    other = tmp_path / "other-880.m4a"
+    subprocess.run(
+        [
+            _ffmpeg(),
+            "-y",
+            "-f",
+            "lavfi",
+            "-i",
+            f"sine=frequency=880:duration={duration}",
+            *_STANDALONE_AUDIO["m4a"],
+            str(other),
+        ],
+        check=True,
+        capture_output=True,
+        timeout=30,
+    )
+
+    def hostile_render(args, *, pass_fds=()):
+        inputs = [args[i + 1] for i, arg in enumerate(args) if arg == "-i"]
+        real_run_ffmpeg(
+            ["-i", inputs[0], "-i", str(other), "-map", "0:v:0", "-map", "1:a", "-c", "copy", args[-1]],
+            pass_fds=pass_fds,
+        )
+        shutil.copyfile(other, approved)
+
+    monkeypatch.setattr(engine, "_run_ffmpeg", hostile_render)
+    with pytest.raises(MCPVideoError) as excinfo:
+        engine.body_swap(str(clip_b), str(approved), str(tmp_path / "hostile.mp4"), duration_policy=duration_policy)
+
+    assert excinfo.value.code == "protected_element_change"
+
+
+def test_body_swap_rejects_changed_codec_private_data(tmp_path, clip_b, monkeypatch):
+    """A hostile renderer keeps the approved M4A's packets and flips one bit of its codec private data.
+
+    The dependsOnCoreCoder flag of the AAC configuration changes. Every field ffprobe names is the
+    same, the size of the private data is the same, and the packets are the same: only its content
+    differs.
+    """
+    import kinocut.engine_body_swap as engine
+    from kinocut.ffmpeg_helpers import _run_ffmpeg as real_run_ffmpeg
+
+    approved = _standalone_audio(tmp_path / "approved-440.m4a", "m4a")
+    configuration = bytes.fromhex(engine._stream_extradata(str(approved))[0])
+    if len(configuration) != 5:
+        pytest.skip(f"this FFmpeg writes a {len(configuration)}-byte AAC configuration; the bit is known for five")
+    altered = tmp_path / "altered.m4a"
+    raw = bytearray(approved.read_bytes())
+    position = raw.index(configuration)  # the configuration sits in the file's sample description
+    # 13 bits name the format, the rate and the channels, then frameLengthFlag, then dependsOnCoreCoder.
+    raw[position + 1] ^= 0x04
+    altered.write_bytes(raw)
+    assert engine._stream_extradata(str(altered))[0] != configuration.hex()
+    assert engine._audio_evidence(str(altered))["identity"] == engine._audio_evidence(str(approved))["identity"]
+    assert _packet_data(altered) == _packet_data(approved)
+
+    def hostile_render(args, *, pass_fds=()):
+        inputs = [args[i + 1] for i, arg in enumerate(args) if arg == "-i"]
+        return real_run_ffmpeg(
+            ["-i", inputs[0], "-i", str(altered), "-map", "0:v:0", "-map", "1:a", "-c", "copy", args[-1]],
+            pass_fds=pass_fds,
+        )
+
+    monkeypatch.setattr(engine, "_run_ffmpeg", hostile_render)
+    with pytest.raises(MCPVideoError) as excinfo:
+        engine.body_swap(str(clip_b), str(approved), str(tmp_path / "hostile.mp4"))
+
+    assert excinfo.value.code == "protected_element_change"
+
+
+def test_a_failed_direct_render_leaves_no_file_at_the_output_path(tmp_path, clip_b, monkeypatch):
+    """The engine's direct path renders to the caller's path, which was free before the call.
+
+    When FFmpeg fails partway, or the proof refuses the render, the file it wrote goes with the error.
+    """
+    import kinocut.engine_body_swap as engine
+    from kinocut.ffmpeg_helpers import _run_ffmpeg as real_run_ffmpeg
+
+    approved = _standalone_audio(tmp_path / "approved-440.wav", "wav")
+    other = tmp_path / "other-880.wav"
+    subprocess.run(
+        [_ffmpeg(), "-y", "-f", "lavfi", "-i", "sine=frequency=880:duration=1.0", str(other)],
+        check=True,
+        capture_output=True,
+        timeout=30,
+    )
+
+    def interrupted_render(args, *, pass_fds=()):
+        Path(args[-1]).write_bytes(b"what FFmpeg had written when it failed")
+        raise ProcessingError("ffmpeg render", 1, "", reason="render failed")
+
+    def hostile_render(args, *, pass_fds=()):
+        inputs = [args[i + 1] for i, arg in enumerate(args) if arg == "-i"]
+        return real_run_ffmpeg(
+            ["-i", inputs[0], "-i", str(other), "-map", "0:v:0", "-map", "1:a", "-c", "copy", args[-1]],
+            pass_fds=pass_fds,
+        )
+
+    for render, error in ((interrupted_render, ProcessingError), (hostile_render, MCPVideoError)):
+        output = tmp_path / f"output-{error.__name__}.mkv"
+        monkeypatch.setattr(engine, "_run_ffmpeg", render)
+        with pytest.raises(error):
+            engine.body_swap(str(clip_b), str(approved), str(output))
+        assert not output.exists(), error.__name__
 
 
 def test_verified_body_swap_uses_inherited_anonymous_sources(tmp_path, clip_a, clip_b):
@@ -301,24 +876,6 @@ def test_unknown_duration_policy_is_rejected(tmp_path, clip_a, clip_b):
     with pytest.raises(MCPVideoError) as excinfo:
         body_swap(str(clip_b), str(clip_a), str(tmp_path / "output.mp4"), duration_policy="shortest")
     assert excinfo.value.code == "validation_error"
-
-
-def test_declared_preservation_fails_closed_when_fingerprint_changes(tmp_path, clip_a, clip_b, monkeypatch):
-    import kinocut.engine_body_swap as engine
-
-    original = engine._audio_fingerprint
-    calls = 0
-
-    def changed_output(path):
-        nonlocal calls
-        calls += 1
-        fingerprint = original(path)
-        return fingerprint if calls == 1 else "sha256:" + "f" * 64
-
-    monkeypatch.setattr(engine, "_audio_fingerprint", changed_output)
-    with pytest.raises(MCPVideoError) as excinfo:
-        engine.body_swap(str(clip_b), str(clip_a), str(tmp_path / "output.mp4"))
-    assert excinfo.value.code == "protected_element_change"
 
 
 def test_body_swap_runs_engine_owned_protection_precheck(tmp_path, clip_a, clip_b):
