@@ -114,7 +114,12 @@ def _shared_media_dir(tmp_path_factory):
 
 
 def _build_shared_media(tmp_path_factory, filename: str, cmd: list[str], timeout: int = 30) -> str:
-    """Encode a shared session fixture atomically once per pytest run."""
+    """Encode a shared session fixture atomically once per pytest run.
+
+    FFmpeg being absent is a skip (each fixture checks first). FFmpeg being present and
+    failing to encode is a failure: skipping there would blank the real-media suite the
+    day a codec or flag disappears from a build.
+    """
     target = _shared_media_dir(tmp_path_factory) / filename
     if target.is_file() and target.stat().st_size > 0:
         return str(target)
@@ -128,7 +133,10 @@ def _build_shared_media(tmp_path_factory, filename: str, cmd: list[str], timeout
                 return str(target)
             tmp_target = target.with_name(f".{filename}.{os.getpid()}.tmp{target.suffix}")
             try:
-                subprocess.run([*cmd, str(tmp_target)], capture_output=True, timeout=timeout)
+                built = subprocess.run([*cmd, str(tmp_target)], capture_output=True, timeout=timeout)
+                if built.returncode != 0:
+                    reason = built.stderr.decode(errors="replace").strip()[-400:]
+                    pytest.fail(f"FFmpeg is installed but could not generate the shared fixture {filename}: {reason}")
                 if tmp_target.is_file() and tmp_target.stat().st_size > 0:
                     os.replace(tmp_target, target)
             finally:
@@ -137,7 +145,7 @@ def _build_shared_media(tmp_path_factory, filename: str, cmd: list[str], timeout
         finally:
             unlock(lock_handle)
     if not target.is_file():
-        pytest.skip(f"Could not generate shared fixture {filename}")
+        pytest.fail(f"FFmpeg reported success but produced no shared fixture {filename}")
     return str(target)
 
 

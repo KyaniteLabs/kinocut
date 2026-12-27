@@ -23,6 +23,7 @@ jobs:
     if: github.event_name == 'release'
     runs-on: ubuntu-24.04
     permissions:
+      actions: read
       contents: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -32,6 +33,18 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: '3.14'
+      # Nothing is built from a commit whose own CI has not passed. A tag can be
+      # moved onto any commit; this reads the verdict recorded for the commit
+      # the tag points at, not for the commit that happens to be on master.
+      - name: Require a passing CI verdict for the commit being published
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+        run: |
+          set -euo pipefail
+          commit="$(git rev-parse "${RELEASE_TAG}^{commit}")"
+          echo "Release ${RELEASE_TAG} points at commit ${commit}"
+          python .github/scripts/require_ci_verdict.py --repository "$GITHUB_REPOSITORY" --sha "$commit" --workflow ci.yml --workflow mcpb.yml
       - name: Check forbidden tracked artifacts
         run: python .github/scripts/check-forbidden-artifacts.py
       - name: Require the registry domain key before publishing anything
