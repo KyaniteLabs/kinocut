@@ -176,17 +176,24 @@ The local Chrome Companion MV3 extension lives under [extensions/chrome/](../ext
 ## Nix & Arch Linux (AUR)
 
 - **Nix Flake (hermetic with `ffmpeg` bundled):** `nix run github:KyaniteLabs/kinocut -- doctor` (or `-- --mcp` for stdio MCP mode). Supported systems: `x86_64-linux`, `aarch64-linux`, `x86_64-darwin`, `aarch64-darwin`.
-- **Arch Linux / Omarchy (`PKGBUILD`):** Build locally from [packaging/aur/PKGBUILD](../packaging/aur/PKGBUILD) via `cd packaging/aur && makepkg -si` (tracks the currently published `2.5.0` PyPI sdist). See [packaging/aur/README.md](../packaging/aur/README.md) for maintainer checksum refresh instructions.
+- **Arch Linux / Omarchy (`PKGBUILD`):** A recipe lives at [packaging/aur/PKGBUILD](../packaging/aur/PKGBUILD), but it is not publishable yet: Arch ships `python-mcp` 2.x and Kinocut's MCP server still needs `mcp<2`, so a system-Python install gives the `kino` CLI without `kino --mcp`. Until Kinocut runs on mcp 2.x, install on Arch with `uv tool install` (below).
 
 ## Omarchy (Arch / Hyprland)
 
-Run Kinocut natively on Omarchy with live Hyprland/Waybar theme sync, Chromium/Brave Companion support, and zero cloud account:
+Run Kinocut natively on Omarchy with live theme follow, a launcher entry, a desktop notice when a long command finishes, and zero cloud account:
 
-1. Install prerequisites: `sudo pacman -S ffmpeg uv && uv tool install kinocut==2.5.0`
-2. Run the helper script: `./packaging/omarchy/install-omarchy.sh --browser chromium --extension-id <EXTENSION_ID>` (supports `--dry-run` and `--skip-theme`).
-3. Enable live theme tracking: `kino theme set omarchy` (inspect with `kino theme omarchy --json`).
+1. Install: `sudo pacman -S ffmpeg uv && uv tool install kinocut==2.5.0`. `uv tool` keeps Kinocut and its own `mcp` in an isolated environment, apart from the system Python packages.
+2. Hook Kinocut into Omarchy: `kino theme omarchy --install` (preview with `--dry-run`). It hooks the theme switch, adds a **Kinocut Studio** entry to the launcher (`Super+Space`) with its icon, links the `kinocut` skill into every agent's skill directory, and switches the theme to follow Omarchy. `kino theme omarchy --remove` takes all of it out again.
+3. Check it: `kino doctor` shows an Omarchy section (version, theme, follow, hook, launcher, skill, notifier, VA-API).
+4. Optional, for the Chromium/Brave/Chrome Companion: `./packaging/omarchy/install-omarchy.sh --browser chromium --extension-id <EXTENSION_ID>` (supports `--dry-run` and `--skip-theme`).
 
-See [packaging/omarchy/README.md](../packaging/omarchy/README.md) for the full Omarchy theme-mapping table and MCP host wiring.
+Open the Edit Bay on the newest screen recording with `kino review-ui --open --latest-recording`. To bind it to a key, add one line to `~/.config/hypr/bindings.lua`:
+
+```lua
+o.bind("SUPER + ALT + K", "Kinocut: review the last screen recording", "kino review-ui --open --latest-recording")
+```
+
+See [packaging/omarchy/README.md](../packaging/omarchy/README.md) for the theme-mapping table, the launcher and skill details, and MCP host wiring.
 
 ## Edit-Bay Cinema-Glass GUI & Theme Parity Across Hosts
 
@@ -204,4 +211,4 @@ All hosts launch the same published `kinocut==2.5.0` runtime and share the Edit-
 | Kimi Code | `plugins/kinocut/kimi.plugin.json` (`uvx kinocut==2.5.0`) | `video_review_card`, `review.html`, `build_ab_audition` | `kino theme` (`theme.json` / env) |
 | MiniMax | `plugins/kinocut/.minimax-plugin/plugin.json` (`uvx kinocut==2.5.0`) | `video_review_card`, `review.html`, `build_ab_audition` | `kino theme` (`theme.json` / env) |
 | Chrome / Chromium / Brave Companion | `extensions/chrome/` + Native Messaging | MV3 popup with `B` switching bays and Bay Inspector (`Shift+B`) | Bidirectional `theme` Native Messaging sync + offline `chrome.storage.local` |
-| Omarchy (Arch / Hyprland) | `packaging/omarchy/install-omarchy.sh` | Companion + `review.html` + `video_review_card` | `kino theme set omarchy` (live `~/.local/state/omarchy/current`, falling back to `~/.config/omarchy/current`) |
+| Omarchy (Arch / Hyprland) | `kino theme omarchy --install` (launcher entry) | Companion + `review.html` + `video_review_card` | Follows the live theme through Omarchy's own theme-set hook (`~/.local/state/omarchy/current`, falling back to `~/.config/omarchy/current`) |

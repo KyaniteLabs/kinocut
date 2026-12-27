@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 from contextlib import nullcontext
+from pathlib import Path
 from typing import Any
 
 from .runner import CommandRunner, _out
@@ -302,10 +303,44 @@ def _register_multiplier_commands(runner: CommandRunner) -> None:
         _out(r, j, lambda res: f"timeline {res['timeline_id']} nodes={len(res['nodes'])}")
 
     def _review_ui(a: Any, j: bool) -> None:
+        from kinocut.errors import MCPVideoError
         from kinocut.multipliers import write_review_surface
+        from kinocut.omarchy_native import latest_recording
+        from kinocut.review_open import clear_media, forget_page, link_media, open_page, review_dir
 
-        r = write_review_surface(a.output_dir)
-        _out(r, j, lambda res: f"review ui → {res['html_path']}")
+        media = getattr(a, "media", None)
+        if getattr(a, "latest_recording", False):
+            if media:
+                raise MCPVideoError(
+                    "--media and --latest-recording cannot go together",
+                    error_type="validation_error",
+                    code="invalid_parameter",
+                )
+            if (latest := latest_recording()) is None:
+                raise MCPVideoError("No screen recording found", error_type="validation_error", code="no_recording")
+            media = str(latest)
+        # The bay Kinocut keeps for itself, and any bay a person asked to open, is rewritten on every launch.
+        reopen = a.output_dir is None or getattr(a, "open", False)
+        bay = Path(a.output_dir) if a.output_dir else review_dir()
+        if reopen:
+            forget_page(bay)
+        r = write_review_surface(str(bay))
+        if media:
+            r["media"] = link_media(bay, media)
+        elif reopen:
+            clear_media(bay)
+        if getattr(a, "open", False):
+            r["browser"] = open_page(r["html_path"], (r.get("media") or {}).get("name"))
+
+        def _text(res: dict[str, Any]) -> str:
+            text = f"review ui → {res['html_path']}"
+            if res.get("media"):
+                text += f" · media → {res['media']['path']}"
+            if (res.get("browser") or {}).get("opened"):
+                text += " · opened in the browser"
+            return text
+
+        _out(r, j, _text)
 
     def _session(a: Any, j: bool) -> None:
         from kinocut.te import session_close, session_open, session_step

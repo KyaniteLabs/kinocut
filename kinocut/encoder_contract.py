@@ -23,7 +23,7 @@ from .engine_runtime_utils import (
     _save_capability_entry,
 )
 from .errors import MCPVideoError, ProcessingError
-from .limits import DEFAULT_CRF, resolve_ffmpeg_timeout
+from .limits import DEFAULT_CRF, VAAPI_PROBE_TIMEOUT, resolve_ffmpeg_timeout
 from .validation_errors import rejected_value
 
 # Precedence: specific corrupt/invalid media > specific filtergraph syntax/missing-filter >
@@ -91,7 +91,81 @@ def clear_encoder_probe_cache() -> None:
     """Clear cached encoder capability, filter, and smoke-probe results (memory and disk)."""
     _ENCODER_LIST_CACHE.clear()
     _SMOKE_PROBE_CACHE.clear()
+    _VAAPI_DEVICE_CACHE.clear()
     _clear_runtime_capability_cache()
+
+
+_VAAPI_DEVICE_CACHE: dict[str, dict[str, Any]] = {}
+
+
+def vaapi_render_nodes() -> list[str]:
+    import glob
+
+    return sorted(glob.glob("/dev/dri/renderD*"))
+
+
+def _vaapi_encodes_on(ffmpeg_bin: str, node: str, *, timeout: float) -> bool:
+    """Upload one frame to *node* and encode it with ``h264_vaapi``. Nothing else proves the device."""
+    cmd = [
+        ffmpeg_bin,
+        "-hide_banner",
+        "-v",
+        "error",
+        "-init_hw_device",
+        f"vaapi=kinocut_probe:{node}",
+        "-filter_hw_device",
+        "kinocut_probe",
+        "-f",
+        "lavfi",
+        "-i",
+        "color=c=black:s=128x128:d=0.04:r=25",
+        "-frames:v",
+        "1",
+        "-vf",
+        "format=nv12,hwupload",
+        "-c:v",
+        "h264_vaapi",
+        "-f",
+        "null",
+        "-",
+    ]
+    try:
+        proc = run_bounded(cmd, timeout=timeout, discard_stdout=True)
+    except (MCPVideoError, OSError, subprocess.SubprocessError):
+        return False
+    return proc.returncode == 0
+
+
+def probe_vaapi_device(ffmpeg_bin: str | None = None) -> dict[str, Any]:
+    """Find the first render node that really encodes with VA-API.
+
+    That FFmpeg lists ``h264_vaapi`` says nothing about the machine. On Apple Silicon Omarchy the
+    render node exists and no hardware encoder sits behind it, so the probe encodes on each node.
+    """
+    if ffmpeg_bin is None:
+        try:
+            ffmpeg_bin = _ffmpeg()
+        except MCPVideoError:
+            ffmpeg_bin = None
+    nodes = vaapi_render_nodes()
+    if ffmpeg_bin is None or not nodes:
+        return {"usable": False, "node": None, "nodes": nodes, "reason": "no render node on this machine"}
+    cached = _VAAPI_DEVICE_CACHE.get(ffmpeg_bin)
+    if cached is not None:
+        return cached
+    result: dict[str, Any] = {
+        "usable": False,
+        "node": None,
+        "nodes": nodes,
+        "reason": "no render node here can encode with VA-API",
+    }
+    timeout = resolve_ffmpeg_timeout(VAAPI_PROBE_TIMEOUT, default=VAAPI_PROBE_TIMEOUT)
+    for node in nodes:
+        if _vaapi_encodes_on(ffmpeg_bin, node, timeout=timeout):
+            result = {"usable": True, "node": node, "nodes": nodes, "reason": None}
+            break
+    _VAAPI_DEVICE_CACHE[ffmpeg_bin] = result
+    return result
 
 
 def default_fallback_for_encoder(requested_encoder: str) -> tuple[str, bool]:

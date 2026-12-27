@@ -1,4 +1,8 @@
 # Maintainer: Kyanite Labs <https://github.com/KyaniteLabs/kinocut>
+#
+# Not for publication yet. Arch ships python-mcp 2.x and Kinocut's MCP server still needs
+# mcp<2, so the check() below fails on purpose until Kinocut runs on mcp 2.x.
+# Do not weaken check() to get past it; see packaging/aur/README.md.
 pkgname=kinocut
 pkgver=2.5.0
 pkgrel=1
@@ -6,22 +10,25 @@ pkgdesc='Guardrailed local video editing MCP server, Python library, and kino CL
 arch=('any')
 url='https://kinocut.dev/'
 license=('Apache-2.0')
+# Kinocut's ten runtime dependencies, each as the package Arch ships for it.
 depends=(
   'python>=3.11'
   'ffmpeg'
+  'python-mcp'
   'python-anyio'
-  'python-httpx'
-  'python-numpy'
-  'python-pillow'
+  'python-click'
+  'python-cryptography'
+  'python-pyjwt'
   'python-pydantic'
-  'python-yaml'
+  'python-pydantic-settings'
+  'python-python-multipart'
+  'python-starlette'
   'python-rich'
 )
 makedepends=(
   'python-build'
   'python-installer'
   'python-hatchling'
-  'python-wheel'
 )
 provides=('kinocut' 'python-kinocut')
 conflicts=('python-kinocut')
@@ -36,6 +43,28 @@ build() {
 check() {
   cd "${srcdir}/${pkgname}-${pkgver}"
   PYTHONPATH="${PWD}" python -c 'import kinocut; assert kinocut.__version__ == "'"${pkgver}"'"'
+  # The server has to complete a handshake on this system's python-mcp. Importing is not enough.
+  PYTHONPATH="${PWD}" python - <<'PY'
+import asyncio
+import sys
+
+from mcp import ClientSession, StdioServerParameters
+from mcp.client.stdio import stdio_client
+
+
+async def main():
+    # The same interpreter runs the server, so the check sees the mcp this package would get.
+    server = StdioServerParameters(command=sys.executable, args=["-m", "kinocut", "--mcp"])
+    async with stdio_client(server) as (read, write):
+        async with ClientSession(read, write) as session:
+            await session.initialize()
+            tools = await session.list_tools()
+            assert tools.tools, "the server listed no tools"
+    print(f"kinocut's MCP server handshook on this interpreter's mcp: {len(tools.tools)} tools")
+
+
+asyncio.run(main())
+PY
 }
 
 package() {

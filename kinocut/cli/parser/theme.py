@@ -33,3 +33,20 @@ def add_parsers(subparsers: argparse._SubParsersAction) -> None:
         "--halation", type=float, default=None, help=f"--kc-halation ({MIN_HALATION:.2f}..{MAX_HALATION:.2f})"
     )
     p.add_argument("--json", action="store_true", help="Output structured JSON")
+    p.add_argument(
+        "--install",
+        action="store_true",
+        help="omarchy: hook the theme switch, add the launcher entry, link the skill, follow the theme",
+    )
+    p.add_argument("--remove", action="store_true", help="omarchy: take everything --install added out again")
+    p.add_argument("--sync", action="store_true", help="omarchy: write the live theme file now, for open pages")
+    p.add_argument("--dry-run", action="store_true", help="Print what --install or --remove would do; change nothing")
+    p.add_argument("--no-hook", action="store_true", dest="no_hook", help="--install without the theme-set hook")
+    p.add_argument(
+        "--no-launcher", action="store_true", dest="no_launcher", help="--install without the launcher entry"
+    )
+    p.add_argument("--no-skill", action="store_true", dest="no_skill", help="--install without linking the skill")
+    p.add_argument(
+        "--no-follow", action="store_true", dest="no_follow", help="--install without switching to follow Omarchy"
+    )
+    p.add_argument("--quiet", action="store_true", help="Print nothing on success")

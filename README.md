@@ -153,7 +153,8 @@ true-peak compliance. Full benchmarks: [2.5.0 release notes](docs/status/2026-12
     `B` bay switching, Bay Inspector (`Shift+B`) and live bidirectional `theme` Native Messaging sync.
   Pick from three darkroom-calibrated bay grades (**`01 Calcite`**, **`02 Edit Bay`** default,
   **`03 Safelight`**), Light/Dark polarities, `.kc-solid` opaque mode, or live **`omarchy`**
-  Hyprland/Waybar sync — all with bundled OFL WOFF2 fonts (`-49.7 KB/page` shared stylesheet) and
+  follow on Omarchy (`kino theme omarchy --install` hooks the theme switch, adds the launcher
+  entry and links the skill) — all with bundled OFL WOFF2 fonts (`-49.7 KB/page` shared stylesheet) and
   verified `6×11` optical contrast over `#000000` and `#ffffff` frames (`D1..D3 >= 11.75:1`,
   `D4` glass `>= 5.21:1`). See [design system](docs/DESIGN-SYSTEM.md).
 

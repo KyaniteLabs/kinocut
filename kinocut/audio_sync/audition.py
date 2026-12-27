@@ -17,8 +17,8 @@ from ..errors import MCPVideoError, ProcessingError
 from ..film_chemistry_themes import (
     build_all_states_css,
     build_bath_inspector_html,
-    build_bath_inspector_js,
     build_brand_fonts_css,
+    build_review_theme_bootstrap_js,
     get_kinocut_wordmark_svg,
     get_lab_crest_svg,
     resolve_active_theme,
@@ -585,7 +585,7 @@ def _write_page(path: Path, picture: str, entries: list[dict], tracks: list[Path
     crest = get_lab_crest_svg(sys_id, 18)
     first_mix = html.escape(entries[0]["display_label"]) if entries else "None"
     loop_badge = f"Loop {loop[0]:.2f}s-{loop[1]:.2f}s" if loop[0] is not None and loop[1] is not None else "Full cut"
-    player_js = _PLAYER.replace("__BATH_INSPECTOR_JS__", build_bath_inspector_js())
+    player_js = _PLAYER.replace("__BATH_INSPECTOR_JS__", build_review_theme_bootstrap_js())
     options = "".join(f"<option>{html.escape(entry['display_label'])}</option>" for entry in entries)
     with path.open("w", encoding="utf-8") as page:
         page.write(
