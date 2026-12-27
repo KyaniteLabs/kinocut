@@ -142,20 +142,6 @@ _RECEIPTS = {
     "layer_plan": _layer_plan_receipt,
 }
 
-_SECTION = {
-    "contract_version": 1,
-    "project_id": "proj",
-    "acceptance_spec_id": None,
-    "ordered_inputs": [],
-    "transformations": [],
-    "duration_policy": "preserve",
-    "preservation_proofs": [],
-    "finding_ids": [],
-    "review_artifact_ids": [],
-    "approval_state_id": None,
-    "warnings": [],
-}
-
 
 # Expected normalized (kind, status.overall) that inspect_receipt must report.
 _EXPECTED = {
@@ -168,37 +154,6 @@ _EXPECTED = {
 
 
 # Exact producer v2 top-level keys — a drift guard against a hand-shaped fixture.
-_LAYER_PLAN_V2_KEYS = {
-    "schema_version",
-    "receipt_kind",
-    "tool",
-    "spec_hash",
-    "canvas",
-    "layers",
-    "filtergraph_summary",
-    "filtergraph_hash",
-    "output_path",
-    "output_hash",
-    "audio_policy",
-    "features",
-    "render_determinism_scope",
-}
-_LAYER_V2_LAYER_KEYS = {
-    "id",
-    "type",
-    "resolved_src",
-    "source_hash",
-    "opacity",
-    "position",
-    "transform",
-    "timing",
-    "mask",
-    "mask_hash",
-    "blend",
-    "color",
-    "input_index",
-    "mask_input_index",
-}
 
 
 @pytest.mark.parametrize("kind", sorted(_RECEIPTS))

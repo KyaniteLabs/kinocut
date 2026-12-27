@@ -112,7 +112,6 @@ def test_shared_request_boundary_requires_explicit_root(meter_project, root):
         asyncio.run(inspect_loudness_async(request=request, project_root=root))
 
 
-@pytest.mark.process_timing
 def test_actual_mcp_rejects_missing_or_empty_root(meter_project):
     from mcp import ClientSession, StdioServerParameters
     from mcp.client.stdio import stdio_client

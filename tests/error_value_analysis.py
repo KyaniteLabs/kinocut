@@ -631,7 +631,21 @@ def _mentions_number_type(node: ast.expr) -> bool:
 class Function:
     """One function in the package, with what it knows about taint."""
 
-    __slots__ = ("aliases", "annotations", "handler", "node", "numeric", "params", "path", "root_kind", "tainted")
+    __slots__ = (
+        "aliases",
+        "annotations",
+        "assigns_and_comps",
+        "calls",
+        "except_handlers",
+        "for_loops",
+        "handler",
+        "node",
+        "numeric",
+        "params",
+        "path",
+        "root_kind",
+        "tainted",
+    )
 
     def __init__(self, path: Path, node: ast.FunctionDef | ast.AsyncFunctionDef) -> None:
         self.path = path
@@ -652,29 +666,70 @@ class Function:
         self.root_kind = root_kind(path, node)
         self.handler = self.root_kind is not None
         self.tainted: set[str] = set()
-        self.numeric: set[str] = _numeric_names(node)
-        self.aliases: set[str] = set()
+        numeric: set[str] = set()
+        aliases: set[str] = set()
+        assigns_and_comps: list[ast.Assign | ast.AnnAssign | ast.comprehension] = []
+        for_loops: list[ast.For] = []
+        except_handlers: list[ast.ExceptHandler] = []
         for child in ast.walk(node):
-            if isinstance(child, ast.ExceptHandler) and child.name:
-                self.aliases.add(child.name)
+            if isinstance(child, ast.Compare):
+                for other in child.comparators:
+                    for subject, candidate in ((child.left, other), (other, child.left)):
+                        if isinstance(subject, ast.Name) and _is_number_literal(candidate):
+                            numeric.add(subject.id)
+            elif isinstance(child, ast.Call):
+                cname = callee_name(child)
+                if cname == "isinstance":
+                    if len(child.args) == 2 and _mentions_number_type(child.args[1]):
+                        target = child.args[0]
+                        if isinstance(target, ast.Name):
+                            numeric.add(target.id)
+                elif cname in {"int", "float"} and child.args and isinstance(child.args[0], ast.Name):
+                    numeric.add(child.args[0].id)
+            elif isinstance(child, ast.ExceptHandler):
+                except_handlers.append(child)
+                if child.name:
+                    aliases.add(child.name)
+            elif isinstance(child, ast.comprehension | ast.Assign | ast.AnnAssign):
+                assigns_and_comps.append(child)
+            elif isinstance(child, ast.For):
+                for_loops.append(child)
+        self.numeric = numeric
+        self.aliases = aliases
+        self.assigns_and_comps = tuple(assigns_and_comps)
+        self.for_loops = tuple(for_loops)
+        self.except_handlers = tuple(except_handlers)
+        self.calls: tuple[ast.Call, ...] = tuple(calls_in(node))
 
     @property
     def name(self) -> str:
         return self.node.name
 
 
+_FUNCTIONS_CACHE_KEY: tuple[tuple[Path, int, int], ...] | None = None
+_FUNCTIONS_CACHE: tuple[dict[str, list[Function]], list[Function]] | None = None
+
+
 def package_functions() -> tuple[dict[str, list[Function]], list[Function]]:
     """Every function in the shipped packages, indexed by its bare name."""
+    global _FUNCTIONS_CACHE_KEY, _FUNCTIONS_CACHE, _TUPLE_ELEMENTS, _NUMERIC_RETURNS, _VOCABULARIES
+    key, trees = _package_snapshot()
+    if key == _FUNCTIONS_CACHE_KEY and _FUNCTIONS_CACHE is not None:
+        return _FUNCTIONS_CACHE
     by_name: dict[str, list[Function]] = {}
     all_functions: list[Function] = []
-    _key, trees = _package_snapshot()
     for path, tree in trees:
         for node in ast.walk(tree):
             if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef):
                 function = Function(path, node)
                 by_name.setdefault(function.name, []).append(function)
                 all_functions.append(function)
-    return by_name, all_functions
+    _FUNCTIONS_CACHE_KEY = key
+    _FUNCTIONS_CACHE = (by_name, all_functions)
+    _TUPLE_ELEMENTS = None
+    _NUMERIC_RETURNS = None
+    _VOCABULARIES = None
+    return _FUNCTIONS_CACHE
 
 
 def _label_candidates(candidates: list[Function], caller: Function, call: ast.Call) -> list[Function]:
@@ -720,7 +775,7 @@ def label_parameters() -> set[tuple[str, str, str]]:
     filled: dict[tuple[str, str, str], list[ast.expr]] = {}
     callers: dict[tuple[str, str, str], list[tuple[Function, ast.expr]]] = {}
     for function in all_functions:
-        for call in calls_in(function.node):
+        for call in function.calls:
             name = callee_name(call)
             if name is None or name not in by_name:
                 continue
@@ -838,7 +893,7 @@ def vocabulary_parameters() -> set[tuple[str, str, str]]:
     vocabularies = _module_vocabularies()
     filled: dict[tuple[str, str, str], list[tuple[Function, ast.expr]]] = {}
     for function in all_functions:
-        for call in calls_in(function.node):
+        for call in function.calls:
             name = callee_name(call)
             if name is None or name not in by_name:
                 continue
@@ -1081,10 +1136,8 @@ def _target_names(target: ast.expr) -> list[str]:
 def _local_taint(function: Function) -> bool:
     """Taint the locals of one function from what it already knows."""
     changed = False
-    for child in ast.walk(function.node):
+    for child in function.assigns_and_comps:
         if isinstance(child, ast.comprehension):
-            # The loop variable of a comprehension over caller data is the
-            # caller's data: it is one of their values.
             if not _is_tainted_expr(child.iter, function):
                 continue
             for name in _target_names(child.target):
@@ -1125,9 +1178,7 @@ def _loop_key_taint(function: Function) -> bool:
     the key repeats the caller's input.
     """
     changed = False
-    for child in ast.walk(function.node):
-        if not isinstance(child, ast.For):
-            continue
+    for child in function.for_loops:
         iterator = child.iter
         enumerate_index = False
         if isinstance(iterator, ast.Call):
@@ -1177,7 +1228,7 @@ def _propagate(
 ) -> bool:
     """Pass taint from this function's arguments into the ones it calls."""
     changed = False
-    for call in calls_in(function.node):
+    for call in function.calls:
         name = callee_name(call)
         if name is None or name in ERROR_CALLS or name in SANITIZERS:
             continue
@@ -1245,6 +1296,7 @@ def tainted_functions(
     by_name, all_functions = package_functions()
     aliases = type_aliases()
     for function in all_functions:
+        function.tainted.clear()
         function.tainted.update(function.aliases)
         if not function.handler:
             continue
@@ -1281,8 +1333,8 @@ def _expression_kind(target: ast.AST, function: Function) -> str:
 
 def _caught_type(function: Function, alias: str) -> str | None:
     """The class named by ``except <Type> as alias``."""
-    for child in ast.walk(function.node):
-        if not isinstance(child, ast.ExceptHandler) or child.name != alias:
+    for child in function.except_handlers:
+        if child.name != alias:
             continue
         if child.type is None:
             return None
@@ -1358,7 +1410,7 @@ def _collect_leaks() -> list[Finding]:
             # site that built that text is where a leak would be, and it
             # is checked there.
             continue
-        for call in calls_in(function.node):
+        for call in function.calls:
             name = callee_name(call)
             if name not in ERROR_CALLS:
                 continue
@@ -1462,7 +1514,7 @@ def _constructor_leaks(functions: list[Function]) -> list[Finding]:
     for function in functions:
         if function.name in ERROR_BUILDERS:
             continue
-        for call in calls_in(function.node):
+        for call in function.calls:
             name = callee_name(call)
             if name not in classes:
                 continue

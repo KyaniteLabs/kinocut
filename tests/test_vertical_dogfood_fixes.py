@@ -95,6 +95,8 @@ def test_framing_skips_hard_black_leader_and_preserves_letterbox_detection(tmp_p
         "[v]",
         "-c:v",
         "libx264",
+        "-preset",
+        "ultrafast",
         "-pix_fmt",
         "yuv420p",
         str(black_lead),
@@ -158,6 +160,8 @@ def test_framing_skips_hard_black_leader_and_preserves_letterbox_detection(tmp_p
         "[v]",
         "-c:v",
         "libx264",
+        "-preset",
+        "ultrafast",
         "-pix_fmt",
         "yuv420p",
         str(letterboxed),
@@ -201,6 +205,8 @@ def test_all_black_clip_fails_closed_with_black_source_diagnostic(tmp_path: Path
         "volume=-14dB",
         "-c:v",
         "libx264",
+        "-preset",
+        "ultrafast",
         "-pix_fmt",
         "yuv420p",
         "-c:a",
@@ -220,7 +226,7 @@ def test_all_black_clip_fails_closed_with_black_source_diagnostic(tmp_path: Path
     assert "Framing geometry unavailable (analysis failed)" in checkpoint["error"]["message"]
 
 
-def _black_lead_clip(path: Path, *, lead_frames: int, size: str, picture_seconds: float = 4.0) -> str:
+def _black_lead_clip(path: Path, *, lead_frames: int, size: str, picture_seconds: float = 2.0) -> str:
     """A clip whose first ``lead_frames`` frames are hard black, then picture."""
     fps = 12
     lead_seconds = lead_frames / fps
@@ -259,7 +265,7 @@ def _black_lead_clip(path: Path, *, lead_frames: int, size: str, picture_seconds
     return str(path)
 
 
-def _trimmed_control(path: Path, *, size: str, picture_seconds: float = 4.0) -> str:
+def _trimmed_control(path: Path, *, size: str, picture_seconds: float = 2.0) -> str:
     """The same picture and audio as the black-leader clip, without the leader."""
     fps = 12
     _ffmpeg(
@@ -288,7 +294,7 @@ def _trimmed_control(path: Path, *, size: str, picture_seconds: float = 4.0) -> 
 
 
 @needs_ffmpeg
-@pytest.mark.parametrize(("lead_frames", "size"), [(12, "1920x1080"), (72, "1080x1920")])
+@pytest.mark.parametrize(("lead_frames", "size"), [(12, "1280x720"), (36, "720x1280")])
 def test_black_leader_checkpoint_verdict_matches_trimmed_control(tmp_path: Path, lead_frames: int, size: str) -> None:
     """A hard black leader must not change the release-checkpoint verdict.
 
@@ -327,12 +333,16 @@ def test_black_leader_checkpoint_verdict_matches_trimmed_control(tmp_path: Path,
     assert lead_checkpoint["success"] is control_checkpoint["success"] is True
 
 
+@pytest.fixture(scope="module")
+def wide_clip_16x9(tmp_path_factory) -> str:
+    return _make_16x9_clip(tmp_path_factory.mktemp("vdogfood-wide") / "wide.mp4")
+
+
 @needs_ffmpeg
 @pytest.mark.parametrize("fit_mode", ["crop", "blur"])
-def test_resize_16x9_to_9x16_fill_modes_have_no_black_bars(tmp_path: Path, fit_mode: str) -> None:
-    src = _make_16x9_clip(tmp_path / "wide.mp4")
+def test_resize_16x9_to_9x16_fill_modes_have_no_black_bars(tmp_path: Path, wide_clip_16x9: str, fit_mode: str) -> None:
     out = tmp_path / f"out_{fit_mode}.mp4"
-    res = resize(src, aspect_ratio="9:16", quality="low", output_path=str(out), fit_mode=fit_mode)
+    res = resize(wide_clip_16x9, aspect_ratio="9:16", quality="low", output_path=str(out), fit_mode=fit_mode)
     info = probe(res.output_path)
     assert (info.width, info.height) == (1080, 1920)
     cw, ch, _x, _y = _cropdetect_box(res.output_path)
@@ -365,10 +375,9 @@ def test_resize_reframe_tracks_offcenter_activity(tmp_path: Path) -> None:
 
 
 @needs_ffmpeg
-def test_release_checkpoint_fails_padded_vertical_with_named_reason(tmp_path: Path) -> None:
-    src = _make_16x9_clip(tmp_path / "wide.mp4")
+def test_release_checkpoint_fails_padded_vertical_with_named_reason(tmp_path: Path, wide_clip_16x9: str) -> None:
     padded = tmp_path / "padded_916.mp4"
-    resize(src, aspect_ratio="9:16", quality="low", output_path=str(padded), fit_mode="pad")
+    resize(wide_clip_16x9, aspect_ratio="9:16", quality="low", output_path=str(padded), fit_mode="pad")
     res = video_release_checkpoint(str(padded), output_dir=str(tmp_path / "review"))
     assert res["success"] is False
     msg = res["error"]["message"].lower()

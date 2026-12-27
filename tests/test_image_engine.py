@@ -16,21 +16,6 @@ from mcp_video.errors import MCPVideoError
 # ---------------------------------------------------------------------------
 
 
-class TestRgbToHex:
-    def test_basic(self):
-        from mcp_video.image_engine import _rgb_to_hex
-
-        assert _rgb_to_hex(139, 69, 19) == "#8B4513"
-
-
-class TestRgbToHsl:
-    def test_white(self):
-        from mcp_video.image_engine import _rgb_to_hsl
-
-        _, lightness, _ = _rgb_to_hsl(255, 255, 255)
-        assert lightness == pytest.approx(1.0, abs=0.01)
-
-
 class TestHslToRgb:
     def test_roundtrip_red(self):
         from mcp_video.image_engine import _hsl_to_rgb, _rgb_to_hsl

@@ -64,9 +64,27 @@ def _clip(
 
 
 def _long_audio(path, *, tail_frequency: int):
-    expression = f"aevalsrc=if(lt(t\\,107)\\,sin(2*PI*440*t)\\,sin(2*PI*{tail_frequency}*t)):s=48000:d=108"
+    # Use native lavfi sine + concat filter (much faster than per-sample aevalsrc expression evaluation).
     subprocess.run(
-        [_ffmpeg(), "-y", "-f", "lavfi", "-i", expression, "-c:a", "aac", str(path)],
+        [
+            _ffmpeg(),
+            "-y",
+            "-f",
+            "lavfi",
+            "-i",
+            "sine=frequency=440:sample_rate=48000:duration=107",
+            "-f",
+            "lavfi",
+            "-i",
+            f"sine=frequency={tail_frequency}:sample_rate=48000:duration=1",
+            "-filter_complex",
+            "[0:a][1:a]concat=n=2:v=0:a=1[a]",
+            "-map",
+            "[a]",
+            "-c:a",
+            "aac",
+            str(path),
+        ],
         check=True,
         capture_output=True,
         timeout=30,

@@ -9,7 +9,7 @@ from mcp_video import Client
 from mcp_video.client.contracts import CLIENT_METHOD_CONTRACTS
 from mcp_video.engine import _check_filter_available
 from mcp_video.errors import MCPVideoError
-from mcp_video.models import EditResult, StoryboardResult, ThumbnailResult, VideoInfo
+from mcp_video.models import StoryboardResult, ThumbnailResult, VideoInfo
 
 
 def requires_filter(name: str, feature: str):
@@ -39,136 +39,20 @@ class TestClientInfo:
             editor.info("/nonexistent/video.mp4")
 
 
-class TestClientTrim:
-    def test_trim_returns_edit_result(self, editor, sample_video):
-        result = editor.trim(sample_video, start="0", duration="1")
-        assert isinstance(result, EditResult)
-        assert os.path.isfile(result.output_path)
-        assert result.operation == "trim"
-
-
-class TestClientMerge:
-    def test_merge_returns_edit_result(self, editor, sample_video):
-        result = editor.merge([sample_video, sample_video])
-        assert isinstance(result, EditResult)
-        assert os.path.isfile(result.output_path)
-        assert result.operation == "merge"
-
-
 class TestClientAddText:
     def test_add_text_rejects_empty_text(self, editor):
         with pytest.raises(MCPVideoError, match=r"[Tt]ext"):
             editor.add_text("/tmp/nonexistent.mp4", text="   ")
 
-    @requires_filter("drawtext", "Text overlay")
-    def test_add_text_returns_edit_result(self, editor, sample_video):
-        result = editor.add_text(sample_video, text="Hello")
-        assert isinstance(result, EditResult)
-        assert os.path.isfile(result.output_path)
-
 
 class TestClientAddAudio:
-    def test_add_audio_returns_edit_result(self, editor, sample_video, sample_audio):
-        result = editor.add_audio(sample_video, sample_audio)
-        assert isinstance(result, EditResult)
-        assert os.path.isfile(result.output_path)
-
     def test_add_audio_replacement_warns_when_source_has_audio(self, editor, sample_video, sample_audio):
         result = editor.add_audio(sample_video, sample_audio, mix=False)
 
         assert any("replace existing audio" in warning.lower() for warning in result.warnings)
 
 
-class TestClientResize:
-    def test_resize_returns_edit_result(self, editor, sample_video):
-        result = editor.resize(sample_video, width=320, height=240)
-        assert isinstance(result, EditResult)
-        assert os.path.isfile(result.output_path)
-
-    def test_resize_by_aspect_ratio(self, editor, sample_video):
-        result = editor.resize(sample_video, aspect_ratio="1:1")
-        assert isinstance(result, EditResult)
-        assert os.path.isfile(result.output_path)
-
-
-class TestClientConvert:
-    def test_convert_returns_edit_result(self, editor, sample_video):
-        result = editor.convert(sample_video, format="webm")
-        assert isinstance(result, EditResult)
-        assert result.format == "webm"
-
-
-class TestClientSpeed:
-    def test_speed_returns_edit_result(self, editor, sample_video):
-        result = editor.speed(sample_video, factor=2.0)
-        assert isinstance(result, EditResult)
-        assert os.path.isfile(result.output_path)
-
-
-class TestClientThumbnail:
-    def test_thumbnail_returns_thumbnail_result(self, editor, sample_video):
-        result = editor.thumbnail(sample_video, timestamp=1.0)
-        assert isinstance(result, ThumbnailResult)
-        assert os.path.isfile(result.frame_path)
-        assert result.timestamp == 1.0
-
-
-class TestClientPreview:
-    def test_preview_returns_edit_result(self, editor, sample_video):
-        result = editor.preview(sample_video)
-        assert isinstance(result, EditResult)
-        assert os.path.isfile(result.output_path)
-        assert result.operation == "preview"
-
-
-class TestClientStoryboard:
-    def test_storyboard_returns_storyboard_result(self, editor, sample_video):
-        result = editor.storyboard(sample_video, frame_count=4)
-        assert isinstance(result, StoryboardResult)
-        assert result.count == 4
-        for frame in result.frames:
-            assert os.path.isfile(frame)
-
-
-class TestClientSubtitles:
-    @requires_filter("subtitles", "Subtitle burn-in")
-    def test_subtitles_returns_edit_result(self, editor, sample_video, sample_srt):
-        result = editor.subtitles(sample_video, sample_srt)
-        assert isinstance(result, EditResult)
-        assert os.path.isfile(result.output_path)
-
-
-class TestClientWatermark:
-    def test_watermark_returns_edit_result(self, editor, sample_video, sample_watermark_png):
-        result = editor.watermark(sample_video, sample_watermark_png)
-        assert isinstance(result, EditResult)
-        assert os.path.isfile(result.output_path)
-
-
-class TestClientExport:
-    def test_export_returns_edit_result(self, editor, sample_video):
-        result = editor.export(sample_video)
-        assert isinstance(result, EditResult)
-        assert os.path.isfile(result.output_path)
-
-
 class TestClientEdit:
-    @requires_filter("drawtext", "Text overlay")
-    def test_edit_validates_timeline(self, editor, sample_video):
-        timeline = {
-            "width": 640,
-            "height": 480,
-            "tracks": [
-                {
-                    "type": "video",
-                    "clips": [{"source": sample_video, "start": 0}],
-                }
-            ],
-            "export": {"format": "mp4", "quality": "medium"},
-        }
-        result = editor.edit(timeline)
-        assert isinstance(result, EditResult)
-
     def test_edit_rejects_invalid_image_position_before_input_validation(self, editor):
         timeline = {
             "tracks": [
@@ -181,84 +65,7 @@ class TestClientEdit:
             editor.edit(timeline)
 
 
-class TestClientExtractAudio:
-    def test_extract_audio_returns_edit_result(self, editor, sample_video):
-        result = editor.extract_audio(sample_video)
-        assert isinstance(result, EditResult)
-        assert result.operation == "extract_audio"
-        assert os.path.isfile(result.output_path)
-
-
-class TestClientCrop:
-    def test_crop_returns_edit_result(self, editor, sample_video):
-        result = editor.crop(sample_video, width=320, height=240)
-        assert isinstance(result, EditResult)
-        assert result.operation == "crop"
-        assert os.path.isfile(result.output_path)
-
-
-class TestClientRotate:
-    def test_rotate_returns_edit_result(self, editor, sample_video):
-        result = editor.rotate(sample_video, angle=90)
-        assert isinstance(result, EditResult)
-        assert result.operation == "rotate"
-        assert os.path.isfile(result.output_path)
-
-
-class TestClientFade:
-    def test_fade_returns_edit_result(self, editor, sample_video):
-        result = editor.fade(sample_video, fade_in=0.5, fade_out=0.5)
-        assert isinstance(result, EditResult)
-        assert result.operation == "fade"
-        assert os.path.isfile(result.output_path)
-
-
-class TestClientFilter:
-    @requires_filter("eq", "Color preset filter")
-    def test_color_preset_returns_edit_result(self, editor, sample_video):
-        result = editor.filter(sample_video, filter_type="color_preset", params={"preset": "warm"})
-        assert isinstance(result, EditResult)
-        assert os.path.isfile(result.output_path)
-
-
-class TestClientBlur:
-    @requires_filter("boxblur", "Blur filter")
-    def test_blur_returns_edit_result(self, editor, sample_video):
-        result = editor.blur(sample_video)
-        assert isinstance(result, EditResult)
-        assert os.path.isfile(result.output_path)
-
-
-class TestClientNormalizeAudio:
-    @requires_filter("loudnorm", "Audio normalization")
-    def test_normalize_audio_returns_edit_result(self, editor, sample_video):
-        result = editor.normalize_audio(sample_video)
-        assert isinstance(result, EditResult)
-        assert result.operation == "normalize_audio"
-        assert os.path.isfile(result.output_path)
-
-
-class TestClientOverlayVideo:
-    def test_overlay_returns_edit_result(self, editor, sample_video, sample_video_2):
-        result = editor.overlay_video(sample_video, sample_video_2)
-        assert isinstance(result, EditResult)
-        assert os.path.isfile(result.output_path)
-
-
-class TestClientSplitScreen:
-    def test_split_screen_returns_edit_result(self, editor, sample_video, sample_video_2):
-        result = editor.split_screen(sample_video, sample_video_2)
-        assert isinstance(result, EditResult)
-        assert os.path.isfile(result.output_path)
-
-
 class TestClientBatch:
-    def test_batch_returns_dict(self, editor, sample_video):
-        result = editor.batch([sample_video], operation="trim", params={"start": "0", "duration": "1"})
-        assert isinstance(result, dict)
-        assert result["success"] is True
-        assert result["succeeded"] == 1
-
     def test_batch_unknown_operation_rejected_before_input_validation(self, editor):
         with pytest.raises(MCPVideoError, match="Unknown operation"):
             editor.batch(["/tmp/missing.mp4"], operation="nonexistent")

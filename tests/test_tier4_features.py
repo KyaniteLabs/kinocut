@@ -38,7 +38,6 @@ class TestDuckAudio:
 # --- FEAT-2: MCP progress notifications for long renders -------------------------
 
 
-@pytest.mark.process_timing
 def test_video_convert_streams_mcp_progress(sample_video, tmp_path):
     """The engine's on_progress callback was never wired to the MCP layer, so
     long renders looked hung to clients. video_convert now streams progress

@@ -62,6 +62,7 @@ def test_failed_child_does_not_return_its_partial_valid_measurement(child):
         child("import sys; print('tag:lavfi.signalstats.YAVG=120'); sys.exit(7)")
 
 
+@pytest.mark.process_timing
 def test_timeout_reaps_child_and_both_readers(child, tmp_path, monkeypatch):
     pid = tmp_path / "pid"
     group = tmp_path / "group"
@@ -119,6 +120,7 @@ def test_timeout_reaps_child_and_both_readers(child, tmp_path, monkeypatch):
     assert set(threading.enumerate()) - before == set()
 
 
+@pytest.mark.process_timing
 @pytest.mark.skipif(os.name != "posix", reason="POSIX group cleanup")
 def test_exited_parent_with_inherited_pipe_writers_obeys_deadline(child, monkeypatch):
     monkeypatch.setattr(reader, "QUALITY_GUARDRAILS_TIMEOUT", 0.1)
@@ -142,6 +144,7 @@ def test_fallback_reduction_flushes_final_frame_and_rejects_unknown_fields():
         result.consume(b"arbitrary=value")
 
 
+@pytest.mark.process_timing
 def test_repeated_keyboard_interrupt_still_reaps_child_and_readers(child, monkeypatch):
     from kinocut.process_tree import ProcessTree
 
@@ -183,6 +186,7 @@ def test_malformed_measurements_raise_bounded_custom_error(child, source):
     assert failure.value.code == "analysis_invalid_output"
 
 
+@pytest.mark.process_timing
 def test_windows_pipe_polling_is_cancellable_without_waiting_for_inherited_writer(monkeypatch):
     from kinocut import quality_signal_windows as windows
 
@@ -204,6 +208,7 @@ def test_windows_pipe_polling_is_cancellable_without_waiting_for_inherited_write
     assert collected == []
 
 
+@pytest.mark.process_timing
 def test_windows_pipe_polling_handles_split_lines_and_unterminated_eof(monkeypatch):
     from kinocut import quality_signal_windows as windows
 
@@ -215,6 +220,7 @@ def test_windows_pipe_polling_handles_split_lines_and_unterminated_eof(monkeypat
     assert list(windows.lines(pipe, threading.Event())) == [b"one\n", b"two"]
 
 
+@pytest.mark.process_timing
 @pytest.mark.skipif(os.name != "posix" or not os.path.isdir("/proc"), reason="Linux process state proof")
 def test_inherited_writer_process_group_is_terminated(child, tmp_path, monkeypatch):
     from pathlib import Path

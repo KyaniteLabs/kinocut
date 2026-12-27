@@ -49,23 +49,27 @@ CUE_TIMES = [(0.5, 3.5), (4.0, 8.0), (8.5, 10.5)]
 REEL_SECONDS = 14
 
 
-def _cues_and_srt(path: Path) -> tuple[tuple[SubtitleCue, ...], str]:
+SHORT_CUE_TIMES = [(0.2, 1.2), (1.4, 5.4), (5.6, 6.6)]
+SHORT_REEL_SECONDS = 7
+
+
+def _cues_and_srt(path: Path, times: list[tuple[float, float]] = CUE_TIMES) -> tuple[tuple[SubtitleCue, ...], str]:
     cues = tuple(
         SubtitleCue(index=index, start=start, end=end, text=text)
-        for index, ((start, end), text) in enumerate(zip(CUE_TIMES, CUE_TEXTS, strict=True))
+        for index, ((start, end), text) in enumerate(zip(times, CUE_TEXTS, strict=True))
     )
     return cues, _write_srt(path, cues)
 
 
-def _reel(path: Path, width: int, height: int, *, tone: bool = False) -> str:
+def _reel(path: Path, width: int, height: int, *, tone: bool = False, seconds: int = REEL_SECONDS) -> str:
     """A black clip: captions on it are the only bright ink, so a frame is its own oracle."""
-    args = ["-v", "error", "-y", "-f", "lavfi", "-i", f"color=c=black:s={width}x{height}:r=25:d={REEL_SECONDS}"]
+    args = ["-v", "error", "-y", "-f", "lavfi", "-i", f"color=c=black:s={width}x{height}:r=25:d={seconds}"]
     if tone:
         args += [
             "-f",
             "lavfi",
             "-i",
-            f"sine=frequency=440:duration={REEL_SECONDS}",
+            f"sine=frequency=440:duration={seconds}",
             "-af",
             "volume=-14dB",
             "-shortest",
@@ -107,8 +111,8 @@ def _brackets(box: list[int], ink: tuple[int, int, int, int], slack: int = LEGAC
     )
 
 
-def _midpoints() -> list[float]:
-    return [(start + end) / 2 for start, end in CUE_TIMES]
+def _midpoints(times: list[tuple[float, float]] = CUE_TIMES) -> list[float]:
+    return [(start + end) / 2 for start, end in times]
 
 
 # --------------------------------------------------------------------------- #
@@ -116,11 +120,31 @@ def _midpoints() -> list[float]:
 # --------------------------------------------------------------------------- #
 
 
+@pytest.fixture(scope="module")
+def vertical_reel_and_srt(tmp_path_factory) -> tuple[str, tuple[SubtitleCue, ...], str]:
+    root = tmp_path_factory.mktemp("caption-parity-vertical")
+    cues, srt = _cues_and_srt(root / "cues.srt", SHORT_CUE_TIMES)
+    return _reel(root / "reel.mp4", 1080, 1920, seconds=SHORT_REEL_SECONDS), cues, srt
+
+
+@pytest.fixture(scope="module")
+def wide_reel_and_srt(tmp_path_factory) -> tuple[str, tuple[SubtitleCue, ...], str]:
+    root = tmp_path_factory.mktemp("caption-parity-wide")
+    cues, srt = _cues_and_srt(root / "cues.srt", SHORT_CUE_TIMES)
+    return _reel(root / "wide.mp4", 1920, 1080, seconds=SHORT_REEL_SECONDS), cues, srt
+
+
+@pytest.fixture(scope="module")
+def cli_wide_reel_and_srt(tmp_path_factory) -> tuple[str, str]:
+    root = tmp_path_factory.mktemp("caption-parity-cli-wide")
+    _cues, srt = _cues_and_srt(root / "cues.srt", SHORT_CUE_TIMES)
+    return _reel(root / "wide.mp4", 1280, 720, seconds=SHORT_REEL_SECONDS), srt
+
+
 @needs_ffmpeg
-def test_a_judged_legacy_burn_reports_its_real_placements_as_overflows(tmp_path):
+def test_a_judged_legacy_burn_reports_its_real_placements_as_overflows(tmp_path, vertical_reel_and_srt):
     """Criterion 4: the default style still draws its strip under the safe edge, and the verdict says so."""
-    reel = _reel(tmp_path / "reel.mp4", 1080, 1920)
-    cues, srt = _cues_and_srt(tmp_path / "cues.srt")
+    reel, cues, srt = vertical_reel_and_srt
     out = str(tmp_path / "legacy.mp4")
 
     _, summary = burn_subtitles(reel, srt, output_path=out, qa_profile="vertical")
@@ -132,7 +156,7 @@ def test_a_judged_legacy_burn_reports_its_real_placements_as_overflows(tmp_path)
     # The regression test of criterion 4: the QA box of each legacy cue is held against the ink
     # measured on a frame of the real burned file. They agree to within the stroke, and both sit
     # below the safe edge, where every cue passed before this change.
-    for cue, box, at in zip(cues, summary["cue_ink_px"], _midpoints(), strict=True):
+    for cue, box, at in zip(cues, summary["cue_ink_px"], _midpoints(SHORT_CUE_TIMES), strict=True):
         assert box is not None and box[1] + box[3] > SAFE["vertical"][3]
         ink = _ink(out, at, 1080, 1920)
         assert ink is not None and _brackets(box, ink), (cue.text, box, ink)
@@ -140,9 +164,8 @@ def test_a_judged_legacy_burn_reports_its_real_placements_as_overflows(tmp_path)
 
 
 @needs_ffmpeg
-def test_a_judged_burn_without_a_named_profile_is_judged_against_its_frames_own_profile(tmp_path):
-    reel = _reel(tmp_path / "wide.mp4", 1920, 1080)
-    _cues, srt = _cues_and_srt(tmp_path / "cues.srt")
+def test_a_judged_burn_without_a_named_profile_is_judged_against_its_frames_own_profile(tmp_path, wide_reel_and_srt):
+    reel, _cues, srt = wide_reel_and_srt
 
     edit = subtitles(reel, srt, output_path=str(tmp_path / "checked.mp4"), check_captions=True)
 
@@ -156,9 +179,8 @@ def test_a_judged_burn_without_a_named_profile_is_judged_against_its_frames_own_
 
 
 @needs_ffmpeg
-def test_a_style_that_lifts_legacy_captions_into_the_safe_area_passes_on_its_ink(tmp_path):
-    reel = _reel(tmp_path / "reel.mp4", 1080, 1920)
-    _cues, srt = _cues_and_srt(tmp_path / "cues.srt")
+def test_a_style_that_lifts_legacy_captions_into_the_safe_area_passes_on_its_ink(tmp_path, vertical_reel_and_srt):
+    reel, _cues, srt = vertical_reel_and_srt
     out = str(tmp_path / "lifted.mp4")
 
     _, summary = burn_subtitles(reel, srt, output_path=out, style="FontSize=48,MarginV=260", check_captions=True)
@@ -167,7 +189,7 @@ def test_a_style_that_lifts_legacy_captions_into_the_safe_area_passes_on_its_ink
     assert len(short) == 2 and all(_inside(box, SAFE["vertical"]) for box in short)
     # The long cue wraps to nearly the full 1080 px width, past both safe edges: only it overflows.
     assert summary["geometry"] == "rendered" and summary["findings"] == {"safe_area": 1}
-    ink = _ink(out, _midpoints()[0], 1080, 1920)
+    ink = _ink(out, _midpoints(SHORT_CUE_TIMES)[0], 1080, 1920)
     assert ink is not None and _brackets(short[0], ink)  # the style keeps the 2 px stroke
     assert _inside(ink, SAFE["vertical"])
 
@@ -178,9 +200,8 @@ def test_a_style_that_lifts_legacy_captions_into_the_safe_area_passes_on_its_ink
 
 
 @needs_ffmpeg
-def test_subtitles_default_returns_no_verdict_and_the_opt_in_profile_carries_one(tmp_path):
-    reel = _reel(tmp_path / "wide.mp4", 1920, 1080)
-    cues, srt = _cues_and_srt(tmp_path / "cues.srt")
+def test_subtitles_default_returns_no_verdict_and_the_opt_in_profile_carries_one(tmp_path, wide_reel_and_srt):
+    reel, cues, srt = wide_reel_and_srt
 
     plain = subtitles(reel, srt, output_path=str(tmp_path / "default.mp4"))
     laid_out = subtitles(reel, srt, output_path=str(tmp_path / "profile.mp4"), caption_profile="horizontal")
@@ -190,13 +211,13 @@ def test_subtitles_default_returns_no_verdict_and_the_opt_in_profile_carries_one
     verdict = laid_out.caption_qa
     assert verdict["status"] == "passed" and verdict["geometry"] == "rendered"
     assert verdict["profile"] == "horizontal" and verdict["cue_count"] == len(cues)
-    for box, at in zip(verdict["cue_ink_px"], _midpoints(), strict=True):
+    for box, at in zip(verdict["cue_ink_px"], _midpoints(SHORT_CUE_TIMES), strict=True):
         assert _inside(box, SAFE["horizontal"])
         ink = _ink(laid_out.output_path, at, 1920, 1080)
         assert ink is not None and _brackets(box, ink, LAID_OUT_SLACK)
         assert _inside(ink, SAFE["horizontal"])
     # The default burn still draws its strip 10 px above the bottom edge.
-    legacy = _ink(plain.output_path, _midpoints()[0], 1920, 1080)
+    legacy = _ink(plain.output_path, _midpoints(SHORT_CUE_TIMES)[0], 1920, 1080)
     assert legacy is not None and legacy[1] + legacy[3] >= 1050 and legacy[1] + legacy[3] <= 1075
 
 
@@ -210,9 +231,8 @@ def test_the_recorded_burn_style_is_validated_again_before_any_filter_is_built()
 
 
 @needs_ffmpeg
-def test_cli_subtitles_reports_the_verdict_of_an_opted_in_profile(tmp_path):
-    reel = _reel(tmp_path / "wide.mp4", 1920, 1080)
-    _cues, srt = _cues_and_srt(tmp_path / "cues.srt")
+def test_cli_subtitles_reports_the_verdict_of_an_opted_in_profile(tmp_path, cli_wide_reel_and_srt):
+    reel, srt = cli_wide_reel_and_srt
 
     opted = json.loads(
         run_cli_json("subtitles", reel, srt, "--caption-profile", "horizontal", "-o", str(tmp_path / "a.mp4")).stdout
@@ -391,11 +411,10 @@ HORIZONTAL_SAFE = (192, 108, 1728, 972)
 
 
 @needs_ffmpeg
-def test_the_16x9_youtube_package_burns_no_captions_and_reports_no_verdict(tmp_path):
+def test_the_16x9_youtube_package_burns_no_captions_and_reports_no_verdict(tmp_path, repurpose_reel):
     """Ruling 1b: the ``youtube`` preset carries no caption block, so a caption track handed to it
     draws nothing and gets no verdict. ``passed`` from an estimate was the defect; none is right."""
-    reel = _reel(tmp_path / "wide.mp4", 1920, 1080, tone=True)
-    _cues, srt = _cues_and_srt(tmp_path / "cues.srt")
+    reel, srt = repurpose_reel
     handed_dir, control_dir = tmp_path / "handed", tmp_path / "control"
 
     def package(output: Path, **kwargs) -> dict:
@@ -450,7 +469,7 @@ def test_lossless_differential_filtergraph_matches_measured_cue_ink_px(tmp_path,
             "-f",
             "lavfi",
             "-i",
-            f"color=c=#243447:s={width}x{height}:r=25:d={REEL_SECONDS}",
+            f"color=c=#243447:s={width}x{height}:r=25:d={SHORT_REEL_SECONDS}",
             "-c:v",
             "libx264",
             "-preset",
@@ -462,22 +481,21 @@ def test_lossless_differential_filtergraph_matches_measured_cue_ink_px(tmp_path,
             src,
         ]
     )
-    _cues, srt = _cues_and_srt(tmp_path / "cues.srt")
+    _cues, srt = _cues_and_srt(tmp_path / "cues.srt", SHORT_CUE_TIMES)
     out = str(tmp_path / f"captioned-{profile_name}.mp4")
 
     _edit, verdict = burn_subtitles(src, srt, output_path=out, check_captions=True, caption_profile=profile_name)
 
     assert verdict["status"] == "passed" and verdict["geometry"] == "rendered"
-    for box, at in zip(verdict["cue_ink_px"], _midpoints(), strict=True):
+    for box, at in zip(verdict["cue_ink_px"], _midpoints(SHORT_CUE_TIMES), strict=True):
         assert box is not None and _inside(box, SAFE[profile_name])
         diff_box = _diff_ink_box(_frame(out, at), _frame(src, at), width, height)
         assert diff_box is not None and _brackets(box, diff_box, LAID_OUT_SLACK), (profile_name, box, diff_box)
 
 
 @needs_ffmpeg
-def test_caption_profile_rejects_conflicting_style_and_unknown_profile(tmp_path):
-    reel = _reel(tmp_path / "reel.mp4", 1080, 1920)
-    _cues, srt = _cues_and_srt(tmp_path / "cues.srt")
+def test_caption_profile_rejects_conflicting_style_and_unknown_profile(tmp_path, vertical_reel_and_srt):
+    reel, _cues, srt = vertical_reel_and_srt
 
     with pytest.raises(MCPVideoError) as style_conflict:
         subtitles(reel, srt, output_path=str(tmp_path / "c1.mp4"), style="FontSize=24", caption_profile="vertical")

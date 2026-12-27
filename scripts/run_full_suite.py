@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import argparse
 import os
+import re
 import subprocess
 import sys
 import time
@@ -26,6 +27,9 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 DEFAULT_WORKERS = "auto"
+
+_TIMING_FILE_ENTRY_RE = re.compile(r'"(test_[A-Za-z0-9_]+\.py)"')
+_TIMING_MARKER_RE = re.compile(r"pytest\.mark\.process_timing\b")
 
 
 def _parse_shard(raw: str) -> tuple[int, int]:
@@ -38,18 +42,83 @@ def _parse_shard(raw: str) -> tuple[int, int]:
     return index, total
 
 
+# Empirical baseline weights (seconds) for files whose runtime is far higher than byte size suggests,
+# so shard 1/2 and shard 2/2 finish together instead of one shard carrying the slow tail.
+_KNOWN_FILE_WEIGHTS_S: dict[str, float] = {
+    "tests/test_public_error_value_guard.py": 4.0,
+    "tests/test_caption_burn_parity.py": 30.0,
+    "tests/test_vertical_dogfood_fixes.py": 25.0,
+    "tests/test_rescue_renderer.py": 20.0,
+    "tests/test_k24_1_single_pass_repurpose.py": 28.0,
+    "tests/test_sound_stereo_mastering.py": 22.0,
+    "tests/test_real_media.py": 15.0,
+    "tests/test_audit_wave2_media_fidelity.py": 20.0,
+    "tests/test_audio_mix.py": 18.0,
+    "tests/test_audio_temporal_streams.py": 16.0,
+    "tests/test_subtitles_ass_and_dimension.py": 22.0,
+    "tests/test_sphere_assembly.py": 14.0,
+    "tests/test_workflow_variants.py": 18.0,
+    "tests/test_hyperframes_ci.py": 20.0,
+    "tests/test_quality_signalstats_bitdepth.py": 18.0,
+    "tests/test_inspection_surfaces.py": 18.0,
+    "tests/test_kinocut_distribution.py": 18.0,
+    "tests/test_rescue_e2e.py": 16.0,
+    "tests/test_shorts_single_pass.py": 12.0,
+    "tests/conversation/test_engine_frame_cut.py": 16.0,
+    "tests/test_cli.py": 15.0,
+    "tests/test_server.py": 15.0,
+    "tests/test_trim_accurate_seek.py": 10.0,
+    "tests/test_ci_change_classification.py": 13.0,
+    "tests/test_audit_wave1_security_publication.py": 12.0,
+}
+
+
+def _load_process_timing_files() -> set[str]:
+    conftest = Path("tests/conftest.py")
+    if not conftest.is_file():
+        return set()
+    text = conftest.read_text(encoding="utf-8", errors="replace")
+    if "PROCESS_TIMING_FILES" not in text:
+        return set()
+    tail = text.split("PROCESS_TIMING_FILES", 1)[1].split(")", 1)[0]
+    return set(_TIMING_FILE_ENTRY_RE.findall(tail))
+
+
+def _file_shard_weight(path: Path) -> float:
+    rel = path.as_posix()
+    if rel in _KNOWN_FILE_WEIGHTS_S:
+        return _KNOWN_FILE_WEIGHTS_S[rel]
+    return max(0.5, path.stat().st_size / 4096.0)
+
+
 def _select_shard_targets(shard: tuple[int, int] | None) -> list[str]:
     if shard is None:
         return ["tests/"]
     index, total = shard
     files = sorted(Path("tests").rglob("test_*.py"))
-    sized = sorted(((path.stat().st_size, path.as_posix()) for path in files), key=lambda item: (-item[0], item[1]))
-    bucket_sizes = [0] * total
+    pt_files = _load_process_timing_files()
+    timing: list[tuple[float, str]] = []
+    parallel: list[tuple[float, str]] = []
+    for path in files:
+        rel = path.as_posix()
+        weight = _file_shard_weight(path)
+        has_marker = path.name in pt_files or bool(
+            _TIMING_MARKER_RE.search(path.read_text(encoding="utf-8", errors="replace"))
+        )
+        (timing if has_marker else parallel).append((weight, rel))
+    timing.sort(key=lambda item: (-item[0], item[1]))
+    parallel.sort(key=lambda item: (-item[0], item[1]))
     buckets: list[list[str]] = [[] for _ in range(total)]
-    for size, rel_path in sized:
-        target = min(range(total), key=lambda idx: (bucket_sizes[idx], idx))
+    timing_loads = [0.0] * total
+    for weight, rel_path in timing:
+        target = min(range(total), key=lambda idx: (timing_loads[idx], len(buckets[idx]), idx))
         buckets[target].append(rel_path)
-        bucket_sizes[target] += size
+        timing_loads[target] += weight
+    total_loads = list(timing_loads)
+    for weight, rel_path in parallel:
+        target = min(range(total), key=lambda idx: (total_loads[idx], idx))
+        buckets[target].append(rel_path)
+        total_loads[target] += weight
     return sorted(buckets[index - 1])
 
 

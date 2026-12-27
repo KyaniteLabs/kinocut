@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import importlib.util
 import os
 import shutil
 import subprocess
@@ -23,32 +22,6 @@ class _FakeFunction:
 
     def __call__(self, *_args: object) -> int:
         return 1
-
-
-class _FakeKernel:
-    def __init__(self) -> None:
-        for name in (
-            "CreateJobObjectW",
-            "OpenJobObjectW",
-            "SetInformationJobObject",
-            "QueryInformationJobObject",
-            "AssignProcessToJobObject",
-            "TerminateJobObject",
-            "CloseHandle",
-            "OpenProcess",
-            "GetCurrentProcess",
-            "GetExitCodeProcess",
-        ):
-            setattr(self, name, _FakeFunction())
-
-
-def _owner_helper():
-    path = ROOT / ".github" / "scripts" / "mcpb_process_owner.py"
-    spec = importlib.util.spec_from_file_location("mcpb_hosted_owner", path)
-    assert spec and spec.loader
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
 
 
 def _resolver_sources() -> list[str]:

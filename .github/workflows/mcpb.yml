@@ -161,9 +161,17 @@ jobs:
         run: bash .github/scripts/install-ffmpeg-ubuntu.sh
       - name: Provision FFmpeg on macOS
         if: matrix.os == 'macos'
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: "1"
+          HOMEBREW_NO_INSTALL_CLEANUP: "1"
+          HOMEBREW_NO_INSTALLED_DEPENDENTS_CHECK: "1"
         run: |
-          brew install ffmpeg-full
-          echo "$(brew --prefix ffmpeg-full)/bin" >> "$GITHUB_PATH"
+          if ! command -v ffmpeg >/dev/null 2>&1 || ! ffmpeg -hide_banner -filters | awk '$2 == "drawtext" && $3 == "V->V" { found=1 } END { exit !found }'; then
+            brew install ffmpeg-full
+          fi
+          if [ -d "$(brew --prefix ffmpeg-full 2>/dev/null)/bin" ]; then
+            echo "$(brew --prefix ffmpeg-full)/bin" >> "$GITHUB_PATH"
+          fi
       - name: Provision FFmpeg on Windows
         if: matrix.os == 'windows'
         shell: pwsh

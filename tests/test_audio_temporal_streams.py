@@ -197,6 +197,8 @@ def test_vfr_picture_presentation_extent_controls_audio_not_stream_duration(tmp_
         "vfr",
         "-c:v",
         "libx264",
+        "-preset",
+        "ultrafast",
         "-c:a",
         "aac",
         source,

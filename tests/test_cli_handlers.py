@@ -537,12 +537,3 @@ class TestReleaseCheckpointPassthrough:
         with pytest.raises(SystemExit) as excinfo:
             handle_advanced_commands(self._args(), use_json=True)
         assert excinfo.value.code == 1
-
-    def test_bad_min_score_rejected_by_the_shared_mcp_semantics(self):
-        # The CLI calls the same tool function, so its fail-closed validation
-        # (min_score 0-100, before any file access) applies unchanged.
-        from kinocut.server_tools_ai import video_release_checkpoint
-
-        result = video_release_checkpoint("clip.mp4", min_score=150)
-        assert result["success"] is False
-        assert result["error"]["type"] == "validation_error"

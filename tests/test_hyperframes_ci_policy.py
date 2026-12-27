@@ -59,3 +59,18 @@ def test_installed_checker_cli_resolves_policy_outside_checkout(tmp_path):
     )
     assert result.returncode == 0, result.stderr
     assert "2 executed, zero skipped or unsuccessful" in result.stdout
+
+
+def test_collected_hyperframes_cases_meet_central_execution_minimum():
+    engine_tests = Path(__file__).with_name("test_hyperframes_engine.py")
+    result = subprocess.run(
+        [sys.executable, "-m", "pytest", "--collect-only", "-m", "hyperframes", "-q", str(engine_tests)],
+        cwd=CHECKER.parents[2],
+        capture_output=True,
+        text=True,
+        timeout=15,
+        check=False,
+    )
+    assert result.returncode == 0, result.stderr or result.stdout
+    collected = [line for line in result.stdout.splitlines() if "::test_" in line]
+    assert len(collected) >= validation.MIN_CI_HYPERFRAMES_EXECUTED_CASES

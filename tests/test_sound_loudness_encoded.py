@@ -20,7 +20,19 @@ def _source(root, suffix, *, amplitude=0.1):
     path = root / f"source.{suffix}"
     args = ["-f", "lavfi", "-i", f"aevalsrc={amplitude}*sin(2*PI*997*t):s=48000:d=4", "-ac", "2"]
     if suffix == "mp4":
-        args = ["-f", "lavfi", "-i", "color=c=black:s=32x32:r=5:d=4", *args, "-c:v", "libx264", "-c:a", "aac"]
+        args = [
+            "-f",
+            "lavfi",
+            "-i",
+            "color=c=black:s=32x32:r=5:d=4",
+            *args,
+            "-c:v",
+            "libx264",
+            "-preset",
+            "ultrafast",
+            "-c:a",
+            "aac",
+        ]
     _run_ffmpeg([*args, str(path)])
     digest = "sha256:" + hashlib.sha256(path.read_bytes()).hexdigest()
     return path, {"source": {"path": path.name, "sha256": digest}}

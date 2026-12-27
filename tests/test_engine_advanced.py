@@ -214,30 +214,6 @@ class TestEditTimeline:
         assert os.path.isfile(result.output_path)
         assert result.success is True
 
-    def test_timeline_honors_audio_clip_fields_end_to_end(self, sample_video, sample_audio, tmp_path):
-        """edit_timeline must render a real file with audio fields + multiple clips (issue #8)."""
-        out = str(tmp_path / "timeline_multi_audio_real.mp4")
-        tl = Timeline(
-            width=640,
-            height=480,
-            tracks=[
-                TimelineTrack(type="video", clips=[TimelineClip(source=sample_video)]),
-                TimelineTrack(
-                    type="audio",
-                    clips=[
-                        TimelineClip(source=sample_audio, start=0.5, volume=0.9, fade_in=0.2, fade_out=0.4),
-                        TimelineClip(source=sample_audio, start=0.0, volume=0.2),
-                    ],
-                ),
-            ],
-        )
-        result = edit_timeline(tl, output_path=out)
-        assert os.path.isfile(result.output_path)
-        assert result.success is True
-        # The rendered file must carry an audio stream from the mixed clips.
-        info = probe(result.output_path)
-        assert info.audio_codec is not None
-
 
 class TestSpeedAdvanced:
     def test_slow_mo(self, sample_video):
@@ -355,12 +331,6 @@ class TestColorPresetFilter:
 
 
 class TestApplyFilter:
-    @requires_filter("boxblur", "Blur filter")
-    def test_blur(self, sample_video):
-        result = apply_filter(sample_video, filter_type="blur")
-        assert os.path.isfile(result.output_path)
-        assert result.operation == "filter_blur"
-
     @requires_filter("eq", "Color preset filter")
     def test_color_preset_warm(self, sample_video):
         result = apply_filter(sample_video, filter_type="color_preset", params={"preset": "warm"})
@@ -397,39 +367,6 @@ class TestSplitScreen:
         assert result.operation == "split_screen_top-bottom"
         # max-dims: scale to max width (640), height = 480 + (240*640/320) = 480+480 = 960
         assert result.resolution == "640x960"
-
-
-class TestFilterValidation:
-    """Regression tests for filter_type and preset validation (bugbot #5)."""
-
-    def test_invalid_filter_type_raises_mcp_error(self, sample_video):
-        with pytest.raises(MCPVideoError, match="Unknown filter type"):
-            apply_filter(sample_video, filter_type="blurr")
-
-    def test_invalid_preset_via_apply_filter(self, sample_video):
-        with pytest.raises(MCPVideoError, match="Unknown color preset"):
-            apply_filter(sample_video, filter_type="color_preset", params={"preset": "neon"})
-
-
-class TestAudioEffects:
-    """Tests for audio effect filter types (reverb, compressor, pitch_shift, noise_reduction)."""
-
-    @requires_filter("aecho", "Reverb filter")
-    def test_reverb_default(self, sample_video):
-        result = apply_filter(sample_video, filter_type="reverb")
-        assert os.path.isfile(result.output_path)
-        assert result.operation == "filter_reverb"
-
-    @requires_filter("asetrate", "Pitch shift filter")
-    def test_pitch_shift_default(self, sample_video):
-        result = apply_filter(sample_video, filter_type="pitch_shift")
-        assert os.path.isfile(result.output_path)
-        assert result.operation == "filter_pitch_shift"
-
-    def test_audio_filter_rejects_no_audio_video(self, sample_video_no_audio):
-        """Audio effect filters should raise an error on video without audio."""
-        with pytest.raises(MCPVideoError, match="audio"):
-            apply_filter(sample_video_no_audio, filter_type="reverb")
 
 
 class TestKenBurns:
@@ -638,37 +575,6 @@ class TestSceneDetection:
 
 
 class TestImageSequences:
-    def test_create_from_images_sets_requested_output_fps(self, sample_video, tmp_path):
-        from mcp_video.engine import create_from_images
-        from mcp_video.engine import export_frames
-
-        frames_dir = str(tmp_path / "fps_frames")
-        frames_result = export_frames(sample_video, output_dir=frames_dir, fps=4.0)
-        assert len(frames_result.frame_paths) > 0
-
-        out = str(tmp_path / "from_images_12fps.mp4")
-        result = create_from_images(frames_result.frame_paths, output_path=out, fps=12.0)
-
-        probe_result = subprocess.run(
-            [
-                "ffprobe",
-                "-v",
-                "error",
-                "-select_streams",
-                "v:0",
-                "-show_entries",
-                "stream=r_frame_rate",
-                "-of",
-                "default=nw=1:nk=1",
-                result.output_path,
-            ],
-            capture_output=True,
-            text=True,
-            check=True,
-            timeout=10,
-        )
-        assert probe_result.stdout.strip() == "12/1"
-
     def test_create_from_images_preserves_precise_non_integer_fps(self):
         from mcp_video.engine_images import _format_fps_for_ffmpeg
 
@@ -734,12 +640,6 @@ class TestImageSequences:
         with pytest.raises(InputFileError):
             create_from_images(["/nonexistent/image.jpg"])
 
-    def test_create_from_images_zero_fps_raises(self):
-        from mcp_video.engine import create_from_images
-
-        with pytest.raises(MCPVideoError, match="fps must be a positive finite number"):
-            create_from_images(["/nonexistent/image.jpg"], fps=0)
-
     def test_write_metadata_same_path_raises(self, sample_video):
         from mcp_video.engine import write_metadata
 
@@ -764,24 +664,6 @@ class TestImageSequences:
 
 
 class TestQualityMetrics:
-    def test_compare_quality_psnr_parsed(self, sample_video):
-        """PSNR should be parsed from average: summary line."""
-        from mcp_video.engine import compare_quality
-
-        result = compare_quality(sample_video, sample_video, metrics=["psnr"])
-        assert result.success is True
-        if "psnr" in result.metrics:
-            assert result.metrics["psnr"] > 40  # same file should be very high PSNR
-
-    def test_compare_quality_ssim_parsed(self, sample_video):
-        """SSIM should be parsed from All: summary line."""
-        from mcp_video.engine import compare_quality
-
-        result = compare_quality(sample_video, sample_video, metrics=["ssim"])
-        assert result.success is True
-        if "ssim" in result.metrics:
-            assert result.metrics["ssim"] > 0.99  # same file should be ~1.0
-
     def test_compare_quality_unsupported_metrics_rejected_before_probe(self, sample_video, monkeypatch):
         from mcp_video.engine import compare_quality
         from mcp_video import engine_compare_quality

@@ -84,6 +84,7 @@ def test_spatial_metadata_failure_prevents_publication(spatial_project, monkeypa
     assert not (root / "speech.zip").exists() and not list(root.glob(".kinocut-mix-*"))
 
 
+@pytest.mark.process_timing
 def test_cancellation_during_effect_reaps_then_allows_retry(spatial_project, monkeypatch):  # noqa: F811
     import signal
 
