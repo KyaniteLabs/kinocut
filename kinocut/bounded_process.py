@@ -134,6 +134,10 @@ def run_bounded(
     stderr_limit: int = MAX_SUBPROCESS_STDERR_BYTES,
 ) -> subprocess.CompletedProcess[str] | subprocess.CompletedProcess[bytes]:
     """Never return partial captured payloads as successful command output."""
+    if pass_fds:
+        from .source_identity import rewind_held_sources
+
+        rewind_held_sources(pass_fds)
     for limit in (stdout_limit, stderr_limit):
         if isinstance(limit, bool) or not isinstance(limit, int) or limit <= 0:
             raise MCPVideoError("Command byte limits must be positive integers", code="invalid_command_limit")

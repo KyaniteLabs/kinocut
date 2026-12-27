@@ -54,6 +54,21 @@ This project follows a simple release-note style:
 - The `kinocut` skill ships inside the wheel (`kinocut/skills/kinocut`), so an installed Kinocut has a
   skill to link.
 
+### Fixed
+
+- `video_audio_bed`, `video_body_swap` and `video_salvage` work on macOS and Windows. Since 2026-07-13
+  they had failed there with "immutable verified source snapshots are unavailable" and a retry hint that
+  no parameter could satisfy, because the tamper-proof copy of the approved source was built with Linux
+  kernel seals only. Each system now uses the strongest mechanism its kernel offers: Linux keeps the
+  sealed memory file, macOS holds an unlinked file by a read-only descriptor that its kernel refuses to
+  reopen for writing, and Windows keeps the private copy open without write or delete sharing. On
+  Windows the copy is a file in the operation's workspace next to the output until the render ends; a
+  process killed outright mid-render leaves it behind.
+- `video_body_swap` and `video_salvage` failed on FFmpeg 9 with "incomplete stream hashes": FFmpeg 9
+  made version 2 the default format of its stream-hash output, and Kinocut read only version 1. Both
+  versions are read now, the stream hash is taken from its own field (version 2 can append the hash of
+  a stream's coded side data, as on audio with ReplayGain tags), and CI runs an FFmpeg 9 row.
+
 ## 2.5.0 - 2026-12-26
 
 Kinocut aligns every UI surface onto the offline Edit-Bay Basalt × Resonant Thin-Membrane Cinema-Glass design

@@ -118,15 +118,53 @@ def _audio_streams_with_counts(path: str, *, pass_fds: tuple[int, ...] = ()) -> 
     return streams
 
 
+def _hex64(value: str) -> bool:
+    return len(value) == 64 and all(character in "0123456789abcdef" for character in value)
+
+
+def _side_data_tail(tail: list[str]) -> bool:
+    """Return whether the fields after a version 2 stream hash are exactly the coded side data FFmpeg prints.
+
+    FFmpeg 9 writes ``S=<count>`` and then a size and a hash per element, for example on audio that
+    carries ReplayGain tags. That hash describes the side data, not the stream, and is the same for
+    every file with the same tag values.
+    """
+    if not tail:
+        return True
+    count = tail[0].removeprefix("S=")
+    if not tail[0].startswith("S=") or not count.isdigit() or len(tail) != 1 + 2 * int(count):
+        return False
+    return all(size.isdigit() and _hex64(digest) for size, digest in zip(tail[1::2], tail[2::2], strict=True))
+
+
 def _parse_stream_hashes(stdout: str) -> list[str]:
-    """Normalize ffmpeg ``-f streamhash`` lines into ``sha256:`` tokens, in order."""
+    """Normalize ffmpeg ``-f streamhash`` lines into ``sha256:`` tokens, in order.
+
+    Version 1, the default up to FFmpeg 8, writes ``0,a,SHA256=<hex>`` per stream. Version 2, FFmpeg 9's
+    default, names the algorithm once in a ``#hash: SHA256`` header and writes ``0, <size>, <hex>``, then
+    appends the coded side data a stream carries. Both versions are read for the stream hash itself,
+    which is never the last field of a line that has side data. A line of any other shape yields no
+    hash, so the caller fails closed.
+    """
+    lines = stdout.splitlines()
+    header_hash = next((line.split(":", 1)[1].strip().upper() for line in lines if line.startswith("#hash:")), "")
     hashes: list[str] = []
-    for line in stdout.splitlines():
-        marker = "SHA256="
-        if marker not in line:
+    for line in lines:
+        if not line or line.startswith("#"):
             continue
-        value = line.split(marker, 1)[1].strip().lower()
-        if len(value) == 64 and all(character in "0123456789abcdef" for character in value):
+        fields = [field.strip() for field in line.split(",")]
+        if header_hash:
+            if len(fields) < 3 or not fields[0].isdigit() or not fields[1].isdigit() or not _side_data_tail(fields[3:]):
+                continue
+            algorithm, value = header_hash, fields[2].lower()
+        else:
+            if len(fields) != 3 or not fields[0].isdigit():
+                continue
+            name, separator, value = fields[2].partition("=")
+            if not separator:
+                continue
+            algorithm, value = name.upper(), value.strip().lower()
+        if algorithm == "SHA256" and _hex64(value):
             hashes.append("sha256:" + value)
     return hashes
 
@@ -482,7 +520,7 @@ def _render_from_descriptors(
     authorization_decision_ids: tuple[str, ...],
 ) -> PreservationProof:
     video, audio = sources
-    pass_fds = (video.fd, audio.fd)
+    pass_fds = video.pass_fds + audio.pass_fds
     video_duration = _get_video_duration(video.path, pass_fds=pass_fds)
     audio_duration = _get_video_duration(audio.path, pass_fds=pass_fds)
     mismatch = abs(video_duration - audio_duration) > DEFAULT_BODY_SWAP_DURATION_TOLERANCE_SECONDS
@@ -537,9 +575,10 @@ def _guarded_render(
 
     with _atomic_output(output_path) as staging:
         try:
+            # The workspace leaves last: on Windows a held copy cannot be removed while its handle is open.
             with (
-                ExitStack() as source_stack,
                 tempfile.TemporaryDirectory(dir=Path(output_path).parent, prefix=".body-swap.") as workspace,
+                ExitStack() as source_stack,
             ):
                 root = Path(workspace)
                 video = copy_verified_snapshot(video_source, root / f"video{Path(video_source).suffix}", identities[0])
