@@ -49,6 +49,18 @@ def test_kinocut_is_the_canonical_distribution_with_compatible_commands() -> Non
     assert "/skills/kinocut" in sdist, "a wheel built from the sdist carries the skill too"
 
 
+@pytest.mark.parametrize("dockerfile", ["Dockerfile", "Dockerfile.ci"])
+def test_docker_images_copy_every_force_included_source(dockerfile: str) -> None:
+    """The images install from the few paths they copy. A force-include source missing there stops the build."""
+    project = _toml(ROOT / "pyproject.toml")
+    copied: set[str] = set()
+    for line in (ROOT / dockerfile).read_text(encoding="utf-8").splitlines():
+        if line.startswith("COPY "):
+            copied.update(token.rstrip("/") for token in line.split()[1:-1])
+    force_included = set(project["tool"]["hatch"]["build"]["targets"]["wheel"]["force-include"])
+    assert force_included <= copied, f"{dockerfile} does not copy {sorted(force_included - copied)}"
+
+
 def _no_build_frontend():
     message = "Python build frontend is unavailable: install `.[dev]` (ships build) or put `uv` on PATH"
     if os.environ.get("CI"):

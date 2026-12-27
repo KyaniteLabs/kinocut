@@ -10,6 +10,7 @@ COPY pyproject.toml README.md README-PYPI.md LICENSE ./
 COPY kinocut/ kinocut/
 COPY kinocut_sound/ kinocut_sound/
 COPY mcp_video.py ./
+COPY skills/kinocut/ skills/kinocut/
 
 RUN pip install --no-cache-dir .
 
