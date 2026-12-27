@@ -1,14 +1,18 @@
 # Third-party notices
 
-Kinocut is Apache-2.0 (see [LICENSE](LICENSE)). It bundles one third-party asset and
-calls or depends on the software below. Licences were read from each package's installed
-metadata on 2026-11-11; the package's own licence file is authoritative.
+Kinocut is Apache-2.0 (see [LICENSE](LICENSE)). It bundles four SIL Open Font License 1.1
+typefaces and calls or depends on the software below. Python package licences were read from
+each package's installed metadata on 2026-11-11; bundled font notices were updated for 2.5.0
+on 2026-12-26. The package's or font's own licence file is authoritative.
 
 ## Bundled
 
-| Item | Licence | Where |
-| --- | --- | --- |
-| Chakra Petch font (The Chakra Petch Project Authors) | SIL Open Font License 1.1 | [assets/CHAKRA-PETCH-OFL.txt](assets/CHAKRA-PETCH-OFL.txt) |
+| Item & Author | Role in Kinocut | Licence | Where |
+| --- | --- | --- | --- |
+| Chakra Petch (The Chakra Petch Project Authors) | HarfBuzz-outlined `KINO`+`CUT` brand wordmark | SIL Open Font License 1.1 | [assets/CHAKRA-PETCH-OFL.txt](assets/CHAKRA-PETCH-OFL.txt) |
+| Space Grotesk (`SpaceGrotesk-700.woff2`, Copyright (c) 2018–2020 Florian Karsten) | Offline Cinema-Glass display headings (Python UI & Chrome MV3 Companion) | SIL Open Font License 1.1 | [kinocut/fonts/OFL-NOTICES.txt](kinocut/fonts/OFL-NOTICES.txt), [extensions/chrome/fonts/OFL-NOTICES.txt](extensions/chrome/fonts/OFL-NOTICES.txt) |
+| Plus Jakarta Sans (`PlusJakartaSans-400.woff2`, `PlusJakartaSans-700.woff2`, Copyright (c) 2020 Tokotype) | Offline Cinema-Glass body and control UI copy (Python UI & Chrome MV3 Companion) | SIL Open Font License 1.1 | [kinocut/fonts/OFL-NOTICES.txt](kinocut/fonts/OFL-NOTICES.txt), [extensions/chrome/fonts/OFL-NOTICES.txt](extensions/chrome/fonts/OFL-NOTICES.txt) |
+| JetBrains Mono (`JetBrainsMono-400.woff2`, `JetBrainsMono-600.woff2`, Copyright (c) 2020 JetBrains s.r.o.) | Offline tabular SMPTE timecodes, KeyKode rails, LUFS meters, and SHA-256 receipts (Python UI & Chrome MV3 Companion) | SIL Open Font License 1.1 | [kinocut/fonts/OFL-NOTICES.txt](kinocut/fonts/OFL-NOTICES.txt), [extensions/chrome/fonts/OFL-NOTICES.txt](extensions/chrome/fonts/OFL-NOTICES.txt) |
 
 ## FFmpeg (not bundled)
 

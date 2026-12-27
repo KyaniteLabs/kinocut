@@ -20,4 +20,9 @@ USER appuser
 
 ENV MCP_VIDEO_ANALYTICS=0
 
+LABEL org.opencontainers.image.source="https://github.com/KyaniteLabs/kinocut" \
+      org.opencontainers.image.description="Kinocut: guardrailed local video editing MCP server and CLI for AI agents." \
+      org.opencontainers.image.licenses="Apache-2.0" \
+      io.modelcontextprotocol.server.name="tech.kyanitelabs/kinocut"
+
 ENTRYPOINT ["kino"]

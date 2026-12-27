@@ -28,6 +28,48 @@ from mcp_video.rescue.models import (
 from mcp_video.rescue.inspector import inspect_rescue
 
 
+@pytest.fixture(scope="module")
+def rescue_clip(tmp_path_factory) -> str:
+    clip = tmp_path_factory.mktemp("rescue-renderer-src") / "clip.mp4"
+    subprocess.run(
+        [
+            "ffmpeg",
+            "-y",
+            "-v",
+            "error",
+            "-f",
+            "lavfi",
+            "-i",
+            "testsrc2=size=320x180:rate=12:duration=1.5",
+            "-f",
+            "lavfi",
+            "-i",
+            "sine=frequency=440:sample_rate=48000:duration=1.5",
+            "-af",
+            "volume=-14dB",
+            "-c:v",
+            "libx264",
+            "-preset",
+            "ultrafast",
+            "-pix_fmt",
+            "yuv420p",
+            "-c:a",
+            "aac",
+            "-shortest",
+            str(clip),
+        ],
+        check=True,
+        capture_output=True,
+        timeout=30,
+    )
+    return str(clip)
+
+
+@pytest.fixture
+def sample_video(rescue_clip: str) -> str:
+    return rescue_clip
+
+
 def _planned_fixture(tmp_path, sample_video):
     source = tmp_path / "input" / "clip.mp4"
     source.parent.mkdir(parents=True)

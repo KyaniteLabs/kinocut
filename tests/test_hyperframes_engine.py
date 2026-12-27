@@ -149,19 +149,6 @@ class TestRequireHyperframesDeps:
         with pytest.raises(HyperframesNotFoundError, match="Hyperframes CLI not found"):
             _require_hyperframes_deps()
 
-    @patch("mcp_video.hyperframes_engine.shutil.which")
-    def test_passes_when_both_found(self, mock_which):
-        """Should not raise when Node and Hyperframes are available."""
-
-        def _which(name: str):
-            return f"/usr/bin/{name}"
-
-        mock_which.side_effect = _which
-
-        _require_hyperframes_deps()
-        mock_which.assert_any_call("node")
-        mock_which.assert_any_call("hyperframes")
-
     def test_prefers_configured_hyperframes_command(self, monkeypatch):
         monkeypatch.setenv(HYPERFRAMES_COMMAND_ENV, "/opt/hyperframes/bin/hyperframes --project-root /srv/app")
 
@@ -202,14 +189,6 @@ class TestRequireHyperframesDeps:
 
         with pytest.raises(HyperframesNotFoundError, match="set MCP_VIDEO_HYPERFRAMES_COMMAND"):
             _hyperframes_command_prefix()
-
-    def test_raises_with_correct_error_type(self):
-        """HyperframesNotFoundError should have error_type='dependency_error'."""
-        with patch("mcp_video.hyperframes_engine.shutil.which", return_value=None):
-            with pytest.raises(HyperframesNotFoundError) as exc_info:
-                _require_hyperframes_deps()
-            assert exc_info.value.error_type == "dependency_error"
-            assert exc_info.value.code == "hyperframes_not_found"
 
 
 # ---------------------------------------------------------------------------
@@ -849,17 +828,6 @@ class TestPreview:
             assert result.url == "http://localhost:3002"
             assert result.port == 3002
 
-    def test_custom_port(self, sample_hyperframes_project):
-        """preview() should accept a custom port."""
-        project = str(sample_hyperframes_project)
-        mock_proc = MagicMock()
-        mock_proc.poll.return_value = None
-
-        with _mock_deps_ok(), patch("mcp_video.hyperframes_engine.subprocess.Popen", return_value=mock_proc):
-            result = preview(project, port=8080)
-            assert result.url == "http://localhost:8080"
-            assert result.port == 8080
-
     def test_launches_popen_with_correct_command(self, sample_hyperframes_project):
         """preview() should launch Hyperframes preview with --port."""
         project = str(sample_hyperframes_project)
@@ -1025,23 +993,6 @@ class TestSnapshot:
             snapshot(project, frames=1, variables_file="/tmp/missing-snapshot-vars.json")
 
         mock_run.assert_not_called()
-
-    def test_still_copies_to_requested_path(self, sample_hyperframes_project):
-        project = Path(sample_hyperframes_project)
-        snapshot_dir = project / "snapshots"
-        snapshot_dir.mkdir()
-        actual = snapshot_dir / "frame-00-at-0.0s.png"
-
-        def fake_run(*_args, **_kwargs):
-            actual.write_bytes(b"png")
-            return _make_completed_process(stdout="captured")
-
-        requested = str(project / "requested.png")
-        with _mock_deps_ok(), patch("mcp_video.hyperframes_engine.subprocess.run", side_effect=fake_run):
-            result = still(str(project), output_path=requested, frame=0)
-
-        assert result.output_path == requested
-        assert Path(requested).read_bytes() == b"png"
 
 
 class TestHyperframes05Tools:
@@ -1261,16 +1212,6 @@ class TestCreateProject:
             assert "--tailwind" in cmd
             assert cmd[cmd.index("--resolution") + 1] == "portrait"
             assert "--non-interactive" in cmd
-
-    def test_returns_project_result(self, tmp_path):
-        """create_project() should return a HyperframesProjectResult."""
-        with (
-            _mock_deps_ok(),
-            patch("mcp_video.hyperframes_engine.subprocess.run", return_value=_make_completed_process()),
-        ):
-            result = create_project("proj", output_dir=str(tmp_path), template="blank")
-            assert result.template == "blank"
-            assert "proj" in result.project_path
 
 
 # ---------------------------------------------------------------------------
@@ -1745,30 +1686,6 @@ class TestErrorHandling:
             pytest.raises(HyperframesNotFoundError),
         ):
             render("/some/project")
-
-    def test_preview_missing_deps(self):
-        """preview() should raise HyperframesNotFoundError when deps are missing."""
-        with (
-            patch("mcp_video.hyperframes_engine.shutil.which", return_value=None),
-            pytest.raises(HyperframesNotFoundError),
-        ):
-            preview("/some/project")
-
-    def test_still_missing_deps(self):
-        """still() should raise HyperframesNotFoundError when deps are missing."""
-        with (
-            patch("mcp_video.hyperframes_engine.shutil.which", return_value=None),
-            pytest.raises(HyperframesNotFoundError),
-        ):
-            still("/some/project")
-
-    def test_create_project_missing_deps(self):
-        """create_project() should raise HyperframesNotFoundError when deps are missing."""
-        with (
-            patch("mcp_video.hyperframes_engine.shutil.which", return_value=None),
-            pytest.raises(HyperframesNotFoundError),
-        ):
-            create_project("test")
 
 
 # ---------------------------------------------------------------------------

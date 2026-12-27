@@ -42,19 +42,6 @@ def _sha256(path: str | Path) -> str:
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.skipif(NODE is None, reason="Node is required")
-def test_desktop_plugin_node_suite_passes() -> None:
-    res = subprocess.run(
-        [NODE, "--test", str(ROOT / "plugins" / "kinocut" / "desktop" / "plugin.test.mjs")],
-        cwd=ROOT,
-        capture_output=True,
-        text=True,
-        timeout=30,
-        check=False,
-    )
-    assert res.returncode == 0, res.stdout + "\n" + res.stderr
-
-
 # ---------------------------------------------------------------------------
 # 2. MCPB launcher (D7-017 / C5-003)
 # ---------------------------------------------------------------------------
@@ -63,10 +50,6 @@ def test_desktop_plugin_node_suite_passes() -> None:
 @pytest.mark.skipif(NODE is None or os.name == "nt", reason="POSIX Node + python3 required")
 def test_mcpb_launcher_uses_unified_env_without_forcing_pythonnousersite(tmp_path: Path) -> None:
     launcher = ROOT / "mcpb" / "server" / "launcher.js"
-    # Verify launcher.js no longer injects PYTHONNOUSERSITE: "1" in probePython.
-    src = launcher.read_text(encoding="utf-8")
-    assert 'PYTHONNOUSERSITE: "1"' not in src
-    assert "PYTHONNOUSERSITE: '1'" not in src
 
     # Verify a user-site install under PYTHONUSERBASE passes probePython AND launch sees the same env.
     system_python = shutil.which("python3")

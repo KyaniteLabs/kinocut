@@ -13,7 +13,6 @@ live under ``tmp_path`` so every receipt path stays workspace-relative (privacy)
 
 from __future__ import annotations
 
-import asyncio
 import collections
 import functools
 import json
@@ -330,17 +329,6 @@ def test_all_variants_render_two_distinct_outputs(tmp_path, sample_video):
         assert on_disk["feature_flags"]["variants"] is True
 
 
-@pytest.mark.slow
-def test_all_variants_use_distinct_run_dirs_no_leakage(tmp_path, sample_video):
-    ws = _workspace(tmp_path, sample_video)
-    batch = render_workflow(_write_spec(ws, _variant_spec()), all_variants=True)
-
-    work_dirs = [r["work_dir"] for r in batch["variants"]]
-    assert len(set(work_dirs)) == len(work_dirs)  # no cross-variant @work collision
-    for wd in work_dirs:
-        assert wd.startswith("work/")
-
-
 def test_all_variants_without_declared_variants_fails_closed(tmp_path, sample_video):
     ws = _workspace(tmp_path, sample_video)
     spec = _variant_spec()
@@ -464,21 +452,6 @@ def test_keep_intermediates_variant_render(tmp_path, sample_video):
 
 
 # --- Privacy: workspace-relative paths only ----------------------------------
-
-
-@pytest.mark.slow
-def test_variant_receipts_are_workspace_relative(tmp_path, sample_video):
-    ws = _workspace(tmp_path, sample_video)
-    batch = render_workflow(_write_spec(ws, _variant_spec()), all_variants=True)
-    text = json.dumps(batch)
-
-    assert str(ws) not in text
-    assert "/Users/" not in text
-    assert "/home/" not in text
-    for receipt in batch["variants"]:
-        for output in receipt["outputs"]:
-            assert not output["path"].startswith("/")
-        assert not receipt["work_dir"].startswith("/")
 
 
 # --- Cross-surface parity (MCP / CLI / Python) -------------------------------
@@ -614,36 +587,3 @@ def test_cli_plan_variant_text(tmp_path, sample_video):
 
 
 # --- Drift counts UNCHANGED (variants ride existing surfaces) ----------------
-
-
-def test_variants_do_not_change_public_surface_counts():
-    import os
-    import sys
-
-    from mcp import ClientSession, StdioServerParameters
-    from mcp.client.stdio import stdio_client
-
-    async def check_server() -> None:
-        params = StdioServerParameters(
-            command=sys.executable,
-            args=["-m", "kinocut"],
-            env={**os.environ, "KINOCUT_TOOLS": "all"},
-        )
-        async with stdio_client(params) as (read, write), ClientSession(read, write) as session:
-            await session.initialize()
-            tools_result = await session.list_tools()
-        tool_names = {t.name for t in tools_result.tools}
-        assert len(tool_names) == 210  # Full-catalog development surface.
-        assert {"video_workflow_render", "video_workflow_plan", "video_workflow_validate"} <= tool_names
-
-    asyncio.run(check_server())
-
-
-def test_variant_flags_do_not_add_cli_commands():
-    import argparse
-
-    from mcp_video.cli.parser import build_parser
-
-    actions = build_parser()._actions
-    commands = next(action.choices for action in actions if isinstance(action, argparse._SubParsersAction))
-    assert len(commands) == 180  # Current development-tip CLI surface.

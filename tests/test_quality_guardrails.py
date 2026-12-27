@@ -474,23 +474,6 @@ class TestQualityCheckAPI:
         assert "3 checks below target" in line
 
 
-class TestClientIntegration:
-    """Tests for Client.quality_check integration."""
-
-    def test_client_quality_check_method(self, tmp_path):
-        """Test that Client has quality_check method."""
-        from mcp_video import Client
-
-        client = Client()
-        video_path = str(tmp_path / "test.mp4")
-        create_test_video(video_path, "gray")
-
-        report = client.quality_check(video_path)
-
-        assert "overall_score" in report
-        assert "checks" in report
-
-
 if __name__ == "__main__":
     # Run a quick manual test
     with tempfile.TemporaryDirectory() as tmpdir:

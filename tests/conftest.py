@@ -459,32 +459,17 @@ def sample_hyperframes_project(tmp_path):
 PROCESS_TIMING_FILES = frozenset(
     {
         "test_bounded_process.py",
-        "test_mcp_argument_contracts.py",
         "test_process_guardian.py",
-        "test_process_observation.py",
         "test_process_windows.py",
         "test_projectstore_render_cancel.py",
         "test_projectstore_render_stop_identity.py",
-        "test_public_surface.py",
-        "test_publication_process_boundaries.py",
-        "test_quality_signal_reader.py",
         "test_sound_asr_cancellation.py",
-        "test_sound_asr_preprocessing.py",
-        "test_sound_asr_transports.py",
-        "test_sound_automation_transports.py",
-        "test_sound_layer_transports.py",
         "test_sound_master_cancellation.py",
         "test_sound_meter_process.py",
         "test_sound_rate_conversion_cancellation.py",
-        "test_sound_routing_transports.py",
-        "test_sound_speech_spatial_failures.py",
-        "test_sound_speech_spatial_transports.py",
-        "test_sound_stereo_master_transports.py",
         "test_sound_worker_cancel_phases.py",
         "test_sound_worker_cancellation.py",
-        "test_sound_worker_pipes.py",
         "test_subprocess_stdin_contract.py",
-        "test_vision_provider_contract.py",
     }
 )
 

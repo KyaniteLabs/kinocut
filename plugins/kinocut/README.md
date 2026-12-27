@@ -165,13 +165,21 @@ Across MCP hosts, CLI, and Desktop panes, Kinocut's HTML review surfaces
 `write_review_surface` / `write_blinded_review_surface` with shared
 `kinocut-fonts.css`, and `build_ab_audition`) share the same Edit-Bay
 cinema-glass themes (`01 silver-halide`, `02 ecn2-bath`, `03 safelight-fixer`).
-Manage the persisted theme from any shell with:
+Manage the persisted theme (`2.5.0+`, available from a `2.5.0` checkout today or
+via `uvx` once `2.5.0` publishes) from any shell with:
 
 ```bash
-uvx --from kinocut==2.4.0 kino theme list
-uvx --from kinocut==2.4.0 kino theme set ecn2-bath --mode auto
-uvx --from kinocut==2.4.0 kino theme set omarchy   # follow ~/.config/omarchy/current on Arch/Hyprland
+kino theme list
+kino theme set ecn2-bath --mode auto
+kino theme set omarchy   # follow ~/.config/omarchy/current on Arch/Hyprland
 ```
+
+On `2.5.0+`, every plugin host also picks up the streaming/vectorized engine
+(`186.76x` aggregate FFmpeg peak heap drop up to `1,716.79x`, `45.20x`
+9-kernel DSP speedup, `300.20x` warm Revideo cache, `2.07x` faster lazy
+`Client` import) and optional `KINOCUT_COMPACT_SCHEMAS=1` (`-35.2%` full
+`tools/list` bytes, `~17.3k` fewer tokens per turn). See the
+[2.5.0 RC release notes](../../docs/status/2026-12-26-2.5.0-release-notes.md).
 
 ## Manual setup for any MCP client
 

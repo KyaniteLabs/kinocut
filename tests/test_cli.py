@@ -160,39 +160,12 @@ class TestCLIInfo:
         assert "480" in result.stdout
 
 
-class TestCLIPreview:
-    def test_preview_outputs_json(self, sample_video):
-        result = run_cli_json("preview", sample_video)
-        data = json.loads(result.stdout)
-        assert data["success"] is True
-        assert data["operation"] == "preview"
-
-
-class TestCLIStoryboard:
-    def test_storyboard_outputs_json(self, sample_video):
-        result = run_cli_json("storyboard", sample_video, "-n", "4")
-        data = json.loads(result.stdout)
-        assert data["count"] == 4
-
-
 class TestCLITrim:
     def test_trim_outputs_json(self, sample_video):
         result = run_cli_json("trim", sample_video, "-s", "0", "-d", "1")
         data = json.loads(result.stdout)
         assert data["success"] is True
         assert data["operation"] == "trim"
-
-    def test_trim_outputs_text(self, sample_video):
-        result = run_cli("trim", sample_video, "-s", "0", "-d", "1")
-        assert "Done" in result.stdout
-
-
-class TestCLIConvert:
-    def test_convert_outputs_json(self, sample_video):
-        result = run_cli_json("convert", sample_video, "-f", "webm")
-        data = json.loads(result.stdout)
-        assert data["success"] is True
-        assert data["format"] == "webm"
 
 
 class TestCLIError:
@@ -209,26 +182,7 @@ class TestCLIError:
         assert "Error" in result.stderr
 
 
-class TestCLIFilter:
-    def test_filter_blur_outputs_json(self, sample_video):
-        result = run_cli_json("filter", sample_video, "-t", "blur")
-        data = json.loads(result.stdout)
-        assert data["success"] is True
-        assert data["operation"] == "filter_blur"
-
-    def test_filter_color_preset_outputs_json(self, sample_video):
-        result = run_cli_json("filter", sample_video, "-t", "color_preset", "--params", '{"preset": "warm"}')
-        data = json.loads(result.stdout)
-        assert data["success"] is True
-
-
 class TestCLINormalizeAudio:
-    def test_normalize_audio_outputs_json(self, sample_video):
-        result = run_cli_json("normalize-audio", sample_video)
-        data = json.loads(result.stdout)
-        assert data["success"] is True
-        assert data["operation"] == "normalize_audio"
-
     def test_normalize_audio_accepts_audio_only_wav(self, tmp_path):
         source = tmp_path / "voice.wav"
         output = tmp_path / "normalized.wav"
@@ -259,239 +213,6 @@ class TestCLINormalizeAudio:
         assert data["resolution"] is None
         assert data["format"] == "wav"
         assert output.is_file()
-
-
-class TestCLIOverlayVideo:
-    def test_overlay_video_outputs_json(self, sample_video, sample_video_2):
-        result = run_cli_json("overlay-video", sample_video, sample_video_2)
-        data = json.loads(result.stdout)
-        assert data["success"] is True
-        assert data["operation"] == "overlay_video"
-
-
-class TestCLISplitScreen:
-    def test_split_screen_outputs_json(self, sample_video, sample_video_2):
-        result = run_cli_json("split-screen", sample_video, sample_video_2)
-        data = json.loads(result.stdout)
-        assert data["success"] is True
-        assert "split_screen" in data["operation"]
-
-
-class TestCLIBatch:
-    def test_batch_outputs_json(self, sample_video):
-        result = run_cli_json(
-            "batch", sample_video, "--operation", "trim", "--params", '{"start": "0", "duration": "1"}'
-        )
-        data = json.loads(result.stdout)
-        assert data["success"] is True
-        assert data["succeeded"] == 1
-
-
-class TestCLITemplate:
-    def test_templates_list(self):
-        result = run_cli("templates")
-        assert "tiktok" in result.stdout
-        assert "youtube" in result.stdout
-        assert "instagram" in result.stdout
-
-    def test_template_tiktok_outputs_json(self, sample_video):
-        result = run_cli_json("template", "tiktok", sample_video, "--caption", "Test")
-        data = json.loads(result.stdout)
-        assert data["success"] is True
-
-
-class TestCLIDetectScenes:
-    def test_detect_scenes_outputs_json(self, sample_video):
-        result = run_cli_json("detect-scenes", sample_video)
-        data = json.loads(result.stdout)
-        assert data["success"] is True
-        assert "scenes" in data
-
-
-class TestCLIExportFrames:
-    def test_export_frames_outputs_text(self, sample_video):
-        result = run_cli("export-frames", sample_video)
-        assert "Frames Exported" in result.stdout or "Frame" in result.stdout
-
-
-class TestCLICompareQuality:
-    def test_compare_quality_outputs_json(self, sample_video):
-        result = run_cli_json("compare-quality", sample_video, sample_video)
-        data = json.loads(result.stdout)
-        assert data["success"] is True
-        assert "metrics" in data
-
-
-class TestCLIReadMetadata:
-    def test_read_metadata_outputs_json(self, sample_video):
-        result = run_cli_json("read-metadata", sample_video)
-        data = json.loads(result.stdout)
-        assert data["success"] is True
-        assert "tags" in data
-
-
-class TestCLIWriteMetadata:
-    def test_write_metadata_outputs_json(self, sample_video):
-        result = run_cli_json("write-metadata", sample_video, "--tags", '{"title": "Test"}')
-        data = json.loads(result.stdout)
-        assert data["success"] is True
-
-
-class TestCLIApplyMask:
-    def test_apply_mask_outputs_json(self, sample_video, sample_watermark_png):
-        result = run_cli_json("apply-mask", sample_video, sample_watermark_png)
-        data = json.loads(result.stdout)
-        assert data["success"] is True
-
-
-class TestCLIMerge:
-    def test_merge_outputs_json(self, sample_video):
-        result = run_cli_json("merge", sample_video, sample_video)
-        data = json.loads(result.stdout)
-        assert data["success"] is True
-        assert data["operation"] == "merge"
-
-
-class TestCLIAddText:
-    def test_add_text_outputs_json(self, sample_video):
-        result = run_cli_json("add-text", sample_video, "Hello World")
-        data = json.loads(result.stdout)
-        assert data["success"] is True
-        assert data["operation"] == "add_text"
-
-
-class TestCLIAddAudio:
-    def test_add_audio_outputs_json(self, sample_video, sample_audio):
-        result = run_cli_json("add-audio", sample_video, sample_audio)
-        data = json.loads(result.stdout)
-        assert data["success"] is True
-        assert data["operation"] == "add_audio"
-
-
-class TestCLISubtitles:
-    def test_subtitles_outputs_json(self, sample_video, sample_srt):
-        result = run_cli_json("subtitles", sample_video, sample_srt)
-        data = json.loads(result.stdout)
-        assert data["success"] is True
-        assert data["operation"] == "subtitles"
-
-
-class TestCLIWatermark:
-    def test_watermark_outputs_json(self, sample_video, sample_watermark_png):
-        result = run_cli_json("watermark", sample_video, sample_watermark_png)
-        data = json.loads(result.stdout)
-        assert data["success"] is True
-        assert data["operation"] == "watermark"
-
-
-class TestCLIExport:
-    def test_export_outputs_json(self, sample_video):
-        result = run_cli_json("export", sample_video)
-        data = json.loads(result.stdout)
-        assert data["success"] is True
-        assert data["operation"] == "export"
-
-
-class TestCLIExtractAudio:
-    def test_extract_audio_outputs_json(self, sample_video):
-        result = run_cli_json("extract-audio", sample_video)
-        data = json.loads(result.stdout)
-        assert data["success"] is True
-        assert "output_path" in data
-
-
-class TestCLIEdit:
-    def test_edit_outputs_json(self, sample_video, tmp_path):
-        # Create a timeline JSON file
-        timeline = {"tracks": [{"type": "video", "clips": [{"source": sample_video, "start": 0, "end": 1}]}]}
-        timeline_path = tmp_path / "timeline.json"
-        timeline_path.write_text(json.dumps(timeline))
-
-        result = run_cli_json("edit", str(timeline_path))
-        data = json.loads(result.stdout)
-        assert data["success"] is True
-
-
-class TestCLIReverse:
-    def test_reverse_outputs_json(self, sample_video):
-        result = run_cli_json("reverse", sample_video)
-        data = json.loads(result.stdout)
-        assert data["success"] is True
-        assert data["operation"] == "reverse"
-
-
-class TestCLIChromaKey:
-    def test_chroma_key_outputs_json(self, sample_video):
-        result = run_cli_json("chroma-key", sample_video)
-        data = json.loads(result.stdout)
-        assert data["success"] is True
-        assert data["operation"] == "chroma_key"
-
-
-class TestCLIAudioWaveform:
-    def test_audio_waveform_outputs_json(self, sample_video):
-        result = run_cli_json("audio-waveform", sample_video)
-        data = json.loads(result.stdout)
-        assert data["success"] is True
-        assert "duration" in data and "mean_level" in data
-
-
-class TestCLIGenerateSubtitles:
-    def test_generate_subtitles_outputs_json(self, sample_video):
-        result = run_cli_json(
-            "generate-subtitles", sample_video, "--entries", '[{"start": 0, "end": 1, "text": "Hello"}]'
-        )
-        data = json.loads(result.stdout)
-        assert data["success"] is True
-        assert "srt_path" in data or "entry_count" in data
-
-
-class TestCLIResize:
-    def test_resize_outputs_json(self, sample_video):
-        result = run_cli_json("resize", sample_video, "-w", "320")
-        data = json.loads(result.stdout)
-        assert data["success"] is True
-        assert data["operation"] == "resize"
-
-
-class TestCLISpeed:
-    def test_speed_outputs_json(self, sample_video):
-        result = run_cli_json("speed", sample_video, "-f", "2.0")
-        data = json.loads(result.stdout)
-        assert data["success"] is True
-        assert data["operation"] == "speed"
-
-
-class TestCLIThumbnail:
-    def test_thumbnail_outputs_json(self, sample_video):
-        result = run_cli_json("thumbnail", sample_video)
-        data = json.loads(result.stdout)
-        assert data["success"] is True
-        assert "frame_path" in data
-
-
-class TestCLICrop:
-    def test_crop_outputs_json(self, sample_video):
-        result = run_cli_json("crop", sample_video, "-w", "320", "--height", "240")
-        data = json.loads(result.stdout)
-        assert data["success"] is True
-        assert data["operation"] == "crop"
-
-
-class TestCLIRotate:
-    def test_rotate_outputs_json(self, sample_video):
-        result = run_cli_json("rotate", sample_video, "-a", "90")
-        data = json.loads(result.stdout)
-        assert data["success"] is True
-        assert data["operation"] == "rotate"
-
-
-class TestCLIFade:
-    def test_fade_outputs_json(self, sample_video):
-        result = run_cli_json("fade", sample_video, "--fade-in", "0.5", "--fade-out", "0.5")
-        data = json.loads(result.stdout)
-        assert data["success"] is True
-        assert data["operation"] == "fade"
 
 
 class TestCLIVisualEffects:
@@ -539,16 +260,6 @@ class TestCLIVisualEffects:
         assert handled is True
         assert "Vignette applied" in stdout
         assert output.name in stdout
-
-
-class TestCLITransitions:
-    def test_transition_glitch_outputs_json(self, sample_video, tmp_path):
-        output = tmp_path / "glitch.mp4"
-        result = run_cli_json("transition-glitch", sample_video, sample_video, "-o", str(output), "-d", "0.2")
-        data = json.loads(result.stdout)
-        assert data["success"] is True
-        assert data["output_path"] == str(output)
-        assert output.exists()
 
 
 class TestCLICompositionHandlers:

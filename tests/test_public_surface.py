@@ -299,37 +299,19 @@ def test_stdio_server_launches_and_lists_tools_like_registry_clients():
 def test_default_server_lists_at_most_20_tools_and_all_restores_full_catalog():
     """Small local models: a fresh default server lists <= 20 tools; all lists every one."""
 
-    async def count(tools_env: str | None) -> int:
+    async def list_names(tools_env: str | None) -> set[str]:
         env = {k: v for k, v in os.environ.items() if k != "KINOCUT_TOOLS"}
         if tools_env is not None:
             env["KINOCUT_TOOLS"] = tools_env
         params = StdioServerParameters(command=sys.executable, args=["-m", "mcp_video"], env=env)
         async with stdio_client(params) as (read, write), ClientSession(read, write) as session:
             await session.initialize()
-            return len((await session.list_tools()).tools)
+            return {tool.name for tool in (await session.list_tools()).tools}
 
-    assert asyncio.run(count(None)) <= 20
-    assert asyncio.run(count("all")) == 210
-
-
-def test_stdio_server_all_mode_registers_the_full_catalog():
-    """``KINOCUT_TOOLS=all`` restores the full 210-tool development surface."""
-
-    async def check_server() -> None:
-        params = StdioServerParameters(
-            command=sys.executable,
-            args=["-m", "mcp_video"],
-            env={**os.environ, "KINOCUT_TOOLS": "all"},
-        )
-        async with stdio_client(params) as (read, write), ClientSession(read, write) as session:
-            await session.initialize()
-            tools_result = await session.list_tools()
-
-        tool_names = {tool.name for tool in tools_result.tools}
-        assert len(tool_names) == 210
-        assert tool_names >= DEFAULT_SERVER_TOOLS
-
-    asyncio.run(check_server())
+    assert len(asyncio.run(list_names(None))) <= 20
+    all_names = asyncio.run(list_names("all"))
+    assert len(all_names) == 210
+    assert all_names >= DEFAULT_SERVER_TOOLS
 
 
 def _call_tool_over_stdio(tool_name: str, arguments: dict):

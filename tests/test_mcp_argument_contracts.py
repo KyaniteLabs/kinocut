@@ -80,6 +80,7 @@ def test_nested_argument_validation_is_bounded_before_handler_execution():
         assert rejected.isError and rejected.structuredContent["error"]["code"] == "invalid_parameter"
 
 
+@pytest.mark.process_timing
 def test_unknown_parameters_fail_over_actual_stdio_without_echoing_values(sample_video):
     async def check():
         params = StdioServerParameters(

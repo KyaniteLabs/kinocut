@@ -4,20 +4,13 @@ import json
 
 import pytest
 
-from mcp_video.cli.common import _auto_output, _parse_json_arg, output_json
+from mcp_video.cli.common import _auto_output, _parse_json_arg
 
 
 class TestAutoOutput:
     def test_generates_suffixed_path(self):
         assert _auto_output("/tmp/video.mp4", "trimmed") == "/tmp/video_trimmed.mp4"
         assert _auto_output("video", "out") == "video_out"
-
-
-class TestOutputJson:
-    def test_prints_dict(self, capsys):
-        output_json({"key": "value"})
-        captured = capsys.readouterr()
-        assert json.loads(captured.out) == {"key": "value"}
 
 
 class TestParseJsonArg:

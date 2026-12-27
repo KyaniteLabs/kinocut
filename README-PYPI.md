@@ -22,6 +22,39 @@ name and `KINOCUT_TOOLS=all` lists all 210.
 `video_review_card` turns a finished cut into a review card with a contact sheet
 and Approve, Dig in and Try another range buttons for Hermes Desktop chat.
 
+## Edit-Bay Cinema-Glass review & `kino theme`
+
+Six offline, zero-network review surfaces share one optical theme engine (`kino theme`):
+projection-gate `review.html`, blinded A/B split-wipe comparator, procedural stem-waveform and
+LUFS audio audition deck (`build_ab_audition`), `< 4 KB`-CSS inline review cards
+(`video_review_card`), Hermes Desktop Studio (`9:16` safe-zone + `78% / 90% / 92%` caption
+guides and live ETA render pane), and the Chrome/Chromium/Brave MV3 Companion (`Bay Inspector`
+with live bidirectional Native Messaging sync).
+
+Switch between three darkroom-calibrated bay grades (`01 Calcite`, `02 Edit Bay` default,
+`03 Safelight`), Light/Dark polarities, `.kc-solid` opaque mode, or live `omarchy` Hyprland
+theme following (`theme.json` stored at `0o600`). Self-hosted OFL WOFF2 fonts share one
+`kinocut-fonts.css` (`-49.7 KB` per extra page), and every polarity passes worst-case `6×11`
+contrast floors over `#000000` and `#ffffff` frames (`D1..D3 >= 11.75:1`, `D4` glass `>= 5.21:1`).
+
+## Fast, low-memory local engine
+
+`O(1)` streaming FFmpeg sinks and vectorized NumPy/SciPy kernels cut both runtime and RAM
+without dropping pure-Python fallbacks (measured on Apple Silicon, Python 3.14.6, FFmpeg 9.1):
+
+- **Streaming FFmpeg peak heap:** `578,291.9 KiB -> 3,096.5 KiB` (**`186.76x`** aggregate;
+  highlight discovery **`1,716.79x`** less RAM and **`62.63x`** faster).
+- **Vectorized DSP & media kernels:** 9-kernel aggregate `3,827.36 ms -> 84.67 ms`
+  (**`45.20x`** faster, **`18.63x`** less peak heap; `recombine_stems` **`106.79x`**).
+- **Caches & startup:** warm Revideo dependency reuse **`300.20x`**, MP4 faststart table
+  **`284.2x`**, POSIX C `process_guardian` **`3.43x`**, cold `Client.trim` encoder probes
+  **`2.57x`**, cold `import kinocut.client` **`2.07x`**.
+- **Lean agent context:** 18-tool default listing is `~23 KB` of JSON;
+  `KINOCUT_COMPACT_SCHEMAS=1` trims full 210-tool schemas **`35.2%`** (`~17.3k` fewer tokens/turn).
+- **Media fidelity:** zero-lag AAC concat joins (`start_time=0.000000`), automatic 10-bit
+  HLG/PQ HDR → `bt709` SDR tone-mapping (`KINOCUT_PRESERVE_10BIT=1` keeps 10-bit HEVC), and
+  `-aac_tns 0` FFmpeg 9.1 true-peak compliance.
+
 ## Install and inspect
 
 Requires Python 3.11 or newer, plus FFmpeg and ffprobe on `PATH`.

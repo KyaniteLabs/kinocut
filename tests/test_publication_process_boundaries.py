@@ -256,6 +256,7 @@ def test_windows_parent_cannot_be_renamed_while_publication_is_open(tmp_path):
     assert (safe / "out.mp4").read_bytes() == b"output"
 
 
+@pytest.mark.process_timing
 def test_caller_interrupt_kills_and_reaps_actual_progress_process(monkeypatch):
     real_popen, processes = subprocess.Popen, []
 
@@ -299,6 +300,7 @@ def test_no_newline_diagnostics_have_bounded_parent_memory_and_still_report_prog
     assert 50 in values and values[-1] == 100
 
 
+@pytest.mark.process_timing
 def test_progress_diagnostics_hard_cap_rejects_overflow_and_reaps(monkeypatch):
     from kinocut.errors import MCPVideoError
 

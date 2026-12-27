@@ -102,7 +102,7 @@ def _is_video_encode_cmd(cmd: list[str]) -> bool:
 
 @needs_ffmpeg
 def test_sync_repurpose_runs_single_encode_single_analysis_and_zero_intermediates(tmp_path, monkeypatch):
-    source = Path(_make_lavfi_clip(tmp_path / "source.mp4", duration=2.5))
+    source = Path(_make_lavfi_clip(tmp_path / "source.mp4", duration=1.2, width=320, height=180))
     out_dir = tmp_path / "package"
 
     transcribe_calls = 0
@@ -110,10 +110,10 @@ def test_sync_repurpose_runs_single_encode_single_analysis_and_zero_intermediate
     def fake_transcribe(_video, *, output_srt, model, **_kwargs):
         nonlocal transcribe_calls
         transcribe_calls += 1
-        Path(output_srt).write_text("1\n00:00:00,100 --> 00:00:02,000\nSingle pass test\n", encoding="utf-8")
+        Path(output_srt).write_text("1\n00:00:00,100 --> 00:00:01,000\nSingle pass test\n", encoding="utf-8")
         return {
             "transcript": "Single pass test",
-            "segments": [{"start": 0.1, "end": 2.0, "text": "Single pass test"}],
+            "segments": [{"start": 0.1, "end": 1.0, "text": "Single pass test"}],
         }
 
     probe_calls = 0
@@ -190,11 +190,11 @@ def test_sync_repurpose_runs_single_encode_single_analysis_and_zero_intermediate
 
 @needs_ffmpeg
 def test_clip_mode_and_max_duration_enforced_in_repurpose(tmp_path, monkeypatch):
-    source = Path(_make_lavfi_clip(tmp_path / "long_clip.mp4", duration=6.0))
+    source = Path(_make_lavfi_clip(tmp_path / "long_clip.mp4", duration=3.2, width=320, height=180))
     srt = tmp_path / "cues.srt"
     srt.write_text(
-        "1\n00:00:00,200 --> 00:00:01,500\nIntro filler.\n\n"
-        "2\n00:00:03,000 --> 00:00:05,200\nThis highlight explains it.\n",
+        "1\n00:00:00,200 --> 00:00:01,000\nIntro filler.\n\n"
+        "2\n00:00:01,400 --> 00:00:02,800\nThis highlight explains it.\n",
         encoding="utf-8",
     )
 
@@ -208,24 +208,24 @@ def test_clip_mode_and_max_duration_enforced_in_repurpose(tmp_path, monkeypatch)
         clip_mode="auto",
         captions_srt=str(srt),
     )
-    assert res_full["variants"][0]["source_range"] == {"start": 0.0, "end": 6.0}
+    assert res_full["variants"][0]["source_range"] == {"start": 0.0, "end": 3.2}
 
     # target_duration < source_duration triggers highlight selection & max_duration clamp
     pkg_hl = tmp_path / "pkg_hl"
-    monkeypatch.setitem(engine_repurpose.PLATFORM_PRESETS["tiktok"], "max_duration", 2.5)
+    monkeypatch.setitem(engine_repurpose.PLATFORM_PRESETS["tiktok"], "max_duration", 1.5)
     res_hl = engine_repurpose.repurpose(
         str(source),
         output_dir=str(pkg_hl),
         platforms=["tiktok"],
         include_release_checkpoint=False,
         clip_mode="auto",
-        target_duration=4.0,  # preset max_duration=2.5 must still clamp ceiling!
+        target_duration=2.5,  # preset max_duration=1.5 must still clamp ceiling!
         captions_srt=str(srt),
     )
     sr = res_hl["variants"][0]["source_range"]
-    assert sr["end"] - sr["start"] <= 2.5 + 1e-6
+    assert sr["end"] - sr["start"] <= 1.5 + 1e-6
     info = _ffprobe_json(Path(res_hl["variants"][0]["output_path"]))
-    assert float(info["format"]["duration"]) <= 2.6
+    assert float(info["format"]["duration"]) <= 1.6
 
 
 def test_untrusted_workflows_fail_closed_on_internal_repurpose_variant(tmp_path):

@@ -208,6 +208,12 @@ def _surface_versions(root: Path, surface: Surface) -> list[str]:
             if not isinstance(package, dict):
                 raise CheckError(f"{surface.label()} has a malformed package entry")
             value = package.get("version")
+            if value is None and package.get("registryType") == "oci":
+                ident = package.get("identifier")
+                if isinstance(ident, str) and ":" in ident:
+                    tag = ident.rsplit(":", 1)[1]
+                    if tag and tag != "latest":
+                        value = tag
             if not isinstance(value, str) or not value:
                 raise CheckError(f"{surface.label()} has a package without a version")
             found.append(value)

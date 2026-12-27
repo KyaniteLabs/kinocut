@@ -41,6 +41,8 @@ def numbered(tmp_path_factory):
         "testsrc=size=320x240:rate=30:duration=10",
         "-c:v",
         "libx264",
+        "-preset",
+        "ultrafast",
         "-g",
         "60",
         "-pix_fmt",

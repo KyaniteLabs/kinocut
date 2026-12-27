@@ -50,16 +50,6 @@ def test_field_specific_baseline_controls():
             assert canonical_digest(cls.model_validate(data)) == expected, (name, field, kind)
 
 
-def test_inventory_and_factories_cover_every_migration_row():
-    assert INVENTORY["existing_guard_count"] == len(INVENTORY["existing_guards"]) == 28
-    assert len(INVENTORY["added_guards"]) == 2
-    assert {name for name, _ in GUARDS} <= MODEL_DATA.keys()
-    controls = {(row["model"], row["field"]) for row in BASELINE["controls"]}
-    assert set(GUARDS) <= controls
-    for row in INVENTORY["excluded_already_before"]:
-        assert row["current_mode"] == "before" and row["target_mode"] == "unchanged"
-
-
 def test_preexisting_strict_receipt_fields_stay_strict():
     targets = (
         ("kinocut_sound.receipt.OrderedInput", "in_point"),

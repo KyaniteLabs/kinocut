@@ -11,9 +11,7 @@ that has ever shipped, including 1.16.5 and 2.0.1.
 from __future__ import annotations
 
 import importlib
-import re
 from io import StringIO
-from pathlib import Path
 from unittest.mock import patch
 
 import pytest
@@ -24,8 +22,6 @@ from kinocut.errors import MCPVideoError
 
 SENTINEL_VERSION = "9.9.9-rc1"
 EXPECTED_HINT = f'pip install "kinocut[transcribe]=={SENTINEL_VERSION}"'
-
-ROOT = Path(__file__).resolve().parents[1]
 
 
 def _force_running_version(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -141,12 +137,3 @@ class TestRenderedPanel:
         assert "kino kino" not in rendered
         assert "1.16.5" not in rendered
         assert "==2.0.1" not in rendered
-
-
-HARDCODED_PIN = re.compile(r"kinocut(?:\[[a-z0-9,-]+\])?==\d")
-RECOVERY_SURFACES = (
-    "doctor.py",
-    "ai_engine/transcribe.py",
-    "ai_engine/_longform_runtime.py",
-    "_install_hints.py",
-)

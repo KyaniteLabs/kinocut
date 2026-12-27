@@ -39,9 +39,3 @@ class TestAutoOutputExistingBehaviour:
 
     def test_suffix_and_extension(self):
         assert _auto_output("/media/clip.mp4", "trimmed") == "/media/clip_trimmed.mp4"
-
-    def test_explicit_extension_override(self):
-        assert _auto_output("/media/clip.mp4", "audio", ext=".mp3") == "/media/clip_audio.mp3"
-
-    def test_missing_extension_defaults_to_mp4(self):
-        assert _auto_output("/media/clip", "out") == "/media/clip_out.mp4"

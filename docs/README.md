@@ -51,6 +51,7 @@ versions and commands they actually verified.
 **Project**
 
 - [Kinocut now](status/NOW.md) - published release versus development tip, open human gates.
+- [2.5.0 release notes (RC)](status/2026-12-26-2.5.0-release-notes.md) - Edit-Bay Cinema-Glass GUI, 186.76x streaming heap reduction, 45.20x vectorized DSP, and multi-host parity.
 - [Human gates](HUMAN_GATES.md) - what only a person can approve.
 - [Roadmap](../ROADMAP.md)
 - [Changelog](../CHANGELOG.md)

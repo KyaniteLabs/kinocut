@@ -36,6 +36,8 @@ def source(tmp_path_factory):
         "color=red:s=640x360:r=10:d=1[first];color=lime:s=640x360:r=10:d=1[second];[first][second]concat=n=2:v=1:a=0",
         "-c:v",
         "libx264",
+        "-preset",
+        "ultrafast",
         str(path),
     )
     return str(path)

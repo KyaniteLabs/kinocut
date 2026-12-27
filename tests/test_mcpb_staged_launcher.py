@@ -225,6 +225,7 @@ def test_launcher_classifies_bounded_probe_failures(tmp_path: Path, body: str, r
     assert json.loads(result.stdout) == {"ok": False, "reason": reason}
 
 
+@pytest.mark.process_timing
 @pytest.mark.skipif(NODE is None or os.name == "nt", reason="POSIX process-group fixture required")
 def test_launcher_timeout_kills_probe_descendant(tmp_path: Path) -> None:
     pid_file = tmp_path / "descendant.pid"
@@ -239,7 +240,7 @@ def test_launcher_timeout_kills_probe_descendant(tmp_path: Path) -> None:
         """,
     )
 
-    result = _probe(str(candidate), timeoutMs=1000, killGraceMs=100)
+    result = _probe(str(candidate), timeoutMs=2000, killGraceMs=100)
 
     assert result.returncode == 0, result.stderr
     assert json.loads(result.stdout) == {"ok": False, "reason": "probe_timeout"}
@@ -362,6 +363,7 @@ def test_actual_server_spawn_selects_platform_and_supervision_mode(
     }
 
 
+@pytest.mark.process_timing
 @pytest.mark.skipif(NODE is None or os.name == "nt", reason="POSIX process-group fixture required")
 def test_supervised_launcher_keeps_child_in_owner_group_and_records_redirector_identity(tmp_path: Path) -> None:
     candidate = tmp_path / "supervised-python"

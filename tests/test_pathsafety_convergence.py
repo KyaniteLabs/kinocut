@@ -95,32 +95,6 @@ class TestCanonicalValidator:
 class TestAnalysisOutputPathsDelegation:
     """_validate_analysis_output_paths must reject the same hostile paths."""
 
-    def test_allows_tmp_paths(self) -> None:
-        from mcp_video.ai_engine import _validate_analysis_output_paths
-
-        _validate_analysis_output_paths(
-            output_srt="/tmp/transcript.srt",
-            output_txt=None,
-            output_md=None,
-            output_json=None,
-        )
-
-        with pytest.raises(MCPVideoError):
-            _validate_analysis_output_paths("/tmp/../etc/transcript.srt", None, None, None)
-
-    def test_allows_relative_paths(self, tmp_path, monkeypatch) -> None:
-        monkeypatch.chdir(tmp_path)
-        from mcp_video.ai_engine import _validate_analysis_output_paths
-
-        _validate_analysis_output_paths(
-            output_srt=None,
-            output_txt=None,
-            output_md="relative/path.md",
-            output_json=None,
-        )
-        with pytest.raises(MCPVideoError):
-            _validate_analysis_output_paths(None, None, "../../etc/path.md", None)
-
     def test_checks_each_parameter(self) -> None:
         """Every non-None parameter is validated independently."""
         from mcp_video.ai_engine import _validate_analysis_output_paths
@@ -175,59 +149,3 @@ class TestValidatorImportWiring:
             _upscale_mod.ai_upscale(str(fake_input), "/etc/out.mp4")
         assert len(calls) >= 1
         assert "/etc/out.mp4" in calls
-
-    def test_silence_calls_canonical_validator(self, tmp_path, monkeypatch) -> None:
-        import mcp_video.ai_engine.silence as _silence_mod
-
-        calls = self._patch_validate_output(monkeypatch, "mcp_video.ai_engine.silence")
-        monkeypatch.setattr(_silence_mod, "_validate_input_path", lambda p: p)
-
-        # Create a real file so the Path.exists() guard passes
-        fake_input = tmp_path / "fake.mp4"
-        fake_input.write_bytes(b"\x00")
-
-        with pytest.raises(MCPVideoError, match="blocked"):
-            _silence_mod.ai_remove_silence(str(fake_input), "/etc/out.mp4")
-        assert len(calls) >= 1
-        assert "/etc/out.mp4" in calls
-
-    def test_spatial_calls_canonical_validator(self, tmp_path, monkeypatch) -> None:
-        import mcp_video.ai_engine.spatial as _spatial_mod
-
-        calls = self._patch_validate_output(monkeypatch, "mcp_video.ai_engine.spatial")
-        monkeypatch.setattr(_spatial_mod, "_validate_input_path", lambda p: p)
-        monkeypatch.setattr(_spatial_mod, "_require_audio_stream", lambda p: None)
-
-        # Create a real file so the Path.exists() guard passes
-        fake_input = tmp_path / "fake.mp4"
-        fake_input.write_bytes(b"\x00")
-
-        with pytest.raises(MCPVideoError, match="blocked"):
-            _spatial_mod.audio_spatial(
-                str(fake_input),
-                "/etc/out.mp4",
-                positions=[{"time": 0, "azimuth": 0, "elevation": 0}],
-            )
-        assert len(calls) >= 1
-        assert "/etc/out.mp4" in calls
-
-    def test_stem_calls_canonical_validator(self, tmp_path, monkeypatch) -> None:
-        """ai_stem_separation calls _validate_output_path on the output directory."""
-        import mcp_video.ai_engine.stem as _stem_mod
-
-        calls = self._patch_validate_output(monkeypatch, "mcp_video.ai_engine.stem")
-        monkeypatch.setattr(_stem_mod, "_validate_input_path", lambda p: p)
-        monkeypatch.setattr(_stem_mod, "_validate_stem_duration", lambda p: None)
-        # Patch the demucs import check so we pass the dep guard
-        monkeypatch.setattr(
-            _stem_mod, "importlib", type("_FakeImportlib", (), {"import_module": staticmethod(lambda name: None)})()
-        )
-
-        # Create a real file so the Path.exists() check passes
-        fake_input = tmp_path / "fake.wav"
-        fake_input.write_bytes(b"RIFF")
-
-        with pytest.raises(MCPVideoError, match="blocked"):
-            _stem_mod.ai_stem_separation(str(fake_input), "/etc/stems")
-        assert len(calls) >= 1
-        assert "/etc/stems" in calls

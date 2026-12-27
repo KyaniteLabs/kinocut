@@ -33,6 +33,45 @@ _MACOS_BROWSER_DIRS = {
     "edge": Path("Library/Application Support/Microsoft Edge/NativeMessagingHosts"),
 }
 
+_WINDOWS_REGISTRY_KEYS = {
+    "chrome": rf"Software\Google\Chrome\NativeMessagingHosts\{NATIVE_HOST_NAME}",
+    "chromium": rf"Software\Chromium\NativeMessagingHosts\{NATIVE_HOST_NAME}",
+    "brave": rf"Software\BraveSoftware\Brave-Browser\NativeMessagingHosts\{NATIVE_HOST_NAME}",
+    "edge": rf"Software\Microsoft\Edge\NativeMessagingHosts\{NATIVE_HOST_NAME}",
+}
+
+
+def _load_winreg(winreg_module: Any = None) -> Any:
+    if winreg_module is not None:
+        return winreg_module
+    try:
+        import winreg
+    except ImportError as exc:
+        raise MCPVideoError(
+            "Windows registry module (winreg) is unavailable on this runtime.",
+            error_type="processing_error",
+            code="windows_registry_unavailable",
+        ) from exc
+    return winreg
+
+
+def _write_windows_registry_host(browser: str, manifest_path: Path, *, winreg_module: Any = None) -> str:
+    reg = _load_winreg(winreg_module)
+    subkey = _WINDOWS_REGISTRY_KEYS[browser]
+    with reg.CreateKeyEx(reg.HKEY_CURRENT_USER, subkey, 0, reg.KEY_WRITE) as key:
+        reg.SetValueEx(key, "", 0, reg.REG_SZ, str(manifest_path))
+    return f"HKCU\\{subkey}"
+
+
+def _delete_windows_registry_host(browser: str, *, winreg_module: Any = None) -> tuple[str, bool]:
+    reg = _load_winreg(winreg_module)
+    subkey = _WINDOWS_REGISTRY_KEYS[browser]
+    try:
+        reg.DeleteKey(reg.HKEY_CURRENT_USER, subkey)
+        return f"HKCU\\{subkey}", True
+    except OSError:
+        return f"HKCU\\{subkey}", False
+
 
 def validate_extension_id(extension_id: Any) -> str:
     """Strictly validate a Chrome extension ID (32 lowercase letters a-p)."""
@@ -167,6 +206,8 @@ def install_native_host(
     target_dir: str | Path | None = None,
     python_executable: str | None = None,
     platform_name: str | None = None,
+    register_windows_registry: bool | None = None,
+    _winreg_module: Any = None,
 ) -> dict[str, Any]:
     """Install the Native Messaging host manifest and executable launcher atomically."""
     valid_id = validate_extension_id(extension_id)
@@ -191,7 +232,7 @@ def install_native_host(
     payload = build_manifest_payload(valid_id, launcher_path)
     _atomic_write_text(manifest_path, json.dumps(payload, indent=2) + "\n", mode=None if is_windows else 0o644)
 
-    return {
+    result: dict[str, Any] = {
         "success": True,
         "action": "install",
         "host_name": NATIVE_HOST_NAME,
@@ -200,6 +241,16 @@ def install_native_host(
         "launcher_path": str(launcher_path),
         "allowed_origins": payload["allowed_origins"],
     }
+    use_registry = is_windows and (
+        target_dir is None if register_windows_registry is None else bool(register_windows_registry)
+    )
+    if use_registry:
+        result["registry_key"] = _write_windows_registry_host(
+            normalized_browser,
+            manifest_path,
+            winreg_module=_winreg_module,
+        )
+    return result
 
 
 def uninstall_native_host(
@@ -207,10 +258,13 @@ def uninstall_native_host(
     browser: str = "chrome",
     target_dir: str | Path | None = None,
     platform_name: str | None = None,
+    register_windows_registry: bool | None = None,
+    _winreg_module: Any = None,
 ) -> dict[str, Any]:
     """Remove the installed Native Messaging host manifest and launcher script."""
     normalized_browser = validate_browser(browser)
     plat = (platform_name or sys.platform).lower()
+    is_windows = plat.startswith("win")
     manifest_dir = _resolve_manifest_dir(normalized_browser, target_dir, plat)
     manifest_path = manifest_dir / f"{NATIVE_HOST_NAME}.json"
 
@@ -226,7 +280,7 @@ def uninstall_native_host(
             candidate.unlink()
             removed_launchers.append(str(candidate))
 
-    return {
+    result: dict[str, Any] = {
         "success": True,
         "action": "uninstall",
         "host_name": NATIVE_HOST_NAME,
@@ -235,3 +289,14 @@ def uninstall_native_host(
         "removed": removed_manifest,
         "removed_launchers": removed_launchers,
     }
+    use_registry = is_windows and (
+        target_dir is None if register_windows_registry is None else bool(register_windows_registry)
+    )
+    if use_registry:
+        reg_key, removed_reg = _delete_windows_registry_host(
+            normalized_browser,
+            winreg_module=_winreg_module,
+        )
+        result["registry_key"] = reg_key
+        result["removed_registry_key"] = removed_reg
+    return result

@@ -1,0 +1,45 @@
+# Maintainer: Kyanite Labs <https://github.com/KyaniteLabs/kinocut>
+pkgname=kinocut
+pkgver=2.4.0
+pkgrel=1
+pkgdesc='Guardrailed local video editing MCP server, Python library, and kino CLI for AI agents'
+arch=('any')
+url='https://kinocut.dev/'
+license=('Apache-2.0')
+depends=(
+  'python>=3.11'
+  'ffmpeg'
+  'python-anyio'
+  'python-httpx'
+  'python-numpy'
+  'python-pillow'
+  'python-pydantic'
+  'python-yaml'
+  'python-rich'
+)
+makedepends=(
+  'python-build'
+  'python-installer'
+  'python-hatchling'
+  'python-wheel'
+)
+provides=('kinocut' 'python-kinocut')
+conflicts=('python-kinocut')
+source=("https://files.pythonhosted.org/packages/source/k/${pkgname}/${pkgname}-${pkgver}.tar.gz")
+sha256sums=('4d9276b9128e9712490e3343a86675bb859cd5d2c2d3acc0170e76d032b34119')
+
+build() {
+  cd "${srcdir}/${pkgname}-${pkgver}"
+  python -m build --wheel --no-isolation
+}
+
+check() {
+  cd "${srcdir}/${pkgname}-${pkgver}"
+  PYTHONPATH="${PWD}" python -c 'import kinocut; assert kinocut.__version__ == "'"${pkgver}"'"'
+}
+
+package() {
+  cd "${srcdir}/${pkgname}-${pkgver}"
+  python -m installer --destdir="${pkgdir}" dist/*.whl
+  install -Dm644 LICENSE "${pkgdir}/usr/share/licenses/${pkgname}/LICENSE"
+}

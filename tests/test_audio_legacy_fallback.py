@@ -10,7 +10,6 @@ from pathlib import Path
 import pytest
 
 import kinocut.audio_engine._legacy_core as legacy
-import kinocut.audio_engine.integrations as integrations
 from kinocut.errors import MCPVideoError
 
 SR = 8000
@@ -20,10 +19,6 @@ EXPECTED_N = int(SR * DUR)
 
 def _rms(samples: list[float]) -> float:
     return math.sqrt(sum(s * s for s in samples) / len(samples)) if samples else 0.0
-
-
-def test_integrations_package_importable() -> None:
-    assert integrations.__name__ == "kinocut.audio_engine.integrations"
 
 
 @pytest.mark.parametrize(

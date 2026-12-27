@@ -11,7 +11,7 @@ new files, run quality gates and record Video Receipts.
 - **Published 2.4.0:** 210 MCP tools / 179 CLI commands with `KINOCUT_TOOLS=all`;
   18 tools listed by default: an 8-tool hot path, eight operation families, and
   `list_operations` / `describe_operation`, which reach every other operation.
-- **Development (2.5.0 release candidate):** 210 MCP tools / 180 CLI commands (adds `kino theme`, Edit-Bay Cinema-Glass review/audition/Companion/Studio surfaces, streaming FFmpeg sinks, vectorized DSP, and content-addressed Revideo dependency caching). Pass spoken edit direction verbatim to `video_direct`; review assumptions and any question, then call `video_direct_apply` with `confirm=true` after user approval.
+- **Development (2.5.0 release candidate):** 210 MCP tools / 180 CLI commands (adds `kino theme`, 6-surface Edit-Bay Cinema-Glass UI with `01 Calcite` / `02 Edit Bay` / `03 Safelight` + live `omarchy` sync and `6×11` WCAG optical contrast, `186.76x` aggregate streaming FFmpeg peak heap drop up to `1,716.79x`, `45.20x` 9-kernel vectorized DSP speedup, `300.20x` warm Revideo dependency cache, `3.43x` native C `process_guardian`, `2.07x` faster lazy client import, and `KINOCUT_COMPACT_SCHEMAS=1` trimming full schemas `35.2%` / `~17.3k` tokens/turn). Pass spoken edit direction verbatim to `video_direct`; review assumptions and any question, then call `video_direct_apply` with `confirm=true` after user approval.
 
 Beyond core editing it covers Shorts and Reels repurposing, a resumable workflow engine,
 video rescue, AI-video review and salvage, 360 dual-cam assembly (through `video_intent`,
@@ -42,6 +42,7 @@ and a `video_review_card` for approving a cut in Hermes Desktop chat.
 - `docs/status/NOW.md` - current published-versus-development truth and remaining human gates.
 - `docs/MCP_TOOL_FAMILIES.md` - the default surface: hot path, families and discovery calls.
 - `docs/DESIGN-SYSTEM.md` - Edit-Bay Basalt × Resonant Thin-Membrane Cinema-Glass UI tokens, contrast matrix, and `kino theme` CLI.
+- `docs/status/2026-12-26-2.5.0-release-notes.md` - 2.5.0 release candidate narrative, GUI showcase, and measured benchmark tables.
 - `docs/TOOLS.md` - every MCP tool by name.
 - `docs/WORKFLOWS.md` - workflow engine: job-spec schema, `@ref` grammar, op allowlist, variants, resume, cleanup and privacy.
 - `docs/VIDEO_RECEIPT.md` - receipt kinds, `schema_version` policy and the `receipt_kind` discriminator.

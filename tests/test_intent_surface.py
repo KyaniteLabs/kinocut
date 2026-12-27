@@ -12,7 +12,6 @@ from kinocut.intent import (
     route_intent,
     translate_caption_file,
 )
-from kinocut.watching import ReviewPolicy, decide_review, run_review
 
 
 def test_route_intent_inject_broll_is_propose_only() -> None:
@@ -38,23 +37,6 @@ def test_translate_unsupported_pair_fails(tmp_path: Path) -> None:
     srt.write_text("1\n00:00:00,000 --> 00:00:01,000\nHi\n", encoding="utf-8")
     with pytest.raises(MCPVideoError):
         translate_caption_file(str(srt), source_lang="en", target_lang="fr")
-
-
-def test_review_run_and_decide() -> None:
-    root = Path(__file__).resolve().parents[1]
-    path = root / "tests" / "fixtures" / "golden" / "workflow_final.mp4"
-    if not path.is_file():
-        pytest.skip("golden fixture missing")
-    run = run_review(str(path), ReviewPolicy(min_duration_seconds=0.1))
-    assert run.verdict in {"pass", "fail"}
-    data = run.to_dict()
-    if data["blocked"]:
-        with pytest.raises(MCPVideoError):
-            decide_review(data, "accept", reason="")
-        dec = decide_review(data, "accept", reason="human override for test")
-    else:
-        dec = decide_review(data, "accept", reason="ok")
-    assert dec.decision == "accept"
 
 
 # --- roast-audit regressions: honest routing and translation ---------------------

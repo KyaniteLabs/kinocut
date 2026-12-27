@@ -112,10 +112,37 @@ record artifacts, calls and findings; they do not automatically sign off an edit
 Use kino review-ui OUTPUT_DIR for the existing review surface, or
 video_review_card for an HTML review card in Hermes Desktop chat. Review UIs,
 offline audio audition pages, the Chrome MV3 Companion, and Hermes Desktop Studio
-share the offline Edit-Bay Cinema-Glass theme system (`kino theme`; DESIGN-SYSTEM.md). Consult
-AI_VIDEO_REVIEW_AND_SALVAGE.md and VIDEO_RECEIPT.md for exact-artifact review and
+share the offline Edit-Bay Cinema-Glass theme system (`kino theme`; DESIGN-SYSTEM.md). Six
+synchronized surfaces carry the same zero-network OFL WOFF2 typography (`kinocut-fonts.css`,
+`-49.7 KB` per extra page), darkroom bay grades (`01 Calcite`, `02 Edit Bay` default,
+`03 Safelight`, or live `omarchy` Hyprland theme tracking), `.kc-solid` opaque mode, and
+verified `6×11` optical contrast floors over `#000000` and `#ffffff` frames: projection-gate
+`review.html`, blinded A/B split-wipe comparator, procedural stem-waveform/LUFS audio audition
+deck, `< 4 KB`-CSS inline `video_review_card`, Hermes Desktop Studio (`9:16` safe-zone +
+`78% / 90% / 92%` caption guides and live ETA pane), and Chrome/Chromium/Brave MV3 Companion
+(`Bay Inspector` + bidirectional `theme` Native Messaging sync).
+
+Consult AI_VIDEO_REVIEW_AND_SALVAGE.md and VIDEO_RECEIPT.md for exact-artifact review and
 decision contracts. An HTML review surface does not establish completed human
 viewing or permission to publish. Verify the actual receipt and artifact hashes.
+
+## Performance, streaming memory, and token efficiency (2.5.0 RC)
+
+- `O(1)` rawvideo/PCM streaming sinks drop 3-sink aggregate peak heap `186.76x` (`578,291.9 ->
+  3,096.5 KiB`; `highlight_discovery` `1,716.79x` less RAM and `62.63x` faster) while keeping
+  `_run_ffmpeg_bytes` and pure-Python fallbacks.
+- Vectorized NumPy/SciPy DSP and media kernels accelerate the 9-kernel aggregate `45.20x`
+  (`3,827.36 -> 84.67 ms`, `18.63x` less peak heap; `recombine_stems` `106.79x`).
+- Content-addressed `revideo_deps_cache` hits `300.20x` on warm reuse (`KINOCUT_OFFLINE=1` stays
+  fail-closed); `mp4_faststart._table` hits `284.2x`; compiled POSIX C `process_guardian` cuts
+  per-spawn watchdog overhead `3.43x`; stat-keyed `ffprobe` LRU + `0o600` encoder capability
+  caching cuts cold `Client.trim` probes `2.57x`; lazy exports speed cold `import kinocut.client`
+  `2.07x`.
+- `KINOCUT_COMPACT_SCHEMAS=1` compacts full 210-tool `tools/list` output by `35.2%`
+  (`196,448 -> 127,244 B`, `~17.3k` fewer tokens/turn). Opt-in hardware encoding uses `auto_hw`
+  / `KINOCUT_HWACCEL`, and `KINOCUT_PRESERVE_10BIT=1` preserves 10-bit HEVC instead of auto
+  tone-mapping HLG/PQ HDR to tagged `bt709` SDR.
+- Full benchmark table: `docs/status/2026-12-26-2.5.0-release-notes.md`.
 
 PROJECTSTORE_LIFECYCLE.md documents CAS repair and cancellation. Availability
 must be supported by integrity/lifecycle evidence. A stop request does not prove
@@ -138,6 +165,7 @@ material merely to obtain tool discovery or advertise unsupported privacy claims
 - INSTALL.md: runtime prerequisites and platform setup.
 - TOOLS.md and CLI_REFERENCE.md: readable public surfaces.
 - DESIGN-SYSTEM.md: Edit-Bay Basalt × Resonant Thin-Membrane Cinema-Glass UI tokens, contrast matrix, and `kino theme`.
+- status/2026-12-26-2.5.0-release-notes.md: 2.5.0 RC narrative, GUI showcase, and benchmark tables.
 - WORKFLOWS.md: executable job schema and resume contracts.
 - QUALITY_EVIDENCE.md: measurement domains and unavailable inference.
 - VIDEO_RECEIPT.md and HUMAN_GATES.md: receipt families and exact-artifact review.

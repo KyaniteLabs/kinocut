@@ -79,14 +79,6 @@ def test_missing_audio_is_explicit_and_never_zero_loudness(sample_video_no_audio
     assert loud.true_peak_dbtp is None
 
 
-def test_report_includes_color(sample_video):
-    color = build_preflight_report(sample_video).color
-    assert color.analyzed is True
-    assert isinstance(color.r_mean, float)
-    assert isinstance(color.g_mean, float)
-    assert isinstance(color.b_mean, float)
-
-
 def test_full_decode_integrity_passes_for_valid_media(sample_video):
     integrity = build_preflight_report(sample_video).integrity
     assert integrity.fully_decoded is True

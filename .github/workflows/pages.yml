@@ -32,15 +32,29 @@ jobs:
       - name: Stage public pages files
         run: |
           set -euo pipefail
-          mkdir -p _site
-          for name in index.html robots.txt sitemap.xml; do
+          mkdir -p _site/.well-known _site/docs
+          touch _site/.nojekyll
+          for name in index.html robots.txt sitemap.xml llms.txt server.json; do
             if [ ! -f "$name" ]; then
               echo "::error::required pages file $name is missing"
               exit 1
             fi
             cp "$name" _site/
           done
-          ls -la _site
+          if [ ! -f "docs/llms-full.txt" ]; then
+            echo "::error::required pages file docs/llms-full.txt is missing"
+            exit 1
+          fi
+          cp docs/llms-full.txt _site/llms-full.txt
+          cp docs/llms-full.txt _site/docs/llms-full.txt
+          for name in mcp.json api-catalog; do
+            if [ ! -f ".well-known/$name" ]; then
+              echo "::error::required discovery file .well-known/$name is missing"
+              exit 1
+            fi
+            cp ".well-known/$name" "_site/.well-known/$name"
+          done
+          ls -la _site _site/.well-known _site/docs
       - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5
         with:
           path: "_site"

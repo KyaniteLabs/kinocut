@@ -37,6 +37,8 @@ def _source(tmp_path, name="source", size="160x96", fps=25, color=None):
         "sine=f=440:d=0.8",
         "-c:v",
         "libx264",
+        "-preset",
+        "ultrafast",
         "-pix_fmt",
         "yuv420p",
         "-c:a",

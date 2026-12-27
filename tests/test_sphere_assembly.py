@@ -24,7 +24,21 @@ def _run_ffmpeg(args: list[str]) -> None:
 
 
 def _flat_video(path: Path, *, size: str = "640x480") -> str:
-    _run_ffmpeg(["-f", "lavfi", "-i", f"color=c=gray:s={size}:d=1", "-pix_fmt", "yuv420p", str(path)])
+    _run_ffmpeg(
+        [
+            "-f",
+            "lavfi",
+            "-i",
+            f"color=c=gray:s={size}:d=0.5",
+            "-c:v",
+            "libx264",
+            "-preset",
+            "ultrafast",
+            "-pix_fmt",
+            "yuv420p",
+            str(path),
+        ]
+    )
     return str(path)
 
 
@@ -35,39 +49,19 @@ def _equirect_video(path: Path) -> str:
             "-f",
             "lavfi",
             "-i",
-            "color=c=red:s=320x320:d=1",
+            "color=c=red:s=320x320:d=0.5",
             "-f",
             "lavfi",
             "-i",
-            "color=c=blue:s=320x320:d=1",
+            "color=c=blue:s=320x320:d=0.5",
             "-filter_complex",
             "hstack=inputs=2",
-            "-pix_fmt",
-            "yuv420p",
-            str(path),
-        ]
-    )
-    return str(path)
-
-
-def _gate_passing_sphere_video(path: Path) -> str:
-    """2:1 testsrc2 + sine audio: passes the strict quality gate (e2e fixture)."""
-    _run_ffmpeg(
-        [
-            "-f",
-            "lavfi",
-            "-i",
-            "testsrc2=s=640x320:d=2",
-            "-f",
-            "lavfi",
-            "-i",
-            "sine=frequency=440:duration=2",
-            "-pix_fmt",
-            "yuv420p",
             "-c:v",
             "libx264",
-            "-c:a",
-            "aac",
+            "-preset",
+            "ultrafast",
+            "-pix_fmt",
+            "yuv420p",
             str(path),
         ]
     )
