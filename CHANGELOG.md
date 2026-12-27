@@ -11,7 +11,7 @@ This project follows a simple release-note style:
 
 ## Unreleased
 
-## 2.5.0 - 2026-12-26 (release candidate; not published)
+## 2.5.0 - 2026-12-26
 
 Kinocut aligns every UI surface onto the offline Edit-Bay Basalt × Resonant Thin-Membrane Cinema-Glass design
 system (`kino theme`) across Hermes Desktop Studio, Chrome/Chromium/Brave MV3 Companion, projection-gate and

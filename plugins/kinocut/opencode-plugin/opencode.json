@@ -3,7 +3,7 @@
   "mcp": {
     "kinocut": {
       "type": "local",
-      "command": ["uvx", "kinocut==2.4.0"],
+      "command": ["uvx", "kinocut==2.5.0"],
       "enabled": true
     }
   }

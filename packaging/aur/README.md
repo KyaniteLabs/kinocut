@@ -1,6 +1,6 @@
 # Arch Linux / Omarchy AUR Packaging (`kinocut`)
 
-This directory holds the AUR `PKGBUILD` recipe tracking the currently published PyPI release (`2.4.0`).
+This directory holds the AUR `PKGBUILD` recipe tracking the currently published PyPI release (`2.5.0`).
 
 ## Local build & install (Arch Linux / Omarchy)
 
