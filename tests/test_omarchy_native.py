@@ -365,6 +365,9 @@ def test_recordings_follow_omarchys_directory_rules(omarchy: SimpleNamespace) ->
 
 
 def test_doctor_rows_appear_only_on_omarchy_and_name_every_piece(omarchy: SimpleNamespace, monkeypatch) -> None:
+    # Whether this machine's FFmpeg advertises VA-API is the machine's business (Linux builds do);
+    # the row it produces has its own test below.
+    monkeypatch.setattr(on, "_vaapi_row", lambda: None)
     monkeypatch.setattr(on, "is_omarchy", lambda env=None, which=None: False)
     assert on.doctor_checks(omarchy.home, omarchy.env, omarchy.which) == []
     monkeypatch.setattr(on, "is_omarchy", lambda env=None, which=None: True)
@@ -399,6 +402,16 @@ def test_doctor_rows_appear_only_on_omarchy_and_name_every_piece(omarchy: Simple
     )
     hook = {row["name"]: row for row in on.doctor_checks(omarchy.home, omarchy.env, omarchy.which)}["omarchy-hook"]
     assert hook["ok"] is False and "kino that moved" in hook["install_hint"]
+
+
+def test_doctor_names_the_vaapi_probe_last_and_only_on_omarchy(omarchy: SimpleNamespace, monkeypatch) -> None:
+    row = {"name": "vaapi", "ok": True, "version": "h264_vaapi encodes on /dev/dri/renderD128"}
+    monkeypatch.setattr(on, "_vaapi_row", lambda: row)
+    monkeypatch.setattr(on, "is_omarchy", lambda env=None, which=None: False)
+    assert on.doctor_checks(omarchy.home, omarchy.env, omarchy.which) == []
+    monkeypatch.setattr(on, "is_omarchy", lambda env=None, which=None: True)
+    names = [check["name"] for check in on.doctor_checks(omarchy.home, omarchy.env, omarchy.which)]
+    assert names[-1] == "vaapi" and names.count("vaapi") == 1
 
 
 def test_vaapi_probe_encodes_one_frame_per_node_and_stops_at_the_first_that_works(

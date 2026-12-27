@@ -1,7 +1,8 @@
 """A page opened from disk follows Kinocut's live theme file, the way an open bay follows an Omarchy theme switch.
 
 The shared page script is exercised twice: once in Node with just enough of a page to drive its handler and
-its poller by hand, and once in a real headless browser that loads the real file.
+its poller by hand, and once in a real headless browser on Linux (CI) that loads the real file. A Mac is
+left alone: launching its installed Chrome makes macOS ask about a keychain.
 """
 
 from __future__ import annotations
@@ -9,6 +10,7 @@ from __future__ import annotations
 import os
 import shutil
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -139,15 +141,12 @@ def test_the_page_script_follows_the_live_file_and_keeps_a_look_picked_on_the_pa
 
 
 def _chrome() -> str | None:
+    """A browser found on PATH, on Linux only."""
+    if not sys.platform.startswith("linux"):
+        return None
     for name in ("google-chrome", "chromium", "chromium-browser"):
         if (found := shutil.which(name)) is not None:
             return found
-    for path in (
-        "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
-        "/Applications/Chromium.app/Contents/MacOS/Chromium",
-    ):
-        if os.access(path, os.X_OK):
-            return path
     return None
 
 
@@ -156,7 +155,7 @@ def test_a_page_opened_from_disk_follows_the_live_theme_file_in_a_real_browser(
 ) -> None:
     chrome = _chrome()
     if chrome is None:
-        pytest.skip("Chrome or Chromium is required to load the page for real")
+        pytest.skip("the real-browser proof runs on Linux with Chrome or Chromium on PATH")
     home, data, state = tmp_path / "home", tmp_path / "data", tmp_path / "omarchy" / "current"
     (state / "theme").mkdir(parents=True)
     monkeypatch.setenv("HOME", str(home))
