@@ -18,6 +18,8 @@ Local FFmpeg editing and color grading need no account or API key. Network use
 depends on the features you choose:
 
 - The first launch downloads Kinocut and its dependencies from PyPI.
+- `kino doctor` asks PyPI whether a newer Kinocut release exists; `--offline` or
+  `KINOCUT_OFFLINE=1` skips that check.
 - URL inputs download the requested media.
 - Font and model-weight features download assets from GitHub when needed.
 - Optional Kinocut model calls default off. When explicitly enabled, legacy product
@@ -158,6 +160,12 @@ When enough progress samples arrive, the pane estimates time remaining.
 Finished rows show elapsed time and output size when reported; failed rows
 show the cause when available. The pane reads no files or credentials.
 
+Its file buttons act on a click: **Copy path** writes a render path to the
+clipboard, **Reveal** shows the file in your file manager, and **Save copy**
+saves a copy through the app's native save dialog. The pane keeps the render
+list in plugin storage and the theme choice in local storage, and may announce a
+finished or failed render through the desktop pet when the host offers one.
+
 ## Edit-Bay cinema-glass GUI & theme parity
 
 Across MCP hosts, CLI, and Desktop panes, Kinocut's HTML review surfaces
@@ -165,8 +173,7 @@ Across MCP hosts, CLI, and Desktop panes, Kinocut's HTML review surfaces
 `write_review_surface` / `write_blinded_review_surface` with shared
 `kinocut-fonts.css`, and `build_ab_audition`) share the same Edit-Bay
 cinema-glass themes (`01 silver-halide`, `02 ecn2-bath`, `03 safelight-fixer`).
-Manage the persisted theme (`2.5.0+`, available from a `2.5.0` checkout today or
-via `uvx` once `2.5.0` publishes) from any shell with:
+Manage the persisted theme (`2.5.0+`) from any shell with:
 
 ```bash
 kino theme list
@@ -179,7 +186,7 @@ On `2.5.0+`, every plugin host also picks up the streaming/vectorized engine
 9-kernel DSP speedup, `300.20x` warm Revideo cache, `2.07x` faster lazy
 `Client` import) and optional `KINOCUT_COMPACT_SCHEMAS=1` (`-35.2%` full
 `tools/list` bytes, `~17.3k` fewer tokens per turn). See the
-[2.5.0 RC release notes](../../docs/status/2026-12-26-2.5.0-release-notes.md).
+[2.5.0 release notes](../../docs/status/2026-12-26-2.5.0-release-notes.md).
 
 ## Manual setup for any MCP client
 

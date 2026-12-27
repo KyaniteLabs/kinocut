@@ -30,12 +30,11 @@ HTML review cards (`video_review_card`), projection-gate / blinded A/B review
 pages (`write_review_surface` / `write_blinded_review_surface`, sharing
 `kinocut-fonts.css`), and audio audition pages (`build_ab_audition`) honor the
 active Edit-Bay cinema-glass theme (`silver-halide`, `ecn2-bath`,
-`safelight-fixer`, or `omarchy` live follow). In `2.5.0+` (available from a
-`2.5.0` checkout today or once `2.5.0` publishes), configure it on the T3 host
-with `kino theme set <system>`. Hosts running `2.5.0+` also gain `186.76x`
+`safelight-fixer`, or `omarchy` live follow). In `2.5.0+`, configure it on the T3
+host with `kino theme set <system>`. Hosts running `2.5.0+` also gain `186.76x`
 aggregate streaming FFmpeg heap reduction, `45.20x` 9-kernel vectorized DSP
 speedup, and optional `KINOCUT_COMPACT_SCHEMAS=1` (`-35.2%` full schema bytes);
-see the [2.5.0 RC release notes](../../../docs/status/2026-12-26-2.5.0-release-notes.md).
+see the [2.5.0 release notes](../../../docs/status/2026-12-26-2.5.0-release-notes.md).
 
 ## Status
 

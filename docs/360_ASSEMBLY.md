@@ -67,11 +67,11 @@ video_review_decide(
 Approve without `output_path` only marks the plan `approved`.
 Reject never renders. Render without approve fails closed (`human_apply_required`).
 
-In the unreleased development changes, rendering checks that the source bytes
-still match the approved plan before work and again before publishing. A changed
-source returns `source_identity_changed`; propose and review a new plan. Source
-hash and file-identity checks detect observed changes but do not provide an
-immutable source snapshot throughout every consumer.
+Rendering checks that the source bytes still match the approved plan before
+work and again before publishing. A changed source returns
+`source_identity_changed`; propose and review a new plan. Source hash and
+file-identity checks detect observed changes but do not provide an immutable
+source snapshot throughout every consumer.
 
 ### Python
 
@@ -128,8 +128,8 @@ export KINOCUT_360_DIRECTOR_MODEL=qwen-vl
 
 Cloud requires `allow_cloud=True` or `KINOCUT_360_DIRECTOR_ALLOW_CLOUD=1`.
 Without opt-in: `cloud_execution_denied`.
-Unreleased endpoint validation also treats non-loopback and LAN base URLs as
-cloud endpoints, including URLs configured for a nominally local provider.
+Endpoint validation also treats non-loopback and LAN base URLs as cloud
+endpoints, including URLs configured for a nominally local provider.
 Injected callbacks receive a separate copy of the proposal, must retain its
 source, and cannot change the fallback by mutating that copy. Custom Python
 callbacks remain trusted extension code; endpoint validation does not sandbox them.
@@ -164,4 +164,3 @@ Development rendering evaluates the staged output before replacing a prior deliv
 - Insta360 Studio / SDK stitch
 - Continuous auto-steer or face-orbit around the sphere
 - A dedicated `video_360_*` MCP tool or `kino 360` CLI
-- Claiming a published PyPI version until the next release cut

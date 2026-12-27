@@ -124,7 +124,7 @@ pure-Python fallbacks intact (measured on Apple Silicon, Python 3.14.6, FFmpeg 9
 
 Plus zero-lag AAC concat joins (`start_time=0.000000`), automatic 10-bit HLG/PQ HDR → `bt709`
 SDR tone-mapping (`KINOCUT_PRESERVE_10BIT=1` keeps 10-bit HEVC), and `-aac_tns 0` FFmpeg 9.1
-true-peak compliance. Full benchmarks: [2.5.0 RC release notes](docs/status/2026-12-26-2.5.0-release-notes.md).
+true-peak compliance. Full benchmarks: [2.5.0 release notes](docs/status/2026-12-26-2.5.0-release-notes.md).
 
 ## Review a cut where you already are
 
