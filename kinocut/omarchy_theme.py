@@ -30,6 +30,7 @@ _WAYBAR_COLOR_RE = re.compile(
     r"@define-color\s+(background|bg|base|accent|primary|active)\s+#([0-9a-fA-F]{6})\b",
     re.IGNORECASE,
 )
+_LIGHT_MODE_TOML_RE = re.compile(r'^\s*mode\s*=\s*["\']light["\']', re.IGNORECASE | re.MULTILINE)
 
 
 def is_omarchy_request(raw: object) -> bool:
@@ -37,11 +38,27 @@ def is_omarchy_request(raw: object) -> bool:
     return isinstance(raw, str) and raw.strip().lower() == OMARCHY_SYSTEM_ID
 
 
+def _has_omarchy_state(candidate: Path) -> bool:
+    return candidate.is_dir() or (candidate / "theme").is_dir() or (candidate / "theme.name").is_file()
+
+
+def _xdg_base(env_name: str, fallback: tuple[str, ...]) -> Path:
+    raw = os.environ.get(env_name, "").strip()
+    return Path(raw).expanduser() if raw else Path.home().joinpath(*fallback)
+
+
 def _default_omarchy_dir(omarchy_dir: Path | None = None) -> Path:
     if omarchy_dir is not None:
         return Path(omarchy_dir)
     env_dir = os.environ.get("KINOCUT_OMARCHY_DIR", "").strip()
-    return Path(env_dir).expanduser() if env_dir else Path.home() / ".config" / "omarchy" / "current"
+    if env_dir:
+        return Path(env_dir).expanduser()
+    state_dir = _xdg_base("XDG_STATE_HOME", (".local", "state")) / "omarchy" / "current"
+    config_dir = _xdg_base("XDG_CONFIG_HOME", (".config",)) / "omarchy" / "current"
+    for candidate in (state_dir, config_dir):
+        if _has_omarchy_state(candidate):
+            return candidate
+    return state_dir
 
 
 def _read_bounded(path: Path) -> str | None:
@@ -109,14 +126,18 @@ def _read_theme_name(base_dir: Path, theme_dir: Path) -> str:
 def detect_omarchy_theme(omarchy_dir: Path | None = None, *, include_path: bool = False) -> dict[str, Any] | None:
     """Detect active Omarchy theme and map it to a canonical Kinocut theme system."""
     base_dir = _default_omarchy_dir(omarchy_dir)
-    theme_dir, name_file = base_dir / "theme", base_dir / "theme.name"
-    if not (base_dir.is_dir() or theme_dir.is_dir() or name_file.is_file()):
+    theme_dir = base_dir / "theme"
+    if not _has_omarchy_state(base_dir):
         return None
     theme_name = _read_theme_name(base_dir, theme_dir)
     light_marker = (theme_dir / "light.mode").exists()
+    colors_toml = _read_bounded(theme_dir / "colors.toml") if theme_dir.is_dir() else None
+    toml_light_mode = bool(colors_toml and _LIGHT_MODE_TOML_RE.search(colors_toml))
     bg_hex, accent_hex = _extract_palette_hex(theme_dir) if theme_dir.is_dir() else (None, None)
     if light_marker:
         system, polarity, reason = "silver-halide", "light", "light_mode_marker"
+    elif toml_light_mode:
+        system, polarity, reason = "silver-halide", "light", "colors_toml_light_mode"
     elif bg_hex is not None and _avg_luma_255(bg_hex) > 140.0:
         system, polarity, reason = "silver-halide", "light", "light_background_luma"
     elif theme_name and _WARM_NAME_RE.search(theme_name.replace(" ", "-")):

@@ -184,6 +184,59 @@ def test_omarchy_theme_detection_and_config_resolution(tmp_path: Path, monkeypat
     assert active["resolved_polarity"] == "dark"
 
 
+def test_omarchy_state_dir_precedence_colors_toml_light_and_config_fallback(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv("KINOCUT_OMARCHY_DIR", raising=False)
+    xdg_state = tmp_path / "state"
+    xdg_config = tmp_path / "config"
+    monkeypatch.setenv("XDG_STATE_HOME", str(xdg_state))
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(xdg_config))
+
+    # Legacy ~/.config/omarchy/current fallback when state dir is absent.
+    legacy = xdg_config / "omarchy" / "current"
+    (legacy / "theme").mkdir(parents=True)
+    (legacy / "theme.name").write_text("Kanagawa\n", encoding="utf-8")
+    (legacy / "theme" / "colors.toml").write_text('mode = "dark"\nbackground = "#1f1f28"\n', encoding="utf-8")
+    det_legacy = detect_omarchy_theme(include_path=True)
+    assert det_legacy is not None
+    assert (det_legacy["theme_name"], det_legacy["system"], det_legacy["polarity"]) == (
+        "Kanagawa",
+        "safelight-fixer",
+        "dark",
+    )
+    assert det_legacy["source_dir"] == str(legacy)
+
+    # Modern ~/.local/state/omarchy/current takes precedence over legacy config dir.
+    modern = xdg_state / "omarchy" / "current"
+    (modern / "theme").mkdir(parents=True)
+    (modern / "theme.name").write_text("tokyo-night\n", encoding="utf-8")
+    (modern / "theme" / "colors.toml").write_text(
+        'mode = "dark"\naccent = "#7aa2f7"\nbackground = "#1a1b26"\n', encoding="utf-8"
+    )
+    det_tokyo = detect_omarchy_theme(include_path=True)
+    assert det_tokyo is not None
+    assert (det_tokyo["theme_name"], det_tokyo["system"], det_tokyo["polarity"], det_tokyo["source_dir"]) == (
+        "tokyo-night",
+        "ecn2-bath",
+        "dark",
+        str(modern),
+    )
+
+    # Explicit mode = "light" in colors.toml resolves to silver-halide/light even without dark luma > 140.
+    (modern / "theme.name").write_text("catppuccin-latte\n", encoding="utf-8")
+    (modern / "theme" / "colors.toml").write_text(
+        'mode = "light"\naccent = "#1e66f5"\nbackground = "#4c4f69"\n', encoding="utf-8"
+    )
+    det_latte = detect_omarchy_theme(include_path=True)
+    assert det_latte is not None
+    assert (det_latte["system"], det_latte["polarity"], det_latte["reason"]) == (
+        "silver-halide",
+        "light",
+        "colors_toml_light_mode",
+    )
+
+
 def test_compact_wire_description_and_schema_helpers() -> None:
     doc = "Trim a clip cleanly.\n\nExtra tutorial paragraph.\n\nReturns:\n    dict output."
     assert compact_wire_description(doc) == "Trim a clip cleanly."

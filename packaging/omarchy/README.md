@@ -26,8 +26,9 @@ Messaging host, and runs `kino theme set omarchy` when `kino` is on `PATH`.
 
 ## 2. Live Omarchy Theme Sync (Hyprland / Waybar)
 
-Enable automatic tracking of `~/.config/omarchy/current` (override with
-`KINOCUT_OMARCHY_DIR`):
+Enable automatic tracking of `~/.local/state/omarchy/current` (modern Omarchy)
+with fallback to `~/.config/omarchy/current` (legacy); override with
+`KINOCUT_OMARCHY_DIR`:
 
 ```bash
 kino theme set omarchy
@@ -40,7 +41,7 @@ execution, falls back to `ecn2-bath` / `dark` when Omarchy is absent):
 
 | Omarchy signal | Kinocut system | Polarity |
 | --- | --- | --- |
-| `theme/light.mode` marker or parsed background luma > 140 | `silver-halide` (`01 Calcite`) | `light` |
+| `theme/light.mode` marker, `mode = "light"` in `colors.toml`, or parsed background luma > 140 | `silver-halide` (`01 Calcite`) | `light` |
 | Warm name (`kanagawa`, `gruvbox`, `rose-pine`, `ristretto`, `sunset`, `crimson`, `solarized-dark-warm`, `ember`, `ruby`) or warm red/amber accent hue | `safelight-fixer` (`03 Safelight`) | `dark` |
 | Cool / basalt / cyan dark themes (`tokyo-night`, `catppuccin`, `nord`, `everforest`, `matte-black`, `osaka-jade`, default) | `ecn2-bath` (`02 Edit Bay`) | `dark` |
 
