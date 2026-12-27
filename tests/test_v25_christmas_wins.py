@@ -161,6 +161,24 @@ def test_merge_restamps_aac_priming_to_zero_and_hdr_trim_tonemaps_bt709(tmp_path
         assert "yuv420p10le" in extra_10
 
 
+def test_hdr_input_without_tonemap_keeps_its_own_tags(tmp_path: Path) -> None:
+    """Without zscale or tonemap a PQ/HLG input is left untouched; it is never stamped as BT.709."""
+    hdr = tmp_path / "hdr_hlg.mp4"
+    _make_clip(hdr, duration=0.4, hdr=True, hlg=True)
+    real_available = encoder_contract._check_filter_available
+
+    def without_zscale(name: str) -> bool:
+        return False if name == "zscale" else real_available(name)
+
+    with patch.object(encoder_contract, "_check_filter_available", without_zscale):
+        assert encoder_contract._hdr_sdr_tonemap_chain("hdr_transfer") is None
+        # A BT.2020 input without an HDR transfer still takes the matrix-only chain.
+        assert encoder_contract._hdr_sdr_tonemap_chain("bt2020_untagged") == encoder_contract._COLORSPACE_SDR_CHAIN
+        with pytest.warns(UserWarning, match=r"\[HDR GUARDRAIL\]"):
+            vf, extra, codec = resolve_hdr_10bit_conversion((str(hdr),), "libx264", None, ["-pix_fmt", "yuv420p"])
+    assert (vf, extra, codec) == (None, ["-pix_fmt", "yuv420p"], None)
+
+
 def test_omarchy_theme_detection_and_config_resolution(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     light_dir = tmp_path / "omarchy-light"
     (light_dir / "theme").mkdir(parents=True)
