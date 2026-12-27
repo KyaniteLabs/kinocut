@@ -1,4 +1,5 @@
 """Retain the phone-width layout contract independently of review bindings."""
+
 from kinocut.review_card import render_review_card
 
 

@@ -1,4 +1,5 @@
 """Protection records must not acquire an agent-controlled override."""
+
 from __future__ import annotations
 
 import pytest

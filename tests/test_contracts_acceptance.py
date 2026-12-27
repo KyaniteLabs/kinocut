@@ -1,4 +1,5 @@
 """Acceptance records bind exact text privately, never raw text."""
+
 from __future__ import annotations
 
 import pytest
