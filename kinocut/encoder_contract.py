@@ -57,7 +57,8 @@ _ZSCALE_TONEMAP_CHAIN = (
     "zscale=t=linear:npl=100,format=gbrpf32le,zscale=p=bt709,"
     "tonemap=tonemap=hable:desat=0,zscale=t=bt709:m=bt709:r=tv,format=yuv420p"
 )
-_COLORSPACE_SDR_CHAIN = "colorspace=all=bt709:iall=bt2020:fast=1,format=yuv420p"
+# No fast=1: that option makes FFmpeg skip the primaries and gamma conversion this chain exists for.
+_COLORSPACE_SDR_CHAIN = "colorspace=all=bt709:iall=bt2020,format=yuv420p"
 
 _HW_BACKENDS: dict[str, tuple[str, ...]] = {
     "videotoolbox": ("h264_videotoolbox",),
