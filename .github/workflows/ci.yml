@@ -528,7 +528,7 @@ jobs:
             # engine's scale2ref+displace graphs; fixed by 7.1.5. Pin the fixed
             # frozen build, not the buggy early release.
             ffmpeg_tag: autobuild-2026-06-30-13-34
-            ffmpeg_asset: ffmpeg-n7.1.5-1-g7d0e84200-linux64-gpl-7.1.tar.xz
+            ffmpeg_asset: ffmpeg-n7.1.5-1-g7d0e842004-linux64-gpl-7.1.tar.xz
           - major: "8"
             ffmpeg_tag: autobuild-2026-06-30-13-34
             ffmpeg_asset: ffmpeg-n8.1.2-21-gce3c09c101-linux64-gpl-8.1.tar.xz

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import os
 import sys
 from pathlib import Path
@@ -17,12 +18,65 @@ _ACCESS_MODE = getattr(
 )  # Windows names no O_ACCMODE; the low two bits are the access mode everywhere
 
 
+def _identity_of(payload: bytes):
+    """The identity the product must report, derived here and not by the product's own hashing."""
+    from kinocut.source_identity import SourceIdentity
+
+    return SourceIdentity(asset_id="sha256:" + hashlib.sha256(payload).hexdigest(), byte_size=len(payload))
+
+
 def _payload_source(tmp_path, payload: bytes):
+    source = tmp_path / "source.mp4"
+    source.write_bytes(payload)
+    return str(source), _identity_of(payload)
+
+
+def test_this_platform_can_hold_a_verified_snapshot():
+    """Never skipped: a platform that lost its mechanism must fail here, not skip a hundred tests."""
+    import kinocut.source_identity as identity
+
+    mechanism = identity._snapshot_mechanism()
+    assert mechanism is not None, (
+        f"{sys.platform} can no longer hold a verified source snapshot; "
+        "video_audio_bed, video_body_swap and video_salvage refuse to run here"
+    )
+
+
+@pytest.mark.parametrize(
+    "platform_name,os_name,seals,descriptor_directory,mechanism",
+    [
+        ("linux", "posix", True, True, "sealed"),
+        ("linux", "posix", True, False, "sealed"),
+        ("linux", "posix", False, True, None),
+        ("darwin", "posix", False, True, "unlinked"),
+        ("darwin", "posix", False, False, None),
+        ("win32", "nt", False, False, "unshared"),
+    ],
+)
+def test_each_platform_gets_its_strongest_mechanism_or_none(
+    monkeypatch, platform_name, os_name, seals, descriptor_directory, mechanism
+):
+    import kinocut.source_identity as identity
+
+    isdir = os.path.isdir
+    monkeypatch.setattr(identity.sys, "platform", platform_name)
+    monkeypatch.setattr(identity.os, "name", os_name)
+    monkeypatch.setattr(identity, "kernel_seals_available", lambda: seals)
+    monkeypatch.setattr(
+        identity.os.path, "isdir", lambda path: descriptor_directory if path == "/dev/fd" else isdir(path)
+    )
+    assert identity._snapshot_mechanism() == mechanism
+    assert identity.immutable_verified_snapshot_available() is (mechanism is not None)
+
+
+def test_source_identity_equals_hashlib_and_follows_the_bytes(tmp_path):
     import kinocut.source_identity as identity
 
     source = tmp_path / "source.mp4"
-    source.write_bytes(payload)
-    return str(source), identity.stream_source_identity(str(source))
+    source.write_bytes(b"first-source-bytes")
+    assert identity.stream_source_identity(str(source)) == _identity_of(b"first-source-bytes")
+    source.write_bytes(b"other-source-bytes")
+    assert identity.stream_source_identity(str(source)) == _identity_of(b"other-source-bytes")
 
 
 def test_verified_snapshot_copy_fails_closed_on_source_race(monkeypatch, tmp_path):
@@ -33,7 +87,7 @@ def test_verified_snapshot_copy_fails_closed_on_source_race(monkeypatch, tmp_pat
 
     source = tmp_path / "source.mp4"
     source.write_bytes(b"verified-source-bytes")
-    expected = identity.stream_source_identity(str(source))
+    expected = _identity_of(b"verified-source-bytes")
     destination = tmp_path / "snapshot.mp4"
     original_fdopen = identity.os.fdopen
     raced = False
@@ -80,7 +134,7 @@ def test_verified_snapshot_identity_is_bound_to_exact_returned_fd(monkeypatch, t
 
     source = tmp_path / "source.mp4"
     source.write_bytes(b"declared-source-bytes")
-    expected = identity.stream_source_identity(str(source))
+    expected = _identity_of(b"declared-source-bytes")
     destination = tmp_path / "snapshot.mp4"
     original_open = identity.os.open
     read_opens = 0
@@ -106,7 +160,7 @@ def test_verified_snapshot_fails_closed_where_no_mechanism_exists(monkeypatch, t
 
     source = tmp_path / "source.mp4"
     source.write_bytes(b"verified-source-bytes")
-    expected = identity.stream_source_identity(str(source))
+    expected = _identity_of(b"verified-source-bytes")
     destination = tmp_path / "snapshot.mp4"
     monkeypatch.setattr(identity, "_snapshot_mechanism", lambda: None)
 
@@ -128,7 +182,7 @@ def test_verified_snapshot_is_kernel_write_sealed(tmp_path):
 
     source = tmp_path / "source.mp4"
     source.write_bytes(b"sealed-source-bytes")
-    expected = identity.stream_source_identity(str(source))
+    expected = _identity_of(b"sealed-source-bytes")
     handle = identity.copy_verified_snapshot(str(source), tmp_path / "snapshot.mp4", expected)
     try:
         seals = fcntl.fcntl(handle.fd, fcntl.F_GET_SEALS)

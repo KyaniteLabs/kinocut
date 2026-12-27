@@ -420,8 +420,13 @@ def test_body_swap_renderer_consumes_verified_private_snapshots(
     assert result["success"] is True
     assert observed_input is not None
     assert observed_input.resolve() != selected.resolve()
-    assert str(observed_input).startswith("/dev/fd/")
-    assert int(observed_input.name) in inherited_fds
+    if os.name == "nt":
+        # Windows holds a private copy open without write or delete sharing: nothing is inherited.
+        assert inherited_fds == ()
+    else:
+        # Linux seals a memfd and macOS holds an unlinked file: the renderer receives a descriptor.
+        assert str(observed_input).startswith("/dev/fd/")
+        assert int(observed_input.name) in inherited_fds
     assert rewritable is False
     assert replaceable is False
     assert not observed_input.exists()
