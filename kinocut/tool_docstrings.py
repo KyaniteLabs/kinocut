@@ -1,6 +1,6 @@
 """Move Google-style ``Args:`` docstring blocks into MCP parameter schemas.
 
-FastMCP copies a tool's whole docstring into ``description`` and does not
+The MCP server copies a tool's whole docstring into ``description`` and does not
 parse its ``Args:`` section, so per-parameter help travels as one prose blob
 that clients cannot attach to the parameter it documents. ``fold_args``
 moves each entry into the matching ``inputSchema`` property (unless the

@@ -133,8 +133,8 @@ def test_actual_cli_and_mcp_match_python_audio(mix_project):
             return await session.call_tool("sound_mix_render", {"request": request, "project_root": str(root)})
 
     response = asyncio.run(asyncio.wait_for(call(), timeout=45))
-    assert not response.isError
-    payload = response.structuredContent or json.loads(response.content[0].text)
+    assert not response.is_error
+    payload = response.structured_content or json.loads(response.content[0].text)
     actual, _ = _inspect(root, payload.get("result", payload))
     assert actual == expected
 

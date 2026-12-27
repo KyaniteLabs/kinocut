@@ -358,9 +358,9 @@ def test_actual_mcp_call_rejects_boolean_fps_before_the_engine(tmp_path, monkeyp
 
     result = _mcp_call("video_create_from_images", {"images": [image], "fps": fps})
 
-    assert result.isError is True
-    assert result.structuredContent["success"] is False
-    assert result.structuredContent["error"]["type"] == "validation_error"
+    assert result.is_error is True
+    assert result.structured_content["success"] is False
+    assert result.structured_content["error"]["type"] == "validation_error"
 
 
 @pytest.mark.parametrize("fps", [30, "30000/1001"])
@@ -378,7 +378,7 @@ def test_actual_mcp_call_accepts_numeric_and_rational_fps(tmp_path, monkeypatch,
 
     result = _mcp_call("video_create_from_images", {"images": [image], "fps": fps})
 
-    payload = result[1] if isinstance(result, tuple) else result.structuredContent
+    payload = result[1] if isinstance(result, tuple) else result.structured_content
     assert payload["success"] is True
     assert seen["fps"] == fps
     assert type(seen["fps"]) is type(fps)

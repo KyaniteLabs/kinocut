@@ -445,7 +445,7 @@ class ToolSurface:
             self._sync()
 
     def lookup(self, name: str) -> Any | None:
-        """The registered FastMCP tool, visible or hidden."""
+        """The registered server tool, visible or hidden."""
 
         return _tool_manager()._tools.get(name) or self.hidden.get(name)
 
@@ -505,7 +505,7 @@ def configure_tool_surface(raw: str | None = None) -> None:
 
 
 def load_operation_tool(name: str) -> Any:
-    """Return the live FastMCP tool object for a registry operation.
+    """Return the live server tool object for a registry operation.
 
     Imports the operation's module on demand (its siblings stay hidden) and
     resolves the tool whether it is visible or hidden.  Family dispatch uses

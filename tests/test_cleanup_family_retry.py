@@ -31,7 +31,7 @@ def test_cleanup_refusal_retry_uses_family_tool_and_cleanup_params(tmp_path):
             },
         )
     )
-    message = result.structuredContent["results"][0]["error"]
+    message = result.structured_content["results"][0]["error"]
 
     assert user_file.exists()
     assert 'call video_edit_ops(operation="video_cleanup", params={files=<list>})' in message

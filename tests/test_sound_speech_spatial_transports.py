@@ -30,8 +30,8 @@ async def _mcp(root, request):
     async with stdio_client(parameters) as (read, write), ClientSession(read, write) as session:
         await session.initialize()
         response = await session.call_tool("sound_voice_batch", {"request": request, "project_root": str(root)})
-    assert not response.isError
-    value = response.structuredContent or json.loads(response.content[0].text)
+    assert not response.is_error
+    value = response.structured_content or json.loads(response.content[0].text)
     return value.get("result", value)
 
 

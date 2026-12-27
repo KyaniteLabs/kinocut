@@ -175,9 +175,19 @@ def test_mcp_mode_reports_only_observation_error_as_constant_startup_failure(
 
 
 def test_mcp_mode_does_not_reclassify_runtime_mcp_error(monkeypatch: pytest.MonkeyPatch) -> None:
+    import contextlib
+
+    import kinocut.__main__ as entry
     import kinocut._mcpb_observation as observation
 
     monkeypatch.setattr(observation, "observe_mcp_run_boundary", lambda: None)
+
+    @contextlib.contextmanager
+    def _inherited_stdout():
+        """A terminal whose stdout is not isolated, so the server is told to run on the inherited stdio."""
+        yield None
+
+    monkeypatch.setattr(entry, "_isolated_mcp_stdio", _inherited_stdout)
     runtime_error = MCPVideoError("runtime failure", code="runtime_code")
     with pytest.raises(MCPVideoError) as caught:
         _run_mcp_mode(lambda: SimpleNamespace(run=lambda: (_ for _ in ()).throw(runtime_error)))

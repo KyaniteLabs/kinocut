@@ -12,7 +12,7 @@ from kinocut.cli.parser.intent import add_parsers
 from kinocut import Client
 from kinocut.errors import MCPVideoError
 from kinocut.limits import MAX_ESTIMATE_OPERATION_CHARS
-from kinocut.server_tool_contracts import _ContractFastMCP
+from kinocut.server_tool_contracts import _ContractMCPServer
 from kinocut.server_tools_intent import video_estimate_operation
 from kinocut.te.cost_oracle import estimate_operation
 
@@ -23,10 +23,10 @@ def _invoke(route, arguments, capsys):
     if route == "client":
         return Client().estimate_operation(**arguments)
     if route == "mcp":
-        app = _ContractFastMCP("estimate-validation")
+        app = _ContractMCPServer("estimate-validation")
         app.add_tool(video_estimate_operation)
         result = asyncio.run(app.call_tool("video_estimate_operation", arguments))
-        payload = result[1] if isinstance(result, tuple) else result.structuredContent
+        payload = result[1] if isinstance(result, tuple) else result.structured_content
         if payload.get("success") is False:
             error = payload["error"]
             raise MCPVideoError(error["message"], code=error["code"])

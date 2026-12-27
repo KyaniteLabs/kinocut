@@ -40,7 +40,6 @@ import sys
 import tempfile
 from collections.abc import Callable
 from dataclasses import asdict, dataclass, field
-from datetime import timedelta
 from pathlib import Path
 from typing import Any, Protocol
 
@@ -493,7 +492,7 @@ class TaskResult:
 def result_text(result: Any) -> tuple[str, bool]:
     """Flatten an MCP tool result and decide whether the agent would read it as a failure."""
     text = "\n".join(getattr(part, "text", "") for part in getattr(result, "content", []) or [])
-    failed = bool(getattr(result, "isError", False))
+    failed = bool(getattr(result, "is_error", False))
     if not failed:
         try:
             payload = json.loads(text)
@@ -541,7 +540,7 @@ async def run_task(
 
 
 def tool_specs(listing: Any) -> list[dict[str, Any]]:
-    return [{"name": t.name, "description": t.description or "", "schema": t.inputSchema} for t in listing.tools]
+    return [{"name": t.name, "description": t.description or "", "schema": t.input_schema} for t in listing.tools]
 
 
 async def run_server(
@@ -564,7 +563,7 @@ async def run_server(
     rows: list[TaskResult] = []
     async with (
         stdio_client(params) as (read, write),
-        ClientSession(read, write, read_timeout_seconds=timedelta(minutes=10)) as session,
+        ClientSession(read, write, read_timeout_seconds=600.0) as session,
     ):
         await session.initialize()
         tools = tool_specs(await session.list_tools())

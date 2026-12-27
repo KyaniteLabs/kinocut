@@ -79,8 +79,8 @@ async def _mcp(root, request):
     async with stdio_client(params) as (read, write), ClientSession(read, write) as session:
         await session.initialize()
         response = await session.call_tool("sound_qa_loudness", {"request": request, "project_root": str(root)})
-        assert not response.isError
-        payload = response.structuredContent or json.loads(response.content[0].text)
+        assert not response.is_error
+        payload = response.structured_content or json.loads(response.content[0].text)
         result = payload.get("result", payload)
         assert result.pop("success", True) is True
         return result
@@ -126,9 +126,9 @@ def test_actual_mcp_rejects_missing_or_empty_root(meter_project):
             await session.initialize()
             for arguments in ({"request": request}, {"request": request, "project_root": ""}):
                 response = await session.call_tool("sound_qa_loudness", arguments)
-                payload = response.structuredContent or json.loads(response.content[0].text)
+                payload = response.structured_content or json.loads(response.content[0].text)
                 result = payload.get("result", payload)
-                assert response.isError or result.get("success") is False
+                assert response.is_error or result.get("success") is False
                 assert "TypeError" not in str(result)
 
     asyncio.run(asyncio.wait_for(scenario(), 45))

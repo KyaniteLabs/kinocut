@@ -176,7 +176,7 @@ The local Chrome Companion MV3 extension lives under [extensions/chrome/](../ext
 ## Nix & Arch Linux (AUR)
 
 - **Nix Flake (hermetic with `ffmpeg` bundled):** `nix run github:KyaniteLabs/kinocut -- doctor` (or `-- --mcp` for stdio MCP mode). Supported systems: `x86_64-linux`, `aarch64-linux`, `x86_64-darwin`, `aarch64-darwin`.
-- **Arch Linux / Omarchy (`PKGBUILD`):** A recipe lives at [packaging/aur/PKGBUILD](../packaging/aur/PKGBUILD), but it is not publishable yet: Arch ships `python-mcp` 2.x and Kinocut's MCP server still needs `mcp<2`, so a system-Python install gives the `kino` CLI without `kino --mcp`. Until Kinocut runs on mcp 2.x, install on Arch with `uv tool install` (below).
+- **Arch Linux / Omarchy (`PKGBUILD`):** A recipe lives at [packaging/aur/PKGBUILD](../packaging/aur/PKGBUILD), built from the published PyPI sdist against the system's `python-mcp` (2.x). Its `check()` completes a real MCP handshake, which releases older than the mcp 2.x port (2.5.0 and earlier) fail; until a release that carries the port is on PyPI, install on Arch with `uv tool install` (below).
 
 ## Omarchy (Arch / Hyprland)
 

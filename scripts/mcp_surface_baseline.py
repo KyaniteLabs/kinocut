@@ -21,8 +21,8 @@ Two capture kinds:
 Serialization contract (shared with the regression tests and the factory
 tool-surface design): per tool, ``len(json.dumps(inputSchema, ensure_ascii=False,
 separators=(',', ':')).encode('utf-8'))``; the mode total is the sum. This was
-verified byte-identical for mcp SDK 1.28.1 and 1.30.0 (both within the pinned
-``mcp>=1.28.1,<2`` range), and identical whether read from FastMCP's internal
+verified byte-identical for mcp SDK 2.3.0 and 2.4.1 (both within the pinned
+``mcp>=2.3,<3`` range), and identical whether read from the server's internal
 ``parameters`` or the wire ``inputSchema``.
 """
 
@@ -38,7 +38,7 @@ import platform
 import re
 import subprocess
 import sys
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -78,24 +78,23 @@ async def capture_surface(
     # ``cwd`` must be absolute: a relative path makes the SDK's subprocess
     # teardown raise BrokenResourceError instead of the real error.
     params = StdioServerParameters(command=command[0], args=command[1:], env=env, cwd=str(Path(cwd).resolve()))
-    timeout = timedelta(seconds=timeout_seconds)
     async with (
         stdio_client(params) as (read, write),
-        ClientSession(read, write, read_timeout_seconds=timeout) as session,
+        ClientSession(read, write, read_timeout_seconds=timeout_seconds) as session,
     ):
         init = await session.initialize()
         tools = await session.list_tools()
 
     rows = []
     for tool in sorted(tools.tools, key=lambda item: item.name):
-        schema_bytes = canonical_schema_bytes(tool.inputSchema)
+        schema_bytes = canonical_schema_bytes(tool.input_schema)
         rows.append(
             {
                 "name": tool.name,
                 "input_schema_bytes": len(schema_bytes),
                 "input_schema_sha256": hashlib.sha256(schema_bytes).hexdigest(),
-                "properties": sorted((tool.inputSchema.get("properties") or {}).keys()),
-                "required_params": sorted(tool.inputSchema.get("required") or []),
+                "properties": sorted((tool.input_schema.get("properties") or {}).keys()),
+                "required_params": sorted(tool.input_schema.get("required") or []),
             }
         )
     names_digest = hashlib.sha256("\n".join(row["name"] for row in rows).encode("utf-8")).hexdigest()
@@ -104,7 +103,7 @@ async def capture_surface(
     listing = [tool.model_dump(mode="json", by_alias=True, exclude_none=True) for tool in tools.tools]
     LISTING_BYTES[env.get("KINOCUT_TOOLS", "default")] = len(canonical_schema_bytes({"tools": listing}))
     return {
-        "server_info": {"name": init.serverInfo.name, "version": init.serverInfo.version},
+        "server_info": {"name": init.server_info.name, "version": init.server_info.version},
         "tool_count": len(rows),
         "total_input_schema_bytes": sum(row["input_schema_bytes"] for row in rows),
         "tool_names_sha256": names_digest,

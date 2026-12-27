@@ -105,7 +105,7 @@ def test_actual_mcp_sdk_rejects_raw_json_before_lossy_preparse(sounds, monkeypat
 
     monkeypatch.setattr("kinocut.engine_audio_mix.mix_audio", engine)
     result = asyncio.run(mcp.call_tool("video_mix_audio", {"input_path": "v.mp4", "sounds": sounds}))
-    payload = result[1] if isinstance(result, tuple) else result.structuredContent
+    payload = result[1] if isinstance(result, tuple) else result.structured_content
     assert payload["success"] is False and payload["error"]["code"] == "invalid_parameter"
     assert calls == []
 
@@ -127,7 +127,7 @@ def test_actual_mcp_sdk_native_tracks_preserve_custom_values(monkeypatch):
             "video_mix_audio", {"input_path": "v.mp4", "sounds": tracks, "keep_source": False, "audio_bitrate": "192k"}
         )
     )
-    payload = result[1] if isinstance(result, tuple) else result.structuredContent
+    payload = result[1] if isinstance(result, tuple) else result.structured_content
     assert payload["success"]
     assert calls == [(("v.mp4", tracks, None), {"keep_source": False, "audio_bitrate": "192k"})]
 

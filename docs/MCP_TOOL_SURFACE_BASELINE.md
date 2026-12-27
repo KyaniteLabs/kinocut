@@ -55,9 +55,15 @@ Serialization contract (must stay identical everywhere it is computed):
 len(json.dumps(input_schema, ensure_ascii=False, separators=(",", ":")).encode("utf-8"))
 ```
 
-This was verified byte-identical between the mcp SDK's internal FastMCP
-`parameters` and the wire `inputSchema`, and across mcp SDK 1.28.1 and
-1.30.0 (the pinned range is `mcp>=1.28.1,<2`).
+This is verified byte-identical between the SDK's registered `parameters`
+and the wire `inputSchema`, and across mcp SDK 2.3.0 and 2.4.1 (the pinned
+range is `mcp>=2.3,<3`). The same listings were byte-identical on mcp SDK
+1.30.0, the last 1.x release Kinocut supported, so the move to 2.x changed
+no tool. Results did not change either: the structured content of a call is the
+same, and Kinocut writes the text beside it itself, indented as before. The SDK
+writes that text on one line from 2.4.1 on, which would have made the same call
+answer with different bytes on a system that ships 2.3.0 than on one that ships
+2.4.1.
 
 ## How it is enforced
 

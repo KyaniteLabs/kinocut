@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from mcp.server.fastmcp import Context
+from mcp.server.mcpserver import Context
 
 from .server_app import _result, _safe_tool, mcp
 from .workflow import inspect_receipt, plan_workflow, render_workflow, validate_workflow_spec

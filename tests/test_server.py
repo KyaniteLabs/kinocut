@@ -74,12 +74,12 @@ def requires_filter(name: str, feature: str):
 class TestServerInitialization:
     def test_initialization_options_report_product_version(self):
         # F1 regression: serverInfo.version must carry the real kinocut release,
-        # not the underlying MCP SDK version FastMCP would default to.
+        # not the underlying MCP SDK version the server would default to.
         from importlib import metadata as _metadata
 
         from mcp_video.server_app import _product_version
 
-        options = mcp._mcp_server.create_initialization_options()
+        options = mcp._lowlevel_server.create_initialization_options()
         assert options.server_version == _product_version()
         assert options.server_version == _metadata.version("kinocut")
         assert options.server_version != _metadata.version("mcp")
@@ -99,7 +99,7 @@ class TestServerInitialization:
             params = StdioServerParameters(command=sys.executable, args=["-m", "mcp_video"])
             async with stdio_client(params) as (read, write), ClientSession(read, write) as session:
                 result = await session.initialize()
-                return result.serverInfo
+                return result.server_info
 
         info = asyncio.run(run())
         assert info.name == "kinocut"

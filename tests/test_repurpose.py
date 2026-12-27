@@ -95,17 +95,17 @@ def test_repurpose_plan_can_replace_its_own_manifest_with_overwrite(sample_video
     package = str(tmp_path / "package")
     args = {"input_path": sample_video, "output_dir": package, "platforms": ["youtube"]}
     first = asyncio.run(mcp.call_tool("video_repurpose_plan", args))
-    first_payload = first[1] if isinstance(first, tuple) else first.structuredContent
+    first_payload = first[1] if isinstance(first, tuple) else first.structured_content
     assert first_payload["success"] is True
 
     refused = asyncio.run(mcp.call_tool("video_repurpose_plan", args))
-    refused_payload = refused[1] if isinstance(refused, tuple) else refused.structuredContent
+    refused_payload = refused[1] if isinstance(refused, tuple) else refused.structured_content
     assert refused_payload["success"] is False
     assert "overwrite=true" in refused_payload["error"]["message"]
     assert "new output_path" not in refused_payload["error"]["message"]
 
     second = asyncio.run(mcp.call_tool("video_repurpose_plan", {**args, "overwrite": True}))
-    second_payload = second[1] if isinstance(second, tuple) else second.structuredContent
+    second_payload = second[1] if isinstance(second, tuple) else second.structured_content
 
     assert second_payload["success"] is True
     assert second_payload["manifest_path"] == first_payload["manifest_path"]

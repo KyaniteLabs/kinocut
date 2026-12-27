@@ -42,7 +42,7 @@ def test_cleanup_removes_owned_review_card(tmp_path):
         card.write_text("review card")
         record_output(str(card))
     cleanup = asyncio.run(mcp.call_tool("video_cleanup", {"files": [str(card) for card in cards]}))
-    payload = cleanup[1] if isinstance(cleanup, tuple) else cleanup.structuredContent
+    payload = cleanup[1] if isinstance(cleanup, tuple) else cleanup.structured_content
 
     assert payload["success"] is True
     assert payload["removed"] == 2

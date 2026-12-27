@@ -11,6 +11,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
+from mcp.types import CallToolResult, TextContent
 
 ROOT = Path(__file__).resolve().parents[1]
 _spec = importlib.util.spec_from_file_location("task_benchmark", ROOT / "scripts" / "task_benchmark.py")
@@ -19,8 +20,9 @@ sys.modules["task_benchmark"] = bench
 _spec.loader.exec_module(bench)
 
 
-def _text_result(payload: object, is_error: bool = False) -> SimpleNamespace:
-    return SimpleNamespace(content=[SimpleNamespace(text=json.dumps(payload))], isError=is_error)
+def _text_result(payload: object, is_error: bool = False) -> CallToolResult:
+    # The SDK's own result type, so the stand-in keeps the field names the installed SDK has.
+    return CallToolResult(content=[TextContent(type="text", text=json.dumps(payload))], is_error=is_error)
 
 
 class FakeSession:
@@ -63,7 +65,8 @@ def test_gives_up_after_max_turns() -> None:
     [
         (_text_result({"success": True}), False),
         (_text_result({"success": False}), True),
-        (SimpleNamespace(content=[SimpleNamespace(text="plain words")], isError=False), False),
+        (_text_result({"success": True}, is_error=True), True),
+        (CallToolResult(content=[TextContent(type="text", text="plain words")]), False),
     ],
 )
 def test_result_text_reads_failures_like_an_agent(result: SimpleNamespace, failed: bool) -> None:

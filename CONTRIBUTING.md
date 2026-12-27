@@ -36,7 +36,7 @@ kinocut/
 ├── __init__.py             # Canonical public API
 ├── __main__.py             # kino/kinocut/mcp-video CLI entry point
 ├── server.py               # MCP registration assembly; see docs/public_claims.json for changing counts
-├── server_app.py           # Shared FastMCP app and result helpers
+├── server_app.py           # Shared MCP server app and result helpers
 ├── server_tools_*.py       # Thin public MCP registration modules
 ├── engine_*.py             # Focused FFmpeg/media operations
 ├── client/                 # Python Client mixins and contracts

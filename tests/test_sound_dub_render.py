@@ -120,8 +120,8 @@ def test_real_python_cli_mcp_speech_and_public_mix_handoff(dub_project, language
             return await session.call_tool("sound_voice_batch", {"request": request, "project_root": str(root)})
 
     response = asyncio.run(asyncio.wait_for(call(), timeout=30))
-    assert not response.isError
-    payload = response.structuredContent or json.loads(response.content[0].text)
+    assert not response.is_error
+    payload = response.structured_content or json.loads(response.content[0].text)
     assert _inspect(root, payload.get("result", payload))[0] == expected
 
 

@@ -286,7 +286,7 @@ def test_stdio_server_launches_and_lists_tools_like_registry_clients():
             tools_result = await session.list_tools()
 
         tool_names = {tool.name for tool in tools_result.tools}
-        assert init_result.serverInfo.name == "kinocut"
+        assert init_result.server_info.name == "kinocut"
         # Default surface: the core diet plus the compact family layer
         # (8 dispatch tools + list_operations) — the <= 40 budget the
         # tool-surface design accepted.
@@ -327,8 +327,8 @@ def _call_tool_over_stdio(tool_name: str, arguments: dict):
 
 
 def _structured_payload(result) -> dict:
-    if result.structuredContent:
-        return result.structuredContent
+    if result.structured_content:
+        return result.structured_content
     return json.loads(result.content[0].text)
 
 
@@ -337,7 +337,7 @@ def test_call_tool_round_trip_video_info(sample_video):
     only an actual call_tool round trip exercises the wire format."""
     result = _call_tool_over_stdio("video_info", {"input_path": sample_video})
 
-    assert result.isError is False
+    assert result.is_error is False
     payload = _structured_payload(result)
     assert payload["success"] is True
     assert payload["info"]["duration"] > 0
@@ -350,7 +350,7 @@ def test_call_tool_round_trip_video_trim(sample_video, tmp_path):
         {"input_path": sample_video, "start": "0", "duration": "1", "output_path": out},
     )
 
-    assert result.isError is False
+    assert result.is_error is False
     payload = _structured_payload(result)
     assert payload["success"] is True
     assert Path(out).is_file()

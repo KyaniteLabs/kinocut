@@ -34,7 +34,6 @@ Core (installed with `kinocut`):
 | cryptography | Apache-2.0 OR BSD-3-Clause |
 | PyJWT | MIT |
 | pydantic | MIT |
-| pydantic-settings | MIT |
 | python-multipart | Apache-2.0 |
 | starlette | BSD-3-Clause |
 | rich | MIT |
@@ -50,6 +49,7 @@ Optional extras (only when you install them):
 | scipy | audio-enhanced | BSD |
 | soundfile | audio-enhanced | see the package; not checked here |
 | anthropic | image-ai | see the package; not checked here |
+| httpx | image-ai | BSD-3-Clause |
 
 Transitive dependencies carry their own licences. Regenerate this list from
 `pyproject.toml` with `pip-licenses` or `uv pip list` plus each package's metadata

@@ -8,6 +8,8 @@ real cause.
 
 from __future__ import annotations
 
+import contextlib
+
 import pytest
 
 import kinocut.__main__ as entry
@@ -50,7 +52,15 @@ def test_other_missing_module_surfaces_real_error(printed: _Recorder) -> None:
     assert not any("requires the 'mcp' package" in line for line in printed.lines)
 
 
-def test_non_import_errors_from_server_propagate() -> None:
+def test_non_import_errors_from_server_propagate(monkeypatch: pytest.MonkeyPatch) -> None:
+    """On a terminal whose stdout is not isolated, the server is told to run on the inherited stdio."""
+
+    @contextlib.contextmanager
+    def _inherited_stdout():
+        yield None
+
+    monkeypatch.setattr(entry, "_isolated_mcp_stdio", _inherited_stdout)
+
     class _Server:
         def run(self) -> None:
             raise RuntimeError("server crashed")

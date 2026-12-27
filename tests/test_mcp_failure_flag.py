@@ -12,17 +12,17 @@ def _call(name, arguments):
 def test_operational_failure_is_an_mcp_error(tmp_path):
     result = _call("video_info", {"input_path": str(tmp_path / "missing.mp4")})
 
-    assert getattr(result, "isError", False) is True
-    assert result.structuredContent["success"] is False
-    assert result.structuredContent["error"]["code"]
+    assert getattr(result, "is_error", False) is True
+    assert result.structured_content["success"] is False
+    assert result.structured_content["error"]["code"]
 
 
 def test_success_is_not_flagged(sample_video):
     result = _call("video_info", {"input_path": sample_video})
 
-    payload = result[1] if isinstance(result, tuple) else result.structuredContent
+    payload = result[1] if isinstance(result, tuple) else result.structured_content
     assert payload["success"] is True
-    assert getattr(result, "isError", False) is False
+    assert getattr(result, "is_error", False) is False
 
 
 def test_aggregate_cleanup_failure_is_an_mcp_error(tmp_path):
@@ -30,9 +30,9 @@ def test_aggregate_cleanup_failure_is_an_mcp_error(tmp_path):
     unmanaged.write_bytes(b"user data")
 
     result = _call("video_cleanup", {"files": [str(unmanaged)]})
-    payload = result[1] if isinstance(result, tuple) else result.structuredContent
+    payload = result[1] if isinstance(result, tuple) else result.structured_content
 
     assert payload["success"] is False
     assert payload["failed"] == 1
-    assert getattr(result, "isError", False) is True
+    assert getattr(result, "is_error", False) is True
     assert unmanaged.exists()

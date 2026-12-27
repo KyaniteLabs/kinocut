@@ -12,7 +12,7 @@ from kinocut.cli.handlers_motion_acceptance import handle_motion_acceptance_comm
 from kinocut.cli.parser.motion_acceptance import add_parsers
 from kinocut.errors import MCPVideoError
 from kinocut.semantic.models import canonical_digest
-from kinocut.server_tool_contracts import _ContractFastMCP
+from kinocut.server_tool_contracts import _ContractMCPServer
 from kinocut.server_tools_motion_acceptance import video_record_motion_acceptance
 from tests.test_motion_acceptance import _measured
 
@@ -74,9 +74,10 @@ def _cli_args(arguments):
 
 def _invoke(route, arguments, capsys):
     if route == "mcp":
-        app = _ContractFastMCP("motion-acceptance-test")
+        app = _ContractMCPServer("motion-acceptance-test")
         app.add_tool(video_record_motion_acceptance)
-        result = asyncio.run(app._tool_manager.call_tool("video_record_motion_acceptance", arguments))
+        # mcp 2.x requires the context argument; this tool does not take one.
+        result = asyncio.run(app._tool_manager.call_tool("video_record_motion_acceptance", arguments, context=None))
         if result.get("success") is False:
             raise MCPVideoError(result["error"]["message"], code=result["error"]["code"])
         return result["receipt"]
@@ -161,7 +162,7 @@ def test_invalid_or_inconclusive_evidence_cannot_grant_acceptance(tmp_path, caps
 
 
 def test_mcp_schema_requires_all_fields_and_rejects_fabricated_verified_receipt_flag(tmp_path):
-    app = _ContractFastMCP("motion-acceptance-schema")
+    app = _ContractMCPServer("motion-acceptance-schema")
     app.add_tool(video_record_motion_acceptance)
     arguments = _arguments(tmp_path)
     schema = app._tool_manager.get_tool("video_record_motion_acceptance").parameters
@@ -169,4 +170,4 @@ def test_mcp_schema_requires_all_fields_and_rejects_fabricated_verified_receipt_
     assert schema["additionalProperties"] is False
     arguments["attestation_verified_by_system"] = True
     rejected = asyncio.run(app.call_tool("video_record_motion_acceptance", arguments))
-    assert rejected.isError and rejected.structuredContent["error"]["code"] == "invalid_parameter"
+    assert rejected.is_error and rejected.structured_content["error"]["code"] == "invalid_parameter"

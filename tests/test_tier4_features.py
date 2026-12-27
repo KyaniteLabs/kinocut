@@ -62,7 +62,7 @@ def test_video_convert_streams_mcp_progress(sample_video, tmp_path):
 
     result = asyncio.run(run())
 
-    assert result.isError is False
+    assert result.is_error is False
     assert received, "expected at least one MCP progress notification"
     assert received[-1] == 100.0
 

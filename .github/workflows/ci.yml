@@ -630,6 +630,46 @@ jobs:
         if: needs.changes.outputs.docker == 'true'
         run: docker run --rm kinocut:test --format json sound-capabilities
 
+  nix-flake:
+    name: Nix flake build
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: DeterminateSystems/nix-installer-action@3138316df39ed29be04236d7ffc686fa525866aa # v23
+      - name: Build the flake and run what it builds
+        run: |
+          set -euo pipefail
+          nix build . -L
+          result/bin/kino --version
+          result/bin/kino doctor
+      - name: The packaged MCP server completes a handshake
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import json, subprocess
+
+          server = subprocess.Popen(["result/bin/kino", "--mcp"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+
+          def rpc(message):
+              server.stdin.write(json.dumps(message) + "\n")
+              server.stdin.flush()
+              return json.loads(server.stdout.readline())
+
+          initialized = rpc({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {
+              "protocolVersion": "2025-11-25", "capabilities": {}, "clientInfo": {"name": "ci", "version": "0"}}})
+          server.stdin.write(json.dumps({"jsonrpc": "2.0", "method": "notifications/initialized"}) + "\n")
+          server.stdin.flush()
+          listed = rpc({"jsonrpc": "2.0", "id": 2, "method": "tools/list", "params": {}})
+          server.terminate()
+          info = initialized["result"]["serverInfo"]
+          assert info["name"] == "kinocut", initialized
+          assert len(listed["result"]["tools"]) == 18, len(listed["result"]["tools"])
+          print("handshake ok:", info, "tools:", len(listed["result"]["tools"]))
+          PY
+
   windows-smoke:
     name: Windows smoke
     needs: changes

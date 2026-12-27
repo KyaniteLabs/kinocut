@@ -8,12 +8,12 @@ import sys
 
 from mcp import ClientSession, StdioServerParameters
 from mcp.client.stdio import stdio_client
-from mcp.server.fastmcp import Context
-from mcp.server.fastmcp.exceptions import ToolError
+from mcp.server.mcpserver import Context
+from mcp.server.mcpserver.exceptions import ToolError
 import pytest
 from pydantic import BaseModel, ConfigDict
 
-from kinocut.server_tool_contracts import _ContractFastMCP
+from kinocut.server_tool_contracts import _ContractMCPServer
 
 
 def test_all_registered_argument_models_and_schemas_reject_extras():
@@ -29,13 +29,13 @@ def test_all_registered_argument_models_and_schemas_reject_extras():
             model = mcp._tool_manager.get_tool(tool.name).fn_metadata.arg_model
             assert model.model_config["extra"] == "forbid", tool.name
             expected = tool.name in family_tools
-            assert tool.inputSchema["additionalProperties"] is expected, tool.name
+            assert tool.input_schema["additionalProperties"] is expected, tool.name
 
     asyncio.run(check())
 
 
 def test_async_context_and_arbitrary_declared_mapping_are_preserved():
-    app = _ContractFastMCP("test-contract")
+    app = _ContractMCPServer("test-contract")
     observed = []
 
     async def handler(value: int, ctx: Context, options: dict | None = None) -> dict:
@@ -53,11 +53,11 @@ def test_async_context_and_arbitrary_declared_mapping_are_preserved():
     assert inspect.signature(handler) == signature
     assert "ctx" not in app._tool_manager.get_tool("context-tool").parameters["properties"]
     rejected = asyncio.run(app.call_tool("context-tool", {"value": 7, "unexpected": 1}))
-    assert rejected.isError and rejected.structuredContent["error"]["code"] == "invalid_parameter"
+    assert rejected.is_error and rejected.structured_content["error"]["code"] == "invalid_parameter"
     assert len(observed) == 1
     for arguments in ({"value": "not-an-integer"}, {"value": "not-an-integer", "unexpected": 1}, {"unexpected": 1}):
         rejected = asyncio.run(app.call_tool("context-tool", arguments))
-        assert rejected.isError and rejected.structuredContent["error"]["code"] == "invalid_parameter"
+        assert rejected.is_error and rejected.structured_content["error"]["code"] == "invalid_parameter"
     assert len(observed) == 1
 
 
@@ -66,7 +66,7 @@ def test_nested_argument_validation_is_bounded_before_handler_execution():
         model_config = ConfigDict(extra="forbid")
         allowed: int
 
-    app = _ContractFastMCP("test-nested-contract")
+    app = _ContractMCPServer("test-nested-contract")
 
     def handler(payload: NestedArguments) -> dict:
         return payload.model_dump()
@@ -77,7 +77,7 @@ def test_nested_argument_validation_is_bounded_before_handler_execution():
         {"payload": {"allowed": 1, "unexpected": 2}, "extra": 3},
     ):
         rejected = asyncio.run(app.call_tool("handler", arguments))
-        assert rejected.isError and rejected.structuredContent["error"]["code"] == "invalid_parameter"
+        assert rejected.is_error and rejected.structured_content["error"]["code"] == "invalid_parameter"
 
 
 @pytest.mark.process_timing
@@ -91,8 +91,8 @@ def test_unknown_parameters_fail_over_actual_stdio_without_echoing_values(sample
         async with stdio_client(params) as (read, write), ClientSession(read, write) as session:
             await session.initialize()
             rejected = await session.call_tool("video_info", {"input_path": source, "unknown": secret})
-            assert rejected.isError
-            payload = rejected.structuredContent or json.loads(rejected.content[0].text)
+            assert rejected.is_error
+            payload = rejected.structured_content or json.loads(rejected.content[0].text)
             assert payload["success"] is False
             assert payload["error"]["type"] == "validation_error"
             assert payload["error"]["code"] == "invalid_parameter"
@@ -100,8 +100,8 @@ def test_unknown_parameters_fail_over_actual_stdio_without_echoing_values(sample
             assert len(rejected.content[0].text) < 1000
             for arguments in ({"unknown": secret}, {"input_path": {"secret": secret}, "unknown": secret}):
                 mixed = await session.call_tool("video_info", arguments)
-                assert mixed.isError
-                assert mixed.structuredContent["error"]["code"] == "invalid_parameter"
+                assert mixed.is_error
+                assert mixed.structured_content["error"]["code"] == "invalid_parameter"
                 assert "private-argument-value" not in json.dumps(mixed.model_dump())
                 assert len(mixed.content[0].text) < 1000
             deep_json = "[" * 1500 + "]" * 1500
@@ -111,20 +111,20 @@ def test_unknown_parameters_fail_over_actual_stdio_without_echoing_values(sample
                 {"clips": "1" * 5000},
             ):
                 nested = await session.call_tool("video_merge", arguments)
-                assert nested.isError and nested.structuredContent["error"]["code"] == "invalid_parameter"
+                assert nested.is_error and nested.structured_content["error"]["code"] == "invalid_parameter"
                 assert "private-argument-value" not in json.dumps(nested.model_dump())
             valid = await session.call_tool("video_info", {"input_path": source})
-            assert not valid.isError and valid.structuredContent["success"]
+            assert not valid.is_error and valid.structured_content["success"]
             waveform = await session.call_tool("video_audio_waveform", {"input_path": source, "bins": 2})
-            assert not waveform.isError and waveform.structuredContent["success"]
-            assert len(waveform.structuredContent["peaks"]) == 2
+            assert not waveform.is_error and waveform.structured_content["success"]
+            assert len(waveform.structured_content["peaks"]) == 2
             numeric_boolean = await session.call_tool("video_audio_waveform", {"input_path": source, "bins": True})
-            assert numeric_boolean.isError
-            assert numeric_boolean.structuredContent["error"]["code"] == "invalid_parameter"
+            assert numeric_boolean.is_error
+            assert numeric_boolean.structured_content["error"]["code"] == "invalid_parameter"
             numeric_string = await session.call_tool("video_audio_waveform", {"input_path": source, "bins": "2"})
-            assert not numeric_string.isError and len(numeric_string.structuredContent["peaks"]) == 2
+            assert not numeric_string.is_error and len(numeric_string.structured_content["peaks"]) == 2
             discovery = await session.call_tool("search_tools", {"query": "resume render"})
-            assert not discovery.isError and discovery.structuredContent["success"]
+            assert not discovery.is_error and discovery.structured_content["success"]
 
     asyncio.run(check())
 
@@ -133,7 +133,7 @@ def test_handler_raised_validation_error_is_not_misreported_as_argument_error():
     class ResultModel(BaseModel):
         value: int
 
-    app = _ContractFastMCP("handler-error")
+    app = _ContractMCPServer("handler-error")
     observed = []
 
     def handler(value: int) -> dict:
@@ -147,7 +147,7 @@ def test_handler_raised_validation_error_is_not_misreported_as_argument_error():
 
 
 def test_numeric_booleans_reject_before_coercion_without_changing_boolean_or_string_parameters():
-    app = _ContractFastMCP("numeric-contract")
+    app = _ContractMCPServer("numeric-contract")
     observed = []
 
     def handler(count: int, ratio: float | None = None, enabled: bool = False) -> dict:
@@ -157,7 +157,7 @@ def test_numeric_booleans_reject_before_coercion_without_changing_boolean_or_str
     app.add_tool(handler)
     for arguments in ({"count": True}, {"count": 2, "ratio": False}):
         rejected = asyncio.run(app.call_tool("handler", arguments))
-        assert rejected.isError and rejected.structuredContent["error"]["code"] == "invalid_parameter"
+        assert rejected.is_error and rejected.structured_content["error"]["code"] == "invalid_parameter"
     assert observed == []
     asyncio.run(app.call_tool("handler", {"count": "2", "ratio": "0.5", "enabled": True}))
     assert observed == [(2, 0.5, True)]
@@ -165,7 +165,7 @@ def test_numeric_booleans_reject_before_coercion_without_changing_boolean_or_str
 
 @pytest.mark.parametrize("handler_error", [RecursionError("handler recursion"), ValueError("handler value error")])
 def test_serialized_argument_limits_are_bounded_without_intercepting_handler_errors(handler_error):
-    app = _ContractFastMCP("recursive-contract")
+    app = _ContractMCPServer("recursive-contract")
     observed = []
 
     def handler(options: dict) -> dict:
@@ -175,8 +175,13 @@ def test_serialized_argument_limits_are_bounded_without_intercepting_handler_err
     app.add_tool(handler)
     for value in ("[" * 1500 + "]" * 1500, "1" * 5000):
         rejected = asyncio.run(app.call_tool("handler", {"options": value}))
-        assert rejected.isError and rejected.structuredContent["error"]["code"] == "invalid_parameter"
+        assert rejected.is_error and rejected.structured_content["error"]["code"] == "invalid_parameter"
     assert observed == []
-    with pytest.raises(ToolError, match=str(handler_error)):
+    # mcp 2.x keeps a crashing handler's own text from the model: the message is
+    # "Error executing tool handler". The contract layer must still pass the crash through
+    # unaltered, which it shows by leaving the handler's exception as the cause.
+    with pytest.raises(ToolError) as raised:
         asyncio.run(app.call_tool("handler", {"options": {}}))
+    assert str(raised.value) == "Error executing tool handler"
+    assert raised.value.__cause__ is handler_error
     assert observed == [{}]

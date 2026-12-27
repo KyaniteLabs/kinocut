@@ -1,4 +1,4 @@
-"""Shared FastMCP app and result helpers."""
+"""Shared MCP server app and result helpers."""
 
 from __future__ import annotations
 
@@ -7,20 +7,17 @@ import contextlib
 from contextvars import ContextVar
 import functools
 import inspect
+import json
 from collections.abc import Callable
 from importlib import metadata as _importlib_metadata
 from typing import Any
 
-import mcp.server.fastmcp.server as _fastmcp_server
-from mcp.server.fastmcp import Context
+import pydantic_core
+from mcp.server.mcpserver import Context
 
 from .errors import MCPVideoError, retry_context
 from .operation_results import _error_result as _error_result, _result as _result
-from .server_tool_contracts import _ContractFastMCP
-
-# MCP 1.29 leaves Settings.lifespan as a forward reference. Rebuild it after the
-# module is loaded so pydantic-settings 2.15 cannot emit warnings into JSON CLI stderr.
-_fastmcp_server.Settings.model_rebuild(_types_namespace=vars(_fastmcp_server))
+from .server_tool_contracts import _ContractMCPServer
 
 
 def _product_version() -> str:
@@ -28,9 +25,9 @@ def _product_version() -> str:
 
     Prefers installed package metadata (the dist-info a user actually
     installed) and falls back to the source-tree ``__version__`` for
-    uninstalled checkouts. Without this, ``FastMCP`` reports the underlying
-    MCP SDK version as ``serverInfo.version``, so clients and store listings
-    cannot see which kinocut release they are talking to.
+    uninstalled checkouts. Without this, the server would report the
+    MCP SDK's version as ``serverInfo.version``, so clients and store listings
+    could not see which kinocut release they are talking to.
     """
     try:
         return _importlib_metadata.version("kinocut")
@@ -40,8 +37,11 @@ def _product_version() -> str:
         return _source_version
 
 
-mcp = _ContractFastMCP(
+mcp = _ContractMCPServer(
     "kinocut",
+    # Clients show the title in their server lists; the name stays the wire identifier.
+    title="Kinocut",
+    version=_product_version(),
     instructions=(
         "Kinocut is a video editing MCP server. Default path: inspect (info/doctor) → "
         "plan (video_intent or cutfile) → render → quality check → human review. "
@@ -56,15 +56,54 @@ mcp = _ContractFastMCP(
     ),
 )
 
-# FastMCP (mcp>=1.27,<2) does not forward a version to the lowlevel Server, so
-# the handshake would report the MCP SDK's own version (e.g. "1.30.0") as
-# serverInfo.version. The lowlevel Server reads ``version`` at connect time
-# via ``create_initialization_options()``, so setting it here makes every
-# client see the real kinocut release. The handshake test in tests/test_server.py
-# guards this against SDK changes.
-_lowlevel_server = getattr(mcp, "_mcp_server", None)
+# mcp 2.x wraps every inbound message in an OpenTelemetry span. Nothing leaves the
+# process unless an exporter is installed, but Kinocut promises no telemetry in the
+# core product path, so the middleware goes instead of staying dormant. Removing it
+# from this list is the opt-out the SDK documents.
+_lowlevel_server = getattr(mcp, "_lowlevel_server", None)
 if _lowlevel_server is not None:
-    _lowlevel_server.version = _product_version()
+    _lowlevel_server.middleware[:] = [
+        item
+        for item in _lowlevel_server.middleware
+        if type(item).__name__ != "OpenTelemetryMiddleware" and "otel" not in type(item).__module__.lower()
+    ]
+
+
+def _indented(text: str) -> str | None:
+    """Return ``text`` as JSON indented by two spaces, or None when it is not JSON."""
+    try:
+        value = json.loads(text)
+    except ValueError:
+        return None
+    return pydantic_core.to_json(value, fallback=str, indent=2).decode()
+
+
+class _ResultText:
+    """Write a tool result's text the way Kinocut always has, whichever mcp 2.x minor runs the server.
+
+    The structured result is the same on every minor. The text beside it is not: mcp 2.3.0 indents
+    it and 2.4.1 writes it on one line, so a client that reads the text would see different bytes
+    on a system that ships the one than on a system that ships the other.
+    """
+
+    async def __call__(self, ctx: Any, call_next: Callable[[Any], Any]) -> Any:
+        result = await call_next(ctx)
+        if ctx.method != "tools/call" or not isinstance(result, dict) or result.get("structuredContent") is None:
+            return result
+        content = result.get("content")
+        if not isinstance(content, list) or not content or not isinstance(content[0], dict):
+            return result
+        first = content[0]
+        if first.get("type") != "text" or not isinstance(first.get("text"), str):
+            return result
+        text = _indented(first["text"])
+        if text is None or text == first["text"]:
+            return result
+        return {**result, "content": [{"type": "text", "text": text}, *content[1:]]}
+
+
+if _lowlevel_server is not None:
+    _lowlevel_server.middleware.insert(0, _ResultText())
 
 
 def _validation_error(message: str, code: str = "invalid_parameter") -> dict[str, Any]:
