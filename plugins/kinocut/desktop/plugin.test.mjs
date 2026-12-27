@@ -540,7 +540,11 @@ const FAKE_SDK_SPEC = 'data:text/javascript;base64,' + Buffer.from(`
   export const TOOL_MEDIA_RENDERER_AREA = 'transcript.toolMedia';
   export const STATUSBAR_AREAS = { left: 'statusBar.left', right: 'statusBar.right' };
   export const PALETTE_AREA = 'commandPalette';
-  export const host = globalThis.__FAKE_HERMES_HOST__;
+  // A live view of the installed host, so a test that installs its own host is seen whichever test imported the plugin first.
+  export const host = new Proxy({}, {
+    get: (_, key) => globalThis.__FAKE_HERMES_HOST__?.[key],
+    has: (_, key) => Object.hasOwn(globalThis.__FAKE_HERMES_HOST__ || {}, key)
+  });
   export function captureGatewayFileDownload() {
     return (path, name) => globalThis.__FAKE_HERMES_CALLS__.downloads.push({ path, name });
   }
@@ -995,3 +999,59 @@ test('9:16 safe-zone guide draws the caption band to 78 % and the caption check 
   rt.cleanup()
 })
 
+test('B switches to the next bay (Calcite -> Edit Bay -> Safelight) inside the studio pane, and leaves typing, modifiers and Shift alone', async () => {
+  // Self-sufficient: bind the fake host the SDK reads, so the pin also runs first under --test-name-pattern.
+  globalThis.__FAKE_HERMES_CALLS__ = { downloads: [], clipboard: [] }
+  let pane
+  globalThis.__FAKE_HERMES_HOST__ = {
+    state: { gateway: { get: () => 'open', listen: () => () => {} } },
+    notify: () => {},
+    composer: {},
+    openWorkspace: (id, opts) => { pane = opts.render; return () => {} }
+  }
+  const plugin = (await import('./plugin.js')).default
+  const contribs = []
+  plugin.register({
+    onEvent: () => () => {},
+    onDispose: () => {},
+    setTimeout: () => () => {},
+    setInterval: () => () => {},
+    registerMany: list => { contribs.push(...list); return () => {} },
+    os: {},
+    pet: {},
+    storage: undefined
+  })
+  contribs.find(c => c.area === 'commandPalette').data.run()
+  assert.ok(pane, 'studio pane registered')
+
+  const rt = createReactRuntime()
+  const render = () => { const el = pane(); return el.type(el.props) }
+  const bayOf = tree => {
+    const els = collectElements(tree)
+    return els.filter(e => e.type === 'button' && e.props['aria-pressed'] === true && /^(01 Calcite|02 Edit Bay|03 Safelight)$/.test(textOf(e))).map(textOf).join(',')
+  }
+  const press = props => {
+    const tree = rt.render(render)
+    assert.equal(typeof tree.props.onKeyDown, 'function', 'the pane itself handles the key')
+    assert.equal(tree.props.tabIndex, -1, 'the pane takes focus on click so keys start inside it')
+    tree.props.onKeyDown({ target: { tagName: 'BODY' }, ...props })
+  }
+
+  assert.equal(bayOf(rt.render(render)), '02 Edit Bay', 'default bay')
+  press({ key: 'b' })
+  assert.equal(bayOf(rt.render(render)), '03 Safelight')
+  press({ key: 'B' })
+  assert.equal(bayOf(rt.render(render)), '01 Calcite')
+  press({ key: 'b' })
+  assert.equal(bayOf(rt.render(render)), '02 Edit Bay', 'cycles back to Edit Bay')
+
+  press({ key: 'b', shiftKey: true })
+  press({ key: 'b', ctrlKey: true })
+  press({ key: 'b', metaKey: true })
+  press({ key: 'b', altKey: true })
+  press({ key: 'b', target: { tagName: 'INPUT' } })
+  press({ key: 'b', target: { tagName: 'TEXTAREA' } })
+  press({ key: 'c' })
+  assert.equal(bayOf(rt.render(render)), '02 Edit Bay', 'Shift, shortcuts, typing fields and other keys do not switch bays')
+  rt.cleanup()
+})

@@ -25,6 +25,12 @@ export const THEME_SYSTEMS = Object.freeze([
   "omarchy",
 ]);
 export const THEME_POLARITIES = Object.freeze(["light", "dark", "auto"]);
+export const FILM_BAY_SYSTEMS = Object.freeze(["silver-halide", "ecn2-bath", "safelight-fixer"]);
+
+/** Bay the B key switches to: Calcite -> Edit Bay -> Safelight -> Calcite. Anything else starts at Calcite. */
+export function nextBaySystem(current) {
+  return FILM_BAY_SYSTEMS[(FILM_BAY_SYSTEMS.indexOf(current) + 1) % FILM_BAY_SYSTEMS.length];
+}
 
 export const QUALITY_PROFILES = Object.freeze([
   "default",

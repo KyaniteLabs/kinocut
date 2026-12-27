@@ -6,6 +6,7 @@ import { fileURLToPath } from "node:url";
 
 import {
   ALLOWED_ACTIONS,
+  FILM_BAY_SYSTEMS,
   NATIVE_HOST_NAME,
   QUALITY_PROFILES,
   THEME_OPS,
@@ -20,6 +21,7 @@ import {
   formatDuration,
   formatErrorDisplay,
   isMediaFilename,
+  nextBaySystem,
   planHasUnresolvedQuestion,
   reduceCompanionState,
 } from "./popup_logic.js";
@@ -339,4 +341,27 @@ test("reduceCompanionState stores synced theme state without clobbering lastActi
   assert.equal(state.lastAction, "doctor");
   assert.equal(state.theme.system, "safelight-fixer");
   assert.equal(state.omarchy.theme_name, "gruvbox");
+});
+
+test("B key order: Calcite, Edit Bay, Safelight, then back to Calcite", () => {
+  assert.deepEqual(FILM_BAY_SYSTEMS, ["silver-halide", "ecn2-bath", "safelight-fixer"]);
+  assert.equal(nextBaySystem("silver-halide"), "ecn2-bath");
+  assert.equal(nextBaySystem("ecn2-bath"), "safelight-fixer");
+  assert.equal(nextBaySystem("safelight-fixer"), "silver-halide");
+  assert.equal(nextBaySystem("omarchy"), "silver-halide", "leaving the Omarchy follow starts at Calcite");
+  assert.equal(nextBaySystem(undefined), "silver-halide");
+  for (const bay of FILM_BAY_SYSTEMS) assert.ok(THEME_SYSTEMS.includes(bay));
+});
+
+test("B switches bays and Shift+B opens the inspector, in the popup page and its controller", () => {
+  const extDir = path.dirname(fileURLToPath(import.meta.url));
+  const popup = fs.readFileSync(path.join(extDir, "popup.js"), "utf8");
+  const page = fs.readFileSync(path.join(extDir, "popup.html"), "utf8");
+
+  const keyBranch = popup.slice(popup.indexOf('ev.key === "b"'), popup.indexOf('ev.key === "b"') + 520);
+  assert.ok(keyBranch.includes("if (ev.shiftKey)"), "Shift+B is handled first");
+  assert.ok(keyBranch.includes("setOpen(true)"), "Shift+B opens the inspector");
+  assert.ok(keyBranch.includes("nextBaySystem(themeState.system)"), "B switches to the next bay");
+  assert.ok(!keyBranch.includes("setOpen(popover.hidden)"), "B no longer only toggles the inspector");
+  assert.ok(page.includes("B: next bay · Shift+B: inspector · Esc"), "the inspector hint names both keys");
 });
