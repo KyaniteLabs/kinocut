@@ -22,7 +22,9 @@ def test_real_pytest_junit_requires_executed_success(tmp_path):
         env={**os.environ, "PYTEST_DISABLE_PLUGIN_AUTOLOAD": "1"},
         capture_output=True,
         text=True,
-        timeout=15,
+        # A hang guard, not a speed budget: starting a nested pytest took over 15 s three times in two
+        # days when the suite ran beside other load, failing the run with no defect in the code under test.
+        timeout=60,
         check=False,
     )
     assert result.returncode == 0, result.stderr
