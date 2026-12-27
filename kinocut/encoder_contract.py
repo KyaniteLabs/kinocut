@@ -9,6 +9,7 @@ import re
 import subprocess
 import sys
 from typing import Any
+import warnings as _warnings
 
 from .bounded_process import run_bounded
 from .engine_runtime_utils import (
@@ -363,9 +364,16 @@ def _is_hdr_10bit_input(input_path: str) -> bool:
 
 
 def _hdr_sdr_tonemap_chain(kind: str = "hdr_transfer") -> str | None:
+    """Return the SDR conversion for a 10-bit input, or ``None`` to leave the signal untouched.
+
+    PQ and HLG need a real tone-map. The matrix-only ``colorspace`` chain keeps the
+    HDR transfer curve, so it is only for BT.2020 input that carries no HDR transfer.
+    """
     try:
-        if kind == "hdr_transfer" and _check_filter_available("zscale") and _check_filter_available("tonemap"):
-            return _ZSCALE_TONEMAP_CHAIN
+        if kind == "hdr_transfer":
+            if _check_filter_available("zscale") and _check_filter_available("tonemap"):
+                return _ZSCALE_TONEMAP_CHAIN
+            return None
         if _check_filter_available("colorspace"):
             return _COLORSPACE_SDR_CHAIN
     except MCPVideoError as exc:
@@ -404,6 +412,13 @@ def resolve_hdr_10bit_conversion(
         return video_filter, extra_list, None
     chain = _hdr_sdr_tonemap_chain(hdr_kind)
     if chain is None:
+        if hdr_kind == "hdr_transfer":
+            _warnings.warn(
+                "[HDR GUARDRAIL] This FFmpeg build has no zscale or tonemap filter, so the PQ/HLG input "
+                "keeps its HDR signal and tags instead of being tone-mapped to BT.709. Install FFmpeg "
+                "with libzimg, or set KINOCUT_PRESERVE_10BIT=1 to keep 10-bit HEVC.",
+                stacklevel=2,
+            )
         return video_filter, extra_list, None
     updated_vf = f"{video_filter},{chain}" if video_filter else chain
     for flag, value in (("-color_primaries", "bt709"), ("-color_trc", "bt709"), ("-colorspace", "bt709")):
