@@ -20,6 +20,7 @@ from kinocut.defaults import DEFAULT_BODY_SWAP_HASH_BUFFER_BYTES
 from kinocut.errors import MCPVideoError
 from kinocut.ffmpeg_helpers import _validate_input_path
 from kinocut.hashing import stream_sha256
+from kinocut.validation_errors import rejected_value
 
 
 @dataclass(frozen=True)
@@ -288,7 +289,7 @@ def _held_snapshot_fd(snapshot_fd: int, destination: Path, mechanism: str | None
             return _sealed_snapshot_fd(snapshot_fd)
         if mechanism == "unshared":
             return _unshared_read_fd(destination)
-        raise _identity_error(f"verified source snapshots are unavailable on this operating system ({sys.platform})")
+        raise _identity_error("verified source snapshots are unavailable on this operating system")
     finally:
         with suppress(OSError):
             os.close(snapshot_fd)
@@ -348,7 +349,10 @@ def copy_verified_snapshot(source_path: str, destination: Path, expected: Source
         return handle
     except OSError as error:
         code = getattr(error, "winerror", None) or error.errno
-        raise _identity_error(f"verified source snapshot cannot be created (operating system error {code})") from None
+        # The guard that keeps caller strings out of public messages lets a number through this helper alone.
+        raise _identity_error(
+            f"verified source snapshot cannot be created (operating system error {rejected_value(code)})"
+        ) from None
     finally:
         if held_fd >= 0:
             _HELD_SOURCES.discard(held_fd)

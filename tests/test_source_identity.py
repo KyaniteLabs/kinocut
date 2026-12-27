@@ -53,20 +53,6 @@ def test_this_platform_can_hold_a_verified_snapshot(tmp_path):
         handle.close()
 
 
-def test_the_unavailable_message_names_the_system(tmp_path):
-    import kinocut.source_identity as identity
-
-    source, expected = _payload_source(tmp_path, b"no-mechanism-bytes")
-    monkeypatch_set = identity._snapshot_mechanism
-    try:
-        identity._snapshot_mechanism = lambda: None
-        with pytest.raises(MCPVideoError, match="unavailable on this operating system") as excinfo:
-            identity.copy_verified_snapshot(source, tmp_path / "snapshot.mp4", expected)
-    finally:
-        identity._snapshot_mechanism = monkeypatch_set
-    assert sys.platform in str(excinfo.value)
-
-
 @pytest.mark.parametrize(
     "platform_name,os_name,seals,descriptor_directory,mechanism",
     [
