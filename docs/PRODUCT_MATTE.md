@@ -122,11 +122,11 @@ hyperframes_remove_background(
 Receipt `data` names `model`, `backend` (`hyperframes` or `kinocut-onnx`), and
 `output`. Human visual review is still required before a shop publish.
 
-Unreleased development changes reject cutout/background outputs that name the
-same file, including existing hardlinks, before loading weights or running
-inference. Use distinct output files. Malformed or nonfinite model masks fail
-with a processing error rather than producing an apparently successful empty
-cutout. These boundary checks do not establish segmentation accuracy.
+Cutout/background outputs that name the same file, including existing hardlinks,
+are rejected before loading weights or running inference. Use distinct output
+files. Malformed or nonfinite model masks fail with a processing error rather
+than producing an apparently successful empty cutout. These boundary checks do
+not establish segmentation accuracy.
 
 ## Drop the cutout on a shop plate
 

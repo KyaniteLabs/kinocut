@@ -126,7 +126,7 @@ Consult AI_VIDEO_REVIEW_AND_SALVAGE.md and VIDEO_RECEIPT.md for exact-artifact r
 decision contracts. An HTML review surface does not establish completed human
 viewing or permission to publish. Verify the actual receipt and artifact hashes.
 
-## Performance, streaming memory, and token efficiency (2.5.0 RC)
+## Performance, streaming memory, and token efficiency (2.5.0)
 
 - `O(1)` rawvideo/PCM streaming sinks drop 3-sink aggregate peak heap `186.76x` (`578,291.9 ->
   3,096.5 KiB`; `highlight_discovery` `1,716.79x` less RAM and `62.63x` faster) while keeping
@@ -165,7 +165,7 @@ material merely to obtain tool discovery or advertise unsupported privacy claims
 - INSTALL.md: runtime prerequisites and platform setup.
 - TOOLS.md and CLI_REFERENCE.md: readable public surfaces.
 - DESIGN-SYSTEM.md: Edit-Bay Basalt × Resonant Thin-Membrane Cinema-Glass UI tokens, contrast matrix, and `kino theme`.
-- status/2026-12-26-2.5.0-release-notes.md: 2.5.0 RC narrative, GUI showcase, and benchmark tables.
+- status/2026-12-26-2.5.0-release-notes.md: 2.5.0 narrative, GUI showcase, and benchmark tables.
 - WORKFLOWS.md: executable job schema and resume contracts.
 - QUALITY_EVIDENCE.md: measurement domains and unavailable inference.
 - VIDEO_RECEIPT.md and HUMAN_GATES.md: receipt families and exact-artifact review.
