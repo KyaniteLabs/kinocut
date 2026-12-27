@@ -39,7 +39,7 @@ Optional flags:
 1. Return to `chrome://extensions` and click **Reload** on **Kinocut Companion**.
 2. Open the **Kinocut Companion** popup from the browser toolbar.
 3. Confirm the **Host** and **FFmpeg** pills show green, select a recent local video download or paste a local file path, and run **Inspect**, **Quality Check** (`dark-grade` supported), **Review Card**, or **Preview Plan -> Confirm & Render**.
-4. In `2.5.0+`, use the header **Bay Inspector** switcher to choose between `01 Calcite`, `02 Edit Bay` (default), and `03 Safelight`, toggle light/dark polarity or solid mode, and adjust emulsion density and halation sliders.
+4. In `2.5.0+`, click the header **Bay Inspector** switcher (or press `B`) to pick between `01 Calcite`, `02 Edit Bay` (default), and `03 Safelight`, toggle light/dark polarity or `.kc-solid` opaque mode, tune emulsion density and halation sliders, and follow live host/Omarchy changes over bidirectional `theme` Native Messaging sync (with offline `chrome.storage.local` fallback and bundled zero-network OFL WOFF2 fonts).
 
 ### Uninstall the Native Host
 
@@ -53,6 +53,6 @@ python -m kinocut.native_messaging --uninstall --browser chrome
 - **Strict sender verification**: The MV3 service worker rejects any runtime message whose `sender.id !== chrome.runtime.id`.
 - **Single-origin host manifest**: `--install` strictly validates `--extension-id` against `^[a-p]{32}$` and pins `allowed_origins` to that single `chrome-extension://<id>/` origin.
 - **Framed stdio with hard cap**: `kinocut.native_messaging` enforces Chrome's 4-byte little-endian framing with a 1 MiB (`1_048_576` byte) ceiling and fails closed on truncated, oversized, or malformed JSON frames.
-- **Strict action allowlist**: Only `ping`, `doctor`, `info`, `quality_check`, `direct_plan`, `direct_apply`, and `review_card` are accepted. Unknown actions fail closed without echoing caller-supplied strings.
+- **Strict action allowlist**: Only `ping`, `doctor`, `info`, `quality_check`, `direct_plan`, `direct_apply`, `review_card`, and `theme` (`2.5.0+` bidirectional Edit-Bay/Omarchy sync) are accepted. Unknown actions fail closed without echoing caller-supplied strings.
 - **Explicit render & overwrite gates**: `direct_plan` is strictly read-only. `direct_apply` requires explicit `confirm: true`, refuses plans with unresolved questions, and keeps `overwrite: false` by default inside `output_operation(overwrite)`.
 - **Redacted, value-free errors**: Native host errors use `MCPVideoError.to_dict()`, `redact_text`, and `exception_kind` so raw host paths and caller-controlled tokens are never leaked back to the browser.
