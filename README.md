@@ -144,7 +144,7 @@ true-peak compliance. Full benchmarks: [2.5.0 RC release notes](docs/status/2026
     and `Bay Inspector` (`B`).
   - **Audio audition deck** (`kinocut.audio_sync.build_ab_audition`) — per-stem procedural waveforms
     and equal-step LUFS meters.
-  - **Inline review card** (`video_review_card`) — `< 4 KB` CSS with full 64-hex `sha256` binding.
+  - **Inline review card** (`video_review_card`) — `< 4 KB` CSS; complete long-path approval bindings require the separate [#946](https://github.com/KyaniteLabs/kinocut/pull/946) fix.
   - **Hermes Desktop Studio** (`plugins/kinocut/desktop/plugin.js`) — host-token glass, `9:16`
     safe-zone + `78% / 90% / 92%` caption guides, and live render ETA pane.
   - **Chrome / Chromium / Brave MV3 Companion** (`extensions/chrome/`) — toolbar popup with
