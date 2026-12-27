@@ -65,9 +65,17 @@ def link_media(page_dir: Path, media: str) -> dict[str, Any]:
 
 
 def open_page(html_path: str, media_name: str | None = None) -> dict[str, Any]:
-    """Hand the page to the desktop's browser. Over ssh there is no desktop to hand it to."""
+    """Hand the page to the desktop's browser. Over ssh there is no desktop to hand it to.
+
+    Windows and macOS have no display variable to ask, so a session there is taken at its word until the
+    browser refuses.
+    """
     page = Path(html_path).resolve()
     url = page.as_uri() + (f"?media={media_name}" if media_name else "")
-    graphical = sys.platform == "darwin" or any(os.environ.get(key) for key in ("DISPLAY", "WAYLAND_DISPLAY"))
-    opened = bool(graphical and webbrowser.open(url, new=2))
+    graphical = sys.platform.startswith("win") or sys.platform == "darwin"
+    graphical = graphical or any(os.environ.get(key) for key in ("DISPLAY", "WAYLAND_DISPLAY"))
+    try:
+        opened = bool(graphical and webbrowser.open(url, new=2))
+    except OSError:  # a session with no desktop to hand the page to
+        opened = False
     return {"html_path": str(page), "url": url if opened else None, "opened": opened}

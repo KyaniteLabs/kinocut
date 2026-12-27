@@ -665,6 +665,17 @@ def test_open_page_hands_the_page_to_the_browser_only_with_a_desktop(tmp_path: P
     assert calls == [page.as_uri() + "?media=media.mp4"]
     assert review_open.open_page(str(page))["url"] == page.as_uri()
 
+    # Windows names no display either: a session there is taken at its word until the browser refuses.
+    monkeypatch.delenv("WAYLAND_DISPLAY")
+    monkeypatch.setattr(review_open.sys, "platform", "win32")
+    assert review_open.open_page(str(page))["opened"] is True
+
+    def no_desktop(url: str, new: int = 0) -> bool:
+        raise OSError("no desktop")
+
+    monkeypatch.setattr(review_open.webbrowser, "open", no_desktop)
+    assert review_open.open_page(str(page)) == {"html_path": str(page), "url": None, "opened": False}
+
 
 def test_review_ui_cli_opens_the_bay_on_a_clip_and_on_the_latest_recording(
     omarchy: SimpleNamespace, monkeypatch, capsys
