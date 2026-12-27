@@ -5,7 +5,7 @@
  */
 import {
   basenameFromPath, buildNativeRequest, createInitialState, formatBytes,
-  formatDuration, formatErrorDisplay, planHasUnresolvedQuestion, reduceCompanionState,
+  formatDuration, formatErrorDisplay, nextBaySystem, planHasUnresolvedQuestion, reduceCompanionState,
 } from "./popup_logic.js";
 
 const SVG_NS = "http://www.w3.org/2000/svg";
@@ -260,7 +260,8 @@ function bindBathInspector() {
     const tag = ev.target?.tagName?.toLowerCase() || "";
     if (ev.key === "Escape" && popover && !popover.hidden) { setOpen(false); trigger?.focus(); }
     else if ((ev.key === "b" || ev.key === "B") && !ev.metaKey && !ev.ctrlKey && !ev.altKey && !["input", "textarea", "select"].includes(tag)) {
-      if (popover && trigger) setOpen(popover.hidden);
+      if (ev.shiftKey) { if (popover && trigger) setOpen(true); }
+      else { remoteRequestedSystem = null; applyFilmTheme({ system: nextBaySystem(themeState.system) }); persistFilmTheme(); }
     }
   });
   try {

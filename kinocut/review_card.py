@@ -24,6 +24,7 @@ from .film_chemistry_themes import (
     resolve_active_theme,
 )
 from .hashing import file_sha256 as _sha256_file
+from .review_card_facts import _audio_fact, _review_actions, _shot_bytes
 from .validation_errors import exception_kind, rejected_value
 
 MAX_SEND_TEXT = 500
@@ -42,6 +43,8 @@ MIN_POSTER_LUMA = 24
 _CARD_OPTICS_CSS = (
     "\n:root[data-kc-theme='silver-halide']{--kc-c1:rgba(143,201,210,.16);--kc-c2:rgba(79,214,228,.11);--kc-plate-bg:#06090d}\n:root[data-kc-theme='silver-halide'][data-kc-mode='light']{--kc-c1:rgba(168,228,236,.24);--kc-c2:rgba(214,234,240,.22);--kc-plate-bg:#f2f6f7}\n:root[data-kc-theme='ecn2-bath']{--kc-c1:rgba(79,214,228,.14);--kc-c2:rgba(10,111,173,.16);--kc-plate-bg:#030508}\n:root[data-kc-theme='ecn2-bath'][data-kc-mode='light']{--kc-c1:rgba(126,214,226,.20);--kc-c2:rgba(233,201,96,.16);--kc-plate-bg:#f1f4f6}\n:root[data-kc-theme='safelight-fixer']{--kc-c1:rgba(176,16,58,.28);--kc-c2:rgba(138,12,44,.22);--kc-plate-bg:#080407}\n:root[data-kc-theme='safelight-fixer'][data-kc-mode='light']{--kc-c1:rgba(218,162,178,.22);--kc-c2:rgba(234,218,224,.22);--kc-plate-bg:#f5f1f3}\n.kc-card-plate{position:fixed;inset:0;z-index:0;pointer-events:none;background:radial-gradient(ellipse 76% 54% at 14% 12%,var(--kc-c1),transparent 62%),radial-gradient(ellipse 68% 50% at 86% 82%,var(--kc-c2),transparent 62%),var(--kc-plate-bg,var(--kc-card))}\n.kc-card-bezel{position:relative;z-index:1;max-width:960px;margin:0 auto;padding:0;border-radius:var(--kc-radius)}\n.kc-card-bezel>.card{--cc:var(--card,var(--kc-card));max-width:none;margin:0;padding:12px 14px;border:1px solid var(--kc-line);border-radius:var(--kc-radius);background:color-mix(in srgb,var(--cc) 56%,transparent);backdrop-filter:blur(20px) saturate(168%);-webkit-backdrop-filter:blur(20px) saturate(168%);box-shadow:inset 0 1px 0 color-mix(in srgb,var(--kc-fg) 14%,transparent),0 14px 34px color-mix(in srgb,#000 32%,transparent)}\n[data-kc-mode='light'] .kc-card-bezel>.card{background:color-mix(in srgb,var(--cc) 80%,transparent);box-shadow:inset 0 1px 0 color-mix(in srgb,#fff 75%,transparent),0 10px 26px color-mix(in srgb,#000 10%,transparent)}\n.kc-card-head{display:flex;align-items:center;gap:10px;margin:0 0 10px;padding-bottom:8px;border-bottom:1px solid var(--kc-line)}\n.kc-crest-well{width:28px;height:28px;flex:0 0 28px;display:grid;place-items:center;border-radius:var(--kc-rsm);color:var(--kc-accent);box-shadow:inset 0 0 0 1px var(--kc-line)}\n.kc-card-titlebox{min-width:0;flex:1}.kc-eyebrow{display:flex;align-items:center;gap:6px;font:600 10px/1.2 'JetBrains Mono','SF Mono',ui-monospace,'Menlo','Consolas',monospace;text-transform:uppercase;letter-spacing:.1em;color:var(--kc-amber,var(--kc-accent));margin:0 0 3px}.kc-wordmark{display:block;color:var(--kc-fg)}.kc-card-head h1{margin:0;font:700 16px/1.18 'Space Grotesk','Plus Jakarta Sans',system-ui,sans-serif;letter-spacing:-.015em}\n.kc-card-grid{display:flex;flex-direction:column;gap:10px;margin:0 0 8px}\n@media (min-width:740px){.kc-card-grid.has-both{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-items:stretch;gap:12px}.kc-card-right{display:flex;flex-direction:column}}\n.kc-media-well{position:relative;border-radius:var(--kc-rsm);overflow:hidden;background:color-mix(in srgb,var(--cc) 28%,#06070a);box-shadow:inset 0 0 0 1px var(--kc-line);aspect-ratio:16/9}\n.kc-media-well video,.kc-card-right img{display:block;width:100%;height:100%;object-fit:cover;margin:0;border:0;border-radius:var(--kc-rsm);background:#06070a}\nvideo::-webkit-media-controls,video::-webkit-media-controls-enclosure{display:none!important;opacity:0;pointer-events:none}\n"
     ".kc-card-rail{position:absolute;top:0;bottom:0;width:26px;z-index:4;pointer-events:none;display:flex;align-items:center;justify-content:center;background:color-mix(in srgb,var(--kc-plate-bg,#030508) 96%,#000);border-color:color-mix(in srgb,#c8dce6 14%,transparent);border-style:solid;border-width:0}.kc-card-rail::before{content:'';position:absolute;top:5px;bottom:5px;width:11px;background-image:url(\"data:image/svg+xml,%3Csvg xmlns='http:%2F%2Fwww.w3.org%2F2000%2Fsvg' width='11' height='22' fill='none'%3E%3Crect x='2' y='6' width='7' height='10' rx='1.6' fill='%23050608' fill-opacity='.88' stroke='%23ffffff' stroke-opacity='.32' stroke-width='.65'/%3E%3C/svg%3E\");background-repeat:no-repeat space;background-position:center top;opacity:.88}.kc-card-rail.rail-l{left:0;border-right-width:1px}.kc-card-rail.rail-l::before{left:1px}.kc-card-rail.rail-r{right:0;border-left-width:1px}.kc-card-rail.rail-r::before{right:1px}.kc-card-edge{position:relative;z-index:2;writing-mode:vertical-rl;transform:rotate(180deg);font:400 7px/1 'JetBrains Mono','SF Mono',ui-monospace,'Menlo','Consolas',monospace;letter-spacing:.12em;color:color-mix(in srgb,var(--kc-accent) 88%,transparent);white-space:nowrap}.kc-card-rail.rail-l .kc-card-edge{margin-left:11px}.kc-card-rail.rail-r .kc-card-edge{margin-right:11px}[data-kc-mode='light'] .kc-card-rail{background:color-mix(in srgb,#e4edf2 97%,#f2f6f7);border-color:color-mix(in srgb,#1b2d38 24%,transparent)}[data-kc-mode='light'] .kc-card-rail::before{background-image:url(\"data:image/svg+xml,%3Csvg xmlns='http:%2F%2Fwww.w3.org%2F2000%2Fsvg' width='11' height='22' fill='none'%3E%3Crect x='2' y='6' width='7' height='10' rx='1.6' fill='%23eef4f7' fill-opacity='.96' stroke='%231b2d38' stroke-opacity='.42' stroke-width='.65'/%3E%3C/svg%3E\")}\n.kc-card-optics{position:absolute;inset:8px 32px 48px 32px;z-index:4;pointer-events:none;color:var(--kc-accent);display:flex;align-items:center;justify-content:center}.kc-card-reticle{width:100%;height:100%;display:block}\n.kc-card-hud{position:absolute;top:6px;left:50%;transform:translateX(-50%);z-index:4;pointer-events:none;font:400 9.5px/1 'JetBrains Mono','SF Mono',ui-monospace,'Menlo','Consolas',monospace;letter-spacing:.1em;color:var(--kc-fg);background:color-mix(in srgb,#0a0507 58%,transparent);padding:3px 7px;border-radius:5px;box-shadow:inset 0 0 0 1px var(--kc-line);white-space:nowrap}[data-kc-mode='light'] .kc-card-hud{background:color-mix(in srgb,#faf7f1 82%,transparent)}\n.kc-vp-dock{position:absolute;left:26px;right:26px;bottom:0;z-index:5;display:flex;align-items:center;gap:6px;padding:6px 10px;border-radius:0;border-top:1px solid var(--kc-line);background:color-mix(in srgb,#0a0507 40%,transparent);backdrop-filter:blur(8px) saturate(180%);-webkit-backdrop-filter:blur(8px) saturate(180%);box-shadow:inset 0 1px 0 color-mix(in srgb,var(--kc-fg) 22%,transparent)}\n[data-kc-mode='light'] .kc-vp-dock{background:color-mix(in srgb,#faf7f1 72%,transparent)}\n.kc-vp-btn{min-height:32px;min-width:54px;padding:2px 8px;border:1px solid var(--kc-line);border-radius:var(--kc-rsm);background:color-mix(in srgb,var(--kc-accent) 20%,color-mix(in srgb,#0a0507 74%,transparent));color:var(--kc-fg);font:500 11px/1 inherit;cursor:pointer}\n.kc-vp-btn:hover{background:color-mix(in srgb,var(--kc-accent) 26%,color-mix(in srgb,#0a0507 76%,transparent))}\n[data-kc-mode='light'] .kc-vp-btn{background:var(--kc-action);border-color:var(--kc-action);color:#faf8f4}[data-kc-mode='light'] .kc-vp-btn:hover{background:var(--kc-action-hi);border-color:var(--kc-action-hi)}\n.kc-vp-bar{-webkit-appearance:none;appearance:none;flex:1;min-width:60px;height:4px;border-radius:2px;background:rgb(4 5 8/.92);box-shadow:0 0 0 1px rgb(244 245 248/.82);cursor:pointer}.kc-vp-bar::-webkit-slider-thumb{-webkit-appearance:none;appearance:none;width:16px;height:16px;border-radius:50%;background:radial-gradient(circle,var(--kc-accent) 28%,var(--kc-card) 32%);border:1.5px solid var(--kc-accent);cursor:grab}.kc-vp-bar::-moz-range-thumb{width:16px;height:16px;border-radius:50%;background:radial-gradient(circle,var(--kc-accent) 28%,var(--kc-card) 32%);border:1.5px solid var(--kc-accent);cursor:grab}.kc-vp-time{font:400 10.5px/1 'JetBrains Mono','SF Mono',ui-monospace,'Menlo','Consolas',monospace;font-variant-numeric:tabular-nums;-webkit-font-smoothing:antialiased;color:var(--kc-fg);background:color-mix(in srgb,#0a0507 66%,transparent);padding:4px 7px;border-radius:var(--kc-rsm);min-width:128px;text-align:center;white-space:nowrap}\n[data-kc-mode='light'] .kc-vp-time{background:color-mix(in srgb,#faf7f1 84%,transparent)}\ndl{display:grid;gap:6px;margin:8px 0 0;grid-template-columns:repeat(auto-fit,minmax(88px,1fr))}\ndl>div{padding:5px 8px;border-radius:var(--kc-rsm);background:color-mix(in srgb,var(--cc) 38%,transparent);box-shadow:inset 0 0 0 1px var(--kc-line)}\ndt{font:500 10px/1.15 inherit;color:var(--kc-dim);margin-bottom:2px}dd{font:500 11.5px/1.25 inherit;font-variant-numeric:tabular-nums;color:var(--kc-fg)}\n.actions{gap:6px;margin-top:8px}.actions button{min-height:40px;padding:6px 14px;font:500 13px/1.1 inherit;background:color-mix(in srgb,var(--cc) 42%,transparent);color:var(--foreground,var(--kc-fg));border:1px solid var(--kc-line);border-radius:var(--kc-rsm)}\n.actions button:first-child{min-height:42px;font-weight:600;border-color:var(--kc-accent);background:color-mix(in srgb,var(--kc-accent) 20%,transparent)}\n.send-status:empty{display:none}\n[data-kc-solid=\"true\"] .kc-card-plate,[data-kc-solid=\"true\"] .kc-card-rail,[data-kc-solid=\"true\"] .kc-card-optics{display:none!important}\n[data-kc-solid=\"true\"] .kc-vp-dock{left:0!important;right:0!important}\n[data-kc-solid=\"true\"] .kc-card-bezel>.card,[data-kc-solid=\"true\"] .kc-vp-dock,[data-kc-solid=\"true\"] .kc-vp-time,[data-kc-solid=\"true\"] .kc-card-hud{background:var(--kc-card)!important;backdrop-filter:none!important;-webkit-backdrop-filter:none!important}\n@media (prefers-reduced-transparency:reduce){.kc-card-plate,.kc-card-rail,.kc-card-optics{display:none!important}.kc-vp-dock{left:0!important;right:0!important}.kc-card-bezel>.card,[data-kc-mode='light'] .kc-card-bezel>.card,.kc-vp-dock,.kc-vp-time,.kc-card-hud{background:Canvas!important;color:CanvasText!important;backdrop-filter:none!important;-webkit-backdrop-filter:none!important}}\n@media (forced-colors:active){.kc-card-plate,.kc-card-rail,.kc-card-optics{display:none!important}.kc-vp-dock{left:0!important;right:0!important}.kc-card-bezel>.card,[data-kc-mode='light'] .kc-card-bezel>.card,.kc-vp-dock,.kc-vp-time,.kc-card-hud{background:Canvas!important;color:CanvasText!important;border-color:CanvasText!important;backdrop-filter:none!important;-webkit-backdrop-filter:none!important;box-shadow:none!important}.actions button,.kc-vp-btn{background:ButtonFace!important;color:ButtonText!important;border-color:ButtonText!important;box-shadow:none!important}}\n"
+    ".kc-card-right.is-shots{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;align-content:start}\n"
+    ".kc-card-right.is-shots .kc-media-well{aspect-ratio:16/9}\n"
 )
 
 _VP_SCRIPT = (
@@ -109,8 +112,9 @@ def render_review_card(
     video: bytes | None = None,
     poster: bytes | None = None,
     input_sha256: str | None = None,
+    shots: list[tuple[str, bytes, str]] | None = None,
 ) -> str:
-    """Return one self-contained HTML document with no external URLs."""
+    """Return one self-contained HTML document with no external URLs (``shots`` sit beside the player, ``images`` only without it)."""
     resolved = resolve_active_theme()
     spec = resolved["spec"]
     crest_svg = get_lab_crest_svg(resolved["system"], 18)
@@ -131,14 +135,15 @@ def render_review_card(
             f"<h1>{_esc(title)}</h1></div></div>",
         ]
     )
-    grid_cls = "kc-card-grid has-both" if (video and images) else "kc-card-grid"
+    beside_player = shots if (video and shots) else images
+    grid_cls = "kc-card-grid has-both" if (video and beside_player) else "kc-card-grid"
     parts.append(f'<div class="{grid_cls}">')
     if video:
         edge_code = _CARD_EDGE_CODES.get(resolved["system"], _CARD_EDGE_CODES["ecn2-bath"])
         parts.append('<div class="kc-card-left">' + _render_video_well(video, poster, title, edge_code) + "</div>")
-    if images:
-        parts.append('<div class="kc-card-right">')
-        for alt, data, mime in images:
+    if beside_player:
+        parts.append('<div class="kc-card-right is-shots">' if (video and shots) else '<div class="kc-card-right">')
+        for alt, data, mime in beside_player:
             if mime not in _ALLOWED_MIME:
                 raise MCPVideoError(
                     f"Unsupported image type for review card: {rejected_value(mime)}",
@@ -502,6 +507,7 @@ def _build_review_card_payload(
     input_sha256: str,
     sheet_data: bytes,
     sheet_mime: str,
+    audio: str | None = None,
 ) -> dict[str, Any]:
     name = os.path.basename(input_path)
     codec_label = {"h264": "H.264", "hevc": "H.265", "h265": "H.265", "av1": "AV1", "vp9": "VP9"}.get(
@@ -512,9 +518,11 @@ def _build_review_card_payload(
         "Resolution": str(info.resolution).replace("x", "\u00d7"),
         "FPS": f"{info.fps:g}",
         "Codec": codec_label,
-        "Size": _format_size(info.size_bytes),
-        "SHA-256": input_sha256[:16],
     }
+    if audio is not None:
+        facts["Audio"] = audio
+    facts["Size"] = _format_size(info.size_bytes)
+    facts["SHA-256"] = input_sha256[:16]
     final_path = final_export_path(input_path)
     final_name = os.path.basename(final_path)
     approve_candidates = (
@@ -539,6 +547,7 @@ def _build_review_card_payload(
     )
     actions = [
         (approve_label, approve_prompt),
+        *_review_actions(input_path, name, input_sha256, MAX_SEND_TEXT),
         ("Dig in", dig_prompt),
         ("Try another range", retry_prompt),
     ]
@@ -590,15 +599,21 @@ def write_review_card(
             )
         sheet_data, sheet_mime = _sheet_bytes(sheet, SHEET_BYTES_WITH_PLAYER)
         poster = _poster_bytes(frames, preencoded_jpeg=True)
+        # The frames live only as long as this directory, so the shots are read from them here.
+        shots = _shot_bytes(frames, info.duration)
 
-    card = _build_review_card_payload(input_path, info, input_sha256, sheet_data, sheet_mime)
-    shell = render_review_card(**card)
+    card = _build_review_card_payload(
+        input_path, info, input_sha256, sheet_data, sheet_mime, audio=_audio_fact(input_path, info)
+    )
+    shots_b64 = sum(len(base64.b64encode(data)) for _, data, _ in shots)
+    # The playing card swaps the sheet for the shots, so the player is sized against the card without the sheet.
+    base_len = len(render_review_card(**{**card, "images": []}).encode("utf-8"))
     poster_b64 = len(base64.b64encode(poster)) if poster else 0
-    room = MAX_CARD_BYTES - len(shell.encode("utf-8")) - poster_b64 - 400
+    room = MAX_CARD_BYTES - base_len - poster_b64 - shots_b64 - 400
     video = _preview_bytes(input_path, info.duration, room * 3 // 4)
     if video is None:
         card["facts"]["Preview"] = "too long to play here; open the file to watch it"
-    document = render_review_card(**card, video=video, poster=poster)
+    document = render_review_card(**card, video=video, poster=poster, shots=shots)
     with _atomic_artifact(output_path) as staged, _open_staged_writer(staged) as stream:
         stream.write(document.encode("utf-8"))
     return {
@@ -613,6 +628,8 @@ def write_review_card(
         "resolution": info.resolution,
         "size_bytes": len(document.encode("utf-8")),
         "plays_inline": video is not None,
+        "shots": len(shots) if video is not None else 0,
+        "audio": card["facts"].get("Audio"),
     }
 
 

@@ -22,7 +22,7 @@
    "mode": "all",
    "server_info": {
     "name": "kinocut",
-    "version": "2.3.0"
+    "version": "2.5.0"
    },
    "tool_count": 210,
    "tool_names_sha256": "8467d8c432c65fef2b9bdd82916ab63c9bfdf536c89155b9ef66fc1b2a5eb114",
@@ -2341,8 +2341,8 @@
      ]
     },
     {
-     "input_schema_bytes": 916,
-     "input_schema_sha256": "20ce8966fbad2a9fa9faabaf645724cad5e064b34d6ecd8f736161334d15c2d1",
+     "input_schema_bytes": 959,
+     "input_schema_sha256": "7165ea737eed9efb6b4c1d8187b9cea0f8b40789649d9d8bfdef526ed24e7cdc",
      "module": "server_tools_media",
      "name": "video_export",
      "profiles": [
@@ -2355,7 +2355,8 @@
       "input_path",
       "output_path",
       "overwrite",
-      "quality"
+      "quality",
+      "review"
      ],
      "required_params": [
       "input_path"
@@ -4225,7 +4226,7 @@
      ]
     }
    ],
-   "total_input_schema_bytes": 123307
+   "total_input_schema_bytes": 123350
   },
   "default": {
    "launch": {
@@ -4240,7 +4241,7 @@
    "mode": "default",
    "server_info": {
     "name": "kinocut",
-    "version": "2.3.0"
+    "version": "2.5.0"
    },
    "tool_count": 18,
    "tool_names_sha256": "cc1aa4345b6c2745cf40873d1c21f74f71ef7c7e0b0a77b3d8870b1cc3864b3e",
@@ -4581,7 +4582,7 @@
    "mode": "profile:editor",
    "server_info": {
     "name": "kinocut",
-    "version": "2.3.0"
+    "version": "2.5.0"
    },
    "tool_count": 117,
    "tool_names_sha256": "abf7f474a6f3ae1516fe676c6c206c9d9401fbc93eb0cb2fccea5d0aa3254f80",
@@ -5855,8 +5856,8 @@
      ]
     },
     {
-     "input_schema_bytes": 916,
-     "input_schema_sha256": "20ce8966fbad2a9fa9faabaf645724cad5e064b34d6ecd8f736161334d15c2d1",
+     "input_schema_bytes": 959,
+     "input_schema_sha256": "7165ea737eed9efb6b4c1d8187b9cea0f8b40789649d9d8bfdef526ed24e7cdc",
      "module": "server_tools_media",
      "name": "video_export",
      "profiles": [
@@ -5869,7 +5870,8 @@
       "input_path",
       "output_path",
       "overwrite",
-      "quality"
+      "quality",
+      "review"
      ],
      "required_params": [
       "input_path"
@@ -6987,7 +6989,7 @@
      ]
     }
    ],
-   "total_input_schema_bytes": 84939
+   "total_input_schema_bytes": 84982
   }
  },
  "note": "Deterministic baseline of the repository MCP surface. Regenerate after an intentional schema change with: python scripts/mcp_surface_baseline.py --regenerate-baseline — then review the diff; the regression tests fail until the baseline is consciously updated.",

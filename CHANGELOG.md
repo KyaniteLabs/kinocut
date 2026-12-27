@@ -11,6 +11,21 @@ This project follows a simple release-note style:
 
 ## Unreleased
 
+### Changed
+
+- `B` switches to the next bay (`01 Calcite` → `02 Edit Bay` → `03 Safelight`) on the review pages, the
+  audio audition deck, the Chrome companion and the Hermes Desktop Studio pane (while that pane has
+  focus). The Bay Inspector moved to `Shift+B`; its header switcher still opens it, and its cards
+  still pick a bay directly.
+
+### Added
+
+- A Video Receipt card carries four stills beside the inline player, an `Audio` fact with the measured
+  integrated loudness and true peak (`none` or `silent` when that is what the file holds), and two more
+  actions: **Recheck audio** and **Adjust grade**.
+- `video_export` returns a Video Receipt for the finished export by default (`review=False` skips it),
+  as `video_trim`, `video_merge` and `video_shorts` already did.
+
 ## 2.5.0 - 2026-12-26
 
 Kinocut aligns every UI surface onto the offline Edit-Bay Basalt × Resonant Thin-Membrane Cinema-Glass design

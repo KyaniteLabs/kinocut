@@ -128,9 +128,11 @@ true-peak compliance. Full benchmarks: [2.5.0 release notes](docs/status/2026-12
 
 ## Review a cut where you already are
 
-- **Hermes Desktop chat.** `video_review_card` writes an HTML card with a contact sheet,
-  duration, resolution and codec, and three buttons: Approve & export, Dig in, Try another
-  range. An opt-in Desktop plugin shows live render progress in the status bar and a
+- **Hermes Desktop chat.** `video_review_card` writes an HTML card with a player (or contact sheet),
+  four stills, duration, resolution, codec and measured loudness, and buttons: Approve &
+  export, Recheck audio, Adjust grade, Dig in, Try another range. `video_export`,
+  `video_trim`, `video_merge` and `video_shorts` return one with their result unless you
+  pass `review=False`. An opt-in Desktop plugin shows live render progress in the status bar and a
   "Kinocut renders" pane. See [the Hermes plugin](plugins/kinocut/README.md).
 - **A paired Hermes Gadget TV.** The plugin skill can put the cut on the TV and map the
   remote's Approve and Reject to Approve & export and Try another range. The TV needs a URL
@@ -141,14 +143,14 @@ true-peak compliance. Full benchmarks: [2.5.0 release notes](docs/status/2026-12
   zero-network optical theme system (`kino theme`):
   - **Projection-gate `review.html` & blinded A/B split-wipe** (`kino review-ui`) — live `<canvas>`
     video-bleed backlight, sprocket-rail gates (`1.85:1` / `16:9` / `9:16`), interactive wipe seam,
-    and `Bay Inspector` (`B`).
+    and `B` to switch bays (`Shift+B` opens the Bay Inspector).
   - **Audio audition deck** (`kinocut.audio_sync.build_ab_audition`) — per-stem procedural waveforms
     and equal-step LUFS meters.
   - **Inline review card** (`video_review_card`) — `< 4 KB` CSS; complete long-path approval bindings require the separate [#946](https://github.com/KyaniteLabs/kinocut/pull/946) fix.
   - **Hermes Desktop Studio** (`plugins/kinocut/desktop/plugin.js`) — host-token glass, `9:16`
     safe-zone + `78% / 90% / 92%` caption guides, and live render ETA pane.
   - **Chrome / Chromium / Brave MV3 Companion** (`extensions/chrome/`) — toolbar popup with
-    `Bay Inspector` and live bidirectional `theme` Native Messaging sync.
+    `B` bay switching, Bay Inspector (`Shift+B`) and live bidirectional `theme` Native Messaging sync.
   Pick from three darkroom-calibrated bay grades (**`01 Calcite`**, **`02 Edit Bay`** default,
   **`03 Safelight`**), Light/Dark polarities, `.kc-solid` opaque mode, or live **`omarchy`**
   Hyprland/Waybar sync — all with bundled OFL WOFF2 fonts (`-49.7 KB/page` shared stylesheet) and

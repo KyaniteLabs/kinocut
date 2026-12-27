@@ -81,7 +81,7 @@ own line.
 
 ## Edit-Bay cinema-glass review GUI & `kino theme`
 
-- Use `video_review_card` (compact QC card), `write_review_surface` / `write_blinded_review_surface` (`review.html` with shared `kinocut-fonts.css` and Bay Inspector shortcut `B`), or `build_ab_audition` (`kinocut.audio_sync`) for zero-network human review across every MCP host.
+- Use `video_review_card` (compact QC card), `write_review_surface` / `write_blinded_review_surface` (`review.html` with shared `kinocut-fonts.css` with `B` switching bays and `Shift+B` opening the Bay Inspector), or `build_ab_audition` (`kinocut.audio_sync`) for zero-network human review across every MCP host.
 - Theme selection is shared via `kino theme` (`list`, `status`, `set`, `mode`, `solid`, `css`, `omarchy`), supporting `silver-halide`, `ecn2-bath`, `safelight-fixer`, and `omarchy` (live Arch/Hyprland follow with `ecn2-bath`/`dark` fallback).
 
 ## Vision review and network permission (1.16.5)

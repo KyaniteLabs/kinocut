@@ -26,6 +26,7 @@ from .engine import (
 )
 from .errors import MCPVideoError
 from .models import _validate_position
+from .review_card import attach_review_card
 from .server_app import _error_result, _mcp_progress_reporter, _result, _safe_tool, _validation_error, mcp
 from .templates import TEMPLATES, preview_template
 from .validation import VALID_AUDIO_FORMATS, VALID_FORMATS, VALID_PRESETS
@@ -296,6 +297,7 @@ def video_export(
         str | None,
         Field(description="Optional C2PA manifest definition JSON to sign the final mp4 export."),
     ] = None,
+    review: bool = True,
     ctx: Context | None = None,
 ) -> dict[str, Any]:
     """Export a video for final delivery with quality tuning.
@@ -310,11 +312,13 @@ def video_export(
             if an existing path is supplied.
         quality: Delivery quality preset: low, medium, high, or ultra.
         format: Output format. Supported values are mp4, webm, gif, and mov.
+        review: Also write a Video Receipt (review card) for the finished export (default). Reply with the
+            returned preview_directive alone on its own line so Hermes Desktop shows it.
     """
     if format not in VALID_FORMATS:
         return _validation_error(f"Invalid format: {rejected_value(format)}. Must be one of {sorted(VALID_FORMATS)}")
     input_path = _validate_input_path(input_path)
-    return _result(
+    result = _result(
         export_video(
             input_path,
             output_path=output_path,
@@ -324,6 +328,7 @@ def video_export(
             c2pa_manifest_path=c2pa_manifest_path,
         )
     )
+    return attach_review_card(result, review)
 
 
 @mcp.tool(

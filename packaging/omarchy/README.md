@@ -76,6 +76,6 @@ Use the same published stdio launcher across hosts on Omarchy:
 | Surface | Entry point | Theme support |
 | --- | --- | --- |
 | Compact QC review card | `video_review_card` / `render_review_card` | Active `kino theme` + Omarchy |
-| Projection-gate & blinded A/B review UI | `write_review_surface` / `write_blinded_review_surface` | `kinocut-fonts.css` + Bay Inspector (`B`) |
+| Projection-gate & blinded A/B review UI | `write_review_surface` / `write_blinded_review_surface` | `kinocut-fonts.css` + `B` switches bays, Bay Inspector (`Shift+B`) |
 | Audio A/B audition page | `build_ab_audition` (`kinocut.audio_sync`) | Active `kino theme` |
 | CLI theme control | `kino theme list\|status\|set\|mode\|solid\|css\|omarchy` | `theme.json` (`0600`) |

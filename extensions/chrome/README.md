@@ -39,7 +39,7 @@ Optional flags:
 1. Return to `chrome://extensions` and click **Reload** on **Kinocut Companion**.
 2. Open the **Kinocut Companion** popup from the browser toolbar.
 3. Confirm the **Host** and **FFmpeg** pills show green, select a recent local video download or paste a local file path, and run **Inspect**, **Quality Check** (`dark-grade` supported), **Review Card**, or **Preview Plan -> Confirm & Render**.
-4. In `2.5.0+`, click the header **Bay Inspector** switcher (or press `B`) to pick between `01 Calcite`, `02 Edit Bay` (default), and `03 Safelight`, toggle light/dark polarity or `.kc-solid` opaque mode, tune emulsion density and halation sliders, and follow live host/Omarchy changes over bidirectional `theme` Native Messaging sync (with offline `chrome.storage.local` fallback and bundled zero-network OFL WOFF2 fonts).
+4. In `2.5.0+`, press `B` to switch to the next bay (`01 Calcite` → `02 Edit Bay` (default) → `03 Safelight` → back to `01 Calcite`), or open the header **Bay Inspector** switcher (or press `Shift+B`) to pick a bay directly, toggle light/dark polarity or `.kc-solid` opaque mode, tune emulsion density and halation sliders, and follow live host/Omarchy changes over bidirectional `theme` Native Messaging sync (with offline `chrome.storage.local` fallback and bundled zero-network OFL WOFF2 fonts).
 
 ### Uninstall the Native Host
 

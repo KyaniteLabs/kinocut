@@ -1901,6 +1901,9 @@ const FILM_THEMES = [
   { id: 'ecn2-bath', code: '02', label: '02 Edit Bay', formula: 'Basalt · Cyan / Amber / Magenta', edge: 'BAY 02 · BASALT ◆ 24FPS' },
   { id: 'safelight-fixer', code: '03', label: '03 Safelight', formula: '650nm · Basalt / Gate Magenta', edge: 'BAY 03 · 650NM · GATE ◆ 24FPS' }
 ]
+/** Bay the B key switches to: Calcite -> Edit Bay -> Safelight -> Calcite. */
+const nextFilmThemeId = current => FILM_THEMES[(FILM_THEMES.findIndex(t => t.id === current) + 1) % FILM_THEMES.length].id
+const isTypingTarget = target => ['input', 'textarea', 'select'].includes(String(target?.tagName || '').toLowerCase())
 const DENSITY_PRESETS = [
   { id: 'translucent', label: 'Translucent' },
   { id: 'balanced', label: 'Balanced' },
@@ -2044,6 +2047,12 @@ function RendersPane({ store, ctx, saveFile, filmThemeStore }) {
   const activeFilmMeta = FILM_THEMES.find(t => t.id === filmTheme.theme) || FILM_THEMES[1]
   useEffect(() => { ensureKinocutStyles() }, [])
   const setFilmTheme = patch => filmThemeStore && filmThemeStore.update(patch)
+  // B switches to the next bay while the pane has focus, the same key as on the review pages and in the
+  // Chrome companion. It is a pane handler on purpose: a plugin never listens on the host's window.
+  const onBayKey = ev => {
+    if ((ev.key !== 'b' && ev.key !== 'B') || ev.metaKey || ev.ctrlKey || ev.altKey || ev.shiftKey || isTypingTarget(ev.target)) return
+    setFilmTheme({ theme: nextFilmThemeId(filmTheme.theme) })
+  }
   const activeMeta = FILM_THEMES.find(t => t.id === filmTheme.theme) || FILM_THEMES[1]
   const active = Object.values(renders.active)
   const hasLiveRun = active.some(a => !a.stale)
@@ -2065,6 +2074,8 @@ function RendersPane({ store, ctx, saveFile, filmThemeStore }) {
 
   return jsxs('div', {
     className: 'kinocut-pane flex h-full flex-col gap-3 overflow-auto text-sm',
+    tabIndex: -1,
+    onKeyDown: onBayKey,
     'data-kc-theme': filmTheme.theme,
     'data-kc-mode': resolvedMode,
     'data-kc-density': filmTheme.density,
