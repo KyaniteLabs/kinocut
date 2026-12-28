@@ -902,6 +902,34 @@ def test_a_failed_render_whose_workspace_cleanup_also_fails_reports_the_render(t
     assert [entry.name for entry in tmp_path.iterdir() if entry.name.startswith(".body-swap.")] != []
 
 
+def test_a_cleanup_failure_inside_a_callers_handler_still_refuses_to_publish(tmp_path, clip_b, monkeypatch):
+    """The refusal does not depend on what exception the caller is handling.
+
+    Whether the render succeeded is the swap's own knowledge. Read off the interpreter's current
+    exception instead, it looked failed whenever the caller sat in an `except` block, and the swap
+    published although its workspace could not be removed.
+    """
+    import kinocut.engine_body_swap as engine
+    from kinocut.publication._operation import output_operation
+
+    def cleanup_that_fails(*args, **kwargs):
+        raise OSError("workspace cleanup failed")
+
+    monkeypatch.setattr(engine.shutil, "rmtree", cleanup_that_fails)
+    sentinel = b"the file that was there before the call"
+    existing = tmp_path / "existing.mp4"
+    existing.write_bytes(sentinel)
+
+    with output_operation(overwrite=True), pytest.raises(MCPVideoError) as refused:
+        try:
+            raise ValueError("something the caller was handling")
+        except ValueError:
+            engine.body_swap(str(clip_b), str(clip_b), str(existing))
+
+    assert refused.value.code == "workspace_cleanup_failed"
+    assert existing.read_bytes() == sentinel
+
+
 def test_a_file_appearing_at_the_output_path_survives_the_direct_render(tmp_path, clip_b, monkeypatch):
     """A file created at a free output path while the render runs must not be overwritten.
 
