@@ -25,6 +25,7 @@ from .ffmpeg_helpers import (
     _open_staged_writer,
     _escape_ffmpeg_filter_value,
     _get_video_duration,
+    _parse_stream_hashes,
     _run_ffmpeg,
     _run_ffprobe_json,
     _run_command,
@@ -121,71 +122,6 @@ def _audio_streams_with_counts(path: str, *, pass_fds: tuple[int, ...] = ()) -> 
     if not streams or any(stream.get("nb_read_packets") is None for stream in streams):
         raise ProcessingError("ffprobe audio stream counts", 0, "", reason="missing exact packet count")
     return streams
-
-
-def _hex64(value: str) -> bool:
-    return len(value) == 64 and all(character in "0123456789abcdef" for character in value)
-
-
-def _hex_digest(value: str) -> bool:
-    """A hash in hex, in the length of the one Kinocut asks a hash muxer for: md5 or sha256."""
-    return len(value) in (32, 64) and all(character in "0123456789abcdef" for character in value)
-
-
-def _side_data_tail(tail: list[str]) -> bool:
-    """Return whether the fields after a version 2 hash line are exactly the coded side data FFmpeg prints.
-
-    FFmpeg 9 writes ``S=<count>`` and then a size and a hash per element when a packet carries coded
-    side data, for example audio with ReplayGain tags or video packets copied out of an MPEG-TS.
-    Each hash describes the side data, not the stream or the frame, and is the same on every line
-    that carries the same values.
-    """
-    if not tail:
-        return True
-    count = tail[0].removeprefix("S=")
-    if not tail[0].startswith("S=") or not _decimal(count) or len(tail) != 1 + 2 * int(count):
-        return False
-    return all(_decimal(size) and _hex_digest(digest) for size, digest in zip(tail[1::2], tail[2::2], strict=True))
-
-
-def _decimal(value: str) -> bool:
-    """Return whether a value is a number FFmpeg could have printed.
-
-    ``str.isdigit`` alone also accepts characters such as ``²``, which ``int`` then refuses.
-    """
-    return value.isascii() and value.isdigit()
-
-
-def _parse_stream_hashes(stdout: str) -> list[str]:
-    """Normalize ffmpeg ``-f streamhash`` lines into ``sha256:`` tokens, in order.
-
-    Version 1, the default up to FFmpeg 8, writes ``0,a,SHA256=<hex>`` per stream. Version 2, FFmpeg 9's
-    default, names the algorithm once in a ``#hash: SHA256`` header and writes ``0, <size>, <hex>``, then
-    appends the coded side data a stream carries. Both versions are read for the stream hash itself,
-    which is never the last field of a line that has side data. A line of any other shape yields no
-    hash, so the caller fails closed.
-    """
-    lines = stdout.splitlines()
-    header_hash = next((line.split(":", 1)[1].strip().upper() for line in lines if line.startswith("#hash:")), "")
-    hashes: list[str] = []
-    for line in lines:
-        if not line or line.startswith("#"):
-            continue
-        fields = [field.strip() for field in line.split(",")]
-        if header_hash:
-            if len(fields) < 3 or not fields[0].isdigit() or not fields[1].isdigit() or not _side_data_tail(fields[3:]):
-                continue
-            algorithm, value = header_hash, fields[2].lower()
-        else:
-            if len(fields) != 3 or not fields[0].isdigit():
-                continue
-            name, separator, value = fields[2].partition("=")
-            if not separator:
-                continue
-            algorithm, value = name.upper(), value.strip().lower()
-        if algorithm == "SHA256" and _hex64(value):
-            hashes.append("sha256:" + value)
-    return hashes
 
 
 def _whole_audio_hashes(path: str, expected_streams: int, *, pass_fds: tuple[int, ...] = ()) -> list[str]:

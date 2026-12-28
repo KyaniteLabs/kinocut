@@ -13,12 +13,12 @@ from kinocut.defaults import (
     DEFAULT_PRESET,
     DEFAULT_SALVAGE_DURATION_TOLERANCE_SECONDS,
 )
-from kinocut.engine_body_swap import _side_data_tail
 from kinocut.errors import MCPVideoError
 from kinocut.ffmpeg_helpers import (
     _escape_ffmpeg_filter_value,
     _run_command,
     _run_ffmpeg,
+    _side_data_tail,
 )
 
 
