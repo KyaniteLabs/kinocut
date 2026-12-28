@@ -50,7 +50,7 @@ from .omarchy_ownership import (
     restore_follow,
     unlink_identity,
 )
-from .output_ledger import record_symlink
+from .publication._ledger import record_symlink_identity
 
 LIVE_THEME_FILENAME = "omarchy-live-theme.js"
 HOOK_NAME = "kinocut"
@@ -391,7 +391,14 @@ def link_skill(home: Path | None = None, source: Path | None = None) -> dict[str
             require_planned_identity(target, planned[str(target)], piece="skill link", code="skill_link_taken")
             target.unlink()
             os.symlink(source.resolve(), target)
-        record_symlink(str(target))  # receipted as the very link object, so a lookalike never passes for it
+        try:
+            made = os.lstat(target)  # the identity of the very link Kinocut made, taken first
+            target_now = os.readlink(target)  # the name read second: what stands there now must be that link
+        except OSError:  # gone, or a link of someone else's took the name between the creation and this look
+            raise name_taken_while_working(target, "skill link", "skill_link_taken") from None
+        if target_now != os.fspath(source.resolve()):
+            raise name_taken_while_working(target, "skill link", "skill_link_taken")
+        record_symlink_identity(str(target), made)  # that stat, never a second look at the name
     return {"source": str(source), "linked": plan["linked"], "kept": plan["kept"]}
 
 
