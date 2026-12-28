@@ -20,7 +20,6 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
-from . import data_dirs
 from . import film_chemistry_themes as fct
 from . import omarchy_theme
 from .defaults import DEFAULT_OMARCHY_NOTICE_MIN_SECONDS
@@ -32,8 +31,8 @@ from .omarchy_ownership import (
     _conflict_error,
     _refuse_foreign,
     _take_conflicts,
-    atomic_write,
     changed_while_removing,
+    default_data_dir_conflicts,
     escape_reason,
     exists as _exists,
     follow_plan,
@@ -51,7 +50,7 @@ from .omarchy_ownership import (
     require_planned_identity,
     restore_follow,
     unlink_identity,
-    write_exclusive,
+    write_planned,
 )
 from .publication._ledger import record_symlink_identity, stage_and_publish_symlink
 
@@ -123,10 +122,42 @@ def live_theme_conflict() -> dict[str, str] | None:
     return None
 
 
+def live_theme_write_conflicts() -> list[dict[str, str]]:
+    """Containment first, then ownership: every refusal the live theme writer would hit right now.
+
+    The default data directory is held inside the home exactly as the install holds it; a directory
+    named by ``KINOCUT_DATA_DIR`` stays the user's own choice and is followed wherever it leads.
+    """
+    conflicts = default_data_dir_conflicts(Path.home())
+    ownership = live_theme_conflict()
+    if ownership is not None:
+        conflicts.append(ownership)
+    return conflicts
+
+
+def live_theme_write_refusal(conflicts: list[dict[str, str]]) -> MCPVideoError:
+    """The typed refusal for the first of those conflicts, containment before ownership."""
+    first = conflicts[0]
+    if first["code"] == "path_escapes_home":
+        return MCPVideoError(
+            "Kinocut's default data directory is a symlink that leaves the home directory, so the live "
+            "theme file cannot be written; nothing was changed",
+            error_type="validation_error",
+            code="path_escapes_home",
+        )
+    return MCPVideoError(
+        f"A live theme file of someone else's already sits at {first['path']}; nothing was changed",
+        error_type="validation_error",
+        code=first["code"],
+    )
+
+
 def write_live_theme(*, dry_run: bool = False) -> dict[str, Any]:
     """Record the theme Kinocut resolves right now, for pages that are already open.
 
-    A dry run writes nothing: it reports what the write would record and any refusal it would hit.
+    A dry run writes nothing: it reports what the write would record and every refusal it would hit.
+    The real run refuses on any of them, then writes under the one rule: a name the preflight found
+    free is created exclusively, Kinocut's own file is replaced only while it still is that file.
     """
     resolved = fct.resolve_active_theme()
     payload = {
@@ -137,17 +168,14 @@ def write_live_theme(*, dry_run: bool = False) -> dict[str, Any]:
         "changed": int(time.time()),
     }
     path = live_theme_path()
-    conflict = live_theme_conflict()
+    planned = identity(path)
+    conflicts = live_theme_write_conflicts()
     if dry_run:
-        return {**payload, "path": str(path), "dry_run": True, "conflicts": [conflict] if conflict else []}
-    if conflict is not None:
-        raise MCPVideoError(
-            f"A live theme file of someone else's already sits at {path}; nothing was changed",
-            error_type="validation_error",
-            code="live_theme_name_taken",
-        )
+        return {**payload, "path": str(path), "dry_run": True, "conflicts": conflicts}
+    if conflicts:
+        raise live_theme_write_refusal(conflicts)
     body = LIVE_THEME_PROOF + json.dumps(payload, separators=(",", ":")) + ");\n"
-    atomic_write(path, body, 0o600)
+    write_planned(path, body, 0o600, planned, piece="live theme file", code="live_theme_name_taken")
     return {**payload, "path": str(path)}
 
 
@@ -209,15 +237,8 @@ def install_hook(home: Path | None = None, which: Which | None = None) -> Path:
             error_type="validation_error",
             code="hook_name_taken",
         )
-    require_planned_identity(path, planned, piece="theme hook", code="hook_name_taken")
     body = hook_script(_kino_path(which or shutil.which))
-    if planned is None:
-        try:
-            write_exclusive(path, body, 0o755)  # the link into place fails while anything took the name
-        except FileExistsError:
-            raise name_taken_while_working(path, "theme hook", "hook_name_taken") from None
-    else:
-        atomic_write(path, body, 0o755)
+    write_planned(path, body, 0o755, planned, piece="theme hook", code="hook_name_taken")
     return path
 
 
@@ -302,7 +323,11 @@ def launcher_paths(home: Path | None = None) -> dict[str, Path]:
 
 
 def install_launcher(home: Path | None = None, which: Which | None = None) -> dict[str, Path]:
-    """Write the launcher entry and its icon for this user. Files of someone else's by these names win."""
+    """Write the launcher entry and its icon for this user, under the one planned-write rule.
+
+    A piece of someone else's by either name is refused; a name the plan found free is created
+    exclusively; Kinocut's own is replaced only while it still is that very file.
+    """
     home = home or Path.home()
     paths = launcher_paths(home)
     entry = desktop_entry(_kino_path(which or shutil.which))
@@ -320,10 +345,8 @@ def install_launcher(home: Path | None = None, which: Which | None = None) -> di
         "~/.local/share/icons/hicolor/scalable/apps",
         inline=True,
     )
-    require_planned_identity(paths["entry"], planned["entry"], piece="desktop entry", code="entry_name_taken")
-    atomic_write(paths["entry"], entry, 0o644)
-    require_planned_identity(paths["icon"], planned["icon"], piece="launcher icon", code="icon_name_taken")
-    atomic_write(paths["icon"], launcher_icon(), 0o644)
+    write_planned(paths["entry"], entry, 0o644, planned["entry"], piece="desktop entry", code="entry_name_taken")
+    write_planned(paths["icon"], launcher_icon(), 0o644, planned["icon"], piece="launcher icon", code="icon_name_taken")
     return paths
 
 
@@ -490,20 +513,6 @@ def omarchy_version(env: dict[str, str] | None = None) -> str | None:
 # ---------------------------------------------------------------- what Kinocut refuses to touch
 
 
-def _default_data_dir_conflicts(home: Path) -> list[dict[str, str]]:
-    """The default data directory is Kinocut's own fixed place, so it is held inside the home like the rest.
-
-    Only the default (``~/.mcp-video``) is checked: a directory named by ``KINOCUT_DATA_DIR`` is the
-    user's own choice, and Kinocut follows it wherever it leads.
-    """
-    if data_dirs._override() is not None:
-        return []
-    default = home / ".mcp-video"
-    if (reason := escape_reason(default, home, leaf_is_directory=True)) is None:
-        return []
-    return [{"piece": "default data directory", "path": str(default), "code": "path_escapes_home", "reason": reason}]
-
-
 def install_conflicts(
     home: Path | None, *, hook: bool, launcher: bool, skill: bool, follow: bool = True
 ) -> list[dict[str, str]]:
@@ -550,7 +559,7 @@ def install_conflicts(
                     "reason": "a previous-theme record of someone else's sits there",
                 }
             )
-    conflicts += _default_data_dir_conflicts(home)
+    conflicts += default_data_dir_conflicts(home)
     return conflicts
 
 
@@ -581,7 +590,7 @@ def remove_conflicts(home: Path | None = None) -> list[dict[str, str]]:
                 "reason": "a previous-theme record of someone else's sits there",
             }
         )
-    found += _default_data_dir_conflicts(home)
+    found += default_data_dir_conflicts(home)
     source = skill_source()
     for directory in skill_directories(home):
         target = directory / SKILL_NAME
@@ -617,7 +626,12 @@ def install(
     dry_run: bool = False,
     env: dict[str, str] | None = None,
 ) -> dict[str, Any]:
-    """Hook Omarchy's theme switch, add the launcher entry, link the skill, and follow the Omarchy theme."""
+    """Hook Omarchy's theme switch, add the launcher entry, link the skill, and follow the Omarchy theme.
+
+    The dry run derives from the same preflight as the real run: it reports the conflicts the real
+    run refuses, refuses a missing ``kino`` exactly as the real run would, and names every piece it
+    would write, the live theme file included.
+    """
     if not is_omarchy(env, which):
         raise MCPVideoError(
             "Kinocut found no Omarchy on this machine, so there is nothing to hook into",
@@ -626,6 +640,8 @@ def install(
         )
     conflicts = install_conflicts(home, hook=hook, launcher=launcher, skill=skill, follow=follow)
     if dry_run:
+        if not conflicts and (hook or launcher):
+            _kino_path(which or shutil.which)  # the dry run refuses what the real run would refuse
         return {
             "dry_run": True,
             "conflicts": conflicts,
@@ -633,9 +649,12 @@ def install(
             "launcher": {k: str(v) for k, v in launcher_paths(home).items()} if launcher else None,
             "skill": {"source": None, **_plan_skill(home, skill_source())} if skill else None,
             "follow": {"was": None, "now": omarchy_theme.OMARCHY_SYSTEM_ID} if follow else None,
+            "live": write_live_theme(dry_run=True),
         }
     if conflicts:
         raise _conflict_error("install", conflicts)
+    if hook or launcher:
+        _kino_path(which or shutil.which)  # refused before any piece is written
     done: dict[str, Any] = {"dry_run": False, "hook": None, "launcher": None, "skill": None, "follow": None}
     if hook:
         done["hook"] = str(install_hook(home, which))
@@ -742,6 +761,8 @@ __all__ = [
     "live_theme_conflict",
     "live_theme_path",
     "live_theme_source",
+    "live_theme_write_conflicts",
+    "live_theme_write_refusal",
     "notice_when_slow",
     "notices_enabled",
     "notifier",

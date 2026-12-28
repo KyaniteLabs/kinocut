@@ -8,7 +8,6 @@ from typing import Any
 
 from .. import film_chemistry_themes as fct
 from .. import omarchy_native, omarchy_theme
-from ..errors import MCPVideoError
 from ..validation_errors import rejected_value
 from .handlers_omarchy import handle_omarchy_action
 
@@ -74,13 +73,9 @@ def _apply(args: Any, action: str, as_json: bool) -> None:
         m, s = getattr(args, "mode", None), getattr(args, "solid", None)
         kw["polarity"] = fct.normalize_polarity_pref(m) if m is not None else None
         kw["solid"] = fct.normalize_solid_flag(s) if s is not None else None
-    conflict = omarchy_native.live_theme_conflict()
-    if conflict is not None:  # checked before the configuration is saved, so the refusal stays true
-        raise MCPVideoError(
-            "A live theme file of someone else's already sits beside the theme configuration; nothing was changed",
-            error_type="validation_error",
-            code=conflict["code"],
-        )
+    conflicts = omarchy_native.live_theme_write_conflicts()
+    if conflicts:  # checked before the configuration is saved, so the refusal stays true
+        raise omarchy_native.live_theme_write_refusal(conflicts)
     saved = fct.save_theme_config(**kw)
     omarchy_native.refresh_live_theme()
     res = fct.resolve_active_theme(**{k: saved[k] for k in ("system", "polarity", "solid", "presence", "halation")})
