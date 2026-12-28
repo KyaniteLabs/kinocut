@@ -233,9 +233,10 @@ def immutable_verified_snapshot_available() -> bool:
     """Return whether this host can hold a verified snapshot that nothing can rewrite while it is rendered.
 
     Each host gets the strongest mechanism its kernel offers. Linux seals an anonymous memory file.
-    macOS holds an unlinked file by a read-only descriptor, which its kernel refuses to reopen for
-    writing. Windows keeps the private copy open without write or delete sharing, so no other process
-    can change, replace or remove it until the handle closes.
+    macOS holds an unnamed file by a read-only descriptor: the copy loses its name before its first
+    byte is written, and the kernel refuses to reopen that descriptor for writing. Windows keeps the
+    private copy open without write or delete sharing, so no other process can change, replace or
+    remove it until the handle closes.
     """
     return _snapshot_mechanism() is not None
 
@@ -301,36 +302,42 @@ def _unshared_read_fd(path: Path) -> int:
         raise
 
 
-def _held_snapshot_fd(snapshot_fd: int, destination: Path, mechanism: str | None, created: os.stat_result) -> int:
+def _unnamed_read_fd(destination: Path, created: os.stat_result) -> int:
+    """Hold this run's still-empty copy read-only and take its name away before its first byte (macOS).
+
+    Both the path and the descriptor must still be the object this invocation created: a file that
+    stole the name meanwhile is somebody else's and stays. Nothing stands between that check and
+    the removal, so a rival can no longer be mistaken for this run's copy and removed.
+    """
+    snapshot_fd = os.open(destination, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0))
+    try:
+        at_path = destination.lstat()
+        at_fd = os.fstat(snapshot_fd)
+        ours = (
+            at_path.st_dev,
+            at_path.st_ino,
+            stat.S_IFMT(at_path.st_mode),
+            at_fd.st_dev,
+            at_fd.st_ino,
+        ) == (
+            created.st_dev,
+            created.st_ino,
+            stat.S_IFMT(created.st_mode),
+            created.st_dev,
+            created.st_ino,
+        )
+        if not ours:
+            raise _identity_error("source changed while creating verified snapshot")
+        destination.unlink()
+    except BaseException:
+        with suppress(OSError):
+            os.close(snapshot_fd)
+        raise
+    return snapshot_fd
+
+
+def _held_snapshot_fd(snapshot_fd: int, destination: Path, mechanism: str | None) -> int:
     """Return the descriptor Kinocut will hold; ``snapshot_fd`` is closed unless it is that descriptor."""
-    if mechanism == "unlinked":
-        try:
-            # Both the path and the descriptor must still be the object this invocation wrote:
-            # a file that stole the name meanwhile is somebody else's.
-            at_path = destination.lstat()
-            at_fd = os.fstat(snapshot_fd)
-            ours = (
-                at_path.st_dev,
-                at_path.st_ino,
-                stat.S_IFMT(at_path.st_mode),
-                at_fd.st_dev,
-                at_fd.st_ino,
-            ) == (
-                created.st_dev,
-                created.st_ino,
-                stat.S_IFMT(created.st_mode),
-                created.st_dev,
-                created.st_ino,
-            )
-            if not ours:
-                raise _identity_error("source changed while creating verified snapshot")
-            os.fchmod(snapshot_fd, 0o400)
-            destination.unlink()
-        except BaseException:
-            with suppress(OSError):
-                os.close(snapshot_fd)
-            raise
-        return snapshot_fd
     try:
         if mechanism == "sealed":
             return _sealed_snapshot_fd(snapshot_fd)
@@ -385,11 +392,23 @@ def copy_verified_snapshot(source_path: str, destination: Path, expected: Source
     try:
         source_fd = os.open(source, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0))
         try:
-            target_fd = os.open(destination, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-        except OSError:
+            # POSIX: read-only from the instant it exists, so no other process can open the name for
+            # writing while the copy is filled. Windows keeps the copy writable: a read-only file
+            # cannot be removed there, and its hold refuses a copy another handle holds anyway.
+            target_fd = os.open(destination, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600 if os.name == "nt" else 0o400)
+            try:
+                created = os.fstat(target_fd)
+                if os.name != "nt":
+                    os.fchmod(target_fd, 0o400)  # a create mode passes through the umask; this does not
+                if mechanism == "unlinked":
+                    held_fd = _unnamed_read_fd(destination, created)
+            except BaseException:
+                with suppress(OSError):
+                    os.close(target_fd)
+                raise
+        except BaseException:
             os.close(source_fd)
             raise
-        created = os.fstat(target_fd)
         with os.fdopen(source_fd, "rb") as reader, os.fdopen(target_fd, "wb") as writer:
             before = os.fstat(reader.fileno())
             while chunk := reader.read(DEFAULT_BODY_SWAP_HASH_BUFFER_BYTES):
@@ -407,8 +426,9 @@ def copy_verified_snapshot(source_path: str, destination: Path, expected: Source
             after.st_mtime_ns,
             after.st_ctime_ns,
         )
-        snapshot_fd = os.open(destination, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0))
-        held_fd = _held_snapshot_fd(snapshot_fd, destination, mechanism, created)
+        if held_fd < 0:
+            snapshot_fd = os.open(destination, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0))
+            held_fd = _held_snapshot_fd(snapshot_fd, destination, mechanism)
         completed = _stream_fd_identity(held_fd)
         if not stable or copied != expected or completed != expected:
             raise _identity_error("source changed while creating verified snapshot")
