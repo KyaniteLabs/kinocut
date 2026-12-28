@@ -2,9 +2,10 @@
 """Refuse to publish a commit whose CI has not passed.
 
 Lists the workflow runs recorded for one exact commit and requires the newest
-completed run of every named workflow to have concluded ``success``. A run that
-is still in progress, was cancelled, failed or does not exist fails this check,
-so a release can never be built from a commit nobody tested.
+run of every named workflow to have concluded ``success``. A newest run that is
+queued or in progress means no verdict exists yet and fails this check, as do
+cancelled, failed, ambiguous or missing runs, so a release can never be built
+from a commit nobody tested or from a commit still being tested.
 """
 
 from __future__ import annotations
@@ -45,7 +46,7 @@ def _newest(runs: list[dict[str, Any]]) -> dict[str, Any]:
 
 
 def verdict(fetch: Fetch, repository: str, sha: str, workflow: str) -> tuple[bool, str]:
-    """Return whether the newest completed run of ``workflow`` on exactly ``sha`` succeeded."""
+    """Return whether the newest run of ``workflow`` on exactly ``sha`` concluded ``success``."""
 
     query = urllib.parse.urlencode({"head_sha": sha, "per_page": 100})
     data = fetch(f"/repos/{repository}/actions/workflows/{urllib.parse.quote(workflow)}/runs?{query}")
@@ -56,14 +57,15 @@ def verdict(fetch: Fetch, repository: str, sha: str, workflow: str) -> tuple[boo
     ]
     if not runs:
         return False, f"no {workflow} run is recorded for {sha}"
-    completed = [run for run in runs if run.get("status") == "completed"]
-    if not completed:
-        pending = sorted({str(run.get("status")) for run in runs})
-        return False, f"every {workflow} run for {sha} is still {', '.join(pending)}"
-    newest = _newest(completed)
+    newest = _newest(runs)
+    status = newest.get("status")
+    if status != "completed":
+        # A newer run still waiting or running supersedes an older pass: its
+        # conclusion is not known yet, so there is no verdict to publish on.
+        return False, f"the newest {workflow} run for {sha} ({newest.get('id')}) is still {status}"
     conclusion = newest.get("conclusion")
     if conclusion != "success":
-        return False, f"the newest completed {workflow} run for {sha} ({newest.get('id')}) concluded {conclusion}"
+        return False, f"the newest {workflow} run for {sha} ({newest.get('id')}) concluded {conclusion}"
     return True, f"{workflow} run {newest.get('id')} passed on {sha}"
 
 

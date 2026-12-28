@@ -354,7 +354,13 @@ def test_integrity_scan_ignores_non_showinfo_timestamps(monkeypatch):
 
     intervals = temporal._integrity_scan("descriptor-backed-source", 0.3, 0.3)
 
-    assert intervals == ()
+    # The non-showinfo line never resolves the pending diagnostic and cannot
+    # localize it: the unresolved diagnostic is reported at the decoded end,
+    # not adopted from the unrelated packet timestamp or dropped.
+    assert len(intervals) == 1
+    assert intervals[0].start == pytest.approx(0.0)
+    assert intervals[0].end == pytest.approx(0.3)
+    assert intervals[0].reason_code == "decode_error"
 
 
 @pytest.mark.parametrize(

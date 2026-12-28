@@ -534,9 +534,12 @@ def test_release_workflow_builds_and_publishes_canonical_shim_and_npm_packages()
     assert "group: kinocut-publish" in workflow
     assert "cancel-in-progress: false" in workflow
     assert "skip-existing: true" in workflow
-    assert re.search(r"publish-npm:\n(?:.*\n)*?    needs: publish\n", workflow)
+    assert re.search(r"publish-npm:\n(?:.*\n)*?    needs: \[surface-audit, publish\]\n", workflow)
     assert 'npm view "kinocut@$version" version' in workflow
-    assert "needs: [publish, publish-npm, publish-npm-recovery, publish-ghcr, publish-ghcr-recovery]" in workflow
+    assert (
+        "needs: [surface-audit, publish, publish-npm, publish-npm-recovery, publish-ghcr, publish-ghcr-recovery]"
+        in workflow
+    )
     assert "needs.publish-npm.result == 'success'" in workflow
     assert "needs.publish-ghcr.result == 'success'" in workflow
     assert "github.event_name == 'workflow_dispatch'" in workflow
@@ -584,14 +587,17 @@ def test_release_recovery_authority_boundaries_are_unchanged() -> None:
     ghcr = _workflow_job(workflow, "publish-ghcr")
     ghcr_recovery = _workflow_job(workflow, "publish-ghcr-recovery")
     registry = _workflow_job(workflow, "publish-mcp-registry")
-    assert "needs: build" in pypi and "environment: pypi" in pypi and "id-token: write" in pypi
-    assert "needs: publish" in npm and "environment: npm" in npm and "id-token: write" in npm
-    assert "if: github.event_name == 'workflow_dispatch'" in recovery
+    assert "needs: [surface-audit, build]" in pypi and "environment: pypi" in pypi and "id-token: write" in pypi
+    assert "needs: [surface-audit, publish]" in npm and "environment: npm" in npm and "id-token: write" in npm
+    assert "needs: surface-audit" in recovery and "if: github.event_name == 'workflow_dispatch'" in recovery
     assert "environment: npm" in recovery and "id-token: write" in recovery
-    assert "needs: publish" in ghcr and "packages: write" in ghcr
-    assert "if: github.event_name == 'workflow_dispatch'" in ghcr_recovery
+    assert "needs: [surface-audit, publish]" in ghcr and "packages: write" in ghcr
+    assert "needs: surface-audit" in ghcr_recovery and "if: github.event_name == 'workflow_dispatch'" in ghcr_recovery
     assert "packages: write" in ghcr_recovery and "Verify the dispatched ref is the release tag" in ghcr_recovery
-    assert "needs: [publish, publish-npm, publish-npm-recovery, publish-ghcr, publish-ghcr-recovery]" in registry
+    assert (
+        "needs: [surface-audit, publish, publish-npm, publish-npm-recovery, publish-ghcr, publish-ghcr-recovery]"
+        in registry
+    )
     assert "needs.publish-npm-recovery.result == 'success'" in registry
     assert "needs.publish-ghcr-recovery.result == 'success'" in registry
     assert "github.event_name == 'workflow_dispatch'" in registry

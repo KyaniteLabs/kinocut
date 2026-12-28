@@ -20,8 +20,9 @@ concurrency:
 jobs:
   surface-audit:
     name: Check tracked release surface
-    if: github.event_name == 'release'
     runs-on: ubuntu-24.04
+    outputs:
+      release_sha: ${{ steps.verdict.outputs.sha }}
     permissions:
       actions: read
       contents: read
@@ -29,21 +30,25 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          ref: ${{ github.event.release.tag_name || github.ref }}
+          ref: ${{ github.event.release.tag_name || inputs.release_tag }}
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: '3.14'
-      # Nothing is built from a commit whose own CI has not passed. A tag can be
-      # moved onto any commit; this reads the verdict recorded for the commit
-      # the tag points at, not for the commit that happens to be on master.
+      # Nothing is published from a commit whose own CI has not passed, on a
+      # release event or on a hand-run recovery. A tag can be moved onto any
+      # commit; this reads the verdict recorded for the commit the tag points
+      # at, not for the commit that happens to be on master, and every later
+      # job is bound to exactly this commit.
       - name: Require a passing CI verdict for the commit being published
+        id: verdict
         env:
           GITHUB_TOKEN: ${{ github.token }}
-          RELEASE_TAG: ${{ github.event.release.tag_name }}
+          RELEASE_TAG: ${{ github.event.release.tag_name || inputs.release_tag }}
         run: |
           set -euo pipefail
           commit="$(git rev-parse "${RELEASE_TAG}^{commit}")"
           echo "Release ${RELEASE_TAG} points at commit ${commit}"
+          echo "sha=${commit}" >> "$GITHUB_OUTPUT"
           python .github/scripts/require_ci_verdict.py --repository "$GITHUB_REPOSITORY" --sha "$commit" --workflow ci.yml --workflow mcpb.yml
       - name: Check forbidden tracked artifacts
         run: python .github/scripts/check-forbidden-artifacts.py
@@ -69,7 +74,14 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0
-          ref: ${{ github.event.release.tag_name || github.ref }}
+          ref: ${{ needs.surface-audit.outputs.release_sha }}
+      # The audit verified one exact commit; a tag moved afterwards must not
+      # redirect this build to a revision nobody tested.
+      - name: Refuse a release tag that left the audited commit
+        env:
+          RELEASE_TAG: ${{ github.event.release.tag_name || inputs.release_tag }}
+          RELEASE_SHA: ${{ needs.surface-audit.outputs.release_sha }}
+        run: python3 .github/scripts/verify_release_binding.py --tag "$RELEASE_TAG" --sha "$RELEASE_SHA"
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: '3.14'
@@ -263,7 +275,7 @@ jobs:
           done
       - name: Verify clean-wheel timed-caption onboarding
         env:
-          CANDIDATE_SHA: ${{ github.sha }}
+          CANDIDATE_SHA: ${{ needs.surface-audit.outputs.release_sha }}
         run: |
           if ! command -v ffmpeg &>/dev/null; then
             bash .github/scripts/install-ffmpeg-ubuntu.sh
@@ -301,7 +313,7 @@ jobs:
 
   publish:
     name: Publish to PyPI
-    needs: build
+    needs: [surface-audit, build]
     if: github.event_name == 'release' && startsWith(github.event.release.tag_name, 'v')
     runs-on: ubuntu-24.04
     environment: pypi
@@ -309,6 +321,18 @@ jobs:
       contents: read
       id-token: write
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+          ref: ${{ needs.surface-audit.outputs.release_sha }}
+      # The artifacts carry the audit's verdict; a tag moved after the audit
+      # must not redirect their publication to a different revision.
+      - name: Refuse a release tag that left the audited commit
+        env:
+          RELEASE_TAG: ${{ github.event.release.tag_name || inputs.release_tag }}
+          RELEASE_SHA: ${{ needs.surface-audit.outputs.release_sha }}
+        run: python3 .github/scripts/verify_release_binding.py --tag "$RELEASE_TAG" --sha "$RELEASE_SHA"
       - name: Download Python artifacts
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
@@ -321,7 +345,7 @@ jobs:
 
   publish-npm:
     name: Publish to npm
-    needs: publish
+    needs: [surface-audit, publish]
     if: github.event_name == 'release' && startsWith(github.event.release.tag_name, 'v')
     runs-on: ubuntu-24.04
     environment: npm
@@ -329,6 +353,16 @@ jobs:
       contents: read
       id-token: write
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+          ref: ${{ needs.surface-audit.outputs.release_sha }}
+      - name: Refuse a release tag that left the audited commit
+        env:
+          RELEASE_TAG: ${{ github.event.release.tag_name || inputs.release_tag }}
+          RELEASE_SHA: ${{ needs.surface-audit.outputs.release_sha }}
+        run: python3 .github/scripts/verify_release_binding.py --tag "$RELEASE_TAG" --sha "$RELEASE_SHA"
       - name: Download npm artifact
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
@@ -352,6 +386,7 @@ jobs:
 
   publish-npm-recovery:
     name: Recover npm publication
+    needs: surface-audit
     if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-24.04
     timeout-minutes: 20
@@ -364,7 +399,9 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0
-          ref: ${{ inputs.release_tag }}
+          # Recovery publishes from the exact commit whose CI verdict the
+          # surface-audit job accepted, never from wherever the tag drifted.
+          ref: ${{ needs.surface-audit.outputs.release_sha }}
       # Recovery may only publish a tagged release tree. An arbitrary branch
       # ref would publish npm (and then MCP Registry metadata) from untagged
       # work, so the ref must be an existing vX.Y.Z tag whose tree carries the
@@ -372,6 +409,7 @@ jobs:
       - name: Verify the dispatched ref is the release tag
         env:
           RELEASE_TAG: ${{ inputs.release_tag }}
+          RELEASE_SHA: ${{ needs.surface-audit.outputs.release_sha }}
         run: |
           set -euo pipefail
           tag="$RELEASE_TAG"
@@ -394,6 +432,7 @@ jobs:
             echo "::error::tag $tag tree carries pyproject $pyproject_version / npm $npm_version, not $version."
             exit 1
           fi
+          python3 .github/scripts/verify_release_binding.py --tag "$tag" --sha "$RELEASE_SHA"
           echo "Recovery target verified: $tag (pyproject $pyproject_version, npm $npm_version)."
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
@@ -415,7 +454,7 @@ jobs:
 
   publish-ghcr:
     name: Publish multi-arch image to GHCR
-    needs: publish
+    needs: [surface-audit, publish]
     if: github.event_name == 'release' && startsWith(github.event.release.tag_name, 'v')
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -426,7 +465,15 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          ref: ${{ github.event.release.tag_name }}
+          fetch-depth: 0
+          ref: ${{ needs.surface-audit.outputs.release_sha }}
+      # The image must be built from the audited commit, not from wherever the
+      # tag points by the time this job starts.
+      - name: Refuse a release tag that left the audited commit
+        env:
+          RELEASE_TAG: ${{ github.event.release.tag_name || inputs.release_tag }}
+          RELEASE_SHA: ${{ needs.surface-audit.outputs.release_sha }}
+        run: python3 .github/scripts/verify_release_binding.py --tag "$RELEASE_TAG" --sha "$RELEASE_SHA"
       - name: Resolve image version
         id: meta
         env:
@@ -450,6 +497,7 @@ jobs:
 
   publish-ghcr-recovery:
     name: Recover GHCR image publication
+    needs: surface-audit
     if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -461,11 +509,14 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0
-          ref: ${{ inputs.release_tag }}
+          # Recovery publishes from the exact commit whose CI verdict the
+          # surface-audit job accepted, never from wherever the tag drifted.
+          ref: ${{ needs.surface-audit.outputs.release_sha }}
       - name: Verify the dispatched ref is the release tag
         id: verify
         env:
           RELEASE_TAG: ${{ inputs.release_tag }}
+          RELEASE_SHA: ${{ needs.surface-audit.outputs.release_sha }}
         run: |
           set -euo pipefail
           tag="$RELEASE_TAG"
@@ -488,6 +539,7 @@ jobs:
             echo "::error::tag $tag tree carries pyproject $pyproject_version / npm $npm_version, not $version."
             exit 1
           fi
+          python3 .github/scripts/verify_release_binding.py --tag "$tag" --sha "$RELEASE_SHA"
           echo "version=$version" >> "$GITHUB_OUTPUT"
           echo "Recovery target verified: $tag (pyproject $pyproject_version, npm $npm_version)."
       - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
@@ -507,10 +559,11 @@ jobs:
 
   publish-mcp-registry:
     name: Publish to MCP Registry
-    needs: [publish, publish-npm, publish-npm-recovery, publish-ghcr, publish-ghcr-recovery]
+    needs: [surface-audit, publish, publish-npm, publish-npm-recovery, publish-ghcr, publish-ghcr-recovery]
     if: >-
       ${{
         always() &&
+        needs.surface-audit.result == 'success' &&
         (
           (
             github.event_name == 'release' &&
@@ -534,8 +587,15 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          # On a dispatch recovery this is the release tag publish-npm-recovery verified.
-          ref: ${{ github.event.release.tag_name || inputs.release_tag }}
+          fetch-depth: 0
+          # The exact commit the surface-audit job verified, shared by the
+          # release path and the dispatch recovery path.
+          ref: ${{ needs.surface-audit.outputs.release_sha }}
+      - name: Refuse a release tag that left the audited commit
+        env:
+          RELEASE_TAG: ${{ github.event.release.tag_name || inputs.release_tag }}
+          RELEASE_SHA: ${{ needs.surface-audit.outputs.release_sha }}
+        run: python3 .github/scripts/verify_release_binding.py --tag "$RELEASE_TAG" --sha "$RELEASE_SHA"
       - name: Install mcp-publisher
         env:
           MCP_PUBLISHER_VERSION: v1.7.9

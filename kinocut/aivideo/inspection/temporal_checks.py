@@ -619,20 +619,35 @@ def _parse_showinfo_corrupt_intervals(
 ) -> tuple[CorruptInterval, ...]:
     pending = False
     intervals: list[CorruptInterval] = []
+    last_frame_start = 0.0
+    last_frame_duration = 0.0
     for line in stderr.splitlines():
         diagnostic = _decoder_diagnostic_message(line)
         pending = pending or any(diagnostic.startswith(marker) for marker in _CORRUPTION_MARKERS)
         match = _SHOWINFO_TIME_RE.search(line)
-        if pending and match is not None:
-            start = float(match.group("start"))
-            duration_match = _SHOWINFO_DURATION_RE.search(line)
-            duration = float(duration_match.group("duration")) if duration_match is not None else 1.0 / DEFAULT_FPS
-            end = min(start + duration, expected_end)
-            if start >= 0.0 and end > start:
-                intervals.append(CorruptInterval(start=start, end=end, reason_code="decode_error"))
+        if match is None:
+            continue
+        start = float(match.group("start"))
+        duration_match = _SHOWINFO_DURATION_RE.search(line)
+        duration = float(duration_match.group("duration")) if duration_match is not None else 1.0 / DEFAULT_FPS
+        end = min(start + duration, expected_end)
+        if pending and start >= 0.0 and end > start:
+            intervals.append(CorruptInterval(start=start, end=end, reason_code="decode_error"))
             pending = False
-    if pending and expected_end > decoded_end:
-        intervals.append(CorruptInterval(start=decoded_end, end=expected_end, reason_code="decode_error"))
+        last_frame_start = start
+        last_frame_duration = duration
+    if pending:
+        if expected_end > decoded_end:
+            intervals.append(CorruptInterval(start=decoded_end, end=expected_end, reason_code="decode_error"))
+        elif decoded_end > 0.0:
+            # Nothing resolved the diagnostic and there is no undecoded tail to
+            # attach it to, so the corruption stays unlocalized. Report it over
+            # the span from the last decoded frame to the decoded end instead
+            # of dropping it.
+            span = last_frame_duration if last_frame_duration > 0.0 else 1.0 / DEFAULT_FPS
+            start = max(min(last_frame_start, decoded_end - span), 0.0)
+            if decoded_end > start:
+                intervals.append(CorruptInterval(start=start, end=decoded_end, reason_code="decode_error"))
     return tuple(intervals)
 
 
