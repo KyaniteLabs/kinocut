@@ -179,30 +179,32 @@ def test_real_clean_showinfo_stderr_reports_no_corrupt_intervals():
     assert _parse_showinfo_corrupt_intervals(SHOWINFO_CLEAN_EXCERPT, 0.12, 0.12) == ()
 
 
-def test_real_corrupt_stderr_bounds_the_classic_diagnostic_to_one_interval():
+def test_real_corrupt_stderr_bounds_each_diagnostic_to_its_frame():
     # The classic [mpeg2video @ ...] "ac-tex damaged"/"concealing" pair sits
-    # before the n:0 frame line: the interval must be that frame's span.
+    # before the n:0 frame line, and FFmpeg 9's nested-component line sits
+    # before the n:2 line. Each interval is its own frame's span; the clean
+    # frame n:1 between them owns none.
     intervals = _parse_showinfo_corrupt_intervals(SHOWINFO_CORRUPT_EXCERPT, 4.0, 4.0)
-    assert len(intervals) == 1
-    assert intervals[0].start == pytest.approx(0.0)
-    assert intervals[0].end == pytest.approx(0.1)
-    assert intervals[0].reason_code == "decode_error"
+    assert [(round(interval.start, 6), round(interval.end, 6)) for interval in intervals] == [(0.0, 0.1), (0.2, 0.3)]
+    assert all(interval.reason_code == "decode_error" for interval in intervals)
 
 
-def test_ffmpeg_9_1_nested_component_corrupt_line_is_not_flagged():
-    # FINDING (recorded, not fixed here): FFmpeg 9.1 also prints the new
-    # nested-component diagnostic "[vist#0:0/mpeg2video @ ...] [dec:mpeg2video
-    # @ ...] corrupt decoded frame". The component regex strips the outer
-    # component, so the message starts with "[dec:..." and matches no
-    # corruption marker, and the corrupt-frame regex requires FFmpeg 6/7's
-    # "corrupt decoded frame in stream N" wording. On the captured run above
-    # the frame at pts_time:0.2 stayed unflagged; only codecs that also print
-    # a classic marker line are caught.
+def test_ffmpeg_9_1_nested_component_corrupt_line_is_flagged():
+    # FFmpeg 9.1 prints its corrupt-frame diagnostic with a nested component
+    # prefix: "[vist#0:0/mpeg2video @ ...] [dec:mpeg2video @ ...] corrupt
+    # decoded frame". The parser strips every component prefix, so the line
+    # reads as "corrupt decoded frame" and the next showinfo frame owns the
+    # interval. This test pinned the gap until the parser was fixed (#974);
+    # it now holds the fix.
     new_style_only = (
         "[vist#0:0/mpeg2video @ 0x732c6c300] [dec:mpeg2video @ 0x73301c280] corrupt decoded frame\n"
         "[Parsed_showinfo_0 @ 0x732c98e40] n:   2 pts:  18000 pts_time:0.2     duration:   9000 duration_time:0.1"
     )
-    assert _parse_showinfo_corrupt_intervals(new_style_only, 4.0, 4.0) == ()
+    intervals = _parse_showinfo_corrupt_intervals(new_style_only, 4.0, 4.0)
+    assert len(intervals) == 1
+    assert intervals[0].start == pytest.approx(0.2)
+    assert intervals[0].end == pytest.approx(0.3)
+    assert intervals[0].reason_code == "decode_error"
 
 
 def test_real_frame_metadata_json_gives_the_built_frame_grid(monkeypatch):
