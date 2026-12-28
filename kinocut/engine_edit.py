@@ -420,9 +420,10 @@ def _frame_cut_audio_cmd(video_path: str, input_path: str, output_path: str, gra
 class _FrameSlots(NamedTuple):
     """What the source's packet times say about a cut's frame slots (no decode).
 
-    ``slots`` is how many slots of the cut's rate the kept ranges fill, ``None`` when the times
-    cannot be read. ``collision`` names the first pair of frames the source holds in one slot,
-    with the slot they share: a cut by frame index cannot keep both.
+    ``slots`` is how many slots of the cut's rate the kept ranges fill. ``collision`` names the
+    first pair of frames the source holds in one slot, with the slot they share: a cut by frame
+    index cannot keep both. A source whose packet times cannot be read raises instead of
+    reporting either.
     """
 
     slots: int | None
@@ -435,20 +436,25 @@ def _source_frame_slots(input_path: str, keep: list[tuple[int, int]], fps_num: i
     The clock starts at the first packet's time, as it does in the graph. A range's frames fill the
     slots from its first frame's to its last's, so a range reaching past the last frame fills fewer
     slots than it names. Each time rounds to its nearest slot, so a coarse container clock (Matroska
-    stamps milliseconds) counts the slot a frame really sits in. The packet times are read as JSON,
-    so side data (an MPEG-TS prints it beside every packet) cannot break the read. Two packets that
-    round into one slot inside a kept range are reported as the collision of the frame indices they
-    claim.
+    stamps milliseconds) counts the slot a frame really sits in. Only the first video stream is
+    read, the stream the render maps; a second track's packets are not slots of it. The packet
+    times are read as JSON, so side data (an MPEG-TS prints it beside every packet) cannot break
+    the read, and they are read for every source: equal advertised rates do not establish even
+    spacing, so only the times can say whether two frames share a slot. Times that cannot be read
+    at all refuse the cut rather than leave it unmeasured. Two packets that round into one slot
+    inside a kept range are reported as the collision of the frame indices they claim. A packet
+    the file marks as discard is not picture (a MOV's preroll at negative timestamps) and is not
+    counted: the render shows the file's frames without them, and a cut keeps what the file shows.
     """
     cmd = [
         "ffprobe",
         "-v",
         "quiet",
         "-select_streams",
-        "V",
+        "v:0",
         "-show_packets",
         "-show_entries",
-        "packet=pts_time",
+        "packet=pts_time,flags",
         "-of",
         "json",
         input_path,
@@ -456,11 +462,17 @@ def _source_frame_slots(input_path: str, keep: list[tuple[int, int]], fps_num: i
     try:
         data = json.loads(_run_command(cmd, timeout=FFPROBE_TIMEOUT).stdout)
         packets = data.get("packets") if isinstance(data, dict) else None
-        times = sorted(float(packet["pts_time"]) for packet in packets or [] if "pts_time" in packet)
+        shown = [packet for packet in packets or [] if "pts_time" in packet and "D" not in str(packet.get("flags", ""))]
+        times = sorted(float(packet["pts_time"]) for packet in shown)
     except (ProcessingError, ValueError):
-        return _FrameSlots(None, None)
+        times = []
     if not times:
-        return _FrameSlots(None, None)
+        raise MCPVideoError(
+            "The source's video packet times could not be read, so its frame slots cannot be counted; "
+            "a cut by frame index refuses a source it cannot measure",
+            error_type="processing_error",
+            code="frame_cut_slots_unmeasured",
+        )
     times = [time - times[0] for time in times]
 
     def slot(time: float) -> int:
@@ -485,25 +497,6 @@ def _source_frame_slots(input_path: str, keep: list[tuple[int, int]], fps_num: i
                     break
                 previous = current
     return _FrameSlots(slots, collision)
-
-
-def _slots_cannot_collide(input_path: str, fps_num: int, fps_den: int) -> bool:
-    """True when the source cannot hold two frames in one slot of the cut's rate.
-
-    A constant-rate source at or below the cut's rate spreads its frames a slot or more apart, so
-    the packet-time probe has nothing to find: ``r_frame_rate``, the lowest rate the demuxer deems
-    sensible for the stream's real timestamps, then equals ``avg_frame_rate`` and does not exceed
-    the cut's rate. Anything else, or a rate that cannot be read, goes through the probe.
-    """
-    from .engine_probe import _parse_frame_rate, probe
-
-    info = probe(input_path)
-    if not info.avg_frame_rate:
-        return False
-    cut_rate = fps_num / fps_den
-    average = _parse_frame_rate(info.avg_frame_rate)
-    epsilon = 1e-6 * max(info.fps, average, cut_rate)
-    return abs(info.fps - average) <= epsilon and info.fps <= cut_rate + epsilon
 
 
 def _decoded_video_duration(path: str, frame_time: float) -> float | None:
@@ -570,15 +563,20 @@ def _decoded_audio_duration(path: str, rate: float) -> float | None:
 
 
 def _measured_durations(
-    staged: str, frame_time: float, video: dict, audio: dict | None
+    staged: str, frame_time: float, video: dict, audio: dict | None, decoded_frames: int | None = None
 ) -> tuple[float | None, float | None, bool]:
     """The output's stream durations, each measured from its decoded frames when ffprobe reports none.
 
-    The third value says whether the audio's length was counted from its samples.
+    A container can report a stream longer than the frames it holds (a Matroska cluster head
+    writes one past the last frame), so a reported video duration that disagrees with
+    ``decoded_frames`` by more than a frame is remeasured from them, as audio already is from its
+    samples. The third value says whether the audio's length was counted from its samples.
     """
     video_duration = _parse_probe_duration(video.get("duration"))
     if video_duration is None:
         video_duration = _decoded_video_duration(staged, frame_time)
+    elif decoded_frames is not None and abs(video_duration - decoded_frames * frame_time) > frame_time:
+        video_duration = _decoded_video_duration(staged, frame_time) or video_duration
     rate = _parse_probe_duration(audio.get("sample_rate")) if audio else None
     audio_duration = _parse_probe_duration(audio.get("duration")) if audio else None
     counted = False
@@ -603,11 +601,14 @@ def _assert_frame_cut_output(
     A range may reach past the last frame or past the end of a shorter or later audio track; the
     output then holds what is there, as it always has. Every frame the source does hold must be
     present, at a constant rate, and the audio must cover the same time. Only measured numbers are
-    reported. A source that puts two frames in one slot of the cut's rate is refused outright: the
-    constant-rate render can keep only one of them, so a cut by frame index cannot be honest. A
-    duration ffprobe does not report (Matroska reports none) is measured from the decoded frames,
-    and an audio duration that disagrees with the picture is counted from the decoded samples
-    before the cut is refused: MPEG-TS only estimates a stream's duration from its packets.
+    reported. Every source's packet times are read, and a source that puts two frames in one slot
+    of the cut's rate — or one whose packet times cannot be read at all — is refused outright:
+    the constant-rate render can keep only one of two frames sharing a slot, so a cut by frame
+    index cannot be honest unmeasured. A duration ffprobe does not report, or one that disagrees
+    with the decoded frames, is measured from them (Matroska reports none; a cluster head can
+    write a stream longer than its frames). An audio duration that disagrees with the picture is
+    counted from the decoded samples before the cut is refused, and the audio tolerance carries
+    the codec's priming and trailing pad, which containers without trim metadata count as sound.
     """
     frame_time = fps_den / fps_num
     requested = sum(end - start for start, end in keep)
@@ -616,19 +617,17 @@ def _assert_frame_cut_output(
     audio = _get_audio_stream(data)
     raw_frames = video.get("nb_read_frames")
     frames = int(raw_frames) if isinstance(raw_frames, (str, int)) and not isinstance(raw_frames, bool) else None
-    video_duration, audio_duration, counted = _measured_durations(staged, frame_time, video, audio)
+    video_duration, audio_duration, counted = _measured_durations(staged, frame_time, video, audio, frames)
     defects: list[str] = []
-    measured = _FrameSlots(None, None)
-    if frames is None or frames != requested or not _slots_cannot_collide(input_path, fps_num, fps_den):
-        measured = _source_frame_slots(input_path, keep, fps_num, fps_den)
-        if measured.collision is not None:
-            first, second, slot = measured.collision
-            raise MCPVideoError(
-                f"The source holds frames {first} and {second} in the same frame slot ({slot}) of "
-                f"{fps_num}/{fps_den}; a source that puts two frames in one slot cannot be cut by frame index",
-                error_type="processing_error",
-                code="frame_cut_slot_collision",
-            )
+    measured = _source_frame_slots(input_path, keep, fps_num, fps_den)
+    if measured.collision is not None:
+        first, second, slot = measured.collision
+        raise MCPVideoError(
+            f"The source holds frames {first} and {second} in the same frame slot ({slot}) of "
+            f"{fps_num}/{fps_den}; a source that puts two frames in one slot cannot be cut by frame index",
+            error_type="processing_error",
+            code="frame_cut_slot_collision",
+        )
     if frames is None:
         defects.append("the video frame count could not be measured")
     else:
@@ -652,7 +651,7 @@ def _assert_frame_cut_output(
             if video_duration is not None:
                 expected = min(expected, video_duration)
             rate = _parse_probe_duration(audio.get("sample_rate"))
-            tolerance = frame_time + (1024 / rate if rate else frame_time)
+            tolerance = frame_time + (2048 / rate if rate else frame_time)
             if abs(audio_duration - expected) > tolerance and not counted and rate:
                 samples = _decoded_audio_duration(staged, rate)
                 if samples is not None:
