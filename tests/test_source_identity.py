@@ -187,7 +187,11 @@ def test_verified_snapshot_identity_is_bound_to_exact_returned_fd(monkeypatch, t
         if os.fspath(path) == os.fspath(destination) and flags & _ACCESS_MODE == os.O_RDONLY:
             read_opens += 1
             if read_opens == 1:
-                destination.write_bytes(b"different-returned-fd-bytes")
+                # The copy is read-only from the instant it exists, so the only way in is a rival
+                # made under another name and moved in by rename.
+                rival = tmp_path / "returned-fd-rival.bin"
+                rival.write_bytes(b"different-returned-fd-bytes")
+                os.replace(rival, destination)
         return original_open(path, flags, *args)
 
     monkeypatch.setattr(identity.os, "open", replace_before_returned_fd_open)
@@ -195,7 +199,7 @@ def test_verified_snapshot_identity_is_bound_to_exact_returned_fd(monkeypatch, t
         identity.copy_verified_snapshot(str(source), destination, expected)
 
     assert read_opens == 1
-    assert not destination.exists()
+    assert destination.read_bytes() == b"different-returned-fd-bytes", "the rival is not Kinocut's to delete"
 
 
 def test_verified_snapshot_fails_closed_where_no_mechanism_exists(monkeypatch, tmp_path):
@@ -379,6 +383,110 @@ def test_a_foreign_file_that_stole_the_path_before_the_handover_survives(monkeyp
     with pytest.raises(MCPVideoError, match="changed"):
         identity.copy_verified_snapshot(source, destination, expected)
     assert destination.read_bytes() == b"sabotage", "the file that replaced ours is not ours to delete"
+
+
+def test_a_rival_that_takes_the_name_at_the_permission_change_survives_and_fails_the_copy(monkeypatch, tmp_path):
+    """No permission change sits between the identity check and the removal.
+
+    The fifth audit installed a rival during that change and the removal took the rival while the
+    copy reported success. The change now comes first, so the check sees the rival.
+    """
+    import kinocut.source_identity as identity
+
+    if identity._snapshot_mechanism() != "unlinked":
+        pytest.skip("only macOS hands over by unlinking the path from under the copy")
+    source, expected = _payload_source(tmp_path, b"permission-race-source-bytes")
+    destination = tmp_path / "snapshot.mp4"
+    rival = tmp_path / "permission-race-rival.bin"
+    rival.write_bytes(_RIVAL)
+    real_fchmod = os.fchmod
+    fired = []
+
+    def rival_arrives_at_the_permission_change(fd, mode):
+        real_fchmod(fd, mode)
+        if not fired:
+            fired.append(fd)
+            os.replace(rival, destination)
+        return None
+
+    monkeypatch.setattr(identity.os, "fchmod", rival_arrives_at_the_permission_change)
+    error = _finished_copy(identity, str(source), destination, expected)
+    assert fired, "the copy did change permissions, so the hook stood where a rival would"
+    assert error is not None and error.code == "source_identity_changed"
+    assert destination.read_bytes() == _RIVAL, "the rival is not Kinocut's to delete"
+    assert sorted(entry.name for entry in tmp_path.iterdir()) == ["snapshot.mp4", "source.mp4"], (
+        "nothing of Kinocut's remains"
+    )
+
+
+def test_nothing_can_write_the_copy_through_its_name_while_it_is_filled(monkeypatch, tmp_path):
+    """A writer that opens the name during the copy would change the bytes Kinocut later holds.
+
+    The fifth audit kept such a writer open and rewrote the held copy after the handover. POSIX
+    never offers the name for writing: macOS removes it before the first byte, Linux makes the
+    copy read-only from the instant it exists. Windows keeps the name writable, and there the
+    hold refuses a copy that another handle still holds.
+    """
+    import kinocut.source_identity as identity
+
+    source, expected = _payload_source(tmp_path, b"filled-source-bytes")
+    destination = tmp_path / "snapshot.mp4"
+    real_fsync = os.fsync
+    opened = []
+
+    def writer_opens_the_name_at_the_last_byte(fd):
+        real_fsync(fd)
+        try:
+            opened.append(os.open(destination, os.O_WRONLY))
+        except OSError as error:
+            opened.append(error)
+
+    def close_what_the_writer_got() -> None:
+        for entry in opened:
+            if isinstance(entry, int):
+                os.close(entry)
+
+    monkeypatch.setattr(identity.os, "fsync", writer_opens_the_name_at_the_last_byte)
+    if os.name == "nt":
+        # Windows keeps the copy writable by name. Its hold cannot open a copy that another
+        # handle holds, so the copy refuses and hands nothing back.
+        try:
+            with pytest.raises(MCPVideoError, match="operating system error"):
+                identity.copy_verified_snapshot(source, destination, expected)
+            assert isinstance(opened[0], int), "on Windows the writer does get in, which is why the hold refuses"
+        finally:
+            close_what_the_writer_got()
+        return
+    handle = identity.copy_verified_snapshot(source, destination, expected)
+    try:
+        assert len(opened) == 1 and isinstance(opened[0], OSError), "the name was open for writing during the copy"
+        assert handle.verify() == expected
+    finally:
+        handle.close()
+
+
+def test_the_held_copy_never_had_a_name_once_it_held_a_byte(monkeypatch, tmp_path):
+    """On macOS the name goes before the first byte, so no other process ever reached the bytes by name."""
+    import kinocut.source_identity as identity
+
+    if identity._snapshot_mechanism() != "unlinked":
+        pytest.skip("only macOS holds its snapshot as an unlinked read-only file")
+    source, expected = _payload_source(tmp_path, b"unnamed-from-the-start-bytes")
+    destination = tmp_path / "snapshot.mp4"
+    real_fsync = os.fsync
+    named_at_the_last_byte = []
+
+    def look_at_the_name_at_the_last_byte(fd):
+        real_fsync(fd)
+        named_at_the_last_byte.append(destination.exists())
+
+    monkeypatch.setattr(identity.os, "fsync", look_at_the_name_at_the_last_byte)
+    handle = identity.copy_verified_snapshot(source, destination, expected)
+    try:
+        assert named_at_the_last_byte == [False], "the copy still had its name while it was being written"
+        assert handle.verify() == expected
+    finally:
+        handle.close()
 
 
 def test_held_sources_are_rewound_before_each_hand_off(tmp_path):
