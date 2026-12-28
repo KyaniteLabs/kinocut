@@ -396,7 +396,7 @@ def _refuse_foreign(path: Path, marker: str, piece: str, code: str, where: str, 
     """A piece of someone else's by this name is never replaced."""
     if exists(path) and not (is_our_icon(path, marker) if inline else is_ours(path, marker)):
         raise MCPVideoError(
-            f"A {piece} of someone else's already sits at {where}; nothing was changed",
+            f"A {piece} of someone else's already sits at {where}; the {piece} was not written",
             error_type="validation_error",
             code=code,
         )
@@ -444,7 +444,8 @@ def record_follow_was(system: str) -> None:
     planned = identity(path)
     if exists(path) and not is_our_record(path):
         raise MCPVideoError(
-            "A previous-theme record of someone else's sits beside the theme configuration; nothing was changed",
+            "A previous-theme record of someone else's sits beside the theme configuration; "
+            "the previous-theme record was not written",
             error_type="validation_error",
             code="follow_was_not_ours",
         )

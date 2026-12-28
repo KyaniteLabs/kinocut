@@ -3,15 +3,18 @@ stops at its refusals.
 
 An install whose package carries no skill used to promise a full install in the dry run while the
 real run wrote the hook, the launcher entry and the icon and only then refused. The dry run also
-named the pieces it would write after a refusal the real run would hit first. Every test runs
-against a pretend home, the way ``test_omarchy_planned_writes`` does; nothing reaches the real home
-directory.
+named the pieces it would write after a refusal the real run would hit first. And a rival that
+takes a later piece's name while the install runs is refused by a message that names the piece it
+left unwritten: the hook of that same install already stands, so ``nothing was changed`` was false.
+Every test runs against a pretend home, the way ``test_omarchy_planned_writes`` does; nothing
+reaches the real home directory.
 """
 
 from __future__ import annotations
 
 import json
 import os
+from collections.abc import Callable
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -21,6 +24,7 @@ from kinocut import omarchy_native as on
 from kinocut.cli.handlers_omarchy import handle_omarchy_action
 from kinocut.data_dirs import _resolve_override
 from kinocut.errors import MCPVideoError
+from kinocut.omarchy_ownership import follow_was_path
 
 FOREIGN = "a piece of someone else's\n"
 
@@ -190,3 +194,65 @@ def test_the_live_theme_refusal_says_the_file_was_not_written(omarchy: SimpleNam
         [{"piece": "default data directory", "path": str(omarchy.data), "code": "path_escapes_home", "reason": "x"}]
     )
     assert "nothing was changed" not in str(contained) and "not written" in str(contained)
+
+
+# ---------------------------------------------------------------- a refusal that names the piece it left unwritten
+
+
+def _plant_rival(path: Path) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(FOREIGN, encoding="utf-8")
+
+
+@pytest.mark.parametrize(
+    ("seam", "rival", "piece"),
+    [
+        pytest.param("install_hook", lambda home: on.launcher_paths(home)["icon"], "launcher icon", id="launcher icon"),
+        pytest.param(
+            "install_launcher", lambda home: follow_was_path(), "previous-theme record", id="previous-theme record"
+        ),
+    ],
+)
+def test_a_rival_that_appears_mid_install_never_claims_nothing_was_changed(
+    omarchy: SimpleNamespace,
+    monkeypatch: pytest.MonkeyPatch,
+    seam: str,
+    rival: Callable[[Path], Path],
+    piece: str,
+) -> None:
+    """A rival that takes a later piece's name during the install is refused by a message that is true.
+
+    The hook of this very install already stands by then, so ``nothing was changed`` was false;
+    the refusal names the piece it left unwritten and says nothing about the rest.
+    """
+    real = getattr(on, seam)
+
+    def rival_appears(*args: object, **kwargs: object) -> object:
+        written = real(*args, **kwargs)
+        _plant_rival(rival(omarchy.home))
+        return written
+
+    monkeypatch.setattr(on, seam, rival_appears)
+    with pytest.raises(MCPVideoError) as refused:
+        on.install(omarchy.home, omarchy.which, env=omarchy.env)
+    assert "nothing was changed" not in str(refused.value), "inside an install the earlier pieces may already stand"
+    assert piece in str(refused.value) and "not written" in str(refused.value), (
+        "the refusal names exactly the piece it left unwritten"
+    )
+    assert on.hook_path(omarchy.home).exists(), "the hook of this very install stands"
+    assert rival(omarchy.home).read_text(encoding="utf-8") == FOREIGN, "the rival is left untouched"
+
+
+# ---------------------------------------------------------------- a clean install still succeeds
+
+
+def test_a_clean_dry_run_and_a_clean_real_run_still_succeed(omarchy: SimpleNamespace) -> None:
+    """No rival, no refusal: the dry run writes nothing and the real run writes every piece."""
+    dry = on.install(omarchy.home, omarchy.which, dry_run=True, env=omarchy.env)
+    assert dry["conflicts"] == [] and dry["live"]["conflicts"] == []
+    assert _pieces(omarchy.home) == dict.fromkeys(("hook", "entry", "icon", "live"), False), "the dry run wrote nothing"
+
+    done = on.install(omarchy.home, omarchy.which, env=omarchy.env)
+    assert _pieces(omarchy.home) == {"hook": True, "entry": True, "icon": True, "live": True}
+    assert done["skill"]["linked"], "the packaged skill is linked"
+    assert done["live"]["path"] == dry["live"]["path"] == str(on.live_theme_path())
