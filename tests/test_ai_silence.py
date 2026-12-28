@@ -444,6 +444,7 @@ def test_decode_failure_preserves_existing_destination(tmp_path, monkeypatch) ->
             "streams": [{"codec_type": "video", "codec_name": "h264"}, {"codec_type": "audio", "codec_name": "aac"}],
         },
     )
+    monkeypatch.setattr(silence, "_picture_extent", lambda _path, _info: (0.0, 1.0))
     monkeypatch.setattr(silence, "_detect_silence_regions", lambda *_args, **_kwargs: [])
     monkeypatch.setattr(
         silence, "_render_keep_segments", lambda _video, _segments, staged, *_offset: Path(staged).write_bytes(b"stage")
