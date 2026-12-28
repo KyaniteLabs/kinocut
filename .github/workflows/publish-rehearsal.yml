@@ -67,15 +67,17 @@ jobs:
       - name: Show the archive's index
         run: skopeo inspect --raw "oci-archive:${{ runner.temp }}/kinocut-image.tar"
       # The runner-local registry serves plain HTTP, so this one flag is the rehearsal's own;
-      # the rest of the command is the one publish.yml runs.
-      - name: Push the built image under its release tags
+      # the rest of the command is the one publish.yml runs, once per tag as it does.
+      - name: Push the built image under its release tag
         env:
           VERSION: 0.0.0-rehearsal
         run: |
           set -euo pipefail
-          for tag in "$VERSION" latest; do
-            skopeo copy --all --dest-tls-verify=false "oci-archive:${{ runner.temp }}/kinocut-image.tar" "docker://localhost:5000/kinocut:${tag}"
-          done
+          skopeo copy --all --dest-tls-verify=false "oci-archive:${{ runner.temp }}/kinocut-image.tar" "docker://localhost:5000/kinocut:${VERSION}"
+      - name: Push the built image under latest
+        run: |
+          set -euo pipefail
+          skopeo copy --all --dest-tls-verify=false "oci-archive:${{ runner.temp }}/kinocut-image.tar" "docker://localhost:5000/kinocut:latest"
       - name: Check that both tags hold one multi-platform image
         run: |
           set -euo pipefail

@@ -556,14 +556,27 @@ jobs:
           RELEASE_TAG: ${{ github.event.release.tag_name || inputs.release_tag }}
           RELEASE_SHA: ${{ needs.surface-audit.outputs.release_sha }}
         run: python3 .github/scripts/verify_release_binding.py --tag "$RELEASE_TAG" --sha "$RELEASE_SHA"
-      - name: Push the built image under its release tags
+      - name: Push the built image under its release tag
         env:
           VERSION: ${{ steps.meta.outputs.version }}
         run: |
           set -euo pipefail
-          for tag in "$VERSION" latest; do
-            skopeo copy --all "oci-archive:${{ runner.temp }}/kinocut-image.tar" "docker://ghcr.io/kyanitelabs/kinocut:${tag}"
-          done
+          skopeo copy --all "oci-archive:${{ runner.temp }}/kinocut-image.tar" "docker://ghcr.io/kyanitelabs/kinocut:${VERSION}"
+      # The first upload takes time too: both guards are re-read before the second.
+      - name: Require a passing CI verdict for the commit being published
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          RELEASE_SHA: ${{ needs.surface-audit.outputs.release_sha }}
+        run: python3 .github/scripts/require_ci_verdict.py --repository "$GITHUB_REPOSITORY" --sha "$RELEASE_SHA" --workflow ci.yml --workflow mcpb.yml
+      - name: Refuse a release tag that left the audited commit
+        env:
+          RELEASE_TAG: ${{ github.event.release.tag_name || inputs.release_tag }}
+          RELEASE_SHA: ${{ needs.surface-audit.outputs.release_sha }}
+        run: python3 .github/scripts/verify_release_binding.py --tag "$RELEASE_TAG" --sha "$RELEASE_SHA"
+      - name: Push the built image under latest
+        run: |
+          set -euo pipefail
+          skopeo copy --all "oci-archive:${{ runner.temp }}/kinocut-image.tar" "docker://ghcr.io/kyanitelabs/kinocut:latest"
 
   publish-ghcr-recovery:
     name: Recover GHCR image publication
