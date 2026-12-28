@@ -6,6 +6,13 @@ on:
   pull_request:
     branches: [master]
   workflow_dispatch:
+    inputs:
+      ffmpeg_full_suite:
+        description: >-
+          Run the entire test suite on pinned FFmpeg 6, 7 and 8 (diagnostic;
+          failures are reported but never fail the run).
+        type: boolean
+        default: false
 
 concurrency:
   group: ci-${{ github.ref }}
@@ -615,6 +622,95 @@ jobs:
             tests/test_streamhash_formats.py \
             tests/test_framehash_formats.py
 
+  ffmpeg-full-suite:
+    name: FFmpeg full suite (FFmpeg ${{ matrix.major }})
+    needs: changes
+    # Diagnostic lane, on request only: the whole suite against pinned
+    # FFmpeg 6/7/8, which no other job does (the matrix runs eight files, the
+    # shard jobs run the runner's apt FFmpeg). Never runs on push or
+    # pull_request, and a failure here never fails the run — the JUnit
+    # artifacts are the deliverable. It gates nothing: the classifier outputs,
+    # require_ci_verdict.py and assert_lane_executed.py are untouched, so a
+    # run where this job fails or is skipped cannot turn a did-not-run check
+    # green.
+    if: github.event_name == 'workflow_dispatch' && inputs.ffmpeg_full_suite == true
+    continue-on-error: true
+    runs-on: ubuntu-24.04
+    timeout-minutes: 150
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - major: "6"
+            ffmpeg_tag: autobuild-2025-08-31-13-00
+            ffmpeg_asset: ffmpeg-n6.1.3-linux64-gpl-6.1.tar.xz
+          - major: "7"
+            ffmpeg_tag: autobuild-2026-06-30-13-34
+            ffmpeg_asset: ffmpeg-n7.1.5-1-g7d0e842004-linux64-gpl-7.1.tar.xz
+          - major: "8"
+            ffmpeg_tag: autobuild-2026-06-30-13-34
+            ffmpeg_asset: ffmpeg-n8.1.2-21-gce3c09c101-linux64-gpl-8.1.tar.xz
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.14'
+      - name: Create venv
+        run: python -m venv .venv
+      - name: Fetch pinned static FFmpeg ${{ matrix.major }}
+        run: |
+          set -euo pipefail
+          url="https://github.com/BtbN/FFmpeg-Builds/releases/download/${{ matrix.ffmpeg_tag }}/${{ matrix.ffmpeg_asset }}"
+          echo "Downloading $url"
+          dest="${RUNNER_TEMP:-/tmp}/ffmpeg-static"
+          mkdir -p "$dest"
+          curl -fsSL --retry 3 --retry-delay 5 "$url" -o "${RUNNER_TEMP:-/tmp}/ffmpeg.tar.xz"
+          tar -xf "${RUNNER_TEMP:-/tmp}/ffmpeg.tar.xz" -C "$dest"
+          bindir="$(dirname "$(find "$dest" -type f -name ffmpeg | head -1)")"
+          echo "Resolved static FFmpeg bin dir: $bindir"
+          echo "$bindir" >> "$GITHUB_PATH"
+      - name: Assert FFmpeg major is ${{ matrix.major }}
+        run: |
+          set -euo pipefail
+          ver="$(ffmpeg -version | head -1)"
+          echo "$ver"
+          ffprobe -version | head -1
+          case "$ver" in
+            *"version n${{ matrix.major }}."*|*"version ${{ matrix.major }}."*)
+              echo "FFmpeg major ${{ matrix.major }} confirmed." ;;
+            *)
+              echo "ERROR: expected FFmpeg major ${{ matrix.major }}, got: $ver" >&2
+              exit 1 ;;
+          esac
+      - name: Install dependencies
+        run: .venv/bin/pip install -e ".[dev]"
+      - name: Run the entire test suite
+        id: pytest
+        # Same runner, workers and distribution as the shard jobs, unsharded
+        # and with the slow tests included: phase 1 runs everything except
+        # process_timing (-n 4 --dist loadfile), phase 2 runs process_timing
+        # serially. The runner hardcodes stop-on-first-failure (-x); the
+        # trailing --maxfail neutralizes it so one early failure cannot hide
+        # the rest of the version's results, and -rfEs names every failed,
+        # errored and skipped test in the log. No coverage: the shard lane
+        # enforces the fail-under budget on the apt FFmpeg, and a diagnostic
+        # run must not fail because another FFmpeg exercises less code.
+        run: >
+          .venv/bin/python scripts/run_full_suite.py --workers 4
+          --junitxml="$RUNNER_TEMP/kinocut-pytest-ffmpeg${{ matrix.major }}.xml"
+          -- -rfEs --maxfail=1000000
+      - name: Annotate failing tests
+        if: always() && steps.pytest.outcome == 'failure'
+        run: .venv/bin/python scripts/annotate-pytest-failures.py "$RUNNER_TEMP/kinocut-pytest-ffmpeg${{ matrix.major }}.xml"
+      - name: Upload JUnit results
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: junit-full-suite-ffmpeg${{ matrix.major }}
+          path: ${{ runner.temp }}/kinocut-pytest-ffmpeg${{ matrix.major }}.xml
+          if-no-files-found: warn
+          retention-days: 7
+
   docker:
     name: Docker build
     needs: changes
@@ -641,6 +737,23 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: DeterminateSystems/nix-installer-action@3138316df39ed29be04236d7ffc686fa525866aa # v23
+      - name: Generate flake.lock (manual runs only)
+        # The repository ships no lock file; a manual run resolves the flake's
+        # inputs once and uploads the result so maintainers can review and
+        # commit it. Push and pull_request runs keep building unlocked.
+        if: github.event_name == 'workflow_dispatch'
+        run: |
+          set -euo pipefail
+          nix flake lock
+          nix flake metadata
+      - name: Upload flake.lock
+        if: github.event_name == 'workflow_dispatch'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: flake-lock
+          path: flake.lock
+          if-no-files-found: error
+          retention-days: 7
       - name: Build the flake and run what it builds
         run: |
           set -euo pipefail
