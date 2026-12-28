@@ -81,7 +81,7 @@ jobs:
         env:
           RELEASE_TAG: ${{ github.event.release.tag_name || inputs.release_tag }}
           RELEASE_SHA: ${{ needs.surface-audit.outputs.release_sha }}
-        run: python .github/scripts/verify_release_binding.py --tag "$RELEASE_TAG" --sha "$RELEASE_SHA"
+        run: python3 .github/scripts/verify_release_binding.py --tag "$RELEASE_TAG" --sha "$RELEASE_SHA"
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: '3.14'
