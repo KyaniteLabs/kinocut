@@ -1,13 +1,22 @@
 """Ownership and containment for the pieces Kinocut puts into an Omarchy home.
 
-Kinocut recognises its own pieces by the exact lines it writes into them (the hook's
+Kinocut recognises its own pieces by the exact marks it writes into them (the hook's
 ``# kinocut-omarchy-theme-follow``, the desktop entry's ``X-Kinocut-Installed=true``, the icon's
-``data-kinocut-installed="true"``) and, for skill links, by a link that resolves to the packaged
-skill Kinocut would link, or that the link ledger recorded Kinocut making. A marker with another
-value, one merely mentioned, or a symlink standing where Kinocut writes a regular file is someone
-else's. Markers travel with the file, so ownership survives a moved or wiped data directory. A piece
-Kinocut did not create is never replaced or removed; callers refuse with a typed error naming the
-path.
+``data-kinocut-installed="true"`` sitting in the root ``<svg>`` start tag, the live theme file's
+``window.__kinocutLiveTheme`` call around its payload, the follow record's ``"kinocut"`` key) and,
+for skill links, by a link that resolves to the packaged skill Kinocut would link, or that the link
+ledger recorded Kinocut making. A marker with another value, one merely mentioned, or a symlink
+standing where Kinocut writes a regular file is someone else's. A previous-theme record is
+Kinocut's when it carries its ``"kinocut"`` key, or exactly the two fields Kinocut's earlier writer
+wrote before that key existed. Markers travel with the file, so
+ownership survives a moved or wiped data directory. A piece Kinocut did not create is never replaced
+or removed; callers refuse with a typed error naming the path.
+
+A write is also bound to what was planned: every planned path's identity (its device, inode and
+file type, or "absent") is recorded first, and the write replaces only the object that was planned —
+a name that came to hold someone else's piece between the plan and the write is refused and left in
+place. A removal is bound the same way: the object at the name is judged once, and unlinked only
+while a final lstat still shows that very object; anything else standing there is left alone.
 
 Writes and removals also refuse to follow a symlinked parent that leaves the home directory. A
 symlinked parent that stays inside the home is a normal user arrangement and is followed.
@@ -21,6 +30,8 @@ from __future__ import annotations
 import contextlib
 import json
 import os
+import re
+import stat
 import tempfile
 import time
 from pathlib import Path
@@ -32,19 +43,31 @@ from .errors import MCPVideoError
 from .output_ledger import owns_symlink
 
 FOLLOW_WAS_FILENAME = "omarchy-follow-was.json"
+FOLLOW_WAS_KEY = "kinocut"  # the key record_follow_was puts in: a JSON state file without it is not Kinocut's
+LEGACY_RECORD_KEYS = frozenset({"system", "recorded"})  # the earlier writer's whole payload, before the key existed
+# The exact call write_live_theme wraps its payload in: the proof a live theme file carries.
+LIVE_THEME_PROOF = "window.__kinocutLiveTheme&&window.__kinocutLiveTheme("
+_ROOT_SVG_TAG = re.compile(r"\A<svg(?=[\s>])[^>]*>")  # the first tag, and only if it really is the root svg
 
 __all__ = [
     "escape_reason",
+    "exists",
     "follow_plan",
     "follow_was_on_record",
     "follow_was_path",
+    "identity",
     "is_our_icon",
     "is_our_link",
+    "is_our_live_theme",
+    "is_our_record",
     "is_ours",
+    "name_taken_while_working",
     "read_text",
     "record_follow_was",
     "require_contained",
+    "require_planned_identity",
     "restore_follow",
+    "unlink_identity",
 ]
 
 
@@ -53,6 +76,11 @@ def read_text(path: Path) -> str | None:
         return path.read_text(encoding="utf-8", errors="replace") if path.is_file() else None
     except OSError:
         return None
+
+
+def exists(path: Path) -> bool:
+    """True while the name holds anything at all — Kinocut's file, or a link of someone's standing there."""
+    return path.exists() or path.is_symlink()
 
 
 def atomic_write(path: Path, text: str, mode: int) -> None:
@@ -79,11 +107,57 @@ def is_ours(path: Path, marker: str) -> bool:
 
 
 def is_our_icon(path: Path, pair: str) -> bool:
-    """True when the icon carries the exact attribute pair Kinocut's writer puts inside its first tag."""
+    """True when the icon's root ``<svg>`` start tag carries the exact attribute pair Kinocut's writer puts there."""
     if path.is_symlink():  # as above: a regular file is what Kinocut writes here
         return False
     text = read_text(path)
-    return text is not None and pair in text
+    if text is None:
+        return False
+    root = _ROOT_SVG_TAG.match(text)
+    return root is not None and pair in root.group(0)
+
+
+def is_our_live_theme(path: Path) -> bool:
+    """True when the file is the one-line call Kinocut's writer wraps its live theme payload in."""
+    if path.is_symlink():  # as above: a regular file is what Kinocut writes here
+        return False
+    text = read_text(path)
+    if text is None or not text.startswith(LIVE_THEME_PROOF) or not text.endswith(");\n"):
+        return False
+    try:
+        payload = json.loads(text[len(LIVE_THEME_PROOF) : -3])
+    except ValueError:
+        return False
+    return isinstance(payload, dict) and payload.get("v") == 1
+
+
+def _carries_our_mark(data: object) -> bool:
+    """The key today's writer puts in, or exactly the two fields the earlier Kinocut writer wrote."""
+    if not isinstance(data, dict):
+        return False
+    if data.get(FOLLOW_WAS_KEY) is True:
+        return True
+    recorded = data.get("recorded")
+    return (
+        set(data) == LEGACY_RECORD_KEYS
+        and isinstance(data.get("system"), str)
+        and isinstance(recorded, int)
+        and not isinstance(recorded, bool)
+    )
+
+
+def is_our_record(path: Path) -> bool:
+    """True when the JSON state file carries the key Kinocut's writer puts in, or is exactly the earlier writer's shape."""
+    if path.is_symlink():  # as above: a regular file is what Kinocut writes here
+        return False
+    text = read_text(path)
+    if text is None:
+        return False
+    try:
+        data = json.loads(text)
+    except ValueError:
+        return False
+    return _carries_our_mark(data)
 
 
 def is_our_link(target: Path, source: Path | None) -> bool:
@@ -96,6 +170,57 @@ def is_our_link(target: Path, source: Path | None) -> bool:
     except OSError:
         pass
     return owns_symlink(target)  # Kinocut's own receipt of the very link object it made
+
+
+def identity(path: Path) -> tuple[int, int, int] | None:
+    """What lstat says about *path* right now: its device, inode and file type, or None while the name is free."""
+    try:
+        st = path.lstat()
+    except OSError:
+        return None
+    return (st.st_dev, st.st_ino, stat.S_IFMT(st.st_mode))
+
+
+def name_taken_while_working(path: Path, piece: str, code: str) -> MCPVideoError:
+    """The typed refusal for a name that came to hold someone else's piece between the plan and the write."""
+    return MCPVideoError(
+        f"A {piece} of someone else's appeared at {path} between the plan and the write; it was left untouched",
+        error_type="validation_error",
+        code=code,
+    )
+
+
+def require_planned_identity(path: Path, planned: tuple[int, int, int] | None, *, piece: str, code: str) -> None:
+    """Refuse unless the name still holds exactly the object the plan recorded, or is still free."""
+    if identity(path) == planned:
+        return
+    raise name_taken_while_working(path, piece, code)
+
+
+def unlink_identity(path: Path, judged: tuple[int, int, int] | None) -> bool:
+    """Unlink *path* only while it still is the very object *judged* was taken from.
+
+    A final lstat must show that object again, by device, inode and file type, before anything is
+    removed; anything else standing there is left alone. Between that final lstat and the unlink
+    there is no atomic compare-and-unlink, so the window is shrunk to that one pair of calls, and
+    no further.
+    """
+    if judged is None or identity(path) != judged:
+        return False
+    try:
+        path.unlink()
+    except OSError:  # gone, or standing where a file may not be removed
+        return False
+    return True
+
+
+def changed_while_removing(piece: str, code: str) -> MCPVideoError:
+    """The typed refusal for a name that stopped holding the piece Kinocut judged between check and unlink."""
+    return MCPVideoError(
+        f"The {piece} changed between the check and the removal; it was left untouched",
+        error_type="validation_error",
+        code=code,
+    )
 
 
 def resolves_inside_home(path: Path, home: Path) -> bool:
@@ -141,6 +266,43 @@ def require_contained(path: Path, home: Path, *, leaf_is_directory: bool = False
     )
 
 
+# ---------------------------------------------------------------- what Kinocut refuses at a name
+
+
+def _refuse_foreign(path: Path, marker: str, piece: str, code: str, where: str, *, inline: bool = False) -> None:
+    """A piece of someone else's by this name is never replaced."""
+    if exists(path) and not (is_our_icon(path, marker) if inline else is_ours(path, marker)):
+        raise MCPVideoError(
+            f"A {piece} of someone else's already sits at {where}; nothing was changed",
+            error_type="validation_error",
+            code=code,
+        )
+
+
+def _take_conflicts(
+    path: Path, marker: str, piece: str, code: str, home: Path, *, inline: bool = False
+) -> list[dict[str, str]]:
+    """The reasons a write at *path* would be refused: containment first, then ownership."""
+    found = []
+    if (reason := escape_reason(path, home)) is not None:
+        found.append({"piece": piece, "path": str(path), "code": "path_escapes_home", "reason": reason})
+    if exists(path) and not (is_our_icon(path, marker) if inline else is_ours(path, marker)):
+        found.append(
+            {"piece": piece, "path": str(path), "code": code, "reason": f"a {piece} of someone else's sits there"}
+        )
+    return found
+
+
+def _conflict_error(action: str, conflicts: list[dict[str, str]]) -> MCPVideoError:
+    listing = "; ".join(f"{c['piece']} at {c['path']} ({c['reason']})" for c in conflicts)
+    return MCPVideoError(
+        f"Nothing was {action}ed — Kinocut would have had to replace or remove files it did not create: {listing}",
+        error_type="validation_error",
+        code=f"{action}_conflict",
+        details=conflicts,
+    )
+
+
 # ---------------------------------------------------------------- the record of what following changed
 
 
@@ -151,10 +313,13 @@ def follow_was_path() -> Path:
 
 def record_follow_was(system: str) -> None:
     """Remember the bay that preceded Omarchy, so ``--remove`` can put it back."""
-    atomic_write(follow_was_path(), json.dumps({"system": system, "recorded": int(time.time())}) + "\n", 0o600)
+    payload = {FOLLOW_WAS_KEY: True, "system": system, "recorded": int(time.time())}
+    atomic_write(follow_was_path(), json.dumps(payload) + "\n", 0o600)
 
 
 def follow_was_on_record() -> str | None:
+    if not is_our_record(follow_was_path()):  # a file Kinocut cannot prove is its own is never acted on
+        return None
     try:
         data = json.loads(read_text(follow_was_path()) or "")
     except ValueError:
@@ -181,7 +346,8 @@ def follow_plan() -> dict[str, Any]:
 def restore_follow(plan: dict[str, Any]) -> dict[str, Any]:
     if plan["restored"] is not None:
         fct.save_theme_config(system=plan["restored"])
-    if plan["restored"] is not None or plan["left"] is None:
-        with contextlib.suppress(OSError):
-            follow_was_path().unlink()  # the record served its purpose, or would only go stale
+    record = follow_was_path()
+    judged = identity(record)
+    if (plan["restored"] is not None or plan["left"] is None) and is_our_record(record):
+        unlink_identity(record, judged)  # gone only while it is still the file Kinocut judged
     return plan

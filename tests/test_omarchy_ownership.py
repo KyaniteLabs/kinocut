@@ -8,6 +8,7 @@ own review folder carries no local absolute path.
 
 from __future__ import annotations
 
+import json
 import os
 import subprocess
 import sys
@@ -21,6 +22,7 @@ from kinocut.cli.handlers_omarchy import handle_omarchy_action
 from kinocut.data_dirs import _resolve_override
 from kinocut.errors import MCPVideoError
 from kinocut.multipliers import write_review_surface
+from kinocut.omarchy_ownership import follow_was_on_record, follow_was_path, record_follow_was
 
 INSTALLER = Path(__file__).resolve().parents[1] / "packaging" / "omarchy" / "install-omarchy.sh"
 
@@ -147,6 +149,337 @@ def test_a_desktop_entry_with_another_marker_value_or_a_mention_is_foreign(omarc
         dry = on.install(omarchy.home, omarchy.which, dry_run=True, env=omarchy.env)
         assert [(c["code"], c["path"]) for c in dry["conflicts"]] == [("entry_name_taken", str(paths["entry"]))]
         paths["entry"].unlink()
+
+
+def test_an_icon_marker_only_in_a_comment_or_a_nested_tag_is_not_kinocuts(omarchy: SimpleNamespace) -> None:
+    paths = on.launcher_paths(omarchy.home)
+    for text in (
+        '<svg><!-- data-kinocut-installed="true" --><text>mine</text></svg>',
+        '<svg><rect data-kinocut-installed="true"/></svg>',
+    ):
+        paths["icon"].parent.mkdir(parents=True, exist_ok=True)
+        paths["icon"].write_text(text, encoding="utf-8")
+        with pytest.raises(MCPVideoError) as gone:
+            on.remove_launcher(omarchy.home)
+        assert gone.value.code == "icon_not_ours" and paths["icon"].read_text(encoding="utf-8") == text
+        with pytest.raises(MCPVideoError) as taken:
+            on.install_launcher(omarchy.home, omarchy.which)
+        assert taken.value.code == "icon_name_taken" and paths["icon"].read_text(encoding="utf-8") == text
+        dry = on.remove(omarchy.home, dry_run=True)
+        assert [(c["code"], c["path"]) for c in dry["conflicts"]] == [("icon_not_ours", str(paths["icon"]))]
+        paths["icon"].unlink()
+
+
+# ---------------------------------------------------------------- the state files carry Kinocut's proof too
+
+
+def test_remove_leaves_a_live_theme_file_it_cannot_prove_is_its_own(omarchy: SimpleNamespace) -> None:
+    live = on.live_theme_path()
+    live.parent.mkdir(parents=True, exist_ok=True)
+    live.write_text("// the page's own poller, not Kinocut's\n", encoding="utf-8")
+    with pytest.raises(MCPVideoError) as gone:
+        on.remove_live_theme()
+    assert gone.value.code == "live_theme_not_ours" and live.is_file()
+    dry = on.remove(omarchy.home, dry_run=True)
+    assert dry["live_theme"] is False
+    assert any(c["code"] == "live_theme_not_ours" and c["path"] == str(live) for c in dry["conflicts"])
+    with pytest.raises(MCPVideoError) as whole:
+        on.remove(omarchy.home)
+    assert whole.value.code == "remove_conflict" and live.is_file()
+    with pytest.raises(MCPVideoError) as written:
+        on.write_live_theme()
+    assert written.value.code == "live_theme_name_taken" and live.is_file(), "the writer refuses it too"
+    live.unlink()  # the user clears their own file
+    on.write_live_theme()  # once the name is free, Kinocut's writer makes the file Kinocut's again
+    assert on.remove_live_theme() is True and not live.exists()
+
+
+def test_a_symlink_at_the_live_theme_path_is_someone_elses_on_install_and_on_removal(
+    omarchy: SimpleNamespace,
+) -> None:
+    theirs = omarchy.data / "their-poller.js"
+    theirs.write_text("user content\n", encoding="utf-8")
+    live = on.live_theme_path()
+    live.symlink_to(theirs)
+    with pytest.raises(MCPVideoError) as taken:
+        on.install(omarchy.home, omarchy.which, env=omarchy.env)
+    assert taken.value.code == "install_conflict"
+    assert live.is_symlink(), "nothing was written over the user's link"
+    dry = on.remove(omarchy.home, dry_run=True)
+    assert dry["live_theme"] is False
+    assert any(c["code"] == "live_theme_not_ours" and c["path"] == str(live) for c in dry["conflicts"])
+    with pytest.raises(MCPVideoError) as whole:
+        on.remove(omarchy.home)
+    assert whole.value.code == "remove_conflict"
+    assert live.is_symlink() and theirs.is_file(), "the user's link and its target survive"
+
+
+def test_remove_leaves_a_previous_theme_record_it_cannot_prove_is_its_own(omarchy: SimpleNamespace) -> None:
+    record = follow_was_path()
+    record.parent.mkdir(parents=True, exist_ok=True)
+    record.write_text('{"system": "silver-halide", "recorded": 1, "note": "kept by hand"}\n', encoding="utf-8")
+    fct.save_theme_config(system="omarchy")
+    dry = on.remove(omarchy.home, dry_run=True)
+    assert dry["follow"]["restored"] is None and "still follows Omarchy" in dry["follow"]["left"], (
+        "a record Kinocut cannot prove is its own is not acted on"
+    )
+    assert any(c["code"] == "follow_was_not_ours" and c["path"] == str(record) for c in dry["conflicts"])
+    with pytest.raises(MCPVideoError) as whole:
+        on.remove(omarchy.home)
+    assert whole.value.code == "remove_conflict"
+    assert record.is_file() and fct.load_theme_config()["system"] == "omarchy"
+    record.unlink()
+    record_follow_was("silver-halide")  # Kinocut's own record carries its key
+    assert follow_was_on_record() == "silver-halide"
+    gone = on.remove(omarchy.home)
+    assert gone["follow"]["restored"] == "silver-halide" and not record.exists()
+
+
+def test_a_record_in_the_exact_shape_the_earlier_writer_wrote_is_still_kinocuts(omarchy: SimpleNamespace) -> None:
+    record = follow_was_path()
+    record.parent.mkdir(parents=True, exist_ok=True)
+    record.write_text(
+        '{"system": "silver-halide", "recorded": 1}\n', encoding="utf-8"
+    )  # written before the key existed
+    fct.save_theme_config(system="omarchy")
+    gone = on.remove(omarchy.home)
+    assert gone["follow"]["restored"] == "silver-halide", "the bay the earlier build recorded is put back"
+    assert fct.load_theme_config()["system"] == "silver-halide" and not record.exists()
+
+
+def test_the_cli_prints_what_a_removal_would_refuse(omarchy: SimpleNamespace, capsys) -> None:
+    paths = on.launcher_paths(omarchy.home)
+    paths["icon"].parent.mkdir(parents=True)
+    paths["icon"].write_text("<svg><foreign/></svg>", encoding="utf-8")
+    handle_omarchy_action(_args(remove=True, dry_run=True), as_json=False)
+    text = capsys.readouterr().out
+    assert text.splitlines()[0] == (
+        f"Would refuse: launcher icon at {paths['icon']} (a launcher icon of someone else's sits there)"
+    )
+    assert "Would remove: nothing" in text
+    handle_omarchy_action(_args(remove=True, dry_run=True), as_json=True)
+    payload = json.loads(capsys.readouterr().out)
+    assert [c["code"] for c in payload["conflicts"]] == ["icon_not_ours"]
+
+
+# ---------------------------------------------------------------- a name that changes between the plan and the write
+
+
+def test_a_skill_link_that_appears_between_the_plan_and_the_write_is_left_alone(
+    omarchy: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    foreign = omarchy.home / "mine" / "skill-stub"
+    foreign.mkdir(parents=True)
+    target = omarchy.home / ".agents" / "skills" / "kinocut"
+    original = on._plan_skill
+
+    def plan_and_plant(home: Path | None, source: Path | None) -> dict[str, list[str]]:
+        plan = original(home, source)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        os.symlink(foreign, target)  # the user's link appears right after Kinocut planned
+        return plan
+
+    monkeypatch.setattr(on, "_plan_skill", plan_and_plant)
+    with pytest.raises(MCPVideoError) as raced:
+        on.link_skill(omarchy.home)
+    assert raced.value.code == "skill_link_taken"
+    assert os.readlink(target) == str(foreign), "the link that appeared after the plan was never replaced"
+    assert not (omarchy.home / ".claude" / "skills" / "kinocut").is_symlink(), "Kinocut stopped at the refusal"
+
+
+def test_a_planned_link_retargeted_before_the_write_is_not_replaced(
+    omarchy: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    on.link_skill(omarchy.home)  # Kinocut's own links are in place
+    target = omarchy.home / ".agents" / "skills" / "kinocut"
+    theirs = omarchy.home / "mine"
+    theirs.mkdir()
+    original = on._plan_skill
+
+    def plan_and_retarget(home: Path | None, source: Path | None) -> dict[str, list[str]]:
+        plan = original(home, source)
+        # The user's link is made beside the name and moved in: it existed while Kinocut's did,
+        # so its identity is another's on every filesystem. Made at the name after an unlink, it
+        # can be handed the freed inode number again (Linux does), and would then pass for
+        # Kinocut's own by device and inode.
+        staging = target.with_name("theirs-link")
+        staging.symlink_to(theirs)
+        os.replace(staging, target)  # the user repoints Kinocut's own link after the plan
+        return plan
+
+    monkeypatch.setattr(on, "_plan_skill", plan_and_retarget)
+    with pytest.raises(MCPVideoError) as raced:
+        on.link_skill(omarchy.home)
+    assert raced.value.code == "skill_link_taken" and os.readlink(target) == str(theirs)
+
+
+def test_a_desktop_entry_that_appears_between_the_plan_and_the_write_is_left_alone(
+    omarchy: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    paths = on.launcher_paths(omarchy.home)
+    original = on._refuse_foreign
+
+    def check_and_plant(path: Path, marker: str, piece: str, code: str, where: str, *, inline: bool = False) -> None:
+        original(path, marker, piece, code, where, inline=inline)
+        if path == paths["entry"]:
+            paths["entry"].parent.mkdir(parents=True, exist_ok=True)
+            paths["entry"].write_text("[Desktop Entry]\nName=Theirs\n", encoding="utf-8")
+
+    monkeypatch.setattr(on, "_refuse_foreign", check_and_plant)
+    with pytest.raises(MCPVideoError) as raced:
+        on.install_launcher(omarchy.home, omarchy.which)
+    assert raced.value.code == "entry_name_taken"
+    assert paths["entry"].read_text(encoding="utf-8") == "[Desktop Entry]\nName=Theirs\n"
+
+
+def test_a_hook_that_appears_between_the_plan_and_the_write_is_not_replaced(
+    omarchy: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = on.hook_path(omarchy.home)
+    planted = on.hook_script(str(omarchy.kino))  # Kinocut's own words, standing where it is about to write
+    original = on.require_contained
+
+    def contain_and_plant(path: Path, home: Path, **kw: object) -> None:
+        original(path, home, **kw)
+        if path == on.hook_path(omarchy.home):
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(planted, encoding="utf-8")
+
+    monkeypatch.setattr(on, "require_contained", contain_and_plant)
+    with pytest.raises(MCPVideoError) as taken:
+        on.install_hook(omarchy.home, omarchy.which)
+    assert taken.value.code == "hook_name_taken" and path.read_text(encoding="utf-8") == planted
+
+
+# ---------------------------------------------------------------- a name that changes between the check and the removal
+
+
+def test_a_hook_swapped_between_the_check_and_the_removal_is_left_alone(
+    omarchy: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = on.install_hook(omarchy.home, omarchy.which)
+    theirs = "#!/bin/sh\nsomeone else's hook now\n"
+    original = on.require_contained
+
+    def check_and_swap(path: Path, home: Path, **kw: object) -> None:
+        original(path, home, **kw)
+        if path == on.hook_path(omarchy.home):
+            staging = path.with_name("theirs-hook")  # made beside the name and moved in, as above
+            staging.write_text(theirs, encoding="utf-8")
+            os.replace(staging, path)
+
+    monkeypatch.setattr(on, "require_contained", check_and_swap)
+    with pytest.raises(MCPVideoError) as gone:
+        on.remove_hook(omarchy.home)
+    assert gone.value.code == "hook_not_ours" and path.read_text(encoding="utf-8") == theirs
+
+
+def test_an_entry_swapped_between_the_check_and_the_removal_is_left_alone(
+    omarchy: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    on.install_launcher(omarchy.home, omarchy.which)
+    paths = on.launcher_paths(omarchy.home)
+    theirs = "[Desktop Entry]\nName=Theirs\n"
+    original = on.require_contained
+
+    def check_and_swap(path: Path, home: Path, **kw: object) -> None:
+        original(path, home, **kw)
+        if path == paths["entry"]:
+            staging = path.with_name("theirs-entry")  # made beside the name and moved in, as above
+            staging.write_text(theirs, encoding="utf-8")
+            os.replace(staging, path)
+
+    monkeypatch.setattr(on, "require_contained", check_and_swap)
+    with pytest.raises(MCPVideoError) as gone:
+        on.remove_launcher(omarchy.home)
+    assert gone.value.code == "entry_not_ours"
+    assert paths["entry"].read_text(encoding="utf-8") == theirs
+    assert paths["icon"].is_file(), "the icon is not touched when the entry stops being Kinocut's"
+
+
+def test_a_skill_link_retargeted_between_the_check_and_the_removal_is_left_alone(
+    omarchy: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    on.link_skill(omarchy.home)
+    target = omarchy.home / ".agents" / "skills" / "kinocut"
+    theirs = omarchy.home / "mine"
+    theirs.mkdir()
+    original = on.require_contained
+
+    def check_and_swap(directory: Path, home: Path, **kw: object) -> None:
+        original(directory, home, **kw)
+        if directory == target.parent:
+            staging = target.with_name("theirs-link")  # made beside the name and moved in, as above
+            staging.symlink_to(theirs)
+            os.replace(staging, target)
+
+    monkeypatch.setattr(on, "require_contained", check_and_swap)
+    with pytest.raises(MCPVideoError) as gone:
+        on.unlink_skill(omarchy.home)
+    assert gone.value.code == "skill_link_taken"
+    assert os.readlink(target) == str(theirs)
+    assert (omarchy.home / ".claude" / "skills" / "kinocut").is_symlink(), "the later links are not touched either"
+
+
+def test_a_live_theme_file_swapped_between_the_check_and_the_removal_is_left_alone(
+    omarchy: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    on.write_live_theme()
+    live = on.live_theme_path()
+    theirs = omarchy.data / "their-poller.js"
+    theirs.write_text("user content\n", encoding="utf-8")
+    original = on.is_our_live_theme
+
+    def judge_and_swap(path: Path) -> bool:
+        ours = original(path)
+        if ours and path == live:
+            live.unlink()
+            live.symlink_to(theirs)  # another kind of file takes the name
+        return ours
+
+    monkeypatch.setattr(on, "is_our_live_theme", judge_and_swap)
+    with pytest.raises(MCPVideoError) as gone:
+        on.remove_live_theme()
+    assert gone.value.code == "live_theme_not_ours"
+    assert live.is_symlink() and theirs.is_file()
+
+
+# ---------------------------------------------------------------- the live theme writer refuses a name of someone else's
+
+
+def test_sync_refuses_to_replace_a_live_theme_file_of_someone_elses(omarchy: SimpleNamespace) -> None:
+    live = on.live_theme_path()
+    live.parent.mkdir(parents=True, exist_ok=True)
+    live.write_text("// the page's own poller\n", encoding="utf-8")
+    with pytest.raises(MCPVideoError) as taken:
+        handle_omarchy_action(_args(sync=True), as_json=False)
+    assert taken.value.code == "live_theme_name_taken"
+    assert live.read_text(encoding="utf-8") == "// the page's own poller\n"
+
+    theirs = omarchy.data / "their-poller.js"
+    theirs.write_text("user content\n", encoding="utf-8")
+    live.unlink()
+    live.symlink_to(theirs)
+    with pytest.raises(MCPVideoError) as linked:
+        handle_omarchy_action(_args(sync=True), as_json=False)
+    assert linked.value.code == "live_theme_name_taken"
+    assert live.is_symlink() and theirs.is_file(), "the user's link and its target survive"
+
+    live.unlink()  # Kinocut's own file is still rewritten as today
+    on.write_live_theme()
+    on.refresh_live_theme()
+    assert live.is_file()
+
+
+def test_a_theme_set_refuses_a_live_theme_file_of_someone_elses(omarchy: SimpleNamespace) -> None:
+    from kinocut.cli.handlers_theme import handle_theme_command
+
+    live = on.live_theme_path()
+    live.parent.mkdir(parents=True, exist_ok=True)
+    live.write_text("theirs\n", encoding="utf-8")
+    with pytest.raises(MCPVideoError) as taken:
+        handle_theme_command(_args(action="set", value="ecn2-bath"), use_json=True)
+    assert taken.value.code == "live_theme_name_taken" and live.read_text(encoding="utf-8") == "theirs\n"
 
 
 def test_a_skill_link_to_a_lookalike_path_is_not_kinocuts(omarchy: SimpleNamespace) -> None:
