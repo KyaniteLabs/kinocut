@@ -359,14 +359,17 @@ def _frame_cut_audio_filter(
     long as its frames, the ranges then joined and the result ended where the video ends.
 
     ``clock`` is what ``_audio_clock`` read from the source: the first video frame's time on the
-    render's clock and the audio track's start after it. A range is read from its first frame's
-    time on that clock, so a range that begins before the track does opens with silence as long
-    as the gap and every sound stays with its frame. A range's audio may also stop early in the
-    source. Padded, every range occupies exactly its frame times (F-V01-3). The pad FFmpeg adds
-    after an empty range carries wrong timestamps, so each range is re-stamped from its sample
-    count. A range reaching past the last frame is cut back to the video.
+    render's clock and the audio track's start after it. The graph puts the track on its own clock
+    before the ranges split from it, and passes each range as times from the first video frame: the
+    second pass reads the source's audio alone, and FFmpeg then starts that input at the audio
+    stream's start, so only the track's own clock says where a range's sound is. A range that
+    begins before the track does opens with silence as long as the gap and every sound stays with
+    its frame. A range's audio may also stop early in the source. Padded, every range occupies
+    exactly its frame times (F-V01-3). The pad FFmpeg adds after an empty range carries wrong
+    timestamps, so each range is re-stamped from its sample count. A range reaching past the last
+    frame is cut back to the video.
     """
-    origin, lead, rate = clock
+    _, lead, rate = clock
     count = len(keep)
     parts: list[str] = []
 
@@ -375,11 +378,11 @@ def _frame_cut_audio_filter(
 
     if count > 1:
         outs = "".join(f"[ai{i}]" for i in range(count))
-        parts.append(f"[{input_index}:a]asplit={count}{outs}")
+        parts.append(f"[{input_index}:a]asetpts=PTS-STARTPTS,asplit={count}{outs}")
     for index, (start, end) in enumerate(keep):
         asrc = f"ai{index}" if count > 1 else f"{input_index}:a"
-        length = micros(end - start)
-        parts.append(f"[{asrc}]{_audio_range_filter(origin, micros(start), micros(end), length, lead, rate)}[a{index}]")
+        head = "" if count > 1 else "asetpts=PTS-STARTPTS,"
+        parts.append(f"[{asrc}]{head}{_audio_range_filter(micros(start), micros(end), lead, rate)}[a{index}]")
     if count > 1:
         joined = "".join(f"[a{i}]" for i in range(count))
         parts.append(f"{joined}concat=n={count}:v=0:a=1[ajoined]")

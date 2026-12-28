@@ -565,6 +565,10 @@ class TestBuildAddAudioArgs:
 
 
 class TestNormalizeClips:
+    @staticmethod
+    def _mapped_streams(cmd):
+        return [cmd[i + 1] for i, arg in enumerate(cmd) if arg == "-map"]
+
     def test_normalize_calls_ffmpeg_with_correct_filter(self, monkeypatch, tmp_path):
         from mcp_video.engine_merge import _normalize_clips
 
@@ -574,6 +578,11 @@ class TestNormalizeClips:
             calls.append(cmd)
 
         monkeypatch.setattr("mcp_video.engine_merge._run_ffmpeg", fake_run_ffmpeg)
+        # The render maps the streams its clock was measured from: the probe decides which.
+        monkeypatch.setattr(
+            "mcp_video.engine_merge._run_ffprobe_json",
+            lambda _clip: {"streams": [{"codec_type": "video"}]},
+        )
 
         # Create a fake info object with required attributes
         class FakeInfo:
@@ -589,6 +598,7 @@ class TestNormalizeClips:
         vf = cmd[vf_idx + 1]
         assert "scale=640:480" in vf
         assert "pad=640:480" in vf
+        assert self._mapped_streams(cmd) == ["0:v:0"]
         assert len(result) == 1
 
     def test_normalize_relies_on_autorotate_and_normalizes_sar(self, monkeypatch, tmp_path):
@@ -600,6 +610,10 @@ class TestNormalizeClips:
             calls.append(cmd)
 
         monkeypatch.setattr("mcp_video.engine_merge._run_ffmpeg", fake_run_ffmpeg)
+        monkeypatch.setattr(
+            "mcp_video.engine_merge._run_ffprobe_json",
+            lambda _clip: {"streams": [{"codec_type": "video"}]},
+        )
 
         class FakeInfo90:
             rotation = 90
@@ -617,6 +631,8 @@ class TestNormalizeClips:
         assert "transpose=" not in vf0
         assert "transpose=" not in vf1
         assert "setsar=1" in vf0 and "setsar=1" in vf1
+        assert self._mapped_streams(calls[0]) == ["0:v:0"]
+        assert self._mapped_streams(calls[1]) == ["0:v:0"]
 
 
 class TestMergeSingleClip:

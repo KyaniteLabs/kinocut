@@ -79,12 +79,15 @@ def _detect_silence_regions(
             code="invalid_parameter",
         )
 
-    # Run silencedetect filter
+    # Run silencedetect filter over the track the render reads: without the map FFmpeg measures the
+    # stream it likes best (most channels, then bitrate), which may not be the first one.
     cmd = [
         "ffmpeg",
         "-i",
         video,
         "-vn",
+        "-map",
+        "0:a:0",
         "-af",
         f"asetpts=PTS-STARTPTS,silencedetect=noise={silence_threshold}dB:d={min_silence_duration}",
         "-f",
@@ -189,10 +192,7 @@ def _build_silence_filter_graph(segments: list[tuple[float, float]], lead: float
         chains.append(
             f"[0:v:0]setpts=PTS-STARTPTS,trim=start={start_text}:end={end_text},setpts=PTS-STARTPTS[v{index}]"
         )
-        chains.append(
-            "[0:a:0]asetpts=PTS-STARTPTS,"
-            f"{_audio_range_filter(-lead_us, start_us, end_us, end_us - start_us, lead_us, rate)}[a{index}]"
-        )
+        chains.append(f"[0:a:0]asetpts=PTS-STARTPTS,{_audio_range_filter(start_us, end_us, lead_us, rate)}[a{index}]")
         concat_inputs.append(f"[v{index}][a{index}]")
     chains.append(f"{''.join(concat_inputs)}concat=n={len(segments)}:v=1:a=1[vout][aout]")
     return ";".join(chains)
