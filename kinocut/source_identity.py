@@ -273,10 +273,22 @@ def _unshared_read_fd(path: Path) -> int:
         raise
 
 
-def _held_snapshot_fd(snapshot_fd: int, destination: Path, mechanism: str | None) -> int:
+def _held_snapshot_fd(snapshot_fd: int, destination: Path, mechanism: str | None, created: os.stat_result) -> int:
     """Return the descriptor Kinocut will hold; ``snapshot_fd`` is closed unless it is that descriptor."""
     if mechanism == "unlinked":
         try:
+            # Both the path and the descriptor must still be the object this invocation wrote:
+            # a file that stole the name meanwhile is somebody else's.
+            at_path = destination.lstat()
+            at_fd = os.fstat(snapshot_fd)
+            ours = (at_path.st_dev, at_path.st_ino, at_fd.st_dev, at_fd.st_ino) == (
+                created.st_dev,
+                created.st_ino,
+                created.st_dev,
+                created.st_ino,
+            )
+            if not ours:
+                raise _identity_error("source changed while creating verified snapshot")
             os.fchmod(snapshot_fd, 0o400)
             destination.unlink()
         except BaseException:
@@ -306,6 +318,7 @@ def copy_verified_snapshot(source_path: str, destination: Path, expected: Source
     size = 0
     held_fd = -1
     handed_over = False
+    created: os.stat_result | None = None
     mechanism = _snapshot_mechanism()
     try:
         source_fd = os.open(source, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0))
@@ -314,6 +327,7 @@ def copy_verified_snapshot(source_path: str, destination: Path, expected: Source
         except OSError:
             os.close(source_fd)
             raise
+        created = os.fstat(target_fd)
         with os.fdopen(source_fd, "rb") as reader, os.fdopen(target_fd, "wb") as writer:
             before = os.fstat(reader.fileno())
             while chunk := reader.read(DEFAULT_BODY_SWAP_HASH_BUFFER_BYTES):
@@ -332,7 +346,7 @@ def copy_verified_snapshot(source_path: str, destination: Path, expected: Source
             after.st_ctime_ns,
         )
         snapshot_fd = os.open(destination, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0))
-        held_fd = _held_snapshot_fd(snapshot_fd, destination, mechanism)
+        held_fd = _held_snapshot_fd(snapshot_fd, destination, mechanism, created)
         completed = _stream_fd_identity(held_fd)
         if not stable or copied != expected or completed != expected:
             raise _identity_error("source changed while creating verified snapshot")
@@ -358,6 +372,13 @@ def copy_verified_snapshot(source_path: str, destination: Path, expected: Source
             _HELD_SOURCES.discard(held_fd)
             with suppress(OSError):
                 os.close(held_fd)
-        if not handed_over:
-            with suppress(OSError):
-                destination.unlink(missing_ok=True)
+        if not handed_over and created is not None:
+            # Only a file this invocation created goes; one that was there before, or that replaced
+            # ours meanwhile, is somebody else's.
+            try:
+                survivor = destination.lstat()
+            except OSError:
+                survivor = None
+            if survivor is not None and (survivor.st_dev, survivor.st_ino) == (created.st_dev, created.st_ino):
+                with suppress(OSError):
+                    destination.unlink()
