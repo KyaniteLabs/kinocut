@@ -119,6 +119,7 @@ def _remove(args: Any, as_json: bool) -> None:
     gone = omarchy_native.remove(dry_run=_flag(args, "dry_run"))
     if _flag(args, "quiet"):
         return
+    lines = [f"Would refuse: {c['piece']} at {c['path']} ({c['reason']})" for c in gone.get("conflicts") or []]
     names = {
         "hook": "theme hook",
         "launcher": "launcher entry and icon",
@@ -127,15 +128,15 @@ def _remove(args: Any, as_json: bool) -> None:
     }
     present = [label for key, label in names.items() if gone.get(key)]
     if gone["dry_run"]:
-        text = "Would remove: " + (", ".join(present) if present else "nothing")
+        lines.append("Would remove: " + (", ".join(present) if present else "nothing"))
     else:
-        text = "Removed: " + (", ".join(present) if present else "nothing of Kinocut's was installed")
+        lines.append("Removed: " + (", ".join(present) if present else "nothing of Kinocut's was installed"))
     follow = gone.get("follow") or {}
     if follow.get("restored"):
-        text += f"\nTheme: back to {follow['restored']}"
+        lines.append(f"Theme: back to {follow['restored']}")
     elif follow.get("left"):
-        text += f"\nTheme: {follow['left']}"
-    _emit(gone, text, as_json)
+        lines.append(f"Theme: {follow['left']}")
+    _emit(gone, "\n".join(lines), as_json)
 
 
 def handle_omarchy_action(args: Any, as_json: bool) -> None:
