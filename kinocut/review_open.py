@@ -17,8 +17,7 @@ from typing import Any
 from .data_dirs import crush_home
 from .errors import MCPVideoError
 from .ffmpeg_helpers import _validate_input_path
-from .output_ledger import record_symlink
-from .publication._ledger import owns_identity, unlink_identity
+from .publication._ledger import owns_identity, record_symlink_identity, unlink_identity
 
 MEDIA_LINK = re.compile(r"^media(\.[a-z0-9]{1,5})?$")
 
@@ -89,7 +88,14 @@ def link_media(page_dir: Path, media: str) -> dict[str, Any]:
         os.symlink(resolved, link)
     except FileExistsError:  # a file of the user's took the name after the check: it stays, Kinocut refuses
         raise _media_name_taken(link.name) from None
-    record_symlink(str(link))
+    try:
+        made = os.lstat(link)  # the identity of the very link Kinocut made, taken first
+        target_now = os.readlink(link)  # the name read second: what stands there now must be that link
+    except OSError:  # gone, or a file of the user's took the name between the creation and this check
+        raise _media_name_taken(link.name) from None
+    if target_now != os.fspath(resolved):  # a rival took the name between the two: it stays, Kinocut refuses
+        raise _media_name_taken(link.name) from None
+    record_symlink_identity(str(link), made)  # that stat, never a second look at the name
     return {"path": str(resolved), "link": str(link), "name": link.name}
 
 

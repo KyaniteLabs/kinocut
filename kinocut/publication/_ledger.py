@@ -167,6 +167,19 @@ def record_symlink(path: str) -> None:
             _record_identity(link_path, current)
 
 
+def record_symlink_identity(path: str, current: os.stat_result) -> None:
+    """Record the symlink object the caller already inspected at ``path``, by the identity in hand.
+
+    The caller made the link and ``lstat``'d it at once, then read the link's target back from
+    the name to prove the object in hand is the link that was made; this records exactly that
+    stat instead of ``lstat``-ing the name again, so an object substituted at the name between
+    the inspection and the recording is never the one receipted here.
+    """
+    with contextlib.suppress(OSError, ValueError):
+        if stat.S_ISLNK(current.st_mode):
+            _record_identity(os.path.abspath(path), current)
+
+
 def owns_symlink(path: str) -> bool:
     """True when ``path`` is, right now, the very symlink object Kinocut recorded writing."""
     try:
