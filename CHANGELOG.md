@@ -100,9 +100,8 @@ This project follows a simple release-note style:
   progress animations, the eight glitch effects, the glitch-shader frame assembly, the glitch and
   pixelate and morph transitions, and the object-matte cutout video and cutout still. Every one of them
   now renders or saves into a staging file next to the output and replaces the output only after the
-  write succeeds, the
-  same way the conversion and editing tools already did, so nothing is left at the output path when a
-  render fails and an existing file survives untouched.
+  write succeeds, the same way the conversion and editing tools already did, so nothing is left at
+  the output path when a render fails and an existing file survives untouched.
 - On FFmpeg 9, `video_inspect_temporal` under-reported corrupt video: FFmpeg 9 words the corrupt-frame
   decoder message with a nested component prefix (`[vist#0:0/codec @ ...] [dec:codec @ ...] corrupt
   decoded frame`) that the inspection parser did not recognise, so only frames that also printed an
