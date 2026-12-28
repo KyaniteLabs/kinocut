@@ -23,7 +23,7 @@ from kinocut import film_chemistry_themes as fct, omarchy_native as on
 from kinocut.cli.handlers_omarchy import handle_omarchy_action
 from kinocut.data_dirs import _resolve_override
 from kinocut.errors import MCPVideoError
-from kinocut.omarchy_ownership import follow_was_path, record_follow_was
+from kinocut.omarchy_ownership import follow_was_path, identity, record_follow_was, write_planned
 
 FOREIGN = "a piece of someone else's\n"
 
@@ -279,3 +279,59 @@ def test_a_dry_install_names_the_live_theme_write_it_would_make(omarchy: SimpleN
     assert "Would write live theme -> " in capsys.readouterr().out
     on.install(omarchy.home, omarchy.which, env=omarchy.env)
     assert on.live_theme_path().is_file(), "the real install writes it, as the dry run said"
+
+
+# ---------------------------------------------------------------- a swap right before the write
+
+
+def _plant_kinocut_s_own_piece(omarchy: SimpleNamespace, piece: str) -> tuple[Path, str, int]:
+    """Kinocut's own piece, planted by the real writer, with the body and mode its write carries."""
+    if piece == "desktop entry":
+        on.install_launcher(omarchy.home, omarchy.which)
+        path = on.launcher_paths(omarchy.home)["entry"]
+        assert on.is_ours(path, on.DESKTOP_OWNED_LINE), "the planted entry is Kinocut's by its whole owned line"
+    elif piece == "launcher icon":
+        on.install_launcher(omarchy.home, omarchy.which)
+        path = on.launcher_paths(omarchy.home)["icon"]
+        assert on.is_our_icon(path, on.ICON_OWNED_PAIR), "the planted icon is Kinocut's by its exact owned pair"
+    elif piece == "previous-theme record":
+        record_follow_was("silver-halide")
+        path = follow_was_path()
+        assert on.is_our_record(path), "the planted record is Kinocut's by its proof key"
+    else:  # the live theme file
+        handle_omarchy_action(_args(sync=True), as_json=False)
+        path = on.live_theme_path()
+        assert on.is_our_live_theme(path), "the planted live theme is Kinocut's by its wrapped call"
+    return path, path.read_text(encoding="utf-8"), path.stat().st_mode & 0o777
+
+
+@pytest.mark.parametrize(
+    ("piece", "code"),
+    (
+        ("desktop entry", "entry_name_taken"),
+        ("launcher icon", "icon_name_taken"),
+        ("previous-theme record", "follow_was_not_ours"),
+        ("live theme file", "live_theme_name_taken"),
+    ),
+)
+def test_a_piece_swapped_in_before_the_write_is_refused_by_the_stale_planned_identity(
+    omarchy: SimpleNamespace, piece: str, code: str
+) -> None:
+    """A piece of someone else's moved onto Kinocut's own name is never replaced by the planned write.
+
+    Kinocut's piece stands at the name and the identity is taken the way ``write_planned`` plans
+    with it; then a foreign file moves in under a fresh identity. The stale planned identity no
+    longer matches what stands there, so the write refuses with *code* and the foreign file stays.
+    """
+    path, body, mode = _plant_kinocut_s_own_piece(omarchy, piece)
+    planned = identity(path)
+    rival = path.with_name(f"{path.name}.rival")
+    rival.write_text(FOREIGN, encoding="utf-8")
+    os.replace(rival, path)  # the foreign file moves in while the name still holds Kinocut's piece
+    standing = identity(path)
+    assert standing is not None and standing != planned, "the swap changed what stands at the name"
+    with pytest.raises(MCPVideoError) as refused:
+        write_planned(path, body, mode, planned, piece=piece, code=code)
+    assert refused.value.code == code
+    assert path.read_text(encoding="utf-8") == FOREIGN, "the swapped-in file is intact, never replaced"
+    assert identity(path) == standing, "still the very object the swap put there"

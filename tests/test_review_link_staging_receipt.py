@@ -11,6 +11,7 @@ a fresh one, which some filesystems would hand the freed inode number of the old
 from __future__ import annotations
 
 import os
+import stat
 import sys
 from pathlib import Path
 from unittest.mock import patch
@@ -18,7 +19,7 @@ from unittest.mock import patch
 import pytest
 
 from kinocut.errors import MCPVideoError
-from kinocut.publication._ledger import owns_symlink
+from kinocut.publication._ledger import owns_symlink, stage_and_publish_symlink
 from kinocut.review_open import clear_media, link_media
 
 
@@ -195,3 +196,75 @@ def test_a_link_of_the_user_s_own_survives_the_clearing_by_both_spellings(tmp_pa
     assert own.is_symlink(), "clearing by the real spelling leaves a link of the user's standing"
     clear_media(sym)
     assert own.is_symlink(), "clearing by the symlinked spelling leaves it standing too"
+
+
+@pytest.mark.skipif(
+    os.name == "nt",
+    reason="Windows realpath resolves no symlinked parent, so the extra ledger name forms collapse onto today's there",
+)
+def test_a_staged_link_published_through_a_symlinked_parent_renames_into_place(tmp_path: Path) -> None:
+    """A bay reached by a symlinked parent still publishes: staged there, renamed onto the public name.
+
+    The staging anchor opens the directory the way ``os.symlink`` has always resolved it, so the
+    exclusive rename lands in the very folder the link was staged in, and the stat taken at the
+    private staging name is the identity of the link now standing at the public name.
+    """
+    clip = tmp_path / "clip.mp4"
+    clip.write_bytes(b"clip")
+    target = os.path.realpath(clip)
+    real = tmp_path / "real-bay"
+    real.mkdir()
+    sym = tmp_path / "sym-bay"
+    sym.symlink_to(real)
+    final = sym / "media.mp4"
+
+    made = stage_and_publish_symlink(sym, final, target)
+
+    assert stat.S_ISLNK(made.st_mode), "the returned stat is the link Kinocut made at the staging name"
+    assert os.readlink(final) == target, "the link reads back as its target through the symlinked spelling"
+    standing = os.lstat(final)
+    assert (made.st_dev, made.st_ino, stat.S_IFMT(made.st_mode)) == (
+        standing.st_dev,
+        standing.st_ino,
+        stat.S_IFMT(standing.st_mode),
+    ), "the very link inspected at the staging name is the one standing at the public name"
+    assert list(sym.glob(".kinocut-link.*.staging")) == [] and list(real.glob(".kinocut-link.*.staging")) == [], (
+        "nothing staged lingers under either spelling of the bay"
+    )
+
+
+def test_a_staged_link_that_does_not_read_back_is_refused_and_leaves_nothing_behind(tmp_path: Path) -> None:
+    """A staged link made to read back as another target is refused before anything is published.
+
+    The readback at the private staging name is the one proof the staged object is the link
+    Kinocut made; when it answers with another target, the call raises the typed refusal, the
+    staging name goes again, and the public name keeps whatever stood there.
+    """
+    clip = tmp_path / "clip.mp4"
+    clip.write_bytes(b"clip")
+    target = os.path.realpath(clip)
+    bay = tmp_path / "bay"
+    bay.mkdir()
+    final = bay / "media.mp4"
+    occupant = "what stood at the public name before the call\n"
+    final.write_text(occupant, encoding="utf-8")
+    real_readlink = os.readlink
+    misread = []
+
+    def reads_back_as_another_link(path: object, *args: object, **kwargs: object) -> str:
+        result = real_readlink(path, *args, **kwargs)  # type: ignore[arg-type]
+        if not misread and Path(path).name.startswith(".kinocut-link."):
+            misread.append(path)
+            return "a-link-someone-else-made"
+        return result
+
+    with (
+        patch("os.readlink", reads_back_as_another_link),
+        pytest.raises(MCPVideoError) as refused,
+    ):
+        stage_and_publish_symlink(bay, final, target)
+
+    assert misread, "the readback was made to answer with another target once"
+    assert refused.value.code == "staged_link_mismatch", "the refusal is the typed one"
+    assert final.read_text(encoding="utf-8") == occupant, "the public name is untouched"
+    assert [entry.name for entry in bay.iterdir()] == ["media.mp4"], "no staged link lingers behind"

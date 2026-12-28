@@ -656,3 +656,110 @@ def test_a_rival_that_appears_midway_through_a_failing_copy_survives_the_cleanup
     assert sorted(entry.name for entry in tmp_path.iterdir()) == ["snapshot.mp4", "source.mp4"], (
         "nothing of Kinocut's remains"
     )
+
+
+def _open_descriptor_count() -> int:
+    """How many descriptors this process holds, by the host's own route: procfs on Linux, ``/dev/fd`` on macOS, the CRT on Windows."""
+    if os.name == "nt":
+        import msvcrt
+
+        count = 0
+        for descriptor in range(1024):
+            try:
+                msvcrt.get_osfhandle(descriptor)
+            except OSError:
+                continue
+            count += 1
+        return count
+    return len(os.listdir("/proc/self/fd" if sys.platform == "linux" else "/dev/fd"))
+
+
+def test_an_interrupt_while_the_held_snapshot_is_opened_leaks_no_handle(tmp_path, monkeypatch):
+    """A ``KeyboardInterrupt`` inside the host's own snapshot call propagates and closes what it opened.
+
+    Each host runs its own branch: the sealed copy on Linux, the unnamed copy on macOS, the
+    unshared copy on Windows. The sealed copy cleaned up only on ``OSError`` and left its memory
+    file open until the process exited; the other two clean up on any exception, and this pins
+    that they still do. Nothing here is skipped: a host that can hold a snapshot runs its branch.
+    """
+    import kinocut.source_identity as identity
+
+    source, _expected = _payload_source(tmp_path, b"interrupted-copy-bytes")
+    work = tmp_path / "work"
+    work.mkdir()
+    mechanism = identity._snapshot_mechanism()
+    if mechanism == "sealed":
+        source_fd = os.open(source, os.O_RDONLY)
+        real_read = os.read
+
+        def interrupt(fd, size):
+            if fd == source_fd:
+                raise KeyboardInterrupt
+            return real_read(fd, size)
+
+        before = _open_descriptor_count()
+        monkeypatch.setattr(identity.os, "read", interrupt)
+        try:
+            with pytest.raises(KeyboardInterrupt):
+                identity._sealed_snapshot_fd(source_fd)
+        finally:
+            monkeypatch.undo()
+            os.close(source_fd)
+        assert _open_descriptor_count() == before, "the sealed copy's descriptor must not outlive the interrupt"
+    elif mechanism == "unlinked":
+        destination = work / "snapshot.mp4"
+        created_fd = os.open(destination, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o400)
+        created = os.fstat(created_fd)
+        os.close(created_fd)
+        before = _open_descriptor_count()
+        monkeypatch.setattr(Path, "unlink", lambda self, *args, **options: (_ for _ in ()).throw(KeyboardInterrupt))
+        with pytest.raises(KeyboardInterrupt):
+            identity._unnamed_read_fd(destination, created)
+        monkeypatch.undo()
+        assert _open_descriptor_count() == before, "the unnamed copy's descriptor must not outlive the interrupt"
+        assert destination.exists(), "the copy keeps its name: its unlink never ran"
+        os.unlink(destination)
+    else:
+        import msvcrt
+
+        destination = work / "snapshot.mp4"
+        destination.write_bytes(b"a private copy")
+        monkeypatch.setattr(msvcrt, "open_osfhandle", lambda handle, flags: (_ for _ in ()).throw(KeyboardInterrupt))
+        with pytest.raises(KeyboardInterrupt):
+            identity._unshared_read_fd(destination)
+        monkeypatch.undo()
+        os.unlink(destination)  # while the handle stood without delete sharing, this was refused
+
+
+def test_a_denying_umask_leaves_the_copy_held_the_way_this_host_holds_it(tmp_path):
+    """The copy is created through a umask that denies everything, and ends held as this host holds it.
+
+    A create mode passes through the umask: under 0o777 the disk copy is born with no permission at
+    all, and the reopen by name that every host's snapshot takes would be refused. The copy is put
+    at 0o400 after it is created instead, so it does not depend on the umask; Windows has no such
+    bits and keeps its copy writable by name, as removing it needs.
+    """
+    import kinocut.source_identity as identity
+
+    payload = b"umask-source-bytes"
+    source, expected = _payload_source(tmp_path, payload)
+    work = tmp_path / "work"
+    work.mkdir()
+    previous = os.umask(0o777)
+    try:
+        handle = identity.copy_verified_snapshot(source, work / "snapshot.mp4", expected)
+    finally:
+        os.umask(previous)
+    try:
+        assert handle.verify() == expected, "the copy exists and holds the verified bytes"
+        if os.name == "nt":
+            assert os.access(handle.path, os.W_OK), "the private copy stays writable by name"
+        else:
+            assert os.fstat(handle.fd).st_mode & 0o777 == 0o400, "the copy is read-only"
+            opened = os.open(handle.path, os.O_RDONLY)
+            try:
+                assert os.read(opened, len(payload)) == payload, "the copy opens read-only by the held descriptor"
+            finally:
+                os.close(opened)
+    finally:
+        handle.close()

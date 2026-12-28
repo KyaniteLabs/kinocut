@@ -263,7 +263,7 @@ def _sealed_snapshot_fd(source_fd: int) -> int:
         fcntl.fcntl(sealed_fd, fcntl.F_ADD_SEALS, seals)
         os.lseek(sealed_fd, 0, os.SEEK_SET)
         return sealed_fd
-    except OSError:
+    except BaseException:
         with suppress(OSError):
             os.close(sealed_fd)
         raise
