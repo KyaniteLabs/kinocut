@@ -167,3 +167,25 @@ def test_kinocut_s_own_skill_link_is_replaced_by_the_next_link(home: Path) -> No
     assert [p.name for p in target.parent.iterdir() if p.name.startswith(".")] == [], "no staging lingers"
     assert sorted(on.unlink_skill(home)) == sorted(replaced), "the removal takes every receipted link down"
     assert on.unlink_skill(home) == []
+
+
+@pytest.mark.skipif(
+    os.name == "nt",
+    reason="Windows realpath resolves no symlinked parent, so the extra ledger name forms collapse onto today's there",
+)
+def test_a_skill_link_made_through_a_symlinked_skills_directory_is_ours_by_the_real_spelling(home: Path) -> None:
+    """A skills directory symlinked into shape gives one link two names: the receipt answers to both."""
+    source = a_skill_source(home)
+    real_skills = home / "skills-real"
+    real_skills.mkdir(parents=True)
+    skills = home / on.SKILL_DIRECTORIES[0]  # ~/.agents/skills, reached through a symlink under the home
+    skills.parent.mkdir(parents=True)
+    skills.symlink_to(real_skills)
+
+    on.link_skill(home, source)
+
+    assert os.readlink(real_skills / on.SKILL_NAME) == str(source.resolve()), "the link stands in the real directory"
+    assert owns_symlink(str(real_skills / on.SKILL_NAME)), "the receipt is found under the real spelling too"
+    assert on.is_our_link(real_skills / on.SKILL_NAME, None), (
+        "judged Kinocut's by the receipt alone: a skills directory reached by another spelling is not a stranger's link"
+    )

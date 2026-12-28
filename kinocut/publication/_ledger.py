@@ -164,11 +164,18 @@ def record_symlink_identity(path: str, current: os.stat_result) -> None:
     target back from that name, then moved it onto ``path`` with the exclusive rename, so the
     stat in hand is the identity of the very link now standing at ``path``. This records exactly
     that stat instead of ``lstat``-ing the published name again, so an object substituted at the
-    name between the inspection and the recording is never the one receipted here.
+    name between the inspection and the recording is never the one receipted here. The receipt is
+    written under the plain absolute name and, when the folder holding the link is reached through
+    a symlinked component, under the parent-resolved spelling of the same place — the leaf is kept
+    as named either way, since resolving it would read through the link to its target.
     """
     with contextlib.suppress(OSError, ValueError):
         if stat.S_ISLNK(current.st_mode):
-            _record_identity(os.path.abspath(path), current)
+            absolute = os.path.abspath(path)
+            resolved = _resolved_parent_name(absolute)
+            _record_identity(absolute, current)
+            if resolved != absolute:  # a symlinked parent component: the same folder under another name
+                _record_identity(resolved, current)
 
 
 class _StagingAnchor:
@@ -248,7 +255,12 @@ def stage_and_publish_symlink(directory: Path, final: Path, link_target: str) ->
 
 
 def owns_symlink(path: str) -> bool:
-    """True when ``path`` is, right now, the very symlink object Kinocut recorded writing."""
+    """True when ``path`` is, right now, the very symlink object Kinocut recorded writing.
+
+    The receipt may stand under either spelling of the folder holding the link — the one named
+    here, or the parent-resolved one — so both are consulted; the identity judgement itself is
+    unchanged.
+    """
     try:
         link_path = os.path.abspath(path)
         current = os.lstat(link_path)
@@ -256,13 +268,24 @@ def owns_symlink(path: str) -> bool:
         return False
     if not stat.S_ISLNK(current.st_mode):
         return False
-    return (link_path, tuple(_identity(current))) in _entries()
+    ident = tuple(_identity(current))
+    return any((key, ident) in _entries() for key in (link_path, _resolved_parent_name(link_path)))
+
+
+def _resolved_parent_name(absolute: str) -> str:
+    """The same leaf name over its parent directory resolved: the other spelling of the same place.
+
+    A folder reached through a symlinked component (``/tmp`` against ``/private/tmp`` on macOS, a
+    home or profile directory symlinked into a dotfiles repo) gives one file two absolute names;
+    a receipt recorded under one spelling has to be found under the other.
+    """
+    return os.path.join(os.path.realpath(os.path.dirname(absolute)), os.path.basename(absolute))
 
 
 def _ledger_keys(path: str) -> tuple[str, ...]:
-    """The name forms the ledger may hold ``path`` under: absolute, and fully resolved."""
+    """The name forms the ledger may hold ``path`` under: absolute, fully resolved, parent-resolved."""
     absolute = os.path.abspath(path)
-    return absolute, os.path.realpath(absolute)
+    return absolute, os.path.realpath(absolute), _resolved_parent_name(absolute)
 
 
 def owns_identity(path: str, current: os.stat_result) -> bool:

@@ -125,3 +125,73 @@ def test_kinocut_s_own_link_is_replaced_by_the_next_open(tmp_path: Path) -> None
     assert owns_symlink(str(bay / "media.mov")), "the replacement is receipted by its own identity"
     clear_media(bay)
     assert list(bay.iterdir()) == [], "and the clearing takes the replacement down"
+
+
+@pytest.mark.skipif(
+    os.name == "nt",
+    reason="Windows realpath resolves no symlinked parent, so the extra ledger name forms collapse onto today's there",
+)
+def test_a_bay_reached_through_a_symlinked_parent_is_owned_by_both_spellings(tmp_path: Path) -> None:
+    """A bay linked in through one spelling of its folder is Kinocut's under the other spelling too."""
+    clip = tmp_path / "clip.mp4"
+    clip.write_bytes(b"clip")
+    real = tmp_path / "real-bay"
+    real.mkdir()
+    sym = tmp_path / "sym-bay"
+    sym.symlink_to(real)  # the same folder under another name, the way /tmp and /private/tmp differ
+
+    link_media(sym, str(clip))
+
+    assert owns_symlink(str(sym / "media.mp4")), "the spelling Kinocut linked through owns its link"
+    assert owns_symlink(str(real / "media.mp4")), "the real spelling of the same folder owns it too"
+    clear_media(real)
+    assert not (real / "media.mp4").is_symlink(), "clearing by the real spelling takes the link down"
+    linked = link_media(real, str(clip))
+    assert linked["name"] == "media.mp4", "relinking by the other spelling succeeds, no media_name_taken"
+    assert os.readlink(real / "media.mp4") == os.path.realpath(clip)
+    clear_media(sym)
+    assert not (real / "media.mp4").is_symlink(), "clearing by the symlinked spelling takes that link down too"
+
+
+@pytest.mark.skipif(
+    os.name == "nt",
+    reason="Windows realpath resolves no symlinked parent, so the extra ledger name forms collapse onto today's there",
+)
+def test_linking_by_the_real_spelling_clears_and_relinks_by_the_symlinked_one(tmp_path: Path) -> None:
+    """The other order round trips: linked by the real spelling, cleared and relinked by the symlinked one."""
+    clip = tmp_path / "clip.mp4"
+    clip.write_bytes(b"clip")
+    real = tmp_path / "real-bay"
+    real.mkdir()
+    sym = tmp_path / "sym-bay"
+    sym.symlink_to(real)
+    link_media(real, str(clip))
+
+    clear_media(sym)
+    assert not (real / "media.mp4").is_symlink(), "the clearing by the symlinked spelling finds Kinocut's link"
+    linked = link_media(sym, str(clip))
+    assert linked["name"] == "media.mp4", "relinking through the symlinked spelling does not refuse Kinocut's own link"
+    assert os.readlink(real / "media.mp4") == os.path.realpath(clip)
+    clear_media(real)
+    assert list(real.iterdir()) == [], "and the clearing by the real spelling takes that one down"
+
+
+@pytest.mark.skipif(
+    os.name == "nt",
+    reason="Windows realpath resolves no symlinked parent, so the extra ledger name forms collapse onto today's there",
+)
+def test_a_link_of_the_user_s_own_survives_the_clearing_by_both_spellings(tmp_path: Path) -> None:
+    """The wider lookup never loosens the judgement: a hand-made link has no receipt under any spelling."""
+    clip = tmp_path / "clip.mp4"
+    clip.write_bytes(b"clip")
+    real = tmp_path / "real-bay"
+    real.mkdir()
+    sym = tmp_path / "sym-bay"
+    sym.symlink_to(real)
+    own = real / "media.mp4"
+    own.symlink_to(os.path.realpath(clip))  # a link of the user's own, no ledger row anywhere
+
+    clear_media(real)
+    assert own.is_symlink(), "clearing by the real spelling leaves a link of the user's standing"
+    clear_media(sym)
+    assert own.is_symlink(), "clearing by the symlinked spelling leaves it standing too"
