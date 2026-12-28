@@ -3,7 +3,9 @@
 FFmpeg starts a file's clock at the file's start, so the first video frame sits at its stream's
 start less the file's, and the audio may begin after that frame or before it. A cut that restarts
 a range's audio at the track's first sample moves the sound by that difference. These helpers give
-the numbers that keep it with its frames.
+the numbers that keep it with its frames: every caller puts the track on its own clock first
+(``asetpts=PTS-STARTPTS``), and the ranges are then read on that clock, in samples when the rate
+is known.
 """
 
 from __future__ import annotations
@@ -31,8 +33,8 @@ def _probe_time(value: object) -> float | None:
 
 
 def _audio_clock(data: dict) -> AudioClock:
-    """Where a file's streams sit for a cut: the first video frame's time and the audio track's
-    start after it, both in microseconds on the clock the render reads, then the audio's rate.
+    """Where a file's streams sit for a cut: the first video frame's time on the render's clock and
+    the audio track's start after it, both in microseconds, then the audio's rate.
 
     The render starts a file's clock at the file's start, so its first video frame is at the video
     stream's start less the file's. A time the probe does not report counts as zero.
@@ -47,6 +49,11 @@ def _audio_clock(data: dict) -> AudioClock:
     return origin, lead, int(rate) if rate else None
 
 
+def _sample_index(micros: int, rate: int) -> int:
+    """The sample a time on the track's own clock falls on, rounded to the nearest whole sample."""
+    return (micros * rate + 500_000) // 1_000_000
+
+
 def _leading_silence(micros: int, rate: int | None) -> str:
     """An ``adelay`` of ``micros``: in samples when the rate is known, else in whole milliseconds."""
     if micros <= 0:
@@ -56,21 +63,32 @@ def _leading_silence(micros: int, rate: int | None) -> str:
     return f"adelay={(micros + 500) // 1_000}:all=1,"
 
 
-def _audio_range_filter(origin: int, start: int, end: int, length: int, lead: int, rate: int | None) -> str:
-    """The filters that read one range's audio on the render's clock and make it exactly as long
+def _audio_range_filter(start: int, end: int, lead: int, rate: int | None) -> str:
+    """The filters that read one range's audio on the track's own clock and make it exactly as long
     as its frames.
 
-    ``origin`` is the first video frame's time on that clock; ``start`` and ``end`` are the range's
-    frame times counted from that frame and ``length`` the time they take; ``lead`` is the audio
-    track's start after the same frame; all in microseconds. The range is read from its first
-    frame's time, so one that begins before the track does opens with silence as long as the gap.
-    Whatever is missing at its end is padded, and every frame is re-stamped from its sample count:
-    the pad FFmpeg adds after an empty range carries wrong timestamps.
+    The caller has already put the track on its own clock with ``asetpts=PTS-STARTPTS``: ``start``
+    and ``end`` are the range's frame times counted from the first video frame and ``lead`` the
+    audio track's start after that frame, all in microseconds; ``rate`` is the track's sample rate
+    when the probe reported one. The window runs on the track's own clock, so a range that begins
+    before the track does opens with silence as long as the gap and one past its end reads nothing;
+    the ``adelay`` puts that silence in front again. Whatever the window misses is padded, and
+    every sample is re-stamped from the range's sample count, which the pad FFmpeg adds after an
+    empty range would stamp wrong: the count between rounded sample indexes makes consecutive
+    ranges sum exactly to the span they cover. After a delay the samples are re-stamped once more,
+    because the pad then counts the delay as stream time. Without a rate the pad and trim stay in
+    seconds and the delay in milliseconds.
     """
+    window_start, window_end = max(start - lead, 0), max(end - lead, 0)
     delay = _leading_silence(lead - start, rate)
-    window_start = max(origin + start, 0)
-    window_end = max(origin + end, 0)
+    if rate:
+        samples = _sample_index(end, rate) - _sample_index(start, rate)
+        pad, trim = f"apad=whole_len={samples}", f"atrim=end_sample={samples}"
+    else:
+        length = _micros_text(end - start)
+        pad, trim = f"apad=whole_dur={length}", f"atrim=end={length}"
+    restamped = "asetpts=N/SR/TB," if delay else ""
     return (
         f"atrim=start={_micros_text(window_start)}:end={_micros_text(window_end)},asetpts=PTS-STARTPTS,{delay}"
-        f"apad=whole_dur={_micros_text(length)},atrim=end={_micros_text(length)},asetpts=N/SR/TB"
+        f"{restamped}{pad},{trim},asetpts=N/SR/TB"
     )

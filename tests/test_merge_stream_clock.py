@@ -118,3 +118,60 @@ def test_sound_before_a_clips_first_frame_is_not_moved_onto_it(clips: dict[str, 
     output = tmp_path / "merged-late-picture.mp4"
     merge([str(clips["other"]), str(clips["late picture"])], output_path=str(output))
     assert _burst_position(output) is None
+
+
+def _quiet_stereo_track(path: Path, seconds: float = 2.0) -> Path:
+    _run(
+        "-f",
+        "lavfi",
+        "-i",
+        f"anullsrc=r={RATE}:cl=stereo:d={seconds}",
+        "-c:a",
+        "aac",
+        "-b:a",
+        "96k",
+        str(path),
+    )
+    return path
+
+
+def test_a_clip_with_two_audio_tracks_normalizes_the_measured_one(clips: dict[str, Path], tmp_path: Path) -> None:
+    """A second clip whose audio 1 is stereo silence while audio 0 carries the burst, 0.3 s late.
+
+    The normalize render let FFmpeg choose the track with more channels while the clock was
+    measured from the first one, so the merged sound was the silent track and the burst vanished.
+    """
+    track = _burst_track(tmp_path / "burst2.m4a")
+    quiet = _quiet_stereo_track(tmp_path / "quiet2.m4a")
+    small = _picture(tmp_path / "small2.mp4", "160x120")
+    two_tracks = tmp_path / "two-tracks.mp4"
+    _run(
+        "-i",
+        str(small),
+        "-itsoffset",
+        "0.3",
+        "-i",
+        str(track),
+        "-i",
+        str(quiet),
+        "-map",
+        "0:v",
+        "-map",
+        "1:a",
+        "-map",
+        "2:a",
+        "-c:v",
+        "copy",
+        "-c:a",
+        "aac",
+        str(two_tracks),
+    )
+    for name, first, expected in (
+        ("second", clips["other"], 2.812),
+        ("first", None, 0.812),
+    ):
+        order = [str(first), str(two_tracks)] if first is not None else [str(two_tracks), str(clips["other"])]
+        output = tmp_path / f"merged-two-tracks-{name}.mp4"
+        merge(order, output_path=str(output))
+        found = _burst_position(output)
+        assert found is not None and abs(found - expected) <= SYNC_TOLERANCE, (name, found, expected)

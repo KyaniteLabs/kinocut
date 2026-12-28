@@ -139,10 +139,14 @@ def test_filter_graph_reads_each_stream_from_its_first_frame() -> None:
     )
     assert graph.endswith("[v0][a0][v1][a1]concat=n=2:v=1:a=1[vout][aout]")
     # The track starts 0.3 s after the first frame: the first segment opens with that much
-    # silence, and both are read 0.3 s later on the track's own clock.
+    # silence, both are read 0.3 s later on the track's own clock, and their lengths are counted
+    # in samples so no range loses the tail of its frames.
     late = silence._build_silence_filter_graph([(0.0, 1.25), (2.5, 3.75)], 0.3, 48000)
-    assert "atrim=start=0.000000:end=0.950000,asetpts=PTS-STARTPTS,adelay=14400S:all=1," in late
-    assert "atrim=start=2.200000:end=3.450000,asetpts=PTS-STARTPTS,apad=whole_dur=1.250000" in late
+    assert (
+        "atrim=start=0.000000:end=0.950000,asetpts=PTS-STARTPTS,adelay=14400S:all=1,"
+        "asetpts=N/SR/TB,apad=whole_len=60000,atrim=end_sample=60000" in late
+    )
+    assert "atrim=start=2.200000:end=3.450000,asetpts=PTS-STARTPTS,apad=whole_len=60000,atrim=end_sample=60000" in late
 
 
 SYNC_TOLERANCE = 0.05  # fifty milliseconds: FFmpeg 6's AAC encoder leaves a 21 ms frame of priming on every
@@ -343,6 +347,120 @@ def test_a_source_whose_video_starts_after_its_audio_keeps_its_sound_with_its_fr
     assert all(value > 200 for value in frames[17:]), frames[14:20]
     assert _tone_span(output, 440)[1] == pytest.approx(0.5, abs=SYNC_TOLERANCE)
     assert _tone_span(output, 660)[0] == pytest.approx(0.7, abs=SYNC_TOLERANCE)
+
+
+def _two_track_source(path: Path) -> Path:
+    """A two-second clip whose first audio track is loud mono and starts 0.3 s late.
+
+    Its second track is stereo silence: the one FFmpeg's automatic choice (most channels first)
+    would measure.
+    """
+    video = path.with_name(path.name + ".video.mp4")
+    _run_media(
+        [
+            "ffmpeg",
+            "-hide_banner",
+            "-loglevel",
+            "error",
+            "-y",
+            "-f",
+            "lavfi",
+            "-i",
+            "testsrc2=size=160x90:rate=10:duration=2",
+            "-c:v",
+            "libx264",
+            "-preset",
+            "ultrafast",
+            "-crf",
+            "30",
+            str(video),
+        ]
+    )
+    loud = path.with_name(path.name + ".loud.m4a")
+    _run_media(
+        [
+            "ffmpeg",
+            "-hide_banner",
+            "-loglevel",
+            "error",
+            "-y",
+            "-f",
+            "lavfi",
+            "-i",
+            "sine=frequency=440:duration=1.7:sample_rate=48000",
+            "-c:a",
+            "aac",
+            "-b:a",
+            "64k",
+            str(loud),
+        ]
+    )
+    quiet = path.with_name(path.name + ".quiet.m4a")
+    _run_media(
+        [
+            "ffmpeg",
+            "-hide_banner",
+            "-loglevel",
+            "error",
+            "-y",
+            "-f",
+            "lavfi",
+            "-i",
+            "anullsrc=r=48000:cl=stereo:d=2",
+            "-c:a",
+            "aac",
+            "-b:a",
+            "96k",
+            str(quiet),
+        ]
+    )
+    _run_media(
+        [
+            "ffmpeg",
+            "-hide_banner",
+            "-loglevel",
+            "error",
+            "-y",
+            "-i",
+            str(video),
+            "-itsoffset",
+            "0.3",
+            "-i",
+            str(loud),
+            "-i",
+            str(quiet),
+            "-map",
+            "0:v",
+            "-map",
+            "1:a",
+            "-map",
+            "2:a",
+            "-c:v",
+            "copy",
+            "-c:a",
+            "aac",
+            str(path),
+        ]
+    )
+    video.unlink()
+    loud.unlink()
+    quiet.unlink()
+    return path
+
+
+def test_a_silent_second_track_is_not_the_one_measured(tmp_path) -> None:
+    """The first track is loud mono and starts 0.3 s late; the second is stereo silence.
+
+    silencedetect ran with no ``-map``, so FFmpeg measured the track with more channels: the whole
+    clip read as silence and the cut removed every audible second of the first track.
+    """
+    source = _two_track_source(tmp_path / "two-tracks.mp4")
+    output = tmp_path / "two-tracks-cut.mp4"
+    silence.ai_remove_silence(str(source), str(output), min_silence_duration=0.5, keep_margin=0.1)
+    assert float(_probe(output)["format"]["duration"]) == pytest.approx(
+        2.0, abs=DEFAULT_SILENCE_DURATION_TOLERANCE_SECONDS
+    )
+    assert _tone_span(output, 440) == pytest.approx((0.3, 2.0), abs=SYNC_TOLERANCE)
 
 
 @pytest.mark.parametrize("codec_family", ["av1-opus", "h264-aac"])

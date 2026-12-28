@@ -19,7 +19,7 @@ from .defaults import (
 )
 from .engine_probe import get_duration, probe
 from .stream_clock import _audio_clock, _audio_range_filter
-from .engine_runtime_utils import _build_edit_result, _movflags_args, _quality_args, _timed_operation
+from .engine_runtime_utils import _build_edit_result, _has_audio, _movflags_args, _quality_args, _timed_operation
 from .paths import _auto_output
 from .ffmpeg_helpers import _atomic_output, _build_ffmpeg_cmd, _open_staged_writer, _run_ffmpeg
 from .ffmpeg_helpers import _run_ffprobe_json
@@ -83,7 +83,9 @@ def _normalize_clips(
     Relies uniformly on FFmpeg autorotate (never double-rotates via manual transpose).
     Each clip is laid out from its first video frame, and its audio is read from that frame on the
     clock the render uses, so a track that starts after the picture keeps its silence in front
-    instead of running early by its delay, and one that starts before it is cut to the frame.
+    instead of running early by its delay, and one that starts before it is cut to the frame. The
+    render maps the first video and audio streams, the ones that clock was measured from, rather
+    than letting FFmpeg choose by channels or bitrate.
     Returns list of normalized clip paths inside *tmpdir*.
     """
     target_w = _even_dim(target_w)
@@ -104,12 +106,18 @@ def _normalize_clips(
         ]
         seconds = info.duration if on_progress is not None else 0.0
         audio_filter = None
-        if getattr(info, "audio_codec", None) is not None:
-            vdur = _video_stream_duration(clip) or (float(info.duration) if getattr(info, "duration", None) else None)
-            if vdur is not None and vdur > 0:
-                vdur_us = round(vdur * 1_000_000)
-                origin, lead, rate = _audio_clock(_run_ffprobe_json(clip))
-                audio_filter = _audio_range_filter(origin, 0, vdur_us, vdur_us, lead, rate)
+        maps = ["-map", "0:v:0"]
+        data = _run_ffprobe_json(clip)
+        if _has_audio(data):
+            maps += ["-map", "0:a:0"]
+            if getattr(info, "audio_codec", None) is not None:
+                vdur = _video_stream_duration(clip) or (
+                    float(info.duration) if getattr(info, "duration", None) else None
+                )
+                if vdur is not None and vdur > 0:
+                    vdur_us = round(vdur * 1_000_000)
+                    _, lead, rate = _audio_clock(data)
+                    audio_filter = f"asetpts=PTS-STARTPTS,{_audio_range_filter(0, vdur_us, lead, rate)}"
         _render(
             _build_ffmpeg_cmd(
                 clip,
@@ -119,6 +127,7 @@ def _normalize_clips(
                 crf=DEFAULT_CRF,
                 preset=DEFAULT_PRESET,
                 extra=[
+                    *maps,
                     "-pix_fmt",
                     "yuv420p",
                     "-r",
