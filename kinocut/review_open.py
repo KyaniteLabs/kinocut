@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import os
 import re
+import stat
 import sys
 import webbrowser
 from pathlib import Path
@@ -47,7 +48,13 @@ def forget_page(page_dir: Path) -> None:
     """
     for name in ("review.html", "kinocut-fonts.css"):
         page = page_dir / name
-        if page.is_file() and owns_output(str(page)):
+        try:
+            current = os.lstat(page)
+        except OSError:  # nothing there to forget
+            continue
+        if not stat.S_ISREG(current.st_mode):  # a link of the user's: never gone through to judge it Kinocut's
+            continue
+        if owns_output(str(page)):
             page.unlink()
 
 

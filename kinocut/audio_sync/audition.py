@@ -17,8 +17,8 @@ from ..errors import MCPVideoError, ProcessingError
 from ..film_chemistry_themes import (
     build_all_states_css,
     build_bath_inspector_html,
+    build_bath_inspector_js,
     build_brand_fonts_css,
-    build_review_theme_bootstrap_js,
     get_kinocut_wordmark_svg,
     get_lab_crest_svg,
     resolve_active_theme,
@@ -574,7 +574,9 @@ def _build_track_console_html(entries: list[dict]) -> str:
     return f'<div class="kc-lanes" role="group" aria-label="Audio mix waveform lanes">{"".join(lanes)}</div>'
 
 
-def _write_page(path: Path, picture: str, entries: list[dict], tracks: list[Path], loop: list) -> None:
+def _write_page(
+    path: Path, picture: str, entries: list[dict], tracks: list[Path], loop: list, live_src: str = ""
+) -> None:
     resolved = resolve_active_theme()
     sys_id, pol, spec = resolved["system"], resolved["resolved_polarity"], resolved["spec"]
     pres, hala, solid = float(resolved["presence"]), float(resolved["halation"]), bool(resolved["solid"])
@@ -585,7 +587,7 @@ def _write_page(path: Path, picture: str, entries: list[dict], tracks: list[Path
     crest = get_lab_crest_svg(sys_id, 18)
     first_mix = html.escape(entries[0]["display_label"]) if entries else "None"
     loop_badge = f"Loop {loop[0]:.2f}s-{loop[1]:.2f}s" if loop[0] is not None and loop[1] is not None else "Full cut"
-    player_js = _PLAYER.replace("__BATH_INSPECTOR_JS__", build_review_theme_bootstrap_js())
+    player_js = _PLAYER.replace("__BATH_INSPECTOR_JS__", build_bath_inspector_js(live_src))
     options = "".join(f"<option>{html.escape(entry['display_label'])}</option>" for entry in entries)
     with path.open("w", encoding="utf-8") as page:
         page.write(
@@ -700,6 +702,8 @@ def _review(
     *,
     explicit: bool,
 ) -> None:
+    from ..multipliers.review_ui import _live_src_for_bay
+
     with anchored_tree(output) as stage:
         picture = f"picture{video.suffix.lower()}"
         _run_ffmpeg(
@@ -723,7 +727,7 @@ def _review(
         )
         tracks = [stage / f"mix-{index:03}.wav" for index in range(1, len(entries) + 1)]
         _render_matched(lambda: _render_wavs(entries, tracks), entries, sources, receipt, explicit=explicit)
-        _write_page(stage / "index.html", picture, entries, tracks, loop)
+        _write_page(stage / "index.html", picture, entries, tracks, loop, live_src=_live_src_for_bay(output))
         (stage / "receipt.json").write_text(json.dumps(receipt, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 
 
