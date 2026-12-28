@@ -569,6 +569,25 @@ def _decoded_audio_duration(path: str, rate: float) -> float | None:
     return samples / rate if samples else None
 
 
+def _measured_durations(
+    staged: str, frame_time: float, video: dict, audio: dict | None
+) -> tuple[float | None, float | None, bool]:
+    """The output's stream durations, each measured from its decoded frames when ffprobe reports none.
+
+    The third value says whether the audio's length was counted from its samples.
+    """
+    video_duration = _parse_probe_duration(video.get("duration"))
+    if video_duration is None:
+        video_duration = _decoded_video_duration(staged, frame_time)
+    rate = _parse_probe_duration(audio.get("sample_rate")) if audio else None
+    audio_duration = _parse_probe_duration(audio.get("duration")) if audio else None
+    counted = False
+    if audio is not None and audio_duration is None and rate:
+        audio_duration = _decoded_audio_duration(staged, rate)
+        counted = True
+    return video_duration, audio_duration, counted
+
+
 def _assert_frame_cut_output(
     staged: str,
     input_path: str,
@@ -586,7 +605,9 @@ def _assert_frame_cut_output(
     present, at a constant rate, and the audio must cover the same time. Only measured numbers are
     reported. A source that puts two frames in one slot of the cut's rate is refused outright: the
     constant-rate render can keep only one of them, so a cut by frame index cannot be honest. A
-    duration ffprobe does not report (Matroska reports none) is measured from the decoded frames.
+    duration ffprobe does not report (Matroska reports none) is measured from the decoded frames,
+    and an audio duration that disagrees with the picture is counted from the decoded samples
+    before the cut is refused: MPEG-TS only estimates a stream's duration from its packets.
     """
     frame_time = fps_den / fps_num
     requested = sum(end - start for start, end in keep)
@@ -595,13 +616,7 @@ def _assert_frame_cut_output(
     audio = _get_audio_stream(data)
     raw_frames = video.get("nb_read_frames")
     frames = int(raw_frames) if isinstance(raw_frames, (str, int)) and not isinstance(raw_frames, bool) else None
-    video_duration = _parse_probe_duration(video.get("duration"))
-    if video_duration is None:
-        video_duration = _decoded_video_duration(staged, frame_time)
-    audio_duration = _parse_probe_duration(audio.get("duration")) if audio else None
-    if audio is not None and audio_duration is None:
-        rate = _parse_probe_duration(audio.get("sample_rate"))
-        audio_duration = _decoded_audio_duration(staged, rate) if rate else None
+    video_duration, audio_duration, counted = _measured_durations(staged, frame_time, video, audio)
     defects: list[str] = []
     measured = _FrameSlots(None, None)
     if frames is None or frames != requested or not _slots_cannot_collide(input_path, fps_num, fps_den):
@@ -638,6 +653,10 @@ def _assert_frame_cut_output(
                 expected = min(expected, video_duration)
             rate = _parse_probe_duration(audio.get("sample_rate"))
             tolerance = frame_time + (1024 / rate if rate else frame_time)
+            if abs(audio_duration - expected) > tolerance and not counted and rate:
+                samples = _decoded_audio_duration(staged, rate)
+                if samples is not None:
+                    audio_duration = samples
             if abs(audio_duration - expected) > tolerance:
                 defects.append(f"the audio stream runs {audio_duration:.6f}s for {expected:.6f}s of video")
     if defects:
