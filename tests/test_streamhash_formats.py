@@ -13,7 +13,7 @@ from pathlib import Path
 
 import pytest
 
-from kinocut.engine_body_swap import _parse_stream_hashes
+from kinocut.ffmpeg_helpers import _parse_stream_hashes
 
 _FIRST = "fb35261bbdab3e276d8108071b6aa197eb31f7b0d9949eef1f75dde50f22c972"
 _SECOND = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
