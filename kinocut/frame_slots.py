@@ -16,6 +16,17 @@ slot boundary the render's ``select`` put it on, so the collision went unseen an
 dropped a frame. An AVI stamps its packets with ``dts`` only and refused as unreadable. And a
 stream-copied trim of a long-GOP recording keeps the frames before its cut point as
 discard-marked preroll, more than 512 of them, so the first shown frame was never found.
+
+Closing that audit's last two points found what all of it shared with the fifth: a listing was
+trusted by where its first packet presented, and a transport stream's first packet presents
+anywhere. An MP4, a MOV or a Matroska seeks to a keyframe; a transport stream seeks by decode
+time to the last packet that decodes no later than its target, whatever its picture, so its
+listing began one to three frames short of the window and the frames it never listed were the
+ones it judges. A cut at half the source's rate of an H.264 or HEVC transport stream passed
+every slot that holds two frames, with one dropped in silence, on a file an MP4 refused. A
+listing is trusted by what it can prove now: it holds a keyframe that presents no later than the
+window's start -- nothing presented after a keyframe decodes before it -- or it was read from
+the file's beginning; one that proves neither is read again from twice as far back.
 """
 
 from __future__ import annotations
@@ -37,6 +48,14 @@ from .limits import FFPROBE_TIMEOUT
 # packet count, never with packet size.
 WINDOW_TAIL_MICROS = 2_000_000
 
+# How far a window's read is moved back when its listing shows no keyframe at or before the
+# window's start, and how often: each read that still shows none is followed by one from twice
+# as far back, as far as the file's start. A transport stream lands mid-group of pictures, and a
+# group of pictures is seconds long at most in any recording FFmpeg writes, so the doubling
+# reaches its keyframe in a few short reads where reading from the file's start each time would
+# grow with the file.
+WINDOW_PULLBACK_MICROS = 1_000_000
+
 # Packets of the origin listing, read from the file's start with no seek; and how many a second
 # read takes when every one of them is discard-marked. A stream-copied trim of a long-GOP
 # recording keeps the frames before its cut point as discard-marked preroll (540 in the file
@@ -57,9 +76,8 @@ class _FrameSlots(NamedTuple):
     the span predicts the output count. ``collision`` names the first pair of frames the
     source holds in one slot, with the slot they share: a cut by frame index cannot keep both.
     A source whose packet times cannot be read at all raises instead of reporting either; one
-    that cannot be measured (a non-discard packet with no time, a window listing whose
-    completeness cannot be proven, a kept listing past the command byte limit) reports
-    neither, with ``slots`` ``None``.
+    that cannot be measured (a non-discard packet with no time, a kept listing past the
+    command byte limit) reports neither, with ``slots`` ``None``.
     """
 
     slots: int | None
@@ -205,18 +223,21 @@ def _unmeasurable() -> MCPVideoError:
 
 
 class _Window(NamedTuple):
-    """One read window: its ``-read_intervals`` text, where its seek must land, and the span it judges.
+    """One read window: where its read begins and ends, and the span it judges.
 
-    ``start`` is in microseconds times the clock's denominator. ``low`` and ``high`` bound the
-    judged half-open span in the exact units ``_count_slots`` compares in: a stamp's distance
-    from the origin in ticks, times two, times the cut's rate and a microsecond. The two are
-    never mixed; the read's bounds only choose what to read, the judged bounds decide.
+    ``start`` and ``end`` are the read's bounds in microseconds times the clock's denominator;
+    a read of the window may begin further back than ``start`` (``_source_frame_slots``) and
+    always ends at ``end``. ``low`` and ``high`` bound the judged half-open span in the exact
+    units ``_count_slots`` compares in: a stamp's distance from the origin in ticks, times two,
+    times the cut's rate and a microsecond. The two are never mixed; the read's bounds only
+    choose what to read, the judged bounds decide.
     """
 
     spec: str
     start: int
     low: int
     high: int
+    end: int
 
 
 def _window_specs(
@@ -251,7 +272,7 @@ def _window_specs(
         else:
             windows.append([(2 * start - 1) * judged, (2 * end - 1) * judged, read_begin, read_end])
     return [
-        _Window(_interval(begin, read_end, origin * scale, den), begin, low, high)
+        _Window(_interval(begin, read_end, origin * scale, den), begin, low, high, read_end)
         for low, high, begin, read_end in windows
     ]
 
@@ -269,25 +290,18 @@ def _seconds_text(scaled_micros: int, den: int) -> str:
     return f"{sign}{value // 1_000_000}.{value % 1_000_000:06d}"
 
 
-def _listing_covers(
-    listing: list[tuple[int | None, str]], window_start: int, head_stamps: list[int], scale: int
-) -> bool:
-    """Whether a window's listing proves the read began at or before the window's start.
+def _holds_keyframe_before(listing: list[tuple[int | None, str]], window_start: int, scale: int) -> bool:
+    """Whether a window's listing proves it left out nothing the window judges.
 
-    The read begins where the demuxer's seek landed. A listed packet at or before the window's
-    start proves it read from there. A later landing can still be proven: the origin listing
-    enumerates every packet from the file's start with no seek, so a landing whose skipped gap
-    -- the window's start up to the first listed packet -- holds no origin-listed packet
-    skipped nothing. A landing past the origin listing's span, a listing with no readable
-    stamp at all (a seek that landed past the window's end and answered empty), or one that
-    skipped a packet the origin listing shows proves nothing and leaves the window unproven.
+    The read begins where the demuxer's seek landed and goes on in decode order. A keyframe
+    in the listing that presents no later than the window's start proves the rest is there:
+    a picture presented after a keyframe decodes after it, so every frame inside the window
+    came after that keyframe and was listed. The first packet's own time proves nothing: a
+    transport stream's seek lands by decode time, one to three frames before the window's
+    first, on a frame that presents inside it or just before it, and the frames decoded ahead
+    of that landing -- which present as much as a reorder later -- are the ones left out.
     """
-    stamps = [stamp * scale for stamp, _ in listing if stamp is not None]
-    if stamps and stamps[0] <= window_start:
-        return True
-    if not stamps or not head_stamps or stamps[0] > head_stamps[-1]:
-        return False
-    return not any(window_start <= stamp < stamps[0] for stamp in head_stamps)
+    return any(stamp is not None and "K" in flags and stamp * scale <= window_start for stamp, flags in listing)
 
 
 def _count_slots(
@@ -319,6 +333,28 @@ def _count_slots(
     return _FrameSlots(slots, collision)
 
 
+def _window_listing(
+    input_path: str, window: _Window, origin: int, time_base: tuple[int, int]
+) -> list[tuple[int | None, str]]:
+    """One window's listing, read from wherever proves it whole; a read that fails raises for the caller.
+
+    The first read seeks to the window's start. A listing that holds no keyframe presenting at
+    or before it (``_holds_keyframe_before``) is not trusted: the read is made again from
+    ``WINDOW_PULLBACK_MICROS`` earlier, and from twice as far back again while that still holds
+    none, until it begins at the file's start, where nothing can have been left out. A seek
+    that landed past the window's end (a MOV's preroll rebases its targets) answers an empty
+    listing, which holds no keyframe either, and is read again the same way. ``origin`` is the
+    origin's stamp in microseconds times the clock's denominator, the unit the bounds speak.
+    """
+    num, den = time_base
+    begin, pullback = window.start, WINDOW_PULLBACK_MICROS * den
+    while True:
+        listing = _packet_times(input_path, _interval(begin, window.end, origin, den))
+        if begin <= origin or _holds_keyframe_before(listing, window.start, num * 1_000_000):
+            return listing
+        begin, pullback = max(origin, begin - pullback), pullback * 2
+
+
 def _source_frame_slots(
     input_path: str,
     keep: list[tuple[int, int]],
@@ -331,23 +367,23 @@ def _source_frame_slots(
     The read is bounded: the origin -- the first shown packet's stamp, where the render's clock
     starts -- comes from one small listing of the file's first packets, and one further call
     per window reads the packets inside the kept ranges' ``-read_intervals`` windows, so the
-    listing grows with the kept frames and not with the file. A window listing past the
-    command byte limit, a shown packet with no stamp, or a window whose listing cannot prove
-    the seek landed at or before the window's start (a MOV preroll rebases a seek to its origin
-    past the window's end and would otherwise answer with an empty listing) reports the cut
-    unmeasured (``slots`` ``None``, no collision verdict): an exact cut passes and a short one
-    is refused with the unmeasured wording. A source none of whose shown packets carries a
-    stamp -- a raw elementary stream -- refuses outright with ``frame_cut_slots_unmeasured``, as
-    the contract documents, and so does one whose time base cannot be read. Only the first
-    video stream is read, the stream the render maps. Stamps are whole stream ticks: a frame
-    lands in the same slot whatever the file's start offset, a coarse container clock (Matroska
-    stamps milliseconds) counts the slot a frame really sits in, and a 30 fps frame on a 15 fps
-    boundary lands where the render's ``select`` puts it. A packet two windows both list, as
-    happens when two kept ranges lie inside one group of pictures and the second seek lands
-    back at the first keyframe, is counted once. Two packets that land in one slot inside a
-    kept range are reported as the collision of the frame indices they claim, and a
-    discard-marked packet (a MOV's preroll at negative timestamps) is not picture, is not
-    counted, and needs no time.
+    listing grows with the kept frames and not with the file. A window is read from wherever
+    proves its listing whole (``_window_listing``): a transport stream's seek lands mid-group
+    of pictures, and the listing it answered was judged on the frames it happened to leave in.
+    A window listing that cannot be read (past the command byte limit, or a read FFprobe fails)
+    or a shown packet with no stamp reports the cut unmeasured (``slots`` ``None``, no
+    collision verdict): an exact cut passes and a short one is refused with the unmeasured
+    wording. A source none of whose shown packets carries a stamp -- a raw elementary stream --
+    refuses outright with ``frame_cut_slots_unmeasured``, as the contract documents, and so
+    does one whose time base cannot be read. Only the first video stream is read, the stream
+    the render maps. Stamps are whole stream ticks: a frame lands in the same slot whatever the
+    file's start offset, a coarse container clock (Matroska stamps milliseconds) counts the
+    slot a frame really sits in, and a 30 fps frame on a 15 fps boundary lands where the
+    render's ``select`` puts it. A packet two windows both list, as happens when two kept
+    ranges lie inside one group of pictures and the second seek lands back at the first
+    keyframe, is counted once. Two packets that land in one slot inside a kept range are
+    reported as the collision of the frame indices they claim, and a discard-marked packet (a
+    MOV's preroll at negative timestamps) is not picture, is not counted, and needs no time.
     """
     unmeasured = _FrameSlots(None, None)
     time_base = time_base or _video_time_base(input_path)
@@ -362,18 +398,15 @@ def _source_frame_slots(
     num, _ = time_base
     scale = num * 1_000_000
     origin = shown[0][0]
-    head_stamps = sorted({stamp * scale for stamp, _ in head if stamp is not None})
     times: list[int] = []
     for window in _window_specs(keep, fps_num, fps_den, origin, time_base):
         try:
-            listing = _packet_times(input_path, window.spec)
+            listing = _window_listing(input_path, window, origin * scale, time_base)
         except (MCPVideoError, ValueError):
             return unmeasured
         if any(stamp is None for stamp, flags in listing if _shown(flags)):
             return unmeasured
-        if not _listing_covers(listing, window.start, head_stamps, scale):
-            return unmeasured
-        # only what the window judges: a seek that landed further back hands back earlier windows' packets
+        # only what the window judges: a read from further back hands back earlier windows' packets
         times.extend(
             stamp - origin
             for stamp, flags in listing

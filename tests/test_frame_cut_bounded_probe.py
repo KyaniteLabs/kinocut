@@ -17,6 +17,14 @@ first window's packets came back twice and fabricated a collision; ``pts_time`` 
 decimals, so a frame exactly on a half-frame boundary fell on the wrong side of it; an AVI
 stamps its packets with ``dts`` only and refused as unreadable; and a trim with more than 512
 discard-marked preroll packets never found its first shown frame.
+
+And what closing that audit found in every window read: a transport stream seeks by decode
+time and lands mid-group of pictures, so its listing began a frame or three short of the
+window and was trusted by where its first packet presented. A cut at half the source's rate
+of an H.264 or HEVC transport stream passed every slot that holds two frames with one of them
+dropped in silence. A listing is trusted by a keyframe at or before the window's start now, or
+by a read from the file's start, and a listing that shows neither is read again from further
+back.
 """
 
 from __future__ import annotations
@@ -46,7 +54,13 @@ FIVE_FRAMES = [
 TIME_BASE = "1/60000"
 
 
-def _listing_fake(lines: list[str], *, fail_listing: bool = False, land_past_start: bool = False):
+def _listing_fake(
+    lines: list[str],
+    *,
+    fail_listing: bool = False,
+    land_past_start: bool = False,
+    land_by_decode_time: bool = False,
+):
     """A stand-in packet probe that honours the interval it is asked for.
 
     The fourth audit's fake returned the same packets whatever interval the reader named,
@@ -56,8 +70,9 @@ def _listing_fake(lines: list[str], *, fail_listing: bool = False, land_past_sta
     lands -- the last keyframe at or before the start, the way a file with one group of
     pictures lands every seek back at its first frame -- up to the first packet at or past the
     end, which it does not list, as ffprobe does not. ``land_past_start`` makes the seek land
-    at the first packet past the start instead, as a MOV's preroll rebase does, so the
-    listing cannot show it read from the window's beginning. Every CSV line carries ``pts``,
+    at the first packet past the start instead, as a MOV's preroll rebase does.
+    ``land_by_decode_time`` makes it land on the last packet that decodes no later than the
+    start, keyframe or not, the way a transport stream does. Every CSV line carries ``pts``,
     ``dts`` and the position before the flags, and side-data fields may follow the flags, as
     an MPEG-TS packet's do; the stream's time base is ``TIME_BASE``. The runtime before the
     bounded probe read the whole source as one JSON document with no ``-read_intervals``; the
@@ -75,12 +90,17 @@ def _listing_fake(lines: list[str], *, fail_listing: bool = False, land_past_sta
         if spec.startswith("%+#"):
             return lines[: int(spec[3:])]
         start_text, _, end_text = spec.partition("%")
-        times = []
+        times, decode_times = [], []
         for line in lines:
+            fields = line.split(",")
             try:
-                times.append(int(line.split(",")[0]) / 60000)
+                times.append(int(fields[0]) / 60000)
             except ValueError:
                 times.append(None)  # a packet with no time neither lands nor stops a read
+            try:
+                decode_times.append(int(fields[1]) / 60000)
+            except ValueError:
+                decode_times.append(None)
         stop = len(lines)
         for index, time in enumerate(times):
             if time is not None and end_text and time >= float(end_text):
@@ -89,13 +109,16 @@ def _listing_fake(lines: list[str], *, fail_listing: bool = False, land_past_sta
         begin = len(lines) if land_past_start else 0  # a backward seek to before the first
         # packet lands at the file's start; a forward-seek landing past everything lands at EOF
         if start_text:
-            for index, time in enumerate(times):
+            for index, time in enumerate(decode_times if land_by_decode_time else times):
                 if time is None:
                     continue
                 if land_past_start:
                     if time >= float(start_text):
                         begin = index
                         break
+                elif land_by_decode_time:
+                    if time <= float(start_text):
+                        begin = index  # wherever the decode clock lands, on a picture the decoder can start from or not
                 elif time <= float(start_text) and "K" in lines[index].split(",")[3]:
                     begin = index  # the demuxer lands on the last keyframe, never on a frame it cannot start from
         return lines[begin:stop]
@@ -114,6 +137,17 @@ def _listing_fake(lines: list[str], *, fail_listing: bool = False, land_past_sta
         return SimpleNamespace(stdout="\n".join(answer) + ("\n" if answer else ""))
 
     return fake
+
+
+def _recording_fake(fake, served: list[str]):
+    """The same stand-in, noting every ``-read_intervals`` spec it is asked for."""
+
+    def recording(cmd, timeout=None, **kwargs):
+        if "-read_intervals" in cmd:
+            served.append(cmd[cmd.index("-read_intervals") + 1])
+        return fake(cmd, timeout=timeout, **kwargs)
+
+    return recording
 
 
 def _patch_reader(monkeypatch, fake) -> None:
@@ -202,36 +236,74 @@ def test_an_exact_cut_passes_when_the_kept_listing_exceeds_the_limit(monkeypatch
     _assert_frame_cut_output("staged", "source", [(0, 5)], fps_num=60, fps_den=1, has_audio=False)
 
 
-def test_a_window_listing_beyond_the_origin_listings_span_reports_unmeasured(monkeypatch) -> None:
-    """A seek that lands past everything the origin listing enumerates cannot prove coverage.
+def _transport_stream_lines() -> list[str]:
+    """Sixty frames of a 30 fps stream in decode order, three B-frames to a reference, keyframes at 0 and 28.
 
-    The origin listing enumerates the file's first 512 packets; a landing past that span has
-    no witness for the packets between the window's start and the landing, so the cut reports
-    unmeasured instead of counting what the landing happened to leave in. The untouched
-    runtime counts the late listing as an empty -- but measured -- range. The window here
-    starts at 0.70 s, inside the file and past the origin listing's 0.512 s, and its landing
-    lists packets: an empty listing would prove nothing through another door and leave this
-    branch untested.
+    Each group of four presents [g, g+3, g+1, g+2] and decodes in that order, so the frame
+    presented third in a group decodes last and a reference frame presents three decode
+    positions after it decodes: the shape a transport stream's seek lands inside.
     """
-    lines = [f"{index * 60},{index * 60},48,K__" for index in range(600)]
-    lines += ["60000,60000,1600,K__", "60060,60060,1700,K__"]
-    _patch_reader(monkeypatch, _listing_fake(lines, land_past_start=True))
-    measured = _source_frame_slots("source", [(18, 19)], 25, 1)
-    assert measured == _FrameSlots(None, None)
+    frames = [group + offset for group in range(0, 60, 4) for offset in (0, 3, 1, 2)]
+    return [
+        f"{2000 * frame},{2000 * decode},{48 + 8 * decode},{'K' if frame in (0, 28) else '_'}__"
+        for decode, frame in enumerate(frames)
+    ]
 
 
-def test_a_landing_the_origin_listing_proves_skipped_nothing_is_measured(monkeypatch) -> None:
-    """A landing inside the origin listing's span with an empty skipped gap stays measured.
+def test_a_transport_stream_window_is_read_back_to_the_keyframe_before_it(monkeypatch) -> None:
+    """A seek that lands inside the window is not trusted: the read moves back to a keyframe it can be.
 
-    The origin listing enumerates every packet from the file's start, so a landing whose gap
-    -- the window's start up to the first listed packet -- holds none of its packets skipped
-    nothing, and the range is measured as the empty range it is. The untouched runtime agrees
-    on the verdict, which pins the proof against growing into a blanket refusal.
+    A transport stream lands on the last packet that decodes no later than the window's start,
+    here the frame presented at 37/30 s, one frame inside the window. The frames that decode
+    before it and present inside the window -- frame 39, presented at 39/30 s -- were left out
+    of the listing, and the listing was taken as whole because its first packet presented at
+    or before the window's start. Slot 20 of a 15 fps cut holds frames 39 and 40; measured on
+    frame 40 alone the cut passed and the render dropped frame 39 in silence. The first
+    listing shows no keyframe at or before the window's start; the second, from one second
+    further back, shows the keyframe at 28/30 s and is whole from there.
+    """
+    served: list[str] = []
+    _patch_reader(
+        monkeypatch, _recording_fake(_listing_fake(_transport_stream_lines(), land_by_decode_time=True), served)
+    )
+    measured = _source_frame_slots("source", [(20, 21)], 15, 1)
+    assert measured == _FrameSlots(1, (20, 21, 20))
+    starts = [spec.partition("%")[0] for spec in served if not spec.startswith("%+#")]
+    assert starts == ["1.300000", "0.300000"], served  # the window's start, then one second further back
+
+
+def test_a_window_with_no_keyframe_before_it_is_read_from_the_files_start(monkeypatch) -> None:
+    """A window whose every read shows no keyframe at or before its start ends at the file's start.
+
+    Ten seconds at 25 fps with no keyframe but the first. The pulls-back double until the read
+    begins at the origin, which names no start and leaves nothing out; the range is measured
+    on all ten of its frames where a listing trusted by its first packet would have been
+    taken on faith.
+    """
+    lines = ["0,0,48,K__"] + [f"{2400 * tick},{2400 * tick},{96 + 8 * tick},___" for tick in range(1, 250)]
+    served: list[str] = []
+    _patch_reader(monkeypatch, _recording_fake(_listing_fake(lines, land_by_decode_time=True), served))
+    measured = _source_frame_slots("source", [(100, 110)], 25, 1)
+    assert measured == _FrameSlots(10, None)
+    specs = [spec for spec in served if not spec.startswith("%+#")]
+    assert [spec.partition("%")[0] for spec in specs] == ["3.980000", "2.980000", "0.980000", ""], served
+
+
+def test_a_landing_past_the_window_is_read_back_until_a_keyframe_precedes_it(monkeypatch) -> None:
+    """A forward landing is measured too, once a read shows a keyframe at or before the window.
+
+    The landing at 0.3 s lists one keyframe, presented after the window's start at 0.14 s, and
+    no packet before it; the read is made again from the file's start, where the keyframe at 0
+    precedes the window, and the range is measured as the empty range it is. The untouched
+    runtime agrees on this verdict by another route -- the gap it skipped held no packet of the
+    origin listing -- which pins that a landing past the window never turns into a refusal.
     """
     lines = ["0,0,48,K__", "6000,6000,96,K__", "18000,18000,288,K__"]
-    _patch_reader(monkeypatch, _listing_fake(lines, land_past_start=True))
+    served: list[str] = []
+    _patch_reader(monkeypatch, _recording_fake(_listing_fake(lines, land_past_start=True), served))
     measured = _source_frame_slots("source", [(4, 5)], 25, 1)
     assert measured == _FrameSlots(0, None)
+    assert [spec.partition("%")[0] for spec in served if not spec.startswith("%+#")] == ["0.140000", ""], served
 
 
 def _ten_second_sixty_fps_recording(path) -> str:
@@ -453,6 +525,70 @@ def test_mpeg_ts_side_data_is_not_read_as_the_flags(tmp_path) -> None:
     listing = _packet_times(source, "%+#3")
     assert listing, "the source listed no packets"
     assert listing[0][1] == "K__"
+
+
+def _mpeg_ts_b_frame_source(path) -> str:
+    """Two seconds of 30 fps H.264 with B-frames in a transport stream, a keyframe every half second."""
+    _run_ffmpeg(
+        [
+            "-loglevel",
+            "error",
+            "-y",
+            "-f",
+            "lavfi",
+            "-i",
+            "testsrc2=s=64x64:r=30:d=2",
+            "-c:v",
+            "libx264",
+            "-preset",
+            "ultrafast",
+            "-g",
+            "15",
+            "-bf",
+            "3",
+            "-x264-params",
+            "b-adapt=0:scenecut=0",
+            "-pix_fmt",
+            "yuv420p",
+            "-f",
+            "mpegts",
+            str(path),
+        ]
+    )
+    return str(path)
+
+
+def test_a_transport_stream_cut_at_half_its_rate_refuses_the_slot_two_frames_fill(tmp_path) -> None:
+    """A 30 fps transport stream with B-frames, cut at 15 fps, refuses the slot that holds two frames.
+
+    The window's seek landed by decode time on a frame that presents before the window's first
+    and decodes a frame ahead of it, so the frame decoded before that landing was never
+    listed: slot 2 read as frame 3 alone. On an MP4 of the same pictures the cut refused, and
+    on the transport stream it came back one frame long with the other silently gone, on
+    every slot that holds two.
+    """
+    source = _mpeg_ts_b_frame_source(tmp_path / "bframes.ts")
+    output = tmp_path / "cut.mp4"
+    with pytest.raises(MCPVideoError) as raised:
+        frame_cut(source, [[2, 3]], 15, 1, None, output_path=str(output))
+    assert raised.value.code == "frame_cut_slot_collision"
+    assert _source_frame_slots(source, [(2, 3)], 15, 1).collision == (2, 3, 2)
+    assert not output.exists()
+
+
+def test_a_transport_stream_is_measured_on_every_frame_it_holds(tmp_path) -> None:
+    """The same source cut at its own rate counts all ten frames the keep names, and renders them.
+
+    The window's listing missed frames the keep holds. Of sixteen ten-frame keeps on this
+    file, three measured nine slots -- a count that passes a render one frame short -- and
+    eight could not be counted at all. The render reads the whole file and was never wrong
+    here; its check was.
+    """
+    source = _mpeg_ts_b_frame_source(tmp_path / "bframes.ts")
+    assert _source_frame_slots(source, [(21, 31)], 30, 1) == _FrameSlots(10, None)
+    output = tmp_path / "cut.mp4"
+    frame_cut(source, [[21, 31]], 30, 1, None, output_path=str(output))
+    assert probe_exact(str(output)).frame_count == 10
 
 
 def _raw_elementary_source(path) -> str:
