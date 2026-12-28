@@ -8,7 +8,6 @@ import os
 import re
 import tempfile
 import shutil
-import sys
 from contextlib import ExitStack
 from dataclasses import dataclass
 from pathlib import Path
@@ -726,6 +725,7 @@ def _direct_render(
     """
     with _atomic_output(output_path) as staged:
         workspace = tempfile.mkdtemp(dir=Path(output_path).parent, prefix=".body-swap.")
+        copied = False  # this render's own outcome, not what the caller happens to be handling
         try:
             approved = _approved_audio(audio_source, duration_policy, video_duration, workspace=Path(workspace))
             rendered = Path(workspace) / f"rendered{Path(output_path).suffix}"
@@ -738,13 +738,13 @@ def _direct_render(
                 proof = _proof(approved, str(rendered), preservation_required=True)
             with open(rendered, "rb") as source, _open_staged_writer(staged) as writer:
                 shutil.copyfileobj(source, writer)
+            copied = True
             return proof
         finally:
-            failed_already = sys.exc_info()[0] is not None
             try:
                 shutil.rmtree(workspace)
             except OSError as exc:  # nothing was published: the staged render goes with the publication
-                if not failed_already:  # a failure already on its way up is the one reported
+                if copied:  # a render that already failed is the failure reported; sys.exc_info is not ours to read
                     raise MCPVideoError(
                         "The render's workspace could not be removed; the output was left as it was",
                         error_type="processing_error",
