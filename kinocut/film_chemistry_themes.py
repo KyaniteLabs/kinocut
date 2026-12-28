@@ -409,11 +409,10 @@ def save_theme_config(
     fd, tmp = tempfile.mkstemp(prefix=".theme.", suffix=".tmp", dir=str(path.parent))
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as fh:
-            os.fchmod(fh.fileno(), 0o600)
+            os.fchmod(fh.fileno(), 0o600)  # the mode rides the file Kinocut wrote, never the name it lands at
             json.dump(nxt, fh, indent=2, sort_keys=True)
             fh.write("\n")
         os.replace(tmp, path)
-        os.chmod(path, 0o600)
     except Exception:
         with contextlib.suppress(OSError):
             os.unlink(tmp)

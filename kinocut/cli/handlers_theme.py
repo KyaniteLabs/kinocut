@@ -76,17 +76,25 @@ def _apply(args: Any, action: str, as_json: bool) -> None:
     conflicts = omarchy_native.live_theme_write_conflicts()
     if conflicts:  # checked before the configuration is saved, so the refusal stays true
         raise omarchy_native.live_theme_write_refusal(conflicts)
-    saved = fct.save_theme_config(**kw)
-    omarchy_native.refresh_live_theme()
+    dry = bool(getattr(args, "dry_run", False))
+    if dry:  # the merge the save would perform, computed without writing anything
+        saved = {**fct.load_theme_config(), **{k: v for k, v in kw.items() if v is not None}}
+    else:
+        saved = fct.save_theme_config(**kw)
+        omarchy_native.refresh_live_theme()
     res = fct.resolve_active_theme(**{k: saved[k] for k in ("system", "polarity", "solid", "presence", "halation")})
     sp, st = fct.FILM_CHEMISTRY_SYSTEMS[res["system"]], ("on" if saved["solid"] else "off")
     sys_disp = f"omarchy -> {res['system']}" if saved["system"] == omarchy_theme.OMARCHY_SYSTEM_ID else saved["system"]
+    verb = "Would set" if dry else "Set"
     msgs = {
-        "set": f"Set theme to {sp.code} {sp.title} ({sys_disp}) [{saved['polarity']}, solid={st}, presence={saved['presence']:.2f}, halation={saved['halation']:.2f}]",
-        "mode": f"Set theme mode to {saved['polarity']} (resolved: {res['resolved_polarity']})",
-        "solid": f"Set solid readability mode to {st}",
+        "set": f"{verb} theme to {sp.code} {sp.title} ({sys_disp}) [{saved['polarity']}, solid={st}, presence={saved['presence']:.2f}, halation={saved['halation']:.2f}]",
+        "mode": f"{verb} theme mode to {saved['polarity']} (resolved: {res['resolved_polarity']})",
+        "solid": f"{verb} solid readability mode to {st}",
     }
-    _emit(_payload(res), msgs[action], as_json)
+    payload = _payload(res)
+    if dry:
+        payload["dry_run"] = True
+    _emit(payload, msgs[action], as_json)
 
 
 def handle_theme_command(args: Any, *, use_json: bool) -> bool:

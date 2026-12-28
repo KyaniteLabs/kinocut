@@ -418,8 +418,9 @@ def _take_conflicts(
 
 def _conflict_error(action: str, conflicts: list[dict[str, str]]) -> MCPVideoError:
     listing = "; ".join(f"{c['piece']} at {c['path']} ({c['reason']})" for c in conflicts)
+    did = "removed" if action == "remove" else f"{action}ed"  # "remove" takes no second e
     return MCPVideoError(
-        f"Nothing was {action}ed — Kinocut would have had to replace or remove files it did not create: {listing}",
+        f"Nothing was {did} — Kinocut would have had to replace or remove files it did not create: {listing}",
         error_type="validation_error",
         code=f"{action}_conflict",
         details=conflicts,

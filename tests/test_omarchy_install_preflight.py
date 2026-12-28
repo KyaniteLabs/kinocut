@@ -172,6 +172,42 @@ def test_the_dry_runs_launcher_line_names_the_icon_too(omarchy: SimpleNamespace,
     assert f"Would write launcher entry -> {entry} and its icon" in text, "the dry run says what the run writes"
 
 
+# ---------------------------------------------------------------- one skill folder under two spellings
+
+
+def _alias_agents_skills_under_claude(home: Path) -> None:
+    """The common dotfiles layout: one skills folder, spelled twice."""
+    alias = home / ".claude" / "skills"
+    alias.parent.mkdir()
+    alias.symlink_to(home / ".agents" / "skills", target_is_directory=True)
+
+
+def test_the_dry_run_lists_a_symlinked_alias_under_one_spelling(omarchy: SimpleNamespace) -> None:
+    _alias_agents_skills_under_claude(omarchy.home)
+    dry = on.install(omarchy.home, omarchy.which, dry_run=True, env=omarchy.env)
+    planned = [*(dry["skill"] or {}).get("linked", []), *(dry["skill"] or {}).get("kept", [])]
+    first = str(omarchy.home / ".agents" / "skills" / on.SKILL_NAME)
+    assert planned.count(first) == 1 and not any(".claude" in path for path in planned), (
+        "the alias resolves to the same folder, so the plan names it once, under the first spelling"
+    )
+
+
+def test_a_fresh_install_and_a_reinstall_stand_when_the_alias_symlinks_the_first_folder(
+    omarchy: SimpleNamespace,
+) -> None:
+    _alias_agents_skills_under_claude(omarchy.home)
+    for _ in ("fresh install", "reinstall"):  # the reinstall refused Kinocut's own link as someone else's
+        on.install(omarchy.home, omarchy.which, env=omarchy.env)
+    link = omarchy.home / ".agents" / "skills" / on.SKILL_NAME
+    assert link.is_symlink() and link.resolve() == on.skill_source().resolve()
+    assert (omarchy.home / ".claude" / "skills" / on.SKILL_NAME).resolve() == on.skill_source().resolve(), (
+        "the alias reads the very same link, spelled once in the plan"
+    )
+    assert on.hook_path(omarchy.home).exists() and on.launcher_paths(omarchy.home)["entry"].exists(), (
+        "the install through the alias wrote the hook and the launcher"
+    )
+
+
 # ---------------------------------------------------------------- the live theme refusal tells the truth
 
 

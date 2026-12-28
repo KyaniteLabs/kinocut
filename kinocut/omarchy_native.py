@@ -417,7 +417,10 @@ def skill_directories(home: Path | None = None) -> list[Path]:
     directories = [home / name for name in SKILL_DIRECTORIES]
     profiles = home / ".hermes" / "profiles"
     directories += sorted(path / "skills" for path in profiles.glob("*/") if (path / "skills").is_dir())
-    return directories
+    by_resolved: dict[str, Path] = {}
+    for directory in directories:  # one folder under two spellings (a symlinked alias) is listed once
+        by_resolved.setdefault(os.fspath(directory.resolve()), directory)
+    return list(by_resolved.values())
 
 
 def _skill_missing() -> MCPVideoError:

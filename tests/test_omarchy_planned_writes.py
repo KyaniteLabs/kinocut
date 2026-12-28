@@ -240,6 +240,25 @@ def test_a_theme_set_refuses_an_escaping_default_data_directory_before_it_persis
 # ---------------------------------------------------------------- the dry runs tell the truth
 
 
+def test_a_dry_run_of_theme_set_mode_and_solid_writes_nothing(omarchy: SimpleNamespace, capsys) -> None:
+    from kinocut.cli.handlers_theme import handle_theme_command
+
+    handle_theme_command(_args(action="set", value="ecn2-bath", dry_run=True), use_json=False)
+    text = capsys.readouterr().out
+    assert text.startswith("Would set theme to"), "the dry run names what it would set and writes nothing"
+    assert not fct.theme_config_path().exists(), "a dry run saves no configuration"
+    assert not on.live_theme_path().exists(), "a dry run writes no live theme"
+    handle_theme_command(_args(action="mode", value="light", dry_run=True), use_json=True)
+    payload = json.loads(capsys.readouterr().out)
+    assert payload["dry_run"] is True and payload["polarity_preference"] == "light"
+    assert not fct.theme_config_path().exists()
+    handle_theme_command(_args(action="solid", value="on", dry_run=True), use_json=False)
+    assert "Would set solid readability mode" in capsys.readouterr().out
+    assert not fct.theme_config_path().exists()
+    handle_theme_command(_args(action="set", value="omarchy"), use_json=False)  # the real run writes both
+    assert fct.load_theme_config()["system"] == "omarchy" and on.live_theme_path().exists()
+
+
 def test_a_dry_sync_prints_the_refusal_the_real_sync_raises(omarchy: SimpleNamespace, capsys) -> None:
     live = on.live_theme_path()
     live.parent.mkdir(parents=True, exist_ok=True)
