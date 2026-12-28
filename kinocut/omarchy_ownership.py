@@ -1,11 +1,13 @@
 """Ownership and containment for the pieces Kinocut puts into an Omarchy home.
 
-Kinocut recognises its own pieces by the content markers it writes into them (the hook's
-``# kinocut-omarchy-theme-follow``, the desktop entry's ``X-Kinocut-Installed``, the icon's
-``data-kinocut-installed``) and, for skill links, by where the link points. Markers travel with the
-file: ownership survives a moved or wiped data directory, needs no second state file, and is what the
-hook and the desktop entry already used. A piece Kinocut did not create is never replaced or removed;
-callers refuse with a typed error naming the path.
+Kinocut recognises its own pieces by the exact lines it writes into them (the hook's
+``# kinocut-omarchy-theme-follow``, the desktop entry's ``X-Kinocut-Installed=true``, the icon's
+``data-kinocut-installed="true"``) and, for skill links, by a link that resolves to the packaged
+skill Kinocut would link, or that the link ledger recorded Kinocut making. A marker with another
+value, one merely mentioned, or a symlink standing where Kinocut writes a regular file is someone
+else's. Markers travel with the file, so ownership survives a moved or wiped data directory. A piece
+Kinocut did not create is never replaced or removed; callers refuse with a typed error naming the
+path.
 
 Writes and removals also refuse to follow a symlinked parent that leaves the home directory. A
 symlinked parent that stays inside the home is a normal user arrangement and is followed.
@@ -27,6 +29,7 @@ from typing import Any
 from . import film_chemistry_themes as fct
 from . import omarchy_theme
 from .errors import MCPVideoError
+from .output_ledger import owns_symlink
 
 FOLLOW_WAS_FILENAME = "omarchy-follow-was.json"
 
@@ -35,6 +38,7 @@ __all__ = [
     "follow_plan",
     "follow_was_on_record",
     "follow_was_path",
+    "is_our_icon",
     "is_our_link",
     "is_ours",
     "read_text",
@@ -67,21 +71,31 @@ def atomic_write(path: Path, text: str, mode: int) -> None:
 
 
 def is_ours(path: Path, marker: str) -> bool:
+    """True when the file carries Kinocut's marker as a whole line, exactly as its writer writes it."""
+    if path.is_symlink():  # a link standing where Kinocut writes a regular file is someone else's
+        return False
     text = read_text(path)
-    return text is not None and marker in text
+    return text is not None and marker in text.splitlines()
+
+
+def is_our_icon(path: Path, pair: str) -> bool:
+    """True when the icon carries the exact attribute pair Kinocut's writer puts inside its first tag."""
+    if path.is_symlink():  # as above: a regular file is what Kinocut writes here
+        return False
+    text = read_text(path)
+    return text is not None and pair in text
 
 
 def is_our_link(target: Path, source: Path | None) -> bool:
-    """A link Kinocut made: it points at a packaged skill, or did before that install was removed."""
+    """A link Kinocut made: it resolves to the packaged skill Kinocut would link, or the ledger recorded it."""
     if not target.is_symlink():
         return False
-    text = os.readlink(target).replace("\\", "/").rstrip("/")
-    if text.endswith("/kinocut/skills/kinocut"):
-        return True
     try:
-        return source is not None and target.resolve() == source.resolve()
+        if source is not None and target.resolve() == source.resolve():
+            return True
     except OSError:
-        return False
+        pass
+    return owns_symlink(target)  # Kinocut's own receipt of the very link object it made
 
 
 def resolves_inside_home(path: Path, home: Path) -> bool:

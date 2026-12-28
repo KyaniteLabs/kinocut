@@ -127,6 +127,84 @@ def test_a_dangling_foreign_skill_link_is_kept_not_replaced(omarchy: SimpleNames
     assert target.is_symlink() and os.readlink(target) == str(foreign)
 
 
+# ---------------------------------------------------------------- markers count only as the writer writes them
+
+
+def test_a_desktop_entry_with_another_marker_value_or_a_mention_is_foreign(omarchy: SimpleNamespace) -> None:
+    paths = on.launcher_paths(omarchy.home)
+    for text in (
+        "[Desktop Entry]\nName=Not Kinocut's\nX-Kinocut-Installed=false\n",
+        "[Desktop Entry]\n# Kinocut's own entries carry X-Kinocut-Installed\nName=Not Kinocut's\n",
+    ):
+        paths["entry"].parent.mkdir(parents=True, exist_ok=True)
+        paths["entry"].write_text(text, encoding="utf-8")
+        with pytest.raises(MCPVideoError) as taken:
+            on.install_launcher(omarchy.home, omarchy.which)
+        assert taken.value.code == "entry_name_taken" and paths["entry"].read_text(encoding="utf-8") == text
+        with pytest.raises(MCPVideoError) as gone:
+            on.remove_launcher(omarchy.home)
+        assert gone.value.code == "entry_not_ours" and paths["entry"].read_text(encoding="utf-8") == text
+        dry = on.install(omarchy.home, omarchy.which, dry_run=True, env=omarchy.env)
+        assert [(c["code"], c["path"]) for c in dry["conflicts"]] == [("entry_name_taken", str(paths["entry"]))]
+        paths["entry"].unlink()
+
+
+def test_a_skill_link_to_a_lookalike_path_is_not_kinocuts(omarchy: SimpleNamespace) -> None:
+    foreign = omarchy.home / "work" / "kinocut" / "skills" / "kinocut"
+    foreign.mkdir(parents=True)
+    (foreign / "SKILL.md").write_text("someone else's kinocut-shaped skill\n", encoding="utf-8")
+    target = omarchy.home / ".agents" / "skills" / "kinocut"
+    target.parent.mkdir(parents=True)
+    os.symlink(foreign, target)
+    linked = on.link_skill(omarchy.home)
+    assert str(target) in linked["kept"] and str(target) not in linked["linked"], "the install refuses and names it"
+    assert os.readlink(target) == str(foreign), "a link Kinocut did not make is never replaced"
+    dry = on.install(omarchy.home, omarchy.which, dry_run=True, env=omarchy.env)
+    assert str(target) in dry["skill"]["kept"] and str(target) not in dry["skill"]["linked"]
+    assert str(target) not in on.unlink_skill(omarchy.home) and target.is_symlink(), "the removal leaves it"
+
+
+def test_a_symlink_standing_where_kinocut_writes_a_file_is_foreign(omarchy: SimpleNamespace) -> None:
+    hook = on.hook_path(omarchy.home)
+    hook.parent.mkdir(parents=True)
+    theirs = omarchy.home / "their-hook"
+    theirs.write_text(on.hook_script(str(omarchy.kino)), encoding="utf-8")  # Kinocut's own words behind a link
+    hook.symlink_to(theirs)
+    with pytest.raises(MCPVideoError) as taken:
+        on.install_hook(omarchy.home, omarchy.which)
+    assert taken.value.code == "hook_name_taken" and hook.is_symlink()
+    with pytest.raises(MCPVideoError) as gone:
+        on.remove_hook(omarchy.home)
+    assert gone.value.code == "hook_not_ours" and hook.is_symlink()
+    dry = on.install(omarchy.home, omarchy.which, dry_run=True, env=omarchy.env)
+    assert any(c["code"] == "hook_name_taken" for c in dry["conflicts"])
+
+
+def test_the_dry_run_and_the_run_agree_a_kept_link_is_reported_once_as_kept(omarchy: SimpleNamespace) -> None:
+    own = omarchy.home / ".claude" / "skills" / "kinocut"
+    own.mkdir(parents=True)
+    (own / "SKILL.md").write_text("mine\n", encoding="utf-8")
+    dry = on.install(omarchy.home, omarchy.which, dry_run=True, env=omarchy.env)
+    assert dry["skill"]["kept"] == [str(own)] and str(own) not in dry["skill"]["linked"], (
+        "a kept link is reported once, as kept"
+    )
+    done = on.install(omarchy.home, omarchy.which, env=omarchy.env)
+    assert done["skill"]["kept"] == [str(own)] and str(own) not in done["skill"]["linked"]
+    assert (own / "SKILL.md").read_text(encoding="utf-8") == "mine\n", "the real run leaves it"
+
+
+def test_kinocuts_own_pieces_are_still_recognised(omarchy: SimpleNamespace) -> None:
+    on.install_hook(omarchy.home, omarchy.which)
+    on.install_hook(omarchy.home, omarchy.which)  # its own older hook is replaced, not refused
+    assert on.hook_status(omarchy.home, omarchy.which)["installed"] is True
+    on.install(omarchy.home, omarchy.which, env=omarchy.env)
+    dry = on.install(omarchy.home, omarchy.which, dry_run=True, env=omarchy.env)
+    assert dry["conflicts"] == [], "its own pieces carry its own markers and are never conflicts"
+    gone = on.remove(omarchy.home)
+    assert gone["hook"] is True and gone["launcher"] == 2 and len(gone["skill"]) == 6
+    assert on.hook_status(omarchy.home, omarchy.which)["installed"] is False
+
+
 # ---------------------------------------------------------------- containment
 
 
