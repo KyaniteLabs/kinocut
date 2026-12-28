@@ -21,8 +21,8 @@ from ..film_chemistry_themes import (
     FILM_CHEMISTRY_SYSTEMS,
     build_all_states_css,
     build_bath_inspector_html,
+    build_bath_inspector_js,
     build_brand_fonts_css,
-    build_review_theme_bootstrap_js,
     get_kinocut_wordmark_svg,
     get_lab_crest_svg,
     resolve_active_theme,
@@ -494,7 +494,23 @@ def _write_shared_fonts_css(root: Path) -> Path:
     return fonts_path
 
 
-def _render_review_html(*, timeline_name: str, session_name: str | None, fonts_href: str | None = None) -> bytes:
+def _live_src_for_bay(output_dir: Path) -> str:
+    """The live-theme file URI, but only for the view that stays on this machine: Kinocut's own bay.
+
+    A bay written to a directory someone named may be carried elsewhere and handed on, so it carries no
+    local absolute path; the bay Kinocut keeps for itself follows the live theme.
+    """
+    from ..omarchy_native import live_theme_source
+    from ..review_open import review_dir
+
+    if output_dir.resolve() != review_dir().resolve():
+        return ""
+    return live_theme_source()
+
+
+def _render_review_html(
+    *, timeline_name: str, session_name: str | None, fonts_href: str | None = None, live_src: str = ""
+) -> bytes:
     resolved = resolve_active_theme()
     sys_id = resolved["system"] if resolved["system"] in FILM_CHEMISTRY_SYSTEMS else DEFAULT_FILM_CHEMISTRY_SYSTEM
     pol = resolved["resolved_polarity"] if resolved["resolved_polarity"] in ("light", "dark") else "dark"
@@ -506,7 +522,7 @@ def _render_review_html(*, timeline_name: str, session_name: str | None, fonts_h
         active_system=sys_id, active_polarity=pol, presence=pres, halation=hala, solid=solid
     )
     js_body = (
-        _REVIEW_JS.replace("__FILM_THEME_INIT_JS__", build_review_theme_bootstrap_js())
+        _REVIEW_JS.replace("__FILM_THEME_INIT_JS__", build_bath_inspector_js(live_src))
         .replace("__STANDBY_MSG__", json.dumps(STANDBY_PLACEHOLDER))
         .replace("__DEFAULT_TIMELINE__", json.dumps(timeline_name))
         .replace("__DEFAULT_SESSION__", json.dumps(session_name) if session_name is not None else "null")
@@ -546,7 +562,12 @@ def write_review_surface(output_dir: str, *, timeline_name: str = "timeline.json
     html_path = root / "review.html"
     validated_html = _validate_artifact_path(str(html_path))
     fonts_path = _write_shared_fonts_css(root)
-    payload = _render_review_html(timeline_name=timeline_name, session_name=None, fonts_href=SHARED_FONTS_CSS_NAME)
+    payload = _render_review_html(
+        timeline_name=timeline_name,
+        session_name=None,
+        fonts_href=SHARED_FONTS_CSS_NAME,
+        live_src=_live_src_for_bay(root),
+    )
     with _atomic_artifact(validated_html) as staged, _open_staged_writer(staged) as stream:
         stream.write(payload)
     return {

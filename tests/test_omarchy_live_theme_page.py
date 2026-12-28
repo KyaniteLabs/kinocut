@@ -15,7 +15,7 @@ from pathlib import Path
 
 import pytest
 
-from kinocut import film_chemistry_themes as fct, omarchy_native as on
+from kinocut import film_chemistry_themes as fct, omarchy_native as on, review_open
 from kinocut.multipliers import write_review_surface
 
 # Runs the generated script in Node with a page that records every script tag the poller appends and
@@ -169,7 +169,8 @@ def test_a_page_opened_from_disk_follows_the_live_theme_file_in_a_real_browser(
     omarchy_theme("kanagawa", "dark")
     fct.save_theme_config(system="omarchy")
     assert on.write_live_theme()["system"] == "safelight-fixer"
-    page = Path(write_review_surface(str(tmp_path / "bay"))["html_path"])
+    # The live theme is only wired into the bay that stays on this machine: Kinocut's own review folder.
+    page = Path(write_review_surface(str(review_open.review_dir()))["html_path"])
     assert 'data-kc-theme="safelight-fixer" data-kc-mode="dark"' in page.read_text(encoding="utf-8")
 
     # Omarchy switches to a light theme; only the live file is rewritten, the page is not rebuilt.
