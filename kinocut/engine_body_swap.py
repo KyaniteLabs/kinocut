@@ -747,10 +747,14 @@ def body_swap(
             raise _validation_error("body-swap durations differ; choose an explicit policy")
         _precheck(project, video_source, audio_source, authorization_decision_ids, duration_policy)
         # Read the approved audio before the render, so the proof speaks about the bytes that were
-        # rendered, and render into a workspace next to the output. The output is replaced only after
-        # the proof passes: with overwrite consent a file may already sit there, and a render that
-        # fails or is refused leaves it as it was, as it leaves nothing where there was nothing.
-        with tempfile.TemporaryDirectory(dir=Path(output_path).parent, prefix=".body-swap.") as workspace:
+        # rendered, and render into a workspace next to the output. The staged output is published
+        # through the same anchored publication as the guarded path, only after the proof passes: a
+        # file that appears at the destination after the consent check refuses the swap, and a render
+        # that fails or is refused leaves nothing where there was nothing.
+        with (
+            tempfile.TemporaryDirectory(dir=Path(output_path).parent, prefix=".body-swap.") as workspace,
+            _atomic_output(output_path) as staged,
+        ):
             approved = _approved_audio(audio_source, duration_policy, video_duration, workspace=Path(workspace))
             rendered = Path(workspace) / f"rendered{Path(output_path).suffix}"
             _run_ffmpeg(
@@ -767,7 +771,8 @@ def body_swap(
                 proof = _trim_audio_proof(approved, str(rendered))
             else:
                 proof = _proof(approved, str(rendered), preservation_required=True)
-            os.replace(rendered, output_path)
+            with open(rendered, "rb") as source, _open_staged_writer(staged) as writer:
+                shutil.copyfileobj(source, writer)
     return {
         "output_path": output_path,
         "duration_policy": duration_policy or "reject_mismatch",

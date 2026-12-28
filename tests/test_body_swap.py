@@ -842,6 +842,38 @@ def test_a_failed_or_refused_direct_render_leaves_an_existing_output_as_it_was(t
         assert leftovers() == [], error.__name__
 
 
+def test_a_file_appearing_at_the_output_path_survives_the_direct_render(tmp_path, clip_b, monkeypatch):
+    """A file created at a free output path while the render runs must not be overwritten.
+
+    The path was free when the call checked it, so nobody consented to overwrite what appears there
+    during the render. The render step is the seam, as in the hostile-render tests above: it renders
+    for real, then plants the file at the destination. Publishing the staged render re-checks the
+    destination after the proof, so the swap refuses exactly the way it refuses a file that was
+    already there, and the file that appeared is left as it is.
+    """
+    import kinocut.engine_body_swap as engine
+    from kinocut.ffmpeg_helpers import _run_ffmpeg as real_run_ffmpeg
+
+    approved = _standalone_audio(tmp_path / "approved-440.wav", "wav")
+    output = tmp_path / "raced.mp4"
+    rival = b"the file that appeared while the render ran"
+
+    def render_then_plant_a_rival(args, *, pass_fds=()):
+        result = real_run_ffmpeg(args, pass_fds=pass_fds)
+        output.write_bytes(rival)
+        return result
+
+    monkeypatch.setattr(engine, "_run_ffmpeg", render_then_plant_a_rival)
+    with pytest.raises(MCPVideoError) as excinfo:
+        engine.body_swap(str(clip_b), str(approved), str(output))
+
+    assert str(excinfo.value) == "Output path already exists; pass overwrite=true to replace permitted outputs"
+    assert excinfo.value.code == "output_exists"
+    assert output.read_bytes() == rival
+    leftovers = [entry.name for entry in tmp_path.iterdir() if entry.name.startswith((".body-swap.", ".kinocut_tmp_"))]
+    assert leftovers == []
+
+
 def test_a_direct_render_replaces_an_existing_output_only_after_the_proof_passes(tmp_path, clip_b):
     import kinocut.engine_body_swap as engine
     from kinocut.publication._operation import output_operation
