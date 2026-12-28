@@ -8,7 +8,7 @@ from PIL import Image
 
 from ..defaults import DEFAULT_OBJECT_MATTE_TIMEOUT
 from ..errors import MCPVideoError
-from ..ffmpeg_helpers import _run_command, _validate_output_path
+from ..ffmpeg_helpers import _atomic_output, _run_command, _validate_output_path
 from ..validation import OBJECT_MATTE_ALPHA_SUFFIXES
 
 
@@ -47,8 +47,9 @@ def write_alpha_video(frame_dir: Path, output_path: str, fps: float, pattern: st
             code="invalid_parameter",
         )
     rate = f"{fps:.6f}".rstrip("0").rstrip(".")
-    _run_command(
-        ["ffmpeg", "-y", "-framerate", rate, "-i", source, *codec, "-an", dest],
-        timeout=DEFAULT_OBJECT_MATTE_TIMEOUT,
-    )
+    with _atomic_output(dest) as staged:
+        _run_command(
+            ["ffmpeg", "-y", "-framerate", rate, "-i", source, *codec, "-an", staged],
+            timeout=DEFAULT_OBJECT_MATTE_TIMEOUT,
+        )
     return dest

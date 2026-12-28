@@ -13,6 +13,7 @@ from .engine_runtime_utils import _build_edit_result, _get_video_stream, _timed_
 from .engine_probe import probe
 from .errors import ProcessingError
 from .ffmpeg_helpers import (
+    _atomic_output,
     _run_command,
     _run_ffprobe_json,
     _sanitize_ffmpeg_number,
@@ -96,10 +97,10 @@ def glitch_rgb_shift(
     else:
         vf = f"rgbashift=rh={rh:.2f}:rv={rv:.2f}:bh={bh:.2f}:bv={bv:.2f}"
 
-    cmd = _build_cmd(input_path, output, vf)
-    with _timed_operation() as timing:
-        _run_command(cmd)
-    return _build_edit_result(output, "glitch_rgb_shift", timing)
+    with _timed_operation() as timing, _atomic_output(output) as staged:
+        _run_command(_build_cmd(input_path, staged, vf))
+        result = _build_edit_result(staged, "glitch_rgb_shift", timing)
+    return result.model_copy(update={"output_path": output})
 
 
 # ---------------------------------------------------------------------------
@@ -176,10 +177,10 @@ def glitch_scanline_jitter(
         f"[base][xmap][ymap]displace=edge=smear"
     )
 
-    cmd = _build_cmd(input_path, output, vf)
-    with _timed_operation() as timing:
-        _run_command(cmd)
-    return _build_edit_result(output, "glitch_scanline_jitter", timing)
+    with _timed_operation() as timing, _atomic_output(output) as staged:
+        _run_command(_build_cmd(input_path, staged, vf))
+        result = _build_edit_result(staged, "glitch_scanline_jitter", timing)
+    return result.model_copy(update={"output_path": output})
 
 
 # ---------------------------------------------------------------------------
@@ -259,10 +260,10 @@ def glitch_screen_tearing(
         "[main3][xmap][ymap]displace=edge=smear"
     )
 
-    cmd = _build_cmd(input_path, output, vf)
-    with _timed_operation() as timing:
-        _run_command(cmd)
-    return _build_edit_result(output, "glitch_screen_tearing", timing)
+    with _timed_operation() as timing, _atomic_output(output) as staged:
+        _run_command(_build_cmd(input_path, staged, vf))
+        result = _build_edit_result(staged, "glitch_screen_tearing", timing)
+    return result.model_copy(update={"output_path": output})
 
 
 # ---------------------------------------------------------------------------
@@ -346,10 +347,10 @@ def glitch_vhs_tracking(
         f"noise=alls={noise_strength}:allf=t+u"
     )
 
-    cmd = _build_cmd(input_path, output, vf)
-    with _timed_operation() as timing:
-        _run_command(cmd)
-    return _build_edit_result(output, "glitch_vhs_tracking", timing)
+    with _timed_operation() as timing, _atomic_output(output) as staged:
+        _run_command(_build_cmd(input_path, staged, vf))
+        result = _build_edit_result(staged, "glitch_vhs_tracking", timing)
+    return result.model_copy(update={"output_path": output})
 
 
 # ---------------------------------------------------------------------------
@@ -401,10 +402,10 @@ def glitch_macroblocking(
         f"[orig][blk]blend=all_expr='A*(1-{intensity:.2f})+B*{intensity:.2f}'"
     )
 
-    cmd = _build_cmd(input_path, output, vf)
-    with _timed_operation() as timing:
-        _run_command(cmd)
-    return _build_edit_result(output, "glitch_macroblocking", timing)
+    with _timed_operation() as timing, _atomic_output(output) as staged:
+        _run_command(_build_cmd(input_path, staged, vf))
+        result = _build_edit_result(staged, "glitch_macroblocking", timing)
+    return result.model_copy(update={"output_path": output})
 
 
 # ---------------------------------------------------------------------------
@@ -462,10 +463,10 @@ def glitch_datamoshing(
         f"crop=iw-2*{pad}:ih-2*{pad}:x='{x_expr}':y='{y_expr}'"
     )
 
-    cmd = _build_cmd(input_path, output, vf)
-    with _timed_operation() as timing:
-        _run_command(cmd)
-    return _build_edit_result(output, "glitch_datamoshing", timing)
+    with _timed_operation() as timing, _atomic_output(output) as staged:
+        _run_command(_build_cmd(input_path, staged, vf))
+        result = _build_edit_result(staged, "glitch_datamoshing", timing)
+    return result.model_copy(update={"output_path": output})
 
 
 # ---------------------------------------------------------------------------
@@ -538,10 +539,10 @@ def glitch_cmyk_split(
     # Boost color saturation to enhance the CMYK print look
     vf = f"{rgbashift},colorbalance=rs=0.05:bs=-0.03:gh=0.03"
 
-    cmd = _build_cmd(input_path, output, vf)
-    with _timed_operation() as timing:
-        _run_command(cmd)
-    return _build_edit_result(output, "glitch_cmyk_split", timing)
+    with _timed_operation() as timing, _atomic_output(output) as staged:
+        _run_command(_build_cmd(input_path, staged, vf))
+        result = _build_edit_result(staged, "glitch_cmyk_split", timing)
+    return result.model_copy(update={"output_path": output})
 
 
 # ---------------------------------------------------------------------------
@@ -650,18 +651,19 @@ def glitch_turbulent_displacement(
         amount, scale, speed, octaves, width=info.display_width, height=info.display_height
     )
 
-    cmd = [
-        "ffmpeg",
-        "-y",
-        "-i",
-        input_path,
-        "-filter_complex",
-        filter_complex,
-        "-map",
-        "[out]",
-        *_VIDEO_ENCODE_FLAGS,
-        output,
-    ]
-    with _timed_operation() as timing:
+    with _timed_operation() as timing, _atomic_output(output) as staged:
+        cmd = [
+            "ffmpeg",
+            "-y",
+            "-i",
+            input_path,
+            "-filter_complex",
+            filter_complex,
+            "-map",
+            "[out]",
+            *_VIDEO_ENCODE_FLAGS,
+            staged,
+        ]
         _run_command(cmd)
-    return _build_edit_result(output, "glitch_turbulent_displacement", timing)
+        result = _build_edit_result(staged, "glitch_turbulent_displacement", timing)
+    return result.model_copy(update={"output_path": output})

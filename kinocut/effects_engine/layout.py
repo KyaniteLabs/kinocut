@@ -11,6 +11,7 @@ import warnings as _warnings
 
 from ..errors import MCPVideoError
 from ..ffmpeg_helpers import (
+    _atomic_output,
     _validate_input_path,
     _validate_output_path,
     _run_command,
@@ -195,26 +196,47 @@ def layout_grid(
         background=background,
     )
 
-    cmd = [
-        "ffmpeg",
-        "-y",
-        *inputs,
-        "-filter_complex",
-        filter_complex,
-        "-map",
-        "[out]",
-        "-c:v",
-        "libx264",
-        "-pix_fmt",
-        "yuv420p",
-        "-crf",
-        "23",
-        "-shortest",
-        output,
-    ]
+    with _atomic_output(output) as staged:
+        cmd = [
+            "ffmpeg",
+            "-y",
+            *inputs,
+            "-filter_complex",
+            filter_complex,
+            "-map",
+            "[out]",
+            "-c:v",
+            "libx264",
+            "-pix_fmt",
+            "yuv420p",
+            "-crf",
+            "23",
+            "-shortest",
+            staged,
+        ]
 
-    _run_command(cmd)
+        _run_command(cmd)
     return output
+
+
+def _probe_video_dimensions(video: str) -> tuple[int, int]:
+    """Read a video's dimensions for pip geometry."""
+    probe_cmd = [
+        "ffprobe",
+        "-v",
+        "error",
+        "-select_streams",
+        "v:0",
+        "-show_entries",
+        "stream=width,height",
+        "-of",
+        "csv=s=x:p=0",
+        video,
+    ]
+    probe = _run_command(probe_cmd)
+    dims = [d for d in probe.stdout.strip().split("x") if d]
+    main_w, main_h = map(int, dims)
+    return main_w, main_h
 
 
 def _calc_pip_geometry(main_w: int, main_h: int, size: float, margin: int, position: str) -> tuple[int, int, int, int]:
@@ -282,50 +304,35 @@ def layout_pip(
     pip = _validate_input_path(pip)
     _validate_output_path(output)
 
-    # Get main video dimensions
-    probe_cmd = [
-        "ffprobe",
-        "-v",
-        "error",
-        "-select_streams",
-        "v:0",
-        "-show_entries",
-        "stream=width,height",
-        "-of",
-        "csv=s=x:p=0",
-        main,
-    ]
-    probe = _run_command(probe_cmd)
-    dims = [d for d in probe.stdout.strip().split("x") if d]
-    main_w, main_h = map(int, dims)
-
+    main_w, main_h = _probe_video_dimensions(main)
     pip_w, pip_h, x, y = _calc_pip_geometry(main_w, main_h, size, margin, position)
 
     pip_filters = _build_pip_filter(pip_w, pip_h, border, border_width, border_color, rounded_corners)
 
     filter_complex = f"[1:v]{pip_filters}[pip];[0:v][pip]overlay={x}:{y}"
 
-    cmd = [
-        "ffmpeg",
-        "-y",
-        "-i",
-        main,
-        "-i",
-        pip,
-        "-filter_complex",
-        filter_complex,
-        "-c:v",
-        "libx264",
-        "-c:a",
-        "copy",
-        "-pix_fmt",
-        "yuv420p",
-        "-crf",
-        "23",
-        output,
-    ]
+    with _atomic_output(output) as staged:
+        cmd = [
+            "ffmpeg",
+            "-y",
+            "-i",
+            main,
+            "-i",
+            pip,
+            "-filter_complex",
+            filter_complex,
+            "-c:v",
+            "libx264",
+            "-c:a",
+            "copy",
+            "-pix_fmt",
+            "yuv420p",
+            "-crf",
+            "23",
+            staged,
+        ]
 
-    _run_command(cmd)
+        _run_command(cmd)
 
     return output
 

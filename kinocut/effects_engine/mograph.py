@@ -11,7 +11,7 @@ from pathlib import Path
 from typing import Any
 
 from ..errors import MCPVideoError
-from ..ffmpeg_helpers import _run_command, _escape_ffmpeg_filter_value
+from ..ffmpeg_helpers import _atomic_output, _run_command, _escape_ffmpeg_filter_value
 from ..validation import VALID_MOGRAPH_STYLES
 from ..validation_errors import rejected_value
 
@@ -110,23 +110,24 @@ def mograph_count(
         _generate_count_frames(tmp_path, total_frames, start, end, font, size, color, glow)
 
         # Combine frames into video
-        cmd = [
-            "ffmpeg",
-            "-y",
-            "-framerate",
-            str(fps),
-            "-i",
-            str(tmp_path / "frame_%05d.png"),
-            "-c:v",
-            "libx264",
-            "-pix_fmt",
-            "yuv420p",
-            "-crf",
-            "23",
-            output,
-        ]
+        with _atomic_output(output) as staged:
+            cmd = [
+                "ffmpeg",
+                "-y",
+                "-framerate",
+                str(fps),
+                "-i",
+                str(tmp_path / "frame_%05d.png"),
+                "-c:v",
+                "libx264",
+                "-pix_fmt",
+                "yuv420p",
+                "-crf",
+                "23",
+                staged,
+            ]
 
-        _run_command(cmd)
+            _run_command(cmd)
 
     return output
 
@@ -224,23 +225,24 @@ def mograph_progress(
         _generate_progress_frames(tmp_path, total_frames, style, color, track_color)
 
         # Combine frames
-        cmd = [
-            "ffmpeg",
-            "-y",
-            "-framerate",
-            str(fps),
-            "-i",
-            str(tmp_path / "frame_%05d.png"),
-            "-c:v",
-            "libx264",
-            "-pix_fmt",
-            "yuv420p",
-            "-crf",
-            "23",
-            output,
-        ]
+        with _atomic_output(output) as staged:
+            cmd = [
+                "ffmpeg",
+                "-y",
+                "-framerate",
+                str(fps),
+                "-i",
+                str(tmp_path / "frame_%05d.png"),
+                "-c:v",
+                "libx264",
+                "-pix_fmt",
+                "yuv420p",
+                "-crf",
+                "23",
+                staged,
+            ]
 
-        _run_command(cmd)
+            _run_command(cmd)
 
     return output
 

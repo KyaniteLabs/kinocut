@@ -93,6 +93,16 @@ This project follows a simple release-note style:
   made version 2 the default format of its stream-hash output, and Kinocut read only version 1. Both
   versions are read now, the stream hash is taken from its own field (version 2 can append the hash of
   a stream's coded side data, as on audio with ReplayGain tags), and CI runs an FFmpeg 9 row.
+- A failed or interrupted render used to leave a truncated, unplayable file at the output path — and
+  with `overwrite=true` it truncated a file that was already there. This applied to the visual effects
+  (`effect_vignette`, `effect_chromatic_aberration`, `effect_scanlines`, `effect_noise`, `effect_glow`),
+  the grid and picture-in-picture layouts, burned-in subtitles and animated text, the counting and
+  progress animations, the eight glitch effects, the glitch-shader frame assembly, the glitch and
+  pixelate and morph transitions, and the object-matte cutout video and still. Every one of them now
+  renders or saves into a staging file next to the output and replaces the output only after the write
+  succeeds, the
+  same way the conversion and editing tools already did, so nothing is left at the output path when a
+  render fails and an existing file survives untouched.
 - On FFmpeg 9, `video_inspect_temporal` under-reported corrupt video: FFmpeg 9 words the corrupt-frame
   decoder message with a nested component prefix (`[vist#0:0/codec @ ...] [dec:codec @ ...] corrupt
   decoded frame`) that the inspection parser did not recognise, so only frames that also printed an
