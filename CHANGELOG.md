@@ -69,6 +69,12 @@ This project follows a simple release-note style:
 
 ### Fixed
 
+- A frame-indexed `silence_cut` (`ranges_frames`), and the workflow's `frame_cut` step, dropped the last
+  frame of the cut on FFmpeg 7.1 when the source had audio. FFmpeg 7.1's command line could discard the
+  final video frame of a filter graph whose audio branch ended first, and Kinocut rendered the cut picture
+  and its trimmed audio from one graph. The trimmed video is encoded on its own now and the trimmed audio
+  is muxed in after it, which is exact on FFmpeg 6, 7, 8 and 9. The whole test suite runs on FFmpeg 6, 7
+  and 8 in CI now, on request; that run found this.
 - Rescue receipts record an operation's `input_sha256` from the bytes read before the repair ran; an adapter that rewrote its input while repairing was receipted against the rewritten file.
 - A release is published only from a commit whose newest completed CI runs passed. The required test
   jobs no longer report success for checks they skipped: when the change classifier does not

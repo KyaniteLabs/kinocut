@@ -2,12 +2,16 @@
 
 from __future__ import annotations
 
+import os
+import shutil
+import tempfile
 from collections.abc import Callable
 from typing import Any
 
 from .ffmpeg_helpers import _build_ffmpeg_cmd, _format_ffmpeg_number, _sanitize_ffmpeg_number
 from .ffmpeg_helpers import _validate_input_path, _validate_output_path
 from .engine_runtime_utils import _build_edit_result, _movflags_args, _transactional_edit
+from .engine_runtime_utils import StagedProgress
 from .limits import DEFAULT_CRF, DEFAULT_PRESET
 from .paths import _auto_output
 from .ffmpeg_helpers import _run_ffmpeg, _run_ffmpeg_with_progress
@@ -303,44 +307,74 @@ def _validate_frame_keep(keep: Any, frame_count: int | None) -> list[tuple[int, 
     return ranges
 
 
-def _frame_cut_filter(
-    keep: list[tuple[int, int]], fps_num: int, fps_den: int, *, has_audio: bool
-) -> tuple[str, list[str]]:
-    """One filter graph: every kept range is selected on the decoded timeline, then concatenated.
+def _frame_cut_video_filter(keep: list[tuple[int, int]], fps_num: int, fps_den: int) -> str:
+    """Video half of the frame-cut graph: every kept range trim-selected, then concatenated.
 
-    Video is selected at frame midpoints (``trim`` keeps frames whose pts lie in
-    ``[(k-1/2)/fps, (m-1/2)/fps)``, i.e. source frames ``k..m-1``), audio at the exact frame
-    times (``atrim``), each part re-stamped from zero and joined by ``concat``, so the output
-    timeline starts at pts 0 with no repeated or dropped head frame (F-V01-1).
+    ``trim`` keeps frames whose pts lie in ``[(k-1/2)/fps, (m-1/2)/fps)``, i.e. source
+    frames ``k..m-1``; each part is re-stamped from zero and joined by ``concat``, so the
+    output timeline starts at pts 0 with no repeated or dropped head frame (F-V01-1).
+    The graph carries no audio: frame_cut renders it alone (see there).
     """
     count = len(keep)
     parts: list[str] = []
     if count > 1:
         outs = "".join(f"[vi{i}]" for i in range(count))
         parts.append(f"[0:v]split={count}{outs}")
-        if has_audio:
-            outs = "".join(f"[ai{i}]" for i in range(count))
-            parts.append(f"[0:a]asplit={count}{outs}")
     for index, (start, end) in enumerate(keep):
         vsrc = f"vi{index}" if count > 1 else "0:v"
         vstart = "0" if start == 0 else _frame_seconds(2 * start - 1, fps_num, fps_den, scale=2)
         vend = _frame_seconds(2 * end - 1, fps_num, fps_den, scale=2)
         parts.append(f"[{vsrc}]trim=start={vstart}:end={vend},setpts=PTS-STARTPTS[v{index}]")
-        if has_audio:
-            asrc = f"ai{index}" if count > 1 else "0:a"
-            astart = _frame_seconds(start, fps_num, fps_den)
-            aend = _frame_seconds(end, fps_num, fps_den)
-            parts.append(f"[{asrc}]atrim=start={astart}:end={aend},asetpts=PTS-STARTPTS[a{index}]")
     if count > 1:
-        joined = "".join(f"[v{i}][a{i}]" if has_audio else f"[v{i}]" for i in range(count))
-        parts.append(f"{joined}concat=n={count}:v=1:a={1 if has_audio else 0}[vout]" + ("[aout]" if has_audio else ""))
+        joined = "".join(f"[v{i}]" for i in range(count))
+        parts.append(f"{joined}concat=n={count}:v=1:a=0[vout]")
     else:
-        video_line = -2 if has_audio else -1
-        parts[video_line] = parts[video_line].replace("[v0]", "[vout]")
-        if has_audio:
-            parts[-1] = parts[-1].replace("[a0]", "[aout]")
-    mapping = ["-map", "[vout]", "-map", "[aout]"] if has_audio else ["-map", "[vout]", "-an"]
-    return ";".join(parts), mapping
+        parts[-1] = parts[-1].replace("[v0]", "[vout]")
+    return ";".join(parts)
+
+
+def _frame_cut_audio_filter(keep: list[tuple[int, int]], fps_num: int, fps_den: int, input_index: int) -> str:
+    """Audio half of the frame-cut graph: exact frame-time trim per range, then concatenated."""
+    count = len(keep)
+    parts: list[str] = []
+    if count > 1:
+        outs = "".join(f"[ai{i}]" for i in range(count))
+        parts.append(f"[{input_index}:a]asplit={count}{outs}")
+    for index, (start, end) in enumerate(keep):
+        asrc = f"ai{index}" if count > 1 else f"{input_index}:a"
+        astart = _frame_seconds(start, fps_num, fps_den)
+        aend = _frame_seconds(end, fps_num, fps_den)
+        parts.append(f"[{asrc}]atrim=start={astart}:end={aend},asetpts=PTS-STARTPTS[a{index}]")
+    if count > 1:
+        joined = "".join(f"[a{i}]" for i in range(count))
+        parts.append(f"{joined}concat=n={count}:v=0:a=1[aout]")
+    else:
+        parts[-1] = parts[-1].replace("[a0]", "[aout]")
+    return ";".join(parts)
+
+
+def _frame_cut_video_cmd(input_path: str, output_path: str, graph: str) -> list[str]:
+    """Encode the trimmed video alone, with no audio stream in the render."""
+    return _build_ffmpeg_cmd(
+        input_path,
+        output_path=output_path,
+        crf=DEFAULT_CRF,
+        preset=DEFAULT_PRESET,
+        extra=["-filter_complex", graph, "-map", "[vout]", "-an", "-pix_fmt", "yuv420p"],
+        audio_codec=None,
+    )
+
+
+def _frame_cut_audio_cmd(video_path: str, input_path: str, output_path: str, graph: str) -> list[str]:
+    """Remux the encoded video (stream copy) with the trimmed audio re-encoded."""
+    return _build_ffmpeg_cmd(
+        video_path,
+        input_path,
+        output_path=output_path,
+        video_codec="copy",
+        audio_codec="aac",
+        extra=["-filter_complex", graph, "-map", "0:v:0", "-map", "[aout]"],
+    )
 
 
 def frame_cut(
@@ -355,11 +389,18 @@ def frame_cut(
     """Keep only the listed half-open source frame ranges and join them into one CFR output.
 
     Frame-indexed (V01 contract D1): ``keep`` is ``[[start_frame, end_frame), ...]`` in source
-    frame indices at ``fps_num/fps_den``; engine times are derived inside, never authored. One
-    decode pass through the concat filter re-stamps the joined timeline from zero, which is the
+    frame indices at ``fps_num/fps_den``; engine times are derived inside, never authored. The
+    joined timeline is re-stamped from zero through the concat filter, which is the
     timestamp-normalised join that fixes F-V01-1 (the stream-copy concat started video one frame
     late). ``frame_count``, when given, is checked against the decoded source frame count so a
     descriptor compiled against other bytes fails closed instead of cutting the wrong frames.
+
+    With audio, the render is two passes: the trimmed video is encoded alone, then the trimmed
+    audio is muxed in beside the stream-copied video. Encoding both from one filtergraph was
+    exact on FFmpeg 6 and 8/9, but on FFmpeg 7.1 the CLI's filtergraph teardown could silently
+    drop the final video frame when an audio branch finished the graph (found by running the
+    whole suite against pinned FFmpeg 6/7/8); alone, the identical video graph is exact on
+    every pinned version.
     """
     from .engine_probe import probe, probe_exact
 
@@ -380,23 +421,26 @@ def frame_cut(
                 code="frame_count_mismatch",
             )
     has_audio = probe(input_path).audio_codec is not None
-    graph, mapping = _frame_cut_filter(keep_ranges, fps_num, fps_den, has_audio=has_audio)
+    video_graph = _frame_cut_video_filter(keep_ranges, fps_num, fps_den)
     total_frames = sum(end - start for start, end in keep_ranges)
     seconds = total_frames * fps_den / fps_num
-    audio_args = {} if has_audio else {"audio_codec": None}
 
     def render(staged: str) -> None:
-        _run_ffmpeg_with_progress(
-            _build_ffmpeg_cmd(
-                input_path,
-                output_path=staged,
-                crf=DEFAULT_CRF,
-                preset=DEFAULT_PRESET,
-                extra=["-filter_complex", graph, *mapping, "-pix_fmt", "yuv420p"],
-                **audio_args,
-            ),
-            seconds,
-            on_progress,
-        )
+        if not has_audio:
+            _run_ffmpeg_with_progress(_frame_cut_video_cmd(input_path, staged, video_graph), seconds, on_progress)
+            return
+        progress = StagedProgress(on_progress, 9, 1)
+        workdir = tempfile.mkdtemp(prefix="kinocut_frame_cut_")
+        try:
+            video_only = os.path.join(workdir, "video.mp4")
+            _run_ffmpeg_with_progress(
+                _frame_cut_video_cmd(input_path, video_only, video_graph), seconds, progress.stage(0)
+            )
+            audio_graph = _frame_cut_audio_filter(keep_ranges, fps_num, fps_den, 1)
+            _run_ffmpeg_with_progress(
+                _frame_cut_audio_cmd(video_only, input_path, staged, audio_graph), seconds, progress.stage(1)
+            )
+        finally:
+            shutil.rmtree(workdir, ignore_errors=True)
 
     return _transactional_edit(output, "frame_cut", render)
