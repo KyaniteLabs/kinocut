@@ -8,7 +8,7 @@ import os
 import re
 import tempfile
 import shutil
-from contextlib import ExitStack, suppress
+from contextlib import ExitStack
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -533,12 +533,18 @@ def _trim_audio_proof(source: _ApprovedAudio, output_path: str) -> PreservationP
     prefix of the approved audio, which was read before the render. Topology fields
     (codec, sample rate, channels) and the layout FFmpeg gives the stream are gated
     independently, so a stream swap that preserves samples but mutates the layout
-    cannot slip through.
+    cannot slip through. So is each stream's configuration short of the encoded
+    bytes: a render that decodes to the same samples from other codec private data
+    is refused.
     """
     if not source.prefix_hashes:
         raise ProcessingError("approved audio trim prefix", 0, "", reason="prefix not read before the render")
-    output_identity = _audio_evidence(output_path)["identity"]
-    _require_matching_audio_topology(source.evidence["identity"], output_identity)
+    output = _audio_evidence(output_path, private_data=True)
+    _require_matching_audio_topology(source.evidence["identity"], output["identity"])
+    if _preserved_audio(source.evidence)["streams"] != _preserved_audio(output)["streams"]:
+        raise _validation_error(
+            "approved audio stream configuration changed under trim_audio", "protected_element_change"
+        )
     stream_count = int(source.evidence["identity"]["audio_stream_count"])
     source_hashes = source.prefix_hashes
     output_hashes = _bounded_audio_pcm_hashes(output_path, source.bound_seconds, stream_count)
@@ -701,12 +707,6 @@ def _guarded_render(
     return proof
 
 
-def _discard_output(output_path: str) -> None:
-    """Remove the file a failed or refused direct render left at the output path."""
-    with suppress(OSError):
-        os.remove(output_path)
-
-
 def body_swap(
     video_source: str,
     audio_source: str,
@@ -747,28 +747,27 @@ def body_swap(
             raise _validation_error("body-swap durations differ; choose an explicit policy")
         _precheck(project, video_source, audio_source, authorization_decision_ids, duration_policy)
         # Read the approved audio before the render, so the proof speaks about the bytes that were
-        # rendered. The workspace holds the lossless remux the proof reads for a raw ADTS mix.
+        # rendered, and render into a workspace next to the output. The output is replaced only after
+        # the proof passes: with overwrite consent a file may already sit there, and a render that
+        # fails or is refused leaves it as it was, as it leaves nothing where there was nothing.
         with tempfile.TemporaryDirectory(dir=Path(output_path).parent, prefix=".body-swap.") as workspace:
             approved = _approved_audio(audio_source, duration_policy, video_duration, workspace=Path(workspace))
-        render_args = _render_args(
-            video_source,
-            audio_source,
-            output_path,
-            duration_policy,
-            video_duration,
-            audio_duration,
-        )
-        try:
-            _run_ffmpeg(render_args)
+            rendered = Path(workspace) / f"rendered{Path(output_path).suffix}"
+            _run_ffmpeg(
+                _render_args(
+                    video_source,
+                    audio_source,
+                    str(rendered),
+                    duration_policy,
+                    video_duration,
+                    audio_duration,
+                )
+            )
             if duration_policy == "trim_audio":
-                proof = _trim_audio_proof(approved, output_path)
+                proof = _trim_audio_proof(approved, str(rendered))
             else:
-                proof = _proof(approved, output_path, preservation_required=True)
-        except BaseException:
-            # The output path was free before the render, so what is there now is this call's:
-            # unfinished, or refused by the proof.
-            _discard_output(output_path)
-            raise
+                proof = _proof(approved, str(rendered), preservation_required=True)
+            os.replace(rendered, output_path)
     return {
         "output_path": output_path,
         "duration_policy": duration_policy or "reject_mismatch",

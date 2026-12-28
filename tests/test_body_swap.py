@@ -793,6 +793,99 @@ def test_a_failed_direct_render_leaves_no_file_at_the_output_path(tmp_path, clip
         assert not output.exists(), error.__name__
 
 
+def test_a_failed_or_refused_direct_render_leaves_an_existing_output_as_it_was(tmp_path, clip_b, monkeypatch):
+    """With overwrite consent, a file may already sit at the output path.
+
+    A render that fails before it writes, and one the proof refuses, leave that file as it was. Without
+    consent the call refuses before anything is rendered.
+    """
+    import kinocut.engine_body_swap as engine
+    from kinocut.ffmpeg_helpers import _run_ffmpeg as real_run_ffmpeg
+    from kinocut.publication._operation import output_operation
+
+    approved = _standalone_audio(tmp_path / "approved-440.wav", "wav")
+    other = tmp_path / "other-880.wav"
+    subprocess.run(
+        [_ffmpeg(), "-y", "-f", "lavfi", "-i", "sine=frequency=880:duration=1.0", str(other)],
+        check=True,
+        capture_output=True,
+        timeout=30,
+    )
+    sentinel = b"the file that was there before the call"
+
+    def startup_failure(args, *, pass_fds=()):
+        raise ProcessingError("ffmpeg render", 1, "", reason="startup failed")
+
+    def hostile_render(args, *, pass_fds=()):
+        inputs = [args[i + 1] for i, arg in enumerate(args) if arg == "-i"]
+        return real_run_ffmpeg(
+            ["-i", inputs[0], "-i", str(other), "-map", "0:v:0", "-map", "1:a", "-c", "copy", args[-1]],
+            pass_fds=pass_fds,
+        )
+
+    def leftovers():
+        return [entry.name for entry in tmp_path.iterdir() if entry.name.startswith(".body-swap.")]
+
+    existing = tmp_path / "existing.mp4"
+    existing.write_bytes(sentinel)
+    with pytest.raises(MCPVideoError) as excinfo:
+        engine.body_swap(str(clip_b), str(approved), str(existing))
+    assert excinfo.value.code == "output_exists"
+    assert existing.read_bytes() == sentinel and leftovers() == []
+
+    for render, error in ((startup_failure, ProcessingError), (hostile_render, MCPVideoError)):
+        existing.write_bytes(sentinel)
+        monkeypatch.setattr(engine, "_run_ffmpeg", render)
+        with output_operation(overwrite=True), pytest.raises(error):
+            engine.body_swap(str(clip_b), str(approved), str(existing))
+        assert existing.read_bytes() == sentinel, error.__name__
+        assert leftovers() == [], error.__name__
+
+
+def test_a_direct_render_replaces_an_existing_output_only_after_the_proof_passes(tmp_path, clip_b):
+    import kinocut.engine_body_swap as engine
+    from kinocut.publication._operation import output_operation
+
+    approved = _standalone_audio(tmp_path / "approved-440.m4a", "m4a")
+    existing = tmp_path / "existing.mp4"
+    sentinel = b"the file that was there before the call"
+    existing.write_bytes(sentinel)
+
+    with output_operation(overwrite=True):
+        result = engine.body_swap(str(clip_b), str(approved), str(existing))
+
+    assert result["preservation_proofs"][0]["verdict"] == "preserved"
+    assert existing.read_bytes() != sentinel
+    assert _decoded_audio(existing) == _decoded_audio(approved)
+    assert [entry.name for entry in tmp_path.iterdir() if entry.name.startswith(".body-swap.")] == []
+
+
+def test_trim_audio_refuses_matching_samples_from_other_codec_private_data(tmp_path, monkeypatch):
+    """Under trim_audio the decoded prefix and the topology can match while the codec's private data does not.
+
+    The output here decodes to the approved prefix and carries the approved stream fields, and its
+    private data differs by one byte.
+    """
+    import kinocut.engine_body_swap as engine
+
+    approved = _standalone_audio(tmp_path / "approved-440.m4a", "m4a")
+    evidence = engine._audio_evidence(str(approved), private_data=True)
+    assert all(data for data in evidence["extradata"]), "the fixture must carry codec private data"
+    other = ["ff" + data[2:] for data in evidence["extradata"]]
+    source = engine._ApprovedAudio(evidence, ["sha256:prefix"], 1.0)
+
+    def output_read_as_the_approved_file(path, *, private_data=False, pass_fds=()):
+        return {**evidence, "extradata": other}
+
+    monkeypatch.setattr(engine, "_audio_evidence", output_read_as_the_approved_file)
+    monkeypatch.setattr(engine, "_bounded_audio_pcm_hashes", lambda path, bound, count, **options: ["sha256:prefix"])
+
+    with pytest.raises(MCPVideoError) as excinfo:
+        engine._trim_audio_proof(source, str(tmp_path / "output.mp4"))
+
+    assert excinfo.value.code == "protected_element_change"
+
+
 def test_verified_body_swap_uses_inherited_anonymous_sources(tmp_path, clip_a, clip_b):
     from kinocut.engine_body_swap import body_swap
     from kinocut.source_identity import stream_source_identity
