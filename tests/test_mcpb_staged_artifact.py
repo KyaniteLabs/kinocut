@@ -334,6 +334,116 @@ def test_runtime_supervisor_never_preserves_child_success_after_tree_failure(tmp
     assert failure["exit_class"] == "descendant_survived_command"
 
 
+def test_run_failure_carries_exit_code_and_bounded_captured_output() -> None:
+    helper = _ci_helper()
+
+    with pytest.raises(helper.BoundedProcessError) as caught:
+        helper._run(
+            [
+                sys.executable,
+                "-c",
+                "import sys; sys.stdout.write('STDOUT-MARKER'); sys.stderr.write('E' * 5000); sys.exit(3)",
+            ]
+        )
+
+    error = caught.value
+    assert error.classification == "command_failed"
+    assert error.exit_code == 3
+    assert error.captured_stdout == "STDOUT-MARKER"
+    assert error.captured_stderr.startswith("[truncated]\n")
+    assert error.captured_stderr.endswith("E" * helper.DIAGNOSIS_LIMIT)
+    assert len(error.captured_stderr) <= helper.DIAGNOSIS_LIMIT + len("[truncated]\n")
+
+
+def test_supervisor_failure_prints_child_diagnostics_and_records_them_in_the_receipt(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    helper = _ci_helper()
+    receipt = tmp_path / "runtime.json"
+    monkeypatch.delenv("KINOCUT_MCPB_RUNTIME_CHILD", raising=False)
+
+    def failing_run_owned(*_args: object, **_kwargs: object) -> tuple[str, str]:
+        raise helper.BoundedProcessError(
+            "command_failed",
+            "passed",
+            captured_stdout="STDOUT-MARKER",
+            captured_stderr="[truncated]\nRuntimeError: hyperframes_present_contract_failed",
+            exit_code=1,
+        )
+
+    monkeypatch.setattr(helper, "_run_owned", failing_run_owned)
+    args = argparse.Namespace(
+        mode="optional",
+        venv=tmp_path / "venv",
+        receipt=receipt,
+        cleanup_probe_receipt=None,
+        os="linux",
+        architecture="X64",
+        source_sha="a" * 40,
+        archive_sha="b" * 64,
+    )
+
+    assert helper._reexec_runtime(args) == 1
+
+    log = capsys.readouterr().out
+    assert "MCPB runtime child failed, exit code 1: command_failed" in log
+    assert "--- captured stdout (head) ---" in log
+    assert "STDOUT-MARKER" in log
+    assert "--- captured stderr (tail) ---" in log
+    assert "hyperframes_present_contract_failed" in log
+
+    failure = helper._read_json(receipt)
+    assert failure["status"] == "failed"
+    assert failure["child_exit_code"] == 1
+    assert failure["child_stdout"] == "STDOUT-MARKER"
+    assert failure["child_stderr_tail"].endswith("hyperframes_present_contract_failed")
+
+
+def test_optional_doctor_contract_failure_records_the_doctor_response(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    helper = _ci_helper()
+    doctor_payload = {
+        "success": False,
+        "data": {
+            "required_ok": False,
+            "failed_required": ["Chrome"],
+            "checks": [
+                {"name": "Chrome", "ok": False, "detail": "Failed to run chromium --version (SIGTERM, ETIMEDOUT)."}
+            ],
+        },
+    }
+    session = _FakeSession(None, doctor_payload=doctor_payload)
+    mcp = types.ModuleType("mcp")
+    mcp.ClientSession = lambda _read, _write: _AsyncContext(session)  # type: ignore[attr-defined]
+    client = types.ModuleType("mcp.client")
+    stdio = types.ModuleType("mcp.client.stdio")
+    stdio.StdioServerParameters = lambda **kwargs: kwargs  # type: ignore[attr-defined]
+    stdio.stdio_client = lambda _params, **_kwargs: _AsyncContext((object(), object()))  # type: ignore[attr-defined]
+    monkeypatch.setitem(sys.modules, "mcp", mcp)
+    monkeypatch.setitem(sys.modules, "mcp.client", client)
+    monkeypatch.setitem(sys.modules, "mcp.client.stdio", stdio)
+    args = _runtime_session_args(tmp_path)
+    args.mode = "optional"
+    progress = {"phase": "mcp_session", "gates": {}, "session_closed": False}
+
+    with pytest.raises(RuntimeError, match="hyperframes_present_contract_failed"):
+        asyncio.run(helper._runtime_session(args, tmp_path / "media.mp4", progress))
+
+    assert progress["phase"] == "mcp_call_hyperframes_doctor_present"
+    assert progress["gates"] == {"initialize": "passed", "list_tools": "passed", "core_call": "passed"}
+    assert "ETIMEDOUT" in progress["doctor_response"]
+    assert "Chrome" in progress["doctor_response"]
+
+    receipt = helper._runtime_failure_receipt(
+        argparse.Namespace(mode="optional", source_sha="a" * 40, archive_sha="b" * 64, os="linux", architecture="X64"),
+        progress,
+        RuntimeError("hyperframes_present_contract_failed"),
+    )
+    assert receipt["failure_phase"] == "mcp_call_hyperframes_doctor_present"
+    assert "ETIMEDOUT" in receipt["doctor_response"]
+
+
 class _FakeOwner:
     def __init__(self, *, activated: bool = True) -> None:
         self.activated = activated
@@ -491,8 +601,14 @@ class _AsyncContext:
 
 
 class _FakeSession:
-    def __init__(self, fail_operation: str | None) -> None:
+    def __init__(
+        self,
+        fail_operation: str | None,
+        *,
+        doctor_payload: dict[str, object] | None = None,
+    ) -> None:
         self.fail_operation = fail_operation
+        self.doctor_payload = doctor_payload
         self.video_info_calls = 0
 
     async def initialize(self) -> None:
@@ -516,7 +632,11 @@ class _FakeSession:
         if name == "video_ai_transcribe":
             payload = {"success": False, "error": {"code": "missing_whisper", "message": "[transcribe] install"}}
         if name == "hyperframes_doctor":
-            payload = {"success": False, "error": {"code": "hyperframes_not_found"}}
+            payload = (
+                dict(self.doctor_payload)
+                if self.doctor_payload is not None
+                else {"success": False, "error": {"code": "hyperframes_not_found"}}
+            )
         # The SDK's own result type, so the stand-in keeps the field names the installed SDK has.
         from mcp.types import CallToolResult
 

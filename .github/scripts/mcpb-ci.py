@@ -29,6 +29,7 @@ ROOT = Path(__file__).resolve().parents[2]
 PHASE_TIMEOUT = 20
 COMMAND_TIMEOUT = 180
 MAX_CAPTURE = 16 * 1024
+DIAGNOSIS_LIMIT = 4096
 TREE_GRACE = 2.0
 _OWNER_MODULE: Any | None = None
 logger = logging.getLogger(__name__)
@@ -51,10 +52,21 @@ def _owner_helper():
 class BoundedProcessError(RuntimeError):
     """A subprocess failed after its owned process tree reached a known state."""
 
-    def __init__(self, classification: str, cleanup: str) -> None:
+    def __init__(
+        self,
+        classification: str,
+        cleanup: str,
+        *,
+        captured_stdout: str = "",
+        captured_stderr: str = "",
+        exit_code: int | None = None,
+    ) -> None:
         super().__init__(classification)
         self.classification = classification
         self.cleanup = cleanup
+        self.captured_stdout = captured_stdout
+        self.captured_stderr = captured_stderr
+        self.exit_code = exit_code
 
 
 def _sha256(path: Path) -> str:
@@ -63,6 +75,18 @@ def _sha256(path: Path) -> str:
         for chunk in iter(lambda: handle.read(1024 * 1024), b""):
             digest.update(chunk)
     return digest.hexdigest()
+
+
+def _head_text(text: str, limit: int = DIAGNOSIS_LIMIT) -> str:
+    if len(text) <= limit:
+        return text
+    return text[:limit] + "\n[truncated]"
+
+
+def _tail_text(text: str, limit: int = DIAGNOSIS_LIMIT) -> str:
+    if len(text) <= limit:
+        return text
+    return "[truncated]\n" + text[-limit:]
 
 
 def _drain(
@@ -247,6 +271,15 @@ def _run(
     ]
     for thread in threads:
         thread.start()
+
+    def bounded_process_error(classification: str, cleanup: str, exit_code: int | None = None) -> BoundedProcessError:
+        with lock:
+            out = _head_text(bytes(stdout).decode("utf-8", errors="replace"))
+            err = _tail_text(bytes(stderr).decode("utf-8", errors="replace"))
+        return BoundedProcessError(
+            classification, cleanup, captured_stdout=out, captured_stderr=err, exit_code=exit_code
+        )
+
     deadline = time.monotonic() + timeout
     classification = None
     while process.poll() is None:
@@ -261,7 +294,7 @@ def _run(
         cleanup = "passed" if _stop_tree(process, owner) else "failed"
         for thread in threads:
             thread.join(timeout=5)
-        raise BoundedProcessError(classification, cleanup)
+        raise bounded_process_error(classification, cleanup)
     returncode = process.returncode
     for thread in threads:
         thread.join(timeout=5)
@@ -269,14 +302,14 @@ def _run(
         descendant_found = _tree_active(process, owner)
     except OSError:
         _stop_tree(process, owner)
-        raise BoundedProcessError("owner_state_unavailable", "failed") from None
+        raise bounded_process_error("owner_state_unavailable", "failed") from None
     cleanup = "passed" if not descendant_found or _stop_tree(process, owner) else "failed"
     if overflow.is_set():
-        raise BoundedProcessError("command_output_overflow", cleanup)
+        raise bounded_process_error("command_output_overflow", cleanup)
     if descendant_found:
-        raise BoundedProcessError("descendant_survived_command", cleanup)
+        raise bounded_process_error("descendant_survived_command", cleanup)
     if returncode != 0:
-        raise BoundedProcessError("command_failed", cleanup)
+        raise bounded_process_error("command_failed", cleanup, exit_code=returncode)
     return bytes(stdout).decode("utf-8", errors="replace").strip()
 
 
@@ -415,6 +448,7 @@ async def _core_calls(session: Any, media: Path, progress: dict[str, Any], gates
 
 async def _optional_calls(session: Any, media: Path, progress: dict[str, Any], gates: dict[str, str]) -> None:
     doctor = await _call(session, progress, "mcp_call_hyperframes_doctor_present", "hyperframes_doctor", {})
+    progress["doctor_response"] = _head_text(json.dumps(doctor, sort_keys=True))
     if doctor.get("success") is not True or "0.8.104" not in json.dumps(doctor, sort_keys=True):
         raise RuntimeError("hyperframes_present_contract_failed")
     scene = await _call(
@@ -569,6 +603,21 @@ def _cleanup_probe_valid(args: argparse.Namespace) -> bool:
     }
 
 
+def _print_child_failure(error: BoundedProcessError) -> None:
+    """Surface the supervised child's exit and captured output in the step log.
+
+    Without this, a failing runtime child (whose stdout and stderr are captured
+    by ``_run`` and otherwise discarded) leaves the job log empty, so a CI
+    failure is unreadable.
+    """
+    exit_code = f", exit code {error.exit_code}" if error.exit_code is not None else ""
+    print(f"MCPB runtime child failed{exit_code}: {error.classification} (cleanup {error.cleanup})")
+    print("--- captured stdout (head) ---")
+    print(error.captured_stdout or "(empty)")
+    print("--- captured stderr (tail) ---")
+    print(error.captured_stderr or "(empty)")
+
+
 def _supervised_failure(args: argparse.Namespace, error: BoundedProcessError) -> None:
     try:
         receipt = _read_json(args.receipt)
@@ -589,6 +638,10 @@ def _supervised_failure(args: argparse.Namespace, error: BoundedProcessError) ->
     receipt.setdefault("failure_phase", "runtime_supervisor")
     receipt.setdefault("exit_class", error.classification)
     receipt["supervisor_exit_class"] = error.classification
+    if error.exit_code is not None:
+        receipt["child_exit_code"] = error.exit_code
+    receipt["child_stdout"] = error.captured_stdout
+    receipt["child_stderr_tail"] = error.captured_stderr
     _write_json(args.receipt, receipt)
 
 
@@ -639,6 +692,7 @@ def _reexec_runtime(args: argparse.Namespace) -> int | None:
             timeout=300,
         )
     except BoundedProcessError as error:
+        _print_child_failure(error)
         _supervised_failure(args, error)
         return 1
     try:
@@ -709,7 +763,7 @@ def _runtime_failure_receipt(
         "exit_class": _exit_class(error),
         "gates": progress["gates"],
     }
-    for name in ("shutdown_failure_phase", "shutdown_exit_class"):
+    for name in ("shutdown_failure_phase", "shutdown_exit_class", "doctor_response"):
         if name in progress:
             receipt[name] = progress[name]
     return receipt
