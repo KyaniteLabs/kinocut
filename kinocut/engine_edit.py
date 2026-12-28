@@ -330,9 +330,12 @@ def _frame_cut_video_filter(keep: list[tuple[int, int]], fps_num: int, fps_den: 
     the keep does not name, a full frame past the last kept one, so ``fps`` has nothing to fill
     beyond it and a coarse source time base cannot round the endpoint below the last kept frame as
     it can at the half-frame boundary; a source that ends earlier ends the cut there. A trailing
-    ``trim`` caps ``fps``'s output at the last kept slot boundary, rounded down: at EOF ``fps``
-    pushes one more frame one tick past the last input frame's slot, which a variable-rate source
-    with a hole inside the keep would otherwise answer with one frame more than the keep names.
+    ``trim`` caps ``fps``'s output at the keep's own length, the slots it names over the cut's
+    rate: every kept frame is re-based to zero once the gaps before it are removed, so the output
+    ends at that length and not at the last frame index's time, which for a range that starts
+    later, or a second range, lies past the whole output and trims nothing. At EOF ``fps`` pushes
+    one more frame past the last input frame, which a variable-rate source with a hole inside the
+    keep would otherwise answer with one frame more than the keep names.
     The graph carries no audio: frame_cut renders it alone.
     """
     last_end = _frame_seconds(keep[-1][1], fps_num, fps_den)
@@ -348,7 +351,7 @@ def _frame_cut_video_filter(keep: list[tuple[int, int]], fps_num: int, fps_den: 
     graph = f"[0:v]setpts=PTS-STARTPTS,trim=end={last_end},select={'+'.join(windows)},setpts=PTS-STARTPTS"
     if gaps:
         graph += f"-round(({'+'.join(gaps)})/{fps_num}*{fps_den}/TB)"
-    cap = _micros_text(keep[-1][1] * 1_000_000 * fps_den // fps_num)
+    cap = _micros_text(sum(end - start for start, end in keep) * 1_000_000 * fps_den // fps_num)
     return f"{graph},fps={fps_num}/{fps_den},trim=end={cap}[vout]"
 
 
