@@ -842,6 +842,66 @@ def test_a_failed_or_refused_direct_render_leaves_an_existing_output_as_it_was(t
         assert leftovers() == [], error.__name__
 
 
+def test_a_failed_workspace_cleanup_leaves_an_existing_output_as_it_was(tmp_path, clip_b, monkeypatch):
+    """The workspace must be gone before the staged render is published.
+
+    With overwrite consent a file may already sit at the output path. A workspace whose cleanup
+    raises must therefore fail the call while that file is still there: the publication is the
+    outer context, so its exit discards the staged render when the workspace inside it fails, and
+    the error names the cleanup rather than the publication.
+    """
+    import kinocut.engine_body_swap as engine
+    from kinocut.publication._operation import output_operation
+
+    real_rmtree = shutil.rmtree
+
+    def cleanup_that_fails_after_removing(path, *args, **kwargs):
+        real_rmtree(path, *args, **kwargs)
+        raise OSError("workspace cleanup failed")
+
+    monkeypatch.setattr(engine.shutil, "rmtree", cleanup_that_fails_after_removing)
+    sentinel = b"the file that was there before the call"
+    existing = tmp_path / "existing.mp4"
+    existing.write_bytes(sentinel)
+
+    with output_operation(overwrite=True), pytest.raises(MCPVideoError) as refused:
+        engine.body_swap(str(clip_b), str(clip_b), str(existing))
+
+    assert refused.value.code == "workspace_cleanup_failed"
+    assert existing.read_bytes() == sentinel
+    assert [entry.name for entry in tmp_path.iterdir() if entry.name.startswith((".body-swap.", ".kinocut_tmp_"))] == []
+
+
+def test_a_failed_render_whose_workspace_cleanup_also_fails_reports_the_render(tmp_path, clip_b, monkeypatch):
+    """Of two failures in one call, the one that stopped the render is the one reported.
+
+    The cleanup's refusal is for a render that succeeded. When the render itself failed, that
+    failure is already on its way up, and a cleanup error put in its place would hide it; the
+    workspace the cleanup could not remove is left beside the output, as any failed cleanup leaves it.
+    """
+    import kinocut.engine_body_swap as engine
+    from kinocut.publication._operation import output_operation
+
+    def cleanup_that_fails(*args, **kwargs):
+        raise OSError("workspace cleanup failed")
+
+    def render_that_fails(*args, **kwargs):
+        raise ProcessingError("ffmpeg", 1, "", reason="the render failed")
+
+    monkeypatch.setattr(engine.shutil, "rmtree", cleanup_that_fails)
+    monkeypatch.setattr(engine, "_run_ffmpeg", render_that_fails)
+    sentinel = b"the file that was there before the call"
+    existing = tmp_path / "existing.mp4"
+    existing.write_bytes(sentinel)
+
+    with output_operation(overwrite=True), pytest.raises(ProcessingError) as failed:
+        engine.body_swap(str(clip_b), str(clip_b), str(existing))
+
+    assert "the render failed" in str(failed.value)
+    assert existing.read_bytes() == sentinel
+    assert [entry.name for entry in tmp_path.iterdir() if entry.name.startswith(".body-swap.")] != []
+
+
 def test_a_file_appearing_at_the_output_path_survives_the_direct_render(tmp_path, clip_b, monkeypatch):
     """A file created at a free output path while the render runs must not be overwritten.
 
