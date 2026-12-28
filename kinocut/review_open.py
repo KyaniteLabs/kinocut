@@ -17,9 +17,19 @@ from typing import Any
 from .data_dirs import crush_home
 from .errors import MCPVideoError
 from .ffmpeg_helpers import _validate_input_path
-from .output_ledger import owns as owns_output, owns_symlink, record_symlink
+from .output_ledger import record_symlink
+from .publication._ledger import owns_identity, unlink_identity
 
 MEDIA_LINK = re.compile(r"^media(\.[a-z0-9]{1,5})?$")
+
+
+def _media_name_taken(name: str) -> MCPVideoError:
+    """The typed refusal when a name beside the page is held by a file that is not Kinocut's link."""
+    return MCPVideoError(
+        f"{name} in the review folder is a file of your own, not a clip Kinocut linked; rename or move it",
+        error_type="validation_error",
+        code="media_name_taken",
+    )
 
 
 def review_dir() -> Path:
@@ -30,21 +40,28 @@ def review_dir() -> Path:
 def clear_media(page_dir: Path) -> None:
     """Drop the links earlier openings left, and nothing else that lives in the folder.
 
-    A link goes only when the ledger proves Kinocut made this very link and it still is
-    that link; a link of the user's own, by any of these names, is never touched.
+    A link goes only when the ledger proves Kinocut made this very link, judged by the identity
+    the inspection took, and the path still holds that very link when it is removed; a link of
+    the user's own, or one swapped in meanwhile, is never touched by any of these names.
     """
     if not page_dir.is_dir():
         return
     for stale in page_dir.iterdir():
-        if stale.is_symlink() and MEDIA_LINK.fullmatch(stale.name) and owns_symlink(str(stale)):
-            stale.unlink()
+        if stale.is_symlink() and MEDIA_LINK.fullmatch(stale.name):
+            try:
+                current = os.lstat(stale)
+            except OSError:  # gone since the listing
+                continue
+            if owns_identity(str(stale), current):
+                unlink_identity(str(stale), current)
 
 
 def forget_page(page_dir: Path) -> None:
     """Drop the page and font sheet Kinocut itself wrote earlier, so the bay can be written again.
 
-    Only files the output ledger proves Kinocut wrote go. Anything else by those names stays, and the
-    writer's own guard then refuses to replace it.
+    Only files the output ledger proves Kinocut wrote go, judged by the identity the inspection
+    took, and removed only while that very file still stands there. Anything else by those names
+    stays, and the writer's own guard then refuses to replace it.
     """
     for name in ("review.html", "kinocut-fonts.css"):
         page = page_dir / name
@@ -54,8 +71,8 @@ def forget_page(page_dir: Path) -> None:
             continue
         if not stat.S_ISREG(current.st_mode):  # a link of the user's: never gone through to judge it Kinocut's
             continue
-        if owns_output(str(page)):
-            page.unlink()
+        if owns_identity(str(page), current):
+            unlink_identity(str(page), current)
 
 
 def link_media(page_dir: Path, media: str) -> dict[str, Any]:
@@ -67,12 +84,11 @@ def link_media(page_dir: Path, media: str) -> dict[str, Any]:
     link = page_dir / f"media.{suffix}"
     # lexists, not exists: a dangling link of the user's owns its name all the same.
     if os.path.lexists(link):
-        raise MCPVideoError(
-            f"{link.name} in the review folder is a file of your own, not a clip Kinocut linked; rename or move it",
-            error_type="validation_error",
-            code="media_name_taken",
-        )
-    os.symlink(resolved, link)
+        raise _media_name_taken(link.name)
+    try:
+        os.symlink(resolved, link)
+    except FileExistsError:  # a file of the user's took the name after the check: it stays, Kinocut refuses
+        raise _media_name_taken(link.name) from None
     record_symlink(str(link))
     return {"path": str(resolved), "link": str(link), "name": link.name}
 

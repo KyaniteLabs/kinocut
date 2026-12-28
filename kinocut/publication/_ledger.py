@@ -179,6 +179,48 @@ def owns_symlink(path: str) -> bool:
     return (link_path, tuple(_identity(current))) in _entries()
 
 
+def _ledger_keys(path: str) -> tuple[str, ...]:
+    """The name forms the ledger may hold ``path`` under: absolute, and fully resolved."""
+    absolute = os.path.abspath(path)
+    return absolute, os.path.realpath(absolute)
+
+
+def owns_identity(path: str, current: os.stat_result) -> bool:
+    """True when the object the caller stat'd at ``path`` is one Kinocut recorded writing there.
+
+    Judges the identity in hand, never the path's present occupant: ``path`` itself is not
+    stat'd again here, so an object substituted between the caller's inspection and this
+    judgement never passes for Kinocut's.
+    """
+    ident = tuple(_identity(current))
+    return any((key, ident) in _entries() for key in _ledger_keys(path))
+
+
+def unlink_identity(path: str, current: os.stat_result) -> bool:
+    """Unlink ``path`` only while it still is the object ``current`` was taken from.
+
+    A final ``lstat`` must show that very object again, by device, inode and file type, before
+    anything is removed; anything else standing there is left alone. Between that final ``lstat``
+    and the ``unlink`` POSIX has no atomic compare-and-unlink, so the window is shrunk to that
+    one pair of calls, and no further. An object removed and made anew at the name can also be
+    handed the old inode number again (some filesystems re-use a freed number at once), and then
+    passes for the old one; whoever can write in that folder could have removed it themselves.
+    """
+    try:
+        now = os.lstat(path)
+    except OSError:  # gone since the judgement
+        return False
+    if (now.st_dev, now.st_ino) != (current.st_dev, current.st_ino):
+        return False
+    if stat.S_IFMT(now.st_mode) != stat.S_IFMT(current.st_mode):  # another kind of file took the name
+        return False
+    try:
+        os.unlink(path)
+    except OSError:  # gone, or standing where a file may not be removed
+        return False
+    return True
+
+
 def _compact_unlocked() -> None:
     global _cached
     keep: dict[str, tuple[int, ...]] = {}
