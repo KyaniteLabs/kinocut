@@ -23,6 +23,7 @@ from typing import Any
 from .data_dirs import crush_home
 from .errors import MCPVideoError, ProcessingError
 from .ffmpeg_helpers import (
+    _atomic_output,
     _run_command,
     _validate_input_path,
     _validate_output_path,
@@ -138,20 +139,21 @@ def _assemble_video(
     fps: str | None = None,
 ) -> dict[str, Any]:
     """Assemble rendered frames back into video, muxing audio if available."""
-    input_frame = os.path.join(frames_dir, "frame_%06d.png")
-    cmd: list[str] = ["ffmpeg", "-y"]
+    with _atomic_output(output) as staged:
+        input_frame = os.path.join(frames_dir, "frame_%06d.png")
+        cmd: list[str] = ["ffmpeg", "-y"]
 
-    # Frame input
-    if fps:
-        cmd += ["-framerate", fps]
-    cmd += ["-i", input_frame]
+        # Frame input
+        if fps:
+            cmd += ["-framerate", fps]
+        cmd += ["-i", input_frame]
 
-    # Audio from original if available
-    if audio_path is not None:
-        cmd += ["-i", audio_path, "-map", "0:v", "-map", "1:a:0"]
+        # Audio from original if available
+        if audio_path is not None:
+            cmd += ["-i", audio_path, "-map", "0:v", "-map", "1:a:0"]
 
-    cmd += [*_VIDEO_ENCODE_FLAGS, output]
-    _run_command(cmd)
+        cmd += [*_VIDEO_ENCODE_FLAGS, staged]
+        _run_command(cmd)
     return {"output": output}
 
 

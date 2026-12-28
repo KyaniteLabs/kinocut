@@ -1,6 +1,12 @@
 """Video transition effects using FFmpeg."""
 
-from .ffmpeg_helpers import _validate_input_path, _run_command, _get_video_duration, _escape_ffmpeg_filter_value
+from .ffmpeg_helpers import (
+    _validate_input_path,
+    _run_command,
+    _get_video_duration,
+    _escape_ffmpeg_filter_value,
+    _atomic_output,
+)
 from .errors import MCPVideoError
 
 
@@ -44,46 +50,54 @@ def transition_glitch(
     rgb_shift = int(intensity * 20)
     noise_amount = int(intensity * 10)
 
-    # Use rgbashift filter for RGB channel shifting
-    # More reliable than geq which has complex escaping requirements.
-    # Both stages are timeline-gated with enable=between(t,offset,end) so the
-    # glitch only appears during the transition window — without this the
-    # RGB-shift/noise bleed across the entire merged clip.
+    filter_complex = _glitch_transition_filter(offset, duration, rgb_shift, noise_amount)
+
+    with _atomic_output(output) as staged:
+        cmd = [
+            "ffmpeg",
+            "-y",
+            "-i",
+            clip1,
+            "-i",
+            clip2,
+            "-filter_complex",
+            filter_complex,
+            "-map",
+            "[glitched]",
+            "-c:v",
+            "libx264",
+            "-pix_fmt",
+            "yuv420p",
+            "-movflags",
+            "+faststart",
+            staged,
+        ]
+
+        _run_command(cmd)
+
+    return output
+
+
+def _glitch_transition_filter(offset: float, duration: float, rgb_shift: int, noise_amount: int) -> str:
+    """Build the glitch transition filter_complex string.
+
+    Uses rgbashift for RGB channel shifting — more reliable than geq which has
+    complex escaping requirements. Both stages are timeline-gated with
+    enable=between(t,offset,end) so the glitch only appears during the
+    transition window — without this the RGB-shift/noise bleed across the
+    entire merged clip.
+    """
     safe_duration = _escape_ffmpeg_filter_value(str(duration))
     safe_offset = _escape_ffmpeg_filter_value(str(offset))
     safe_rgb_shift = _escape_ffmpeg_filter_value(str(rgb_shift))
     safe_noise_amount = _escape_ffmpeg_filter_value(str(noise_amount))
     end = offset + duration
     gate = f"enable='between(t,{offset:.4f},{end:.4f})'"
-    filter_complex = (
+    return (
         f"[0:v][1:v]xfade=transition=fade:duration={safe_duration}:offset={safe_offset}[faded];"
         f"[faded]rgbashift=rh={safe_rgb_shift}:gh=0:bh=-{safe_rgb_shift}:ah=0:{gate}[rgbshift];"
         f"[rgbshift]noise=alls={safe_noise_amount}:allf=t+u:{gate}[glitched]"
     )
-
-    cmd = [
-        "ffmpeg",
-        "-y",
-        "-i",
-        clip1,
-        "-i",
-        clip2,
-        "-filter_complex",
-        filter_complex,
-        "-map",
-        "[glitched]",
-        "-c:v",
-        "libx264",
-        "-pix_fmt",
-        "yuv420p",
-        "-movflags",
-        "+faststart",
-        output,
-    ]
-
-    _run_command(cmd)
-
-    return output
 
 
 def _pixelate_filter_complex(offset: float, duration: float, pixel_size: int) -> str:
@@ -158,27 +172,28 @@ def transition_pixelate(
     # transition window with `enable=between(t,...)`.
     filter_complex = _pixelate_filter_complex(offset, duration, pixel_size)
 
-    cmd = [
-        "ffmpeg",
-        "-y",
-        "-i",
-        clip1,
-        "-i",
-        clip2,
-        "-filter_complex",
-        filter_complex,
-        "-map",
-        "[output]",
-        "-c:v",
-        "libx264",
-        "-pix_fmt",
-        "yuv420p",
-        "-movflags",
-        "+faststart",
-        output,
-    ]
+    with _atomic_output(output) as staged:
+        cmd = [
+            "ffmpeg",
+            "-y",
+            "-i",
+            clip1,
+            "-i",
+            clip2,
+            "-filter_complex",
+            filter_complex,
+            "-map",
+            "[output]",
+            "-c:v",
+            "libx264",
+            "-pix_fmt",
+            "yuv420p",
+            "-movflags",
+            "+faststart",
+            staged,
+        ]
 
-    _run_command(cmd)
+        _run_command(cmd)
 
     return output
 
@@ -227,26 +242,27 @@ def transition_morph(
     safe_offset = _escape_ffmpeg_filter_value(str(offset))
     filter_complex = f"[0:v][1:v]xfade=transition=pixelize:duration={safe_duration}:offset={safe_offset}[output]"
 
-    cmd = [
-        "ffmpeg",
-        "-y",
-        "-i",
-        clip1,
-        "-i",
-        clip2,
-        "-filter_complex",
-        filter_complex,
-        "-map",
-        "[output]",
-        "-c:v",
-        "libx264",
-        "-pix_fmt",
-        "yuv420p",
-        "-movflags",
-        "+faststart",
-        output,
-    ]
+    with _atomic_output(output) as staged:
+        cmd = [
+            "ffmpeg",
+            "-y",
+            "-i",
+            clip1,
+            "-i",
+            clip2,
+            "-filter_complex",
+            filter_complex,
+            "-map",
+            "[output]",
+            "-c:v",
+            "libx264",
+            "-pix_fmt",
+            "yuv420p",
+            "-movflags",
+            "+faststart",
+            staged,
+        ]
 
-    _run_command(cmd)
+        _run_command(cmd)
 
     return output

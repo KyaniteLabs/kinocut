@@ -11,7 +11,7 @@ import math
 from ..errors import ProcessingError
 from ..defaults import DEFAULT_GLOW_MAX_SAFE_INTENSITY
 from ..ffmpeg_helpers import _sanitize_ffmpeg_number
-from ..ffmpeg_helpers import _validate_input_path, _validate_output_path, _run_command
+from ..ffmpeg_helpers import _atomic_output, _validate_input_path, _validate_output_path, _run_command
 
 logger = logging.getLogger(__name__)
 
@@ -61,25 +61,26 @@ def effect_vignette(
         f"[original][dark]blend=all_expr='A*(1-{falloff})+B*{falloff}'"
     )
 
-    cmd = [
-        "ffmpeg",
-        "-y",
-        "-i",
-        input_path,
-        "-vf",
-        filters,
-        "-c:a",
-        "copy",
-        "-c:v",
-        "libx264",
-        "-pix_fmt",
-        "yuv420p",
-        "-crf",
-        "23",
-        output,
-    ]
+    with _atomic_output(output) as staged:
+        cmd = [
+            "ffmpeg",
+            "-y",
+            "-i",
+            input_path,
+            "-vf",
+            filters,
+            "-c:a",
+            "copy",
+            "-c:v",
+            "libx264",
+            "-pix_fmt",
+            "yuv420p",
+            "-crf",
+            "23",
+            staged,
+        ]
 
-    _run_command(cmd)
+        _run_command(cmd)
 
     return output
 
@@ -116,32 +117,33 @@ def effect_chromatic_aberration(
 
     filters = f"chromashift=cbh={shift_x}:cbv={shift_y}:crh=-{shift_x}:crv=-{shift_y}"
 
-    cmd = [
-        "ffmpeg",
-        "-y",
-        "-i",
-        input_path,
-        "-vf",
-        filters,
-        "-c:a",
-        "copy",
-        "-c:v",
-        "libx264",
-        "-pix_fmt",
-        "yuv420p",
-        "-crf",
-        "23",
-        output,
-    ]
+    with _atomic_output(output) as staged:
+        cmd = [
+            "ffmpeg",
+            "-y",
+            "-i",
+            input_path,
+            "-vf",
+            filters,
+            "-c:a",
+            "copy",
+            "-c:v",
+            "libx264",
+            "-pix_fmt",
+            "yuv420p",
+            "-crf",
+            "23",
+            staged,
+        ]
 
-    try:
-        _run_command(cmd)
-    except ProcessingError as e:
-        if "chromashift" not in e.full_stderr:
-            raise
-        filters = f"colorbalance=rs={intensity / 100}:bs=-{intensity / 100}"
-        cmd[5] = filters
-        _run_command(cmd)
+        try:
+            _run_command(cmd)
+        except ProcessingError as e:
+            if "chromashift" not in e.full_stderr:
+                raise
+            filters = f"colorbalance=rs={intensity / 100}:bs=-{intensity / 100}"
+            cmd[5] = filters
+            _run_command(cmd)
 
     return output
 
@@ -182,25 +184,26 @@ def effect_scanlines(
         # Add subtle flicker using eq filter
         filters += f",eq=brightness={flicker}*sin(t*10)"
 
-    cmd = [
-        "ffmpeg",
-        "-y",
-        "-i",
-        input_path,
-        "-vf",
-        filters,
-        "-c:a",
-        "copy",
-        "-c:v",
-        "libx264",
-        "-pix_fmt",
-        "yuv420p",
-        "-crf",
-        "23",
-        output,
-    ]
+    with _atomic_output(output) as staged:
+        cmd = [
+            "ffmpeg",
+            "-y",
+            "-i",
+            input_path,
+            "-vf",
+            filters,
+            "-c:a",
+            "copy",
+            "-c:v",
+            "libx264",
+            "-pix_fmt",
+            "yuv420p",
+            "-crf",
+            "23",
+            staged,
+        ]
 
-    _run_command(cmd)
+        _run_command(cmd)
 
     return output
 
@@ -237,25 +240,26 @@ def effect_noise(
     else:
         filters = f"format=yuv420p,noise=c0s={safe_strength}:c0f={noise_flags}"
 
-    cmd = [
-        "ffmpeg",
-        "-y",
-        "-i",
-        input_path,
-        "-vf",
-        filters,
-        "-c:a",
-        "copy",
-        "-c:v",
-        "libx264",
-        "-pix_fmt",
-        "yuv420p",
-        "-crf",
-        "23",
-        output,
-    ]
+    with _atomic_output(output) as staged:
+        cmd = [
+            "ffmpeg",
+            "-y",
+            "-i",
+            input_path,
+            "-vf",
+            filters,
+            "-c:a",
+            "copy",
+            "-c:v",
+            "libx264",
+            "-pix_fmt",
+            "yuv420p",
+            "-crf",
+            "23",
+            staged,
+        ]
 
-    _run_command(cmd)
+        _run_command(cmd)
 
     return output
 
@@ -299,37 +303,38 @@ def effect_glow(
         f"[original][glow]blend=c0_mode=screen:c0_opacity={safe_intensity}:c1_expr=A:c2_expr=A"
     )
 
-    cmd = [
-        "ffmpeg",
-        "-y",
-        "-i",
-        input_path,
-        "-vf",
-        filters,
-        "-c:a",
-        "copy",
-        "-c:v",
-        "libx264",
-        "-pix_fmt",
-        "yuv420p",
-        "-crf",
-        "23",
-        output,
-    ]
+    with _atomic_output(output) as staged:
+        cmd = [
+            "ffmpeg",
+            "-y",
+            "-i",
+            input_path,
+            "-vf",
+            filters,
+            "-c:a",
+            "copy",
+            "-c:v",
+            "libx264",
+            "-pix_fmt",
+            "yuv420p",
+            "-crf",
+            "23",
+            staged,
+        ]
 
-    try:
-        _run_command(cmd)
-    except ProcessingError as e:
-        if "gblur" not in e.full_stderr:
-            raise
-        filters = (
-            f"split[original][highlights];"
-            f"[highlights]geq=lum='if(lt(lum(X,Y),{threshold_8bit}),0,lum(X,Y))',"
-            f"boxblur={radius}:{radius}[glow];"
-            f"[original][glow]blend=c0_mode=screen:c0_opacity={safe_intensity}:c1_expr=A:c2_expr=A"
-        )
-        cmd[5] = filters
-        _run_command(cmd)
+        try:
+            _run_command(cmd)
+        except ProcessingError as e:
+            if "gblur" not in e.full_stderr:
+                raise
+            filters = (
+                f"split[original][highlights];"
+                f"[highlights]geq=lum='if(lt(lum(X,Y),{threshold_8bit}),0,lum(X,Y))',"
+                f"boxblur={radius}:{radius}[glow];"
+                f"[original][glow]blend=c0_mode=screen:c0_opacity={safe_intensity}:c1_expr=A:c2_expr=A"
+            )
+            cmd[5] = filters
+            _run_command(cmd)
 
     return output
 

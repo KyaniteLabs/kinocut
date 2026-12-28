@@ -17,6 +17,7 @@ from ..defaults import DEFAULT_SAFE_SUBTITLE_FONT_SIZE, DEFAULT_SUBTITLE_MAX_CHA
 from ..errors import InputFileError, MCPVideoError
 from ..ffmpeg_helpers import _sanitize_ffmpeg_number
 from ..ffmpeg_helpers import (
+    _atomic_output,
     _validate_input_path,
     _validate_output_path,
     _run_command,
@@ -567,29 +568,30 @@ def _run_text_animated_render(
         typewriter_speed=typewriter_speed,
     )
 
-    cmd = [
-        "ffmpeg",
-        "-y",
-        "-i",
-        video,
-        "-vf",
-        filter_complex,
-        "-c:v",
-        "libx264",
-        "-c:a",
-        "copy",
-        "-pix_fmt",
-        "yuv420p",
-        "-crf",
-        "23",
-        output,
-    ]
+    with _atomic_output(output) as staged:
+        cmd = [
+            "ffmpeg",
+            "-y",
+            "-i",
+            video,
+            "-vf",
+            filter_complex,
+            "-c:v",
+            "libx264",
+            "-c:a",
+            "copy",
+            "-pix_fmt",
+            "yuv420p",
+            "-crf",
+            "23",
+            staged,
+        ]
 
-    try:
-        _run_command(cmd)
-    finally:
-        if cmd_path:
-            Path(cmd_path).unlink(missing_ok=True)
+        try:
+            _run_command(cmd)
+        finally:
+            if cmd_path:
+                Path(cmd_path).unlink(missing_ok=True)
 
 
 def text_animated(
@@ -708,29 +710,30 @@ def text_subtitles(
     prepared_subtitles = _prepare_safe_subtitle_file(subtitles, max_chars_per_line)
     filter_complex = _subtitle_filter(prepared_subtitles, font, size, color, outline, outline_color)
 
-    cmd = [
-        "ffmpeg",
-        "-y",
-        "-i",
-        video,
-        "-vf",
-        filter_complex,
-        "-c:v",
-        "libx264",
-        "-c:a",
-        "copy",
-        "-pix_fmt",
-        "yuv420p",
-        "-crf",
-        "23",
-        output,
-    ]
+    with _atomic_output(output) as staged:
+        cmd = [
+            "ffmpeg",
+            "-y",
+            "-i",
+            video,
+            "-vf",
+            filter_complex,
+            "-c:v",
+            "libx264",
+            "-c:a",
+            "copy",
+            "-pix_fmt",
+            "yuv420p",
+            "-crf",
+            "23",
+            staged,
+        ]
 
-    try:
-        _run_command(cmd)
-    finally:
-        if prepared_subtitles != subtitles:
-            Path(prepared_subtitles).unlink(missing_ok=True)
+        try:
+            _run_command(cmd)
+        finally:
+            if prepared_subtitles != subtitles:
+                Path(prepared_subtitles).unlink(missing_ok=True)
 
     return output
 
