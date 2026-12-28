@@ -25,16 +25,8 @@ from . import film_chemistry_themes as fct
 from . import omarchy_theme
 from .defaults import DEFAULT_OMARCHY_NOTICE_MIN_SECONDS
 from .errors import MCPVideoError
-from .omarchy_notices import (
-    _integration_rows,
-    _vaapi_row,
-    latest_recording,
-    notices_enabled,
-    notifier,
-    recordings_dir,
-    send_notice,
-    skill_count,
-)
+from .omarchy_doctor import _integration_rows, _vaapi_row, skill_count
+from .omarchy_notices import latest_recording, notices_enabled, notifier, recordings_dir, send_notice
 from .omarchy_ownership import (
     LIVE_THEME_PROOF,
     _conflict_error,
