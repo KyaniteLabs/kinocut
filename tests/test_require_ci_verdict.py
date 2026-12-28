@@ -167,7 +167,7 @@ def test_every_release_path_job_refuses_a_moved_tag_before_it_builds_or_uploads(
         "build": ("-m build", "upload-artifact"),
         "publish": ("download-artifact",),
         "publish-npm": ("download-artifact", "npm publish"),
-        "publish-ghcr": ("build-push-action",),
+        "publish-ghcr": ("build-push-action", "skopeo copy"),
         "publish-mcp-registry": ("mcp-publisher",),
     }
     for name, markers in work_markers.items():
@@ -182,16 +182,17 @@ def test_every_release_path_job_refuses_a_moved_tag_before_it_builds_or_uploads(
 
 def test_every_publish_job_rechecks_binding_and_verdict_immediately_before_upload():
     """The early checks save a build, but the tag and the CI verdict can move
-    while artifacts download, the npm client installs or the multi-arch image
-    builds: both must be re-read seconds before anything leaves the runner."""
+    while artifacts download, clients install, registries are asked or the
+    multi-arch image builds: both must be re-read seconds before anything
+    leaves the runner, with nothing slower than the guards in between."""
     workflow = yaml.safe_load((ROOT / ".github" / "workflows" / "publish.yml").read_text())
     uploads = {
         "publish": lambda step: "gh-action-pypi-publish" in str(step.get("uses", "")),
         "publish-npm": lambda step: "npm publish" in str(step.get("run", "")),
         "publish-npm-recovery": lambda step: "npm publish" in str(step.get("run", "")),
-        "publish-ghcr": lambda step: "build-push-action" in str(step.get("uses", "")),
-        "publish-ghcr-recovery": lambda step: "build-push-action" in str(step.get("uses", "")),
-        "publish-mcp-registry": lambda step: step.get("name") == "Publish server metadata",
+        # The image is built to an archive first; only this step sends it out.
+        "publish-ghcr": lambda step: "skopeo copy" in str(step.get("run", "")),
+        "publish-ghcr-recovery": lambda step: "skopeo copy" in str(step.get("run", "")),
     }
     for name, is_upload in uploads.items():
         job = workflow["jobs"][name]
@@ -199,6 +200,15 @@ def test_every_publish_job_rechecks_binding_and_verdict_immediately_before_uploa
         marks = [index for index, step in enumerate(steps) if is_upload(step)]
         assert marks, f"{name} has no publication step"
         upload = marks[0]
+        if name.startswith("publish-ghcr"):
+            builds = [index for index, step in enumerate(steps) if "build-push-action" in str(step.get("uses", ""))]
+            assert builds and max(builds) < upload - 2, f"{name} must build the image before the guards"
+            assert all(
+                "push" not in step.get("with", {}) for step in steps if "build-push-action" in str(step.get("uses", ""))
+            )
+        if "npm" in name:
+            lookups = [index for index, step in enumerate(steps) if "npm view" in str(step.get("run", ""))]
+            assert lookups and max(lookups) < upload - 2, f"{name} must ask the registry before the guards"
         binding_run = str(steps[upload - 1].get("run", ""))
         assert "verify_release_binding.py --tag" in binding_run, (
             f"{name} must end on the tag binding check, not on {steps[upload - 1].get('name')}"
@@ -213,6 +223,79 @@ def test_every_publish_job_rechecks_binding_and_verdict_immediately_before_uploa
             f"{name} must re-check the verdict of the audited commit"
         )
         assert job.get("permissions", {}).get("actions") == "read", f"{name} needs actions: read to list CI runs"
+
+    # The registry publishes twice from one step, with a login between: each upload runs its own guards.
+    job = workflow["jobs"]["publish-mcp-registry"]
+    publishing = [step for step in job["steps"] if step.get("name") == "Publish server metadata"]
+    assert len(publishing) == 1
+    step = publishing[0]
+    lines = [line.strip() for line in str(step.get("run", "")).splitlines()]
+    uploads = [index for index, line in enumerate(lines) if "./mcp-publisher publish " in line]
+    assert len(uploads) == 1, "both publications must go through one guarded function"
+    upload = uploads[0]
+    assert "verify_release_binding.py --tag" in lines[upload - 1], "the registry must end on the tag binding check"
+    assert "require_ci_verdict.py" in lines[upload - 2], (
+        "the registry must re-read the CI verdict right before the upload"
+    )
+    assert "--workflow ci.yml --workflow mcpb.yml" in lines[upload - 2], "the registry re-checks the wrong workflows"
+    assert sum(line.startswith("publish_if_new ") for line in lines) == 2, (
+        "two publications run through the guarded function"
+    )
+    env = step.get("env", {})
+    assert env.get("RELEASE_SHA") == "${{ needs.surface-audit.outputs.release_sha }}"
+    assert env.get("GITHUB_TOKEN") == "${{ github.token }}"
+    assert env.get("RELEASE_TAG") == "${{ github.event.release.tag_name || inputs.release_tag }}"
+    assert job.get("permissions", {}).get("actions") == "read", "the registry needs actions: read to list CI runs"
+
+
+def _image_path(steps):
+    """The build inputs and the push steps of an image publication job."""
+    builds = [step["with"] for step in steps if "build-push-action" in str(step.get("uses", ""))]
+    pushes = [step for step in steps if "skopeo copy" in str(step.get("run", ""))]
+    return builds, pushes
+
+
+def _skopeo_lines(step):
+    return [line.strip() for line in step["run"].splitlines() if "skopeo copy" in line]
+
+
+def _as_release_command(step):
+    """A rehearsal push step as the release job would state it.
+
+    The rehearsal reaches a plain-HTTP registry on its own runner, so that one flag and the
+    registry's name are its own; everything else must be publish.yml's command.
+    """
+    return (
+        step["run"]
+        .replace("--dest-tls-verify=false ", "")
+        .replace("localhost:5000/kinocut", "ghcr.io/kyanitelabs/kinocut")
+    )
+
+
+def test_the_image_publication_is_rehearsed_with_the_same_build_and_push():
+    """publish-rehearsal.yml runs publish.yml's image path against a registry on
+    the runner. A rehearsal that builds or pushes differently proves nothing."""
+    publish = yaml.safe_load((ROOT / ".github" / "workflows" / "publish.yml").read_text())
+    rehearsal_text = (ROOT / ".github" / "workflows" / "publish-rehearsal.yml").read_text()
+    rehearsal = yaml.safe_load(rehearsal_text)["jobs"]["image"]
+    build, push = _image_path(rehearsal["steps"])
+    assert len(build) == 1 and len(push) == 1, "the rehearsal builds once and pushes in one step"
+    release_build, release_push = _image_path(publish["jobs"]["publish-ghcr"]["steps"])
+    assert release_build == build, "the release job and the rehearsal build the image differently"
+    assert release_push[0]["run"] == _as_release_command(push[0]), (
+        "the release job and the rehearsal push with different scripts"
+    )
+    recovery_push = _image_path(publish["jobs"]["publish-ghcr-recovery"]["steps"])[1]
+    rehearsal_command = _skopeo_lines({"run": _as_release_command(push[0])})[0]
+    recovery_command = _skopeo_lines(recovery_push[0])[0].replace("${VERSION}", "${tag}")
+    assert recovery_command == rehearsal_command, "the recovery job pushes with a different command"
+    for path in (
+        ".github/workflows/publish.yml",
+        "Dockerfile",
+        ".dockerignore",
+        ".github/workflows/publish-rehearsal.yml",
+    ):
+        assert path in rehearsal_text, f"a change to {path} must run the rehearsal"
 
 
 def test_no_publication_job_re_resolves_the_mutable_tag_as_its_checkout_ref():

@@ -1,0 +1,106 @@
+name: Rehearse the image publication
+
+# publish.yml builds the image into an archive and pushes it with skopeo only
+# after its guards have passed. A release is the wrong place to learn that this
+# path broke, so every change to it runs here first: the same actions, the
+# same build inputs and the same push commands, against a registry that runs
+# on the runner and asks for a login. tests/test_require_ci_verdict.py keeps
+# this file's build and push identical to publish.yml's.
+on:
+  pull_request:
+    paths:
+      - .github/workflows/publish.yml
+      - .github/workflows/publish-rehearsal.yml
+      - Dockerfile
+      - .dockerignore
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  image:
+    name: Build to an archive, then push to a runner-local registry
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Start a registry on the runner that asks for a login
+        id: registry
+        run: |
+          set -euo pipefail
+          password="$(openssl rand -hex 16)"
+          echo "::add-mask::$password"
+          mkdir -p "$RUNNER_TEMP/registry-auth"
+          docker run --rm httpd:2.4-alpine@sha256:5f1037c652aeef1cba075073b478cccb3427c3926acf939f838f3eba33425b34 \
+            htpasswd -Bbn rehearsal "$password" > "$RUNNER_TEMP/registry-auth/htpasswd"
+          docker run -d -p 5000:5000 --name registry \
+            -e REGISTRY_AUTH=htpasswd \
+            -e REGISTRY_AUTH_HTPASSWD_REALM="Rehearsal registry" \
+            -e REGISTRY_AUTH_HTPASSWD_PATH=/auth/htpasswd \
+            -v "$RUNNER_TEMP/registry-auth:/auth:ro" \
+            registry:2@sha256:a3d8aaa63ed8681a604f1dea0aa03f100d5895b6a58ace528858a7b332415373
+          for _ in $(seq 1 30); do
+            if curl -fsS -u "rehearsal:$password" http://localhost:5000/v2/ >/dev/null; then
+              echo "password=$password" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+            sleep 2
+          done
+          echo "::error::the rehearsal registry did not start"
+          docker logs registry
+          exit 1
+      - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: localhost:5000
+          username: rehearsal
+          password: ${{ steps.registry.outputs.password }}
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          platforms: linux/amd64,linux/arm64
+          outputs: type=oci,dest=${{ runner.temp }}/kinocut-image.tar
+      - name: Show the archive's index
+        run: skopeo inspect --raw "oci-archive:${{ runner.temp }}/kinocut-image.tar"
+      # The runner-local registry serves plain HTTP, so this one flag is the rehearsal's own;
+      # the rest of the command is the one publish.yml runs.
+      - name: Push the built image under its release tags
+        env:
+          VERSION: 0.0.0-rehearsal
+        run: |
+          set -euo pipefail
+          for tag in "$VERSION" latest; do
+            skopeo copy --all --dest-tls-verify=false "oci-archive:${{ runner.temp }}/kinocut-image.tar" "docker://localhost:5000/kinocut:${tag}"
+          done
+      - name: Check that both tags hold one multi-platform image
+        run: |
+          set -euo pipefail
+          digests=()
+          for tag in 0.0.0-rehearsal latest; do
+            digest="$(skopeo inspect --tls-verify=false --format '{{.Digest}}' "docker://localhost:5000/kinocut:${tag}")"
+            echo "$tag $digest"
+            digests+=("$digest")
+          done
+          [ "${digests[0]}" = "${digests[1]}" ] || { echo "::error::the two tags hold different images: ${digests[*]}"; exit 1; }
+          skopeo inspect --tls-verify=false --raw "docker://localhost:5000/kinocut:latest" > "$RUNNER_TEMP/pushed-index.json"
+          python3 - "$RUNNER_TEMP/pushed-index.json" <<'PY'
+          import json
+          import sys
+
+          index = json.load(open(sys.argv[1]))
+          platforms = sorted(f"{item['platform']['os']}/{item['platform']['architecture']}" for item in index["manifests"] if "platform" in item)
+          assert "linux/amd64" in platforms and "linux/arm64" in platforms, platforms
+          print("index platforms:", platforms)
+          PY
+      - name: Check that the push used the login's credentials
+        run: |
+          set -euo pipefail
+          status="$(curl -s -o /dev/null -w '%{http_code}' http://localhost:5000/v2/)"
+          [ "$status" = "401" ] || { echo "::error::the registry answers $status without credentials, so the push proved nothing"; exit 1; }
+          echo "The registry refuses an anonymous request (401); the pushes above used the credentials the login step stored."
+      - name: Run the image the registry now holds
+        run: docker run --rm localhost:5000/kinocut:latest --format json sound-capabilities

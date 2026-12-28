@@ -387,8 +387,21 @@ jobs:
           node-version: '24'
       - name: Install trusted-publishing npm client
         run: npm install --global npm@11.5.1
+      - name: Check whether npm already has this version
+        id: on_npm
+        env:
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+        run: |
+          version="${RELEASE_TAG#v}"
+          if npm view "kinocut@$version" version >/dev/null 2>&1; then
+            echo "::notice::kinocut@$version already exists; nothing to publish."
+            echo "published=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "published=false" >> "$GITHUB_OUTPUT"
+          fi
       # Re-read both guards seconds before anything leaves the runner: the tag
-      # and the CI verdict can move during the download and the client install.
+      # and the CI verdict can move during the download, the client install and
+      # the registry lookup above.
       - name: Require a passing CI verdict for the commit being published
         env:
           GITHUB_TOKEN: ${{ github.token }}
@@ -400,15 +413,8 @@ jobs:
           RELEASE_SHA: ${{ needs.surface-audit.outputs.release_sha }}
         run: python3 .github/scripts/verify_release_binding.py --tag "$RELEASE_TAG" --sha "$RELEASE_SHA"
       - name: Publish to npm with provenance
-        env:
-          RELEASE_TAG: ${{ github.event.release.tag_name }}
-        run: |
-          version="${RELEASE_TAG#v}"
-          if npm view "kinocut@$version" version >/dev/null 2>&1; then
-            echo "kinocut@$version already exists; skipping on recovery attempt."
-          else
-            npm publish ./npm-dist/kinocut-*.tgz --provenance --access public
-          fi
+        if: steps.on_npm.outputs.published != 'true'
+        run: npm publish ./npm-dist/kinocut-*.tgz --provenance --access public
 
   publish-npm-recovery:
     name: Recover npm publication
@@ -470,6 +476,16 @@ jobs:
           npm pack ./npm --pack-destination npm-dist
       - name: Install trusted-publishing npm client
         run: npm install --global npm@11.5.1
+      - name: Check whether npm already has this version
+        id: on_npm
+        run: |
+          version="$(node -p "require('./npm/package.json').version")"
+          if npm view "kinocut@$version" version >/dev/null 2>&1; then
+            echo "::notice::kinocut@$version already exists; nothing to publish."
+            echo "published=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "published=false" >> "$GITHUB_OUTPUT"
+          fi
       # Re-read both guards seconds before anything leaves the runner: the
       # verification above ran before the package build and the client install.
       - name: Require a passing CI verdict for the commit being published
@@ -483,13 +499,8 @@ jobs:
           RELEASE_SHA: ${{ needs.surface-audit.outputs.release_sha }}
         run: python3 .github/scripts/verify_release_binding.py --tag "$RELEASE_TAG" --sha "$RELEASE_SHA"
       - name: Publish to npm with provenance
-        run: |
-          version="$(node -p "require('./npm/package.json').version")"
-          if npm view "kinocut@$version" version >/dev/null 2>&1; then
-            echo "kinocut@$version already exists; skipping on recovery attempt."
-          else
-            npm publish ./npm-dist/kinocut-*.tgz --provenance --access public
-          fi
+        if: steps.on_npm.outputs.published != 'true'
+        run: npm publish ./npm-dist/kinocut-*.tgz --provenance --access public
 
   publish-ghcr:
     name: Publish multi-arch image to GHCR
@@ -526,8 +537,15 @@ jobs:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
+      # The image is built here and leaves the runner only after both guards
+      # below have been re-read.
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          platforms: linux/amd64,linux/arm64
+          outputs: type=oci,dest=${{ runner.temp }}/kinocut-image.tar
       # Re-read both guards seconds before anything leaves the runner: the tag
-      # and the CI verdict can move during the multi-arch image build.
+      # and the CI verdict can move during the multi-arch image build above.
       - name: Require a passing CI verdict for the commit being published
         env:
           GITHUB_TOKEN: ${{ github.token }}
@@ -538,14 +556,14 @@ jobs:
           RELEASE_TAG: ${{ github.event.release.tag_name || inputs.release_tag }}
           RELEASE_SHA: ${{ needs.surface-audit.outputs.release_sha }}
         run: python3 .github/scripts/verify_release_binding.py --tag "$RELEASE_TAG" --sha "$RELEASE_SHA"
-      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
-        with:
-          context: .
-          platforms: linux/amd64,linux/arm64
-          push: true
-          tags: |
-            ghcr.io/kyanitelabs/kinocut:${{ steps.meta.outputs.version }}
-            ghcr.io/kyanitelabs/kinocut:latest
+      - name: Push the built image under its release tags
+        env:
+          VERSION: ${{ steps.meta.outputs.version }}
+        run: |
+          set -euo pipefail
+          for tag in "$VERSION" latest; do
+            skopeo copy --all "oci-archive:${{ runner.temp }}/kinocut-image.tar" "docker://ghcr.io/kyanitelabs/kinocut:${tag}"
+          done
 
   publish-ghcr-recovery:
     name: Recover GHCR image publication
@@ -602,8 +620,15 @@ jobs:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
-      # Re-read both guards seconds before anything leaves the runner: the
-      # verification above ran before the multi-arch image build.
+      # The image is built here and leaves the runner only after both guards
+      # below have been re-read.
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          platforms: linux/amd64,linux/arm64
+          outputs: type=oci,dest=${{ runner.temp }}/kinocut-image.tar
+      # Re-read both guards seconds before anything leaves the runner: the tag
+      # and the CI verdict can move during the multi-arch image build above.
       - name: Require a passing CI verdict for the commit being published
         env:
           GITHUB_TOKEN: ${{ github.token }}
@@ -614,13 +639,12 @@ jobs:
           RELEASE_TAG: ${{ inputs.release_tag }}
           RELEASE_SHA: ${{ needs.surface-audit.outputs.release_sha }}
         run: python3 .github/scripts/verify_release_binding.py --tag "$RELEASE_TAG" --sha "$RELEASE_SHA"
-      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
-        with:
-          context: .
-          platforms: linux/amd64,linux/arm64
-          push: true
-          tags: |
-            ghcr.io/kyanitelabs/kinocut:${{ steps.verify.outputs.version }}
+      - name: Push the built image under its release tag
+        env:
+          VERSION: ${{ steps.verify.outputs.version }}
+        run: |
+          set -euo pipefail
+          skopeo copy --all "oci-archive:${{ runner.temp }}/kinocut-image.tar" "docker://ghcr.io/kyanitelabs/kinocut:${VERSION}"
 
   publish-mcp-registry:
     name: Publish to MCP Registry
@@ -694,6 +718,9 @@ jobs:
       - name: Publish server metadata
         env:
           MCP_REGISTRY_DNS_PRIVATE_KEY: ${{ secrets.MCP_REGISTRY_DNS_PRIVATE_KEY }}
+          GITHUB_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ github.event.release.tag_name || inputs.release_tag }}
+          RELEASE_SHA: ${{ needs.surface-audit.outputs.release_sha }}
         # Recovery-safe: the registry rejects duplicate versions with a hard 400
         # ("cannot publish duplicate version"), so check the published-version
         # list first and skip entries this release already shipped.
@@ -709,6 +736,10 @@ jobs:
             if printf '%s\n' "$published" | grep -qx "$version"; then
               echo "$name $version already published; skipping on recovery attempt."
             else
+              # Each upload re-reads both guards itself: two publications run in
+              # this step, and logins and registry lookups sit between them.
+              python3 .github/scripts/require_ci_verdict.py --repository "$GITHUB_REPOSITORY" --sha "$RELEASE_SHA" --workflow ci.yml --workflow mcpb.yml || return 1
+              python3 .github/scripts/verify_release_binding.py --tag "$RELEASE_TAG" --sha "$RELEASE_SHA" || return 1
               if ! out="$(./mcp-publisher publish "$metadata" 2>&1)"; then
                 if printf '%s' "$out" | grep -q "duplicate version"; then
                   echo "$name $version already published (registry duplicate-version accepted); skipping."
