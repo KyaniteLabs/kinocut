@@ -86,6 +86,14 @@ This project follows a simple release-note style:
   made version 2 the default format of its stream-hash output, and Kinocut read only version 1. Both
   versions are read now, the stream hash is taken from its own field (version 2 can append the hash of
   a stream's coded side data, as on audio with ReplayGain tags), and CI runs an FFmpeg 9 row.
+- `video_salvage` read the hash of a decoded frame from the last field of FFmpeg's frame-hash line. In
+  the same version 2 format a packet that carries coded side data gets the side data's hash after the
+  frame's own, and that was the value taken: two different frames with the same side data then compared
+  as equal, and a check could also fail on a picture that did not differ. The frame's hash is read from
+  its own field now, and a line with a tail of another shape makes the whole sequence unavailable
+  instead of dropping one frame. Salvage decodes to raw frames, which reach FFmpeg's hash writer
+  without side data, so no render could print that tail; a stream copy out of an MPEG-TS does, and the
+  tests use one, on the FFmpeg matrix.
 - `video_body_swap` rejected a standalone audio file (WAV, MP3, FLAC, OGG, Opus) as the approved
   audio with "approved audio preservation gate failed", although the render had not changed a byte of
   it. The proof compared the codec tag, the time base and the packet count, which the output container
