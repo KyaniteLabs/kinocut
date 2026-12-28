@@ -17,10 +17,17 @@ from .engine_runtime_utils import _get_audio_stream, _get_video_stream
 
 AudioClock = tuple[int, int, int | None]
 
+# A timestamp jump smaller than aresample's default min_hard_comp (0.1 s) is treated as jitter
+# and closed: a 64 ms gap moved to the end of the track because later sound was pulled earlier.
+# 0.01 s sits above real timestamp jitter (Matroska stamps carry 1 ms granularity, TS 11 us), so
+# a continuous track never triggers hard compensation, and below one audio frame at 48 kHz
+# (1024 samples, 21.3 ms), so a real gap of one frame or more is materialized as silence.
+_GAP_REPAIR_MIN_HARD_COMP_SECONDS = 0.01
+
 # A track whose timestamps jump is repaired on its own clock before anything reads it: the gap is
 # materialized as silence and later sound keeps its place, while a continuous track passes through
 # unchanged (no soft compensation, so nothing is stretched or squeezed).
-_GAP_REPAIR = "aresample=async=1:first_pts=0:max_soft_comp=0"
+_GAP_REPAIR = f"aresample=async=1:first_pts=0:min_hard_comp={_GAP_REPAIR_MIN_HARD_COMP_SECONDS}:max_soft_comp=0"
 
 
 def _micros_text(micros: int) -> str:

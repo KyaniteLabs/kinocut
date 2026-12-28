@@ -223,9 +223,9 @@ def test_filter_graph_selects_midpoints_for_video_and_frame_times_for_audio() ->
         # the track is put on its own clock before the ranges split from it, and each range repairs
         # the track first, so an internal gap stands as the silence it is
         "[1:a]asetpts=PTS-STARTPTS,asplit=2[ai0][ai1];"
-        "[ai0]aresample=async=1:first_pts=0:max_soft_comp=0,atrim=start=0.000000:end=2.208333,asetpts=PTS-STARTPTS,"
+        "[ai0]aresample=async=1:first_pts=0:min_hard_comp=0.01:max_soft_comp=0,atrim=start=0.000000:end=2.208333,asetpts=PTS-STARTPTS,"
         "apad=whole_dur=2.208333,atrim=end=2.208333,asetpts=N/SR/TB[a0];"
-        "[ai1]aresample=async=1:first_pts=0:max_soft_comp=0,atrim=start=3.208333:end=16.000000,asetpts=PTS-STARTPTS,"
+        "[ai1]aresample=async=1:first_pts=0:min_hard_comp=0.01:max_soft_comp=0,atrim=start=3.208333:end=16.000000,asetpts=PTS-STARTPTS,"
         "apad=whole_dur=12.791667,atrim=end=12.791667,asetpts=N/SR/TB[a1];"
         "[a0][a1]concat=n=2:v=0:a=1[aout]"
     )
@@ -236,7 +236,7 @@ def test_filter_graph_selects_midpoints_for_video_and_frame_times_for_audio() ->
     )
     one_audio = _frame_cut_audio_filter([(20, 96)], 24, 1, input_index=1)
     assert one_audio == (
-        "[1:a]asetpts=PTS-STARTPTS,aresample=async=1:first_pts=0:max_soft_comp=0,"
+        "[1:a]asetpts=PTS-STARTPTS,aresample=async=1:first_pts=0:min_hard_comp=0.01:max_soft_comp=0,"
         "atrim=start=0.833333:end=4.000000,asetpts=PTS-STARTPTS,"
         "apad=whole_dur=3.166667,atrim=end=3.166667,asetpts=N/SR/TB[aout]"
     )
@@ -259,10 +259,10 @@ def test_filter_graph_reads_a_late_audio_track_from_where_the_render_finds_it() 
     late = _frame_cut_audio_filter([(0, 10), (45, 60)], 30, 1, input_index=1, clock=(0, 278667, 48000))
     assert late == (
         "[1:a]asetpts=PTS-STARTPTS,asplit=2[ai0][ai1];"
-        "[ai0]aresample=async=1:first_pts=0:max_soft_comp=0:osr=48000,atrim=start_sample=0:end_sample=2624,"
+        "[ai0]aresample=async=1:first_pts=0:min_hard_comp=0.01:max_soft_comp=0:osr=48000,atrim=start_sample=0:end_sample=2624,"
         "asetpts=PTS-STARTPTS,adelay=13376S:all=1,asetpts=N/SR/TB,"
         "apad=whole_len=16000,atrim=end_sample=16000,asetpts=N/SR/TB[a0];"
-        "[ai1]aresample=async=1:first_pts=0:max_soft_comp=0:osr=48000,atrim=start_sample=58624:end_sample=82624,"
+        "[ai1]aresample=async=1:first_pts=0:min_hard_comp=0.01:max_soft_comp=0:osr=48000,atrim=start_sample=58624:end_sample=82624,"
         "asetpts=PTS-STARTPTS,"
         "apad=whole_len=24000,atrim=end_sample=24000,asetpts=N/SR/TB[a1];"
         "[a0][a1]concat=n=2:v=0:a=1[aout]"
