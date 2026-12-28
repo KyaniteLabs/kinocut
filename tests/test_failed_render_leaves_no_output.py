@@ -19,8 +19,18 @@ from kinocut import engine_glitch, engine_glitch_shader, transitions_engine
 from kinocut.effects_engine import core, layout, mograph, text
 from kinocut.errors import MCPVideoError, ProcessingError
 from kinocut.ffmpeg_helpers import _run_ffmpeg, _run_ffprobe_json
+from kinocut.tool_registry import TOOL_NAMES_BY_MODULE
 
 pytestmark = pytest.mark.skipif(not shutil.which("ffmpeg") or not shutil.which("ffprobe"), reason="needs FFmpeg")
+
+# The registry names every glitch writer one-to-one; the two that carry their
+# own dedicated cases above (the plain -vf graph and the filter_complex graph)
+# are excluded, the rest are pinned here as they are registered.
+GLITCH_WRITERS = tuple(
+    name
+    for name in TOOL_NAMES_BY_MODULE["server_tools_glitch"]
+    if name not in ("glitch_rgb_shift", "glitch_turbulent_displacement")
+)
 
 
 @pytest.fixture
@@ -165,6 +175,81 @@ def test_transition_failure_leaves_no_output(source, tmp_path, monkeypatch):
     output = tmp_path / "out.mp4"
     with pytest.raises(ProcessingError):
         transitions_engine.transition_pixelate(str(source), str(source), str(output))
+    _assert_nothing_published(output, tmp_path)
+
+
+def test_effect_chromatic_aberration_failure_leaves_no_output(source, tmp_path, monkeypatch):
+    _patch_runner(monkeypatch, core)
+    output = tmp_path / "out.mp4"
+    with pytest.raises(ProcessingError):
+        core.effect_chromatic_aberration(str(source), str(output))
+    _assert_nothing_published(output, tmp_path)
+
+
+def test_effect_scanlines_failure_leaves_no_output(source, tmp_path, monkeypatch):
+    _patch_runner(monkeypatch, core)
+    output = tmp_path / "out.mp4"
+    with pytest.raises(ProcessingError):
+        core.effect_scanlines(str(source), str(output))
+    _assert_nothing_published(output, tmp_path)
+
+
+def test_effect_noise_failure_leaves_no_output(source, tmp_path, monkeypatch):
+    _patch_runner(monkeypatch, core)
+    output = tmp_path / "out.mp4"
+    with pytest.raises(ProcessingError):
+        core.effect_noise(str(source), str(output))
+    _assert_nothing_published(output, tmp_path)
+
+
+def test_effect_glow_failure_leaves_no_output(source, tmp_path, monkeypatch):
+    _patch_runner(monkeypatch, core)
+    output = tmp_path / "out.mp4"
+    with pytest.raises(ProcessingError):
+        core.effect_glow(str(source), str(output))
+    _assert_nothing_published(output, tmp_path)
+
+
+def test_layout_grid_failure_leaves_no_output(source, tmp_path, monkeypatch):
+    _patch_runner(monkeypatch, layout)
+    output = tmp_path / "out.mp4"
+    with pytest.raises(ProcessingError):
+        layout.layout_grid([str(source)] * 4, "2x2", str(output))
+    _assert_nothing_published(output, tmp_path)
+
+
+def test_mograph_progress_failure_leaves_no_output(tmp_path, monkeypatch):
+    _patch_runner(monkeypatch, mograph, combine_only=True)
+    output = tmp_path / "out.mp4"
+    with pytest.raises(ProcessingError):
+        mograph.mograph_progress(0.4, str(output))
+    _assert_nothing_published(output, tmp_path)
+
+
+@pytest.mark.parametrize("writer", GLITCH_WRITERS)
+def test_glitch_writer_failure_leaves_no_output(source, tmp_path, monkeypatch, writer):
+    _patch_runner(monkeypatch, engine_glitch)
+    output = tmp_path / "out.mp4"
+    with pytest.raises(ProcessingError):
+        getattr(engine_glitch, writer)(str(source), str(output))
+    _assert_nothing_published(output, tmp_path)
+
+
+def test_glitch_transition_failure_leaves_no_output(source, tmp_path, monkeypatch):
+    _patch_runner(monkeypatch, transitions_engine)
+    monkeypatch.setattr(transitions_engine, "_get_video_duration", lambda path: 0.5)
+    output = tmp_path / "out.mp4"
+    with pytest.raises(ProcessingError):
+        transitions_engine.transition_glitch(str(source), str(source), str(output))
+    _assert_nothing_published(output, tmp_path)
+
+
+def test_morph_transition_failure_leaves_no_output(source, tmp_path, monkeypatch):
+    _patch_runner(monkeypatch, transitions_engine)
+    monkeypatch.setattr(transitions_engine, "_get_video_duration", lambda path: 0.5)
+    output = tmp_path / "out.mp4"
+    with pytest.raises(ProcessingError):
+        transitions_engine.transition_morph(str(source), str(source), str(output))
     _assert_nothing_published(output, tmp_path)
 
 

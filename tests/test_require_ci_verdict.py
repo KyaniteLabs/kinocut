@@ -225,6 +225,10 @@ def test_a_tag_moved_after_the_audit_refuses(tmp_path):
     _git("commit", "-q", "-m", "audited", cwd=tmp_path)
     audited = _git("rev-parse", "HEAD", cwd=tmp_path)
     _git("tag", "v9.9.9", cwd=tmp_path)
+    origin = tmp_path / "origin.git"
+    _git("init", "-q", "--bare", "--initial-branch", "main", str(origin), cwd=tmp_path)
+    _git("remote", "add", "origin", str(origin), cwd=tmp_path)
+    _git("push", "-q", "origin", "HEAD", "v9.9.9", cwd=tmp_path)
 
     def binding(*arguments):
         return subprocess.run(
@@ -247,3 +251,48 @@ def test_a_tag_moved_after_the_audit_refuses(tmp_path):
     assert refused.returncode == 1
     assert "now points at" in refused.stderr and moved in refused.stderr
     assert binding("--tag", "v0.0.0", "--sha", audited).returncode == 1  # a vanished tag refuses too
+
+
+def test_a_tag_moved_on_the_remote_after_the_checkout_refuses(tmp_path):
+    """A pinned checkout holds a stale snapshot of the refs: the binding must
+    resolve the tag against origin, which can move any time after the clone."""
+    origin = tmp_path / "origin.git"
+    _git("init", "-q", "--bare", "--initial-branch", "main", str(origin), cwd=tmp_path)
+    work = tmp_path / "work"
+    _git("clone", "-q", str(origin), str(work), cwd=tmp_path)
+    _git("config", "user.email", "audit@example.invalid", cwd=work)
+    _git("config", "user.name", "audit", cwd=work)
+    _git("config", "commit.gpgSign", "false", cwd=work)
+    _git("config", "tag.gpgSign", "false", cwd=work)
+    (work / "release.txt").write_text("audited\n")
+    _git("add", "release.txt", cwd=work)
+    _git("commit", "-q", "-m", "audited", cwd=work)
+    audited = _git("rev-parse", "HEAD", cwd=work)
+    _git("tag", "-a", "v9.9.9", "-m", "release", cwd=work)
+    _git("push", "-q", "origin", "main", "v9.9.9", cwd=work)
+
+    checkout = tmp_path / "checkout"
+    _git("clone", "-q", str(origin), str(checkout), cwd=tmp_path)
+    _git("checkout", "-q", audited, cwd=checkout)  # the publish job pins the audited SHA
+
+    def binding(*arguments):
+        return subprocess.run(
+            [sys.executable, str(BINDING_SCRIPT), *arguments],
+            cwd=checkout,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+
+    assert binding("--tag", "v9.9.9", "--sha", audited).returncode == 0
+
+    # The annotated tag moves on the remote after the checkout exists.
+    _git("commit", "--allow-empty", "-q", "-m", "moved", cwd=work)
+    moved = _git("rev-parse", "HEAD", cwd=work)
+    _git("tag", "-f", "-a", "v9.9.9", "-m", "moved", cwd=work)
+    _git("push", "-qf", "origin", "v9.9.9", cwd=work)
+
+    refused = binding("--tag", "v9.9.9", "--sha", audited)
+    assert refused.returncode == 1
+    assert "remote tag" in refused.stderr and moved in refused.stderr
+    assert refused.stderr.strip().count("\n") == 0, "the failure must be one line"

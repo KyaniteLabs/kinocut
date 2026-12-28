@@ -186,7 +186,7 @@ jobs:
   test-shard:
     name: Test shard ${{ matrix.shard }} (Python 3.14)
     needs: changes
-    if: needs.changes.outputs.code == 'true'
+    if: ${{ !cancelled() && needs.changes.outputs.code == 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     strategy:
@@ -278,7 +278,7 @@ jobs:
   golden-path:
     name: Golden path (render + quality gate)
     needs: changes
-    if: needs.changes.outputs.code == 'true'
+    if: ${{ !cancelled() && needs.changes.outputs.code == 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
@@ -327,7 +327,7 @@ jobs:
   compatibility-shard:
     name: Compatibility shard ${{ matrix.shard }} (Python ${{ matrix.python-version }})
     needs: changes
-    if: needs.changes.outputs.code == 'true'
+    if: ${{ !cancelled() && needs.changes.outputs.code == 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     strategy:
@@ -378,6 +378,7 @@ jobs:
   minimal-install:
     name: Minimal install (no extras)
     needs: changes
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -417,6 +418,7 @@ jobs:
   slow-suite:
     name: Slow suite (real-media)
     needs: changes
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     steps:
@@ -453,6 +455,7 @@ jobs:
     # it on its own instead of only inside hyperframes-integration.
     name: Hermes Desktop plugin tests
     needs: changes
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
@@ -472,6 +475,7 @@ jobs:
   hyperframes-integration:
     name: Hyperframes integration
     needs: changes
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -526,6 +530,7 @@ jobs:
   ffmpeg-matrix:
     name: FFmpeg matrix (FFmpeg ${{ matrix.major }})
     needs: changes
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     # Cross-FFmpeg-version filtergraph portability matrix. The other test jobs
@@ -722,6 +727,7 @@ jobs:
   docker:
     name: Docker build
     needs: changes
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
@@ -739,7 +745,7 @@ jobs:
   nix-flake:
     name: Nix flake build
     needs: changes
-    if: needs.changes.outputs.code == 'true'
+    if: ${{ !cancelled() && needs.changes.outputs.code == 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -796,6 +802,7 @@ jobs:
   windows-smoke:
     name: Windows smoke
     needs: changes
+    if: ${{ !cancelled() }}
     runs-on: windows-latest
     timeout-minutes: 30
     steps:
