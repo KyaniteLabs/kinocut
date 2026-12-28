@@ -205,12 +205,18 @@ def _unmeasurable() -> MCPVideoError:
 
 
 class _Window(NamedTuple):
-    """One read window: its ``-read_intervals`` text, where its seek must land, and the span it judges."""
+    """One read window: its ``-read_intervals`` text, where its seek must land, and the span it judges.
+
+    ``start`` is in microseconds times the clock's denominator. ``low`` and ``high`` bound the
+    judged half-open span in the exact units ``_count_slots`` compares in: a stamp's distance
+    from the origin in ticks, times two, times the cut's rate and a microsecond. The two are
+    never mixed; the read's bounds only choose what to read, the judged bounds decide.
+    """
 
     spec: str
-    start: int  # scaled microseconds; the listing must begin at or before this to be provably complete
-    low: int  # the first range's first frame, half a frame before it
-    high: int  # the last range's end, half a frame before it: the judged span is [low, high)
+    start: int
+    low: int
+    high: int
 
 
 def _window_specs(
@@ -218,35 +224,35 @@ def _window_specs(
 ) -> list[_Window]:
     """The kept ranges' read windows, extended past their ends and merged where they touch.
 
-    Times are in microseconds times the clock's denominator, so every comparison with a stamp
-    stays a whole number. A window runs from half a frame before its first range's first frame
-    -- clamped to the origin, and written without a start when that clamps to the origin itself,
-    so the read starts at the file's beginning: a seek at the origin is exactly what a MOV's
-    preroll rebase lands past the window's end, and an empty listing reports nothing -- to half
-    a frame past its last range's end plus ``WINDOW_TAIL_MICROS``, so a B-frame presented inside
-    the window but decoded after the first packet at or past its end is still listed. The judged
+    A window runs from half a frame before its first range's first frame -- clamped to the
+    origin, and written without a start when that clamps to the origin itself, so the read
+    starts at the file's beginning: a seek at the origin is exactly what a MOV's preroll
+    rebase lands past the window's end, and an empty listing reports nothing -- to half a frame
+    past its last range's end plus ``WINDOW_TAIL_MICROS``, so a B-frame presented inside the
+    window but decoded after the first packet at or past its end is still listed. The judged
     half-open ``[low, high)`` span drops everything the tail added, and everything a seek that
-    landed further back handed back from before the window: two kept ranges inside one group of
-    pictures make the second window's seek land at the first keyframe, which lists the first
+    landed further back handed back from before the window: two kept ranges inside one group
+    of pictures make the second window's seek land at the first keyframe, which lists the first
     window's packets again. Ranges whose extended windows would overlap are read as one window:
     a touching range pair listed as two intervals shares its boundary packet, and the second
     interval's seek could land anywhere.
     """
     num, den = time_base
     scale = num * 1_000_000
-    half_frame = 500_000 * fps_den * den // fps_num
-    windows: list[list[int]] = []  # per window: where its read begins, the judged low, the judged high, the read's end
+    half_frame = 500_000 * fps_den * den // fps_num  # where to read from: a whole number of scaled microseconds
+    judged = fps_den * den * 1_000_000  # what to count: exact, a half frame before frame 0 is this far out
+    tail = WINDOW_TAIL_MICROS * den
+    windows: list[list[int]] = []  # per window: the judged low, the judged high, the read's begin, the read's end
     for start, end in keep:
-        low = origin * scale + (2 * start - 1) * half_frame
-        high = origin * scale + (2 * end - 1) * half_frame
-        read_end = high + WINDOW_TAIL_MICROS * den
-        if windows and low <= windows[-1][3]:
-            windows[-1][2], windows[-1][3] = high, read_end
+        read_begin = max(origin * scale + (2 * start - 1) * half_frame, origin * scale)
+        read_end = origin * scale + (2 * end - 1) * half_frame + tail
+        if windows and read_begin <= windows[-1][3]:
+            windows[-1][1], windows[-1][3] = (2 * end - 1) * judged, read_end
         else:
-            windows.append([max(low, origin * scale), low, high, read_end])
+            windows.append([(2 * start - 1) * judged, (2 * end - 1) * judged, read_begin, read_end])
     return [
         _Window(_interval(begin, read_end, origin * scale, den), begin, low, high)
-        for begin, low, high, read_end in windows
+        for low, high, begin, read_end in windows
     ]
 
 
@@ -371,7 +377,9 @@ def _source_frame_slots(
         times.extend(
             stamp - origin
             for stamp, flags in listing
-            if stamp is not None and _shown(flags) and window.low <= stamp * scale < window.high
+            if stamp is not None
+            and _shown(flags)
+            and window.low <= (stamp - origin) * scale * 2 * fps_num < window.high
         )
     times.sort()
     return _count_slots(times, keep, fps_num, fps_den, time_base)
