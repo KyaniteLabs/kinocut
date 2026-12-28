@@ -422,29 +422,23 @@ class _FrameSlots(NamedTuple):
 
     ``slots`` is how many slots of the cut's rate the kept ranges fill. ``collision`` names the
     first pair of frames the source holds in one slot, with the slot they share: a cut by frame
-    index cannot keep both. A source whose packet times cannot be read raises instead of
-    reporting either.
+    index cannot keep both. A source whose packet times cannot be read at all raises instead of
+    reporting either; one that cannot be measured (a non-discard packet with no time, a kept
+    listing past the command byte limit) reports neither, with ``slots`` ``None``.
     """
 
     slots: int | None
     collision: tuple[int, int, int] | None
 
 
-def _source_frame_slots(input_path: str, keep: list[tuple[int, int]], fps_num: int, fps_den: int) -> _FrameSlots:
-    """Count the frame slots the source fills inside the kept ranges, from its packet times (no decode).
+def _packet_times(input_path: str, read_intervals: str) -> list[tuple[float | None, str]]:
+    """The video stream's packet times and flags inside ``read_intervals``, one ffprobe call.
 
-    The clock starts at the first packet's time, as it does in the graph. A range's frames fill the
-    slots from its first frame's to its last's, so a range reaching past the last frame fills fewer
-    slots than it names. Each time rounds to its nearest slot, so a coarse container clock (Matroska
-    stamps milliseconds) counts the slot a frame really sits in. Only the first video stream is
-    read, the stream the render maps; a second track's packets are not slots of it. The packet
-    times are read as JSON, so side data (an MPEG-TS prints it beside every packet) cannot break
-    the read, and they are read for every source: equal advertised rates do not establish even
-    spacing, so only the times can say whether two frames share a slot. Times that cannot be read
-    at all refuse the cut rather than leave it unmeasured. Two packets that round into one slot
-    inside a kept range are reported as the collision of the frame indices they claim. A packet
-    the file marks as discard is not picture (a MOV's preroll at negative timestamps) and is not
-    counted: the render shows the file's frames without them, and a cut keeps what the file shows.
+    The listing names ``pts_time``, ``pos`` and ``flags`` in CSV, so it grows with the packets
+    read and not with the file, and side data cannot join the lines. An interval whose seek
+    reaches back over an earlier window hands the same packet back again, so a line seen twice
+    is dropped, while two distinct packets at one time keep their own lines. A packet whose stamp
+    does not parse ("N/A", ffprobe's stamp for no time) yields ``None``: a missing time is a verdict.
     """
     cmd = [
         "ffprobe",
@@ -454,26 +448,86 @@ def _source_frame_slots(input_path: str, keep: list[tuple[int, int]], fps_num: i
         "v:0",
         "-show_packets",
         "-show_entries",
-        "packet=pts_time,flags",
+        "packet=pts_time,flags,pos",
+        "-read_intervals",
+        read_intervals,
         "-of",
-        "json",
+        "csv=p=0",
         input_path,
     ]
+    records: list[tuple[float | None, str]] = []
+    seen: set[str] = set()
+    for line in (_run_command(cmd, timeout=FFPROBE_TIMEOUT).stdout or "").splitlines():
+        if not line or line in seen:
+            continue
+        seen.add(line)
+        fields = line.split(",")
+        try:
+            time = float(fields[0])
+        except ValueError:
+            time = None
+        if time is not None and not math.isfinite(time):
+            time = None
+        records.append((time, fields[-1]))
+    return records
+
+
+def _read_interval_spec(keep: list[tuple[int, int]], fps_num: int, fps_den: int, origin: float) -> str:
+    """The kept ranges' windows as comma-joined ``start%end`` read intervals.
+
+    Each window runs half a frame before its first frame to half a frame before its last, from
+    the origin in integer microseconds, its end excluded as ``bisect_left`` excludes it.
+    """
+    origin_us = round(origin * 1_000_000)
+
+    def bound(frame: int) -> str:
+        return f"{(origin_us + (2 * frame - 1) * fps_den * 500_000 // fps_num) / 1_000_000:.6f}"
+
+    return ",".join(f"{bound(start)}%{bound(end)}" for start, end in keep)
+
+
+def _source_frame_slots(input_path: str, keep: list[tuple[int, int]], fps_num: int, fps_den: int) -> _FrameSlots:
+    """Count the frame slots the source fills inside the kept ranges, from its packet times (no decode).
+
+    The read is bounded: the origin — the first video packet's time, which the render's clock
+    starts at — comes from one small listing of the file's first packets, and one further call
+    reads the packets inside the kept ranges' ``-read_intervals`` windows, so the listing grows
+    with the kept frames and not with the file. A window listing past the command byte limit, or
+    a non-discard packet without a finite timestamp, reports the cut unmeasured (``slots``
+    ``None``, no collision verdict): an exact cut passes and a short one is refused with the
+    unmeasured wording; a listing with no readable time at all still refuses. The clock starts
+    at the origin; a range's frames fill the slots from its first frame's to its last's, each
+    time rounding to its nearest slot, so a coarse container clock (Matroska stamps milliseconds)
+    counts the slot a frame really sits in. Only the first video stream is read, the stream the
+    render maps. Two packets that round into one slot inside a kept range are reported as the
+    collision of the frame indices they claim, and a discard-marked packet (a MOV's preroll at
+    negative timestamps) is not picture, is not counted, and needs no time.
+    """
+    unmeasured = _FrameSlots(None, None)
     try:
-        data = json.loads(_run_command(cmd, timeout=FFPROBE_TIMEOUT).stdout)
-        packets = data.get("packets") if isinstance(data, dict) else None
-        shown = [packet for packet in packets or [] if "pts_time" in packet and "D" not in str(packet.get("flags", ""))]
-        times = sorted(float(packet["pts_time"]) for packet in shown)
-    except (ProcessingError, ValueError):
-        times = []
-    if not times:
+        head = _packet_times(input_path, "%+#512")
+    except (MCPVideoError, ValueError):
+        head = []
+    readable = [time for time, flags in head if "D" not in flags and time is not None]
+    time_less = any(time is None for time, flags in head if "D" not in flags)
+    origin = readable[0] if readable else None
+    if origin is None and not time_less:
         raise MCPVideoError(
             "The source's video packet times could not be read, so its frame slots cannot be counted; "
             "a cut by frame index refuses a source it cannot measure",
             error_type="processing_error",
             code="frame_cut_slots_unmeasured",
         )
-    times = [time - times[0] for time in times]
+    if time_less:
+        return unmeasured
+    try:
+        records = _packet_times(input_path, _read_interval_spec(keep, fps_num, fps_den, origin))
+    except (MCPVideoError, ValueError):
+        return unmeasured
+    if any(time is None and "D" not in flags for time, flags in records):
+        return unmeasured
+    times = sorted(time for time, flags in records if time is not None and "D" not in flags)
+    times = [time - origin for time in times]
 
     def slot(time: float) -> int:
         return math.floor(time * fps_num / fps_den + 0.5)
@@ -601,10 +655,12 @@ def _assert_frame_cut_output(
     A range may reach past the last frame or past the end of a shorter or later audio track; the
     output then holds what is there, as it always has. Every frame the source does hold must be
     present, at a constant rate, and the audio must cover the same time. Only measured numbers are
-    reported. Every source's packet times are read, and a source that puts two frames in one slot
-    of the cut's rate — or one whose packet times cannot be read at all — is refused outright:
-    the constant-rate render can keep only one of two frames sharing a slot, so a cut by frame
-    index cannot be honest unmeasured. A duration ffprobe does not report, or one that disagrees
+    reported. The kept ranges' packet times are read, and a source that puts two frames in one
+    slot of the cut's rate — or one whose packet times cannot be read at all — is refused
+    outright: the constant-rate render can keep only one of two frames sharing a slot, so a cut
+    by frame index cannot be honest unmeasured; a source that cannot be measured (a non-discard
+    packet with no time, a kept listing past the byte limit) leaves the count unmeasured. A
+    duration ffprobe does not report, or one that disagrees
     with the decoded frames, is measured from them (Matroska reports none; a cluster head can
     write a stream longer than its frames). An audio duration that disagrees with the picture is
     counted from the decoded samples before the cut is refused, and the audio tolerance carries
