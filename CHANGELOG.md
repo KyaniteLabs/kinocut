@@ -69,6 +69,22 @@ This project follows a simple release-note style:
 
 ### Fixed
 
+- A release can no longer escape the revision the release audit checked. The CI-verdict check took its
+  answer from the newest *completed* CI run of a commit, so an older pass published while a newer run of
+  the same commit was still queued or running; that newer run's failure would land only after the
+  release. The verdict now comes from the newest run whatever its state: a queued or in-progress newest
+  run is "no verdict yet" and the publish refuses. Every `publish.yml` job checks out the one commit the
+  audit verified (named once in the audit job) and re-checks, before building or uploading anything, that
+  the release tag still points at it — a tag moved after the audit fails every remaining job. The
+  hand-run npm, GHCR and MCP Registry recovery paths now go through the same audit job instead of
+  skipping it.
+- Temporal inspection no longer loses a corruption diagnostic it cannot place. A decoder diagnostic
+  printed after the last decoded frame used to be dropped when the decoded range already reached the
+  media end, and a decoded frame with `duration_time:0` silently cleared a pending diagnostic without
+  recording anything. An unresolved diagnostic is now reported over the span from the last decoded frame
+  to the decoded end (over the undecoded tail when there is one, as before), a zero-duration frame leaves
+  the diagnostic pending for the next frame or that end-of-range report, and the inspection's coverage
+  scope accordingly stops claiming a complete bounded decode.
 - `kino review-ui` no longer removes or replaces symlinks it did not create. Reopening a bay cleared
   every link named `media` or `media.<ext>` in the folder, whoever made it: a link of the user's own
   by that name was silently deleted (its target was never touched), and one that happened to match
