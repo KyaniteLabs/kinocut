@@ -23,11 +23,13 @@ This project follows a simple release-note style:
   follows the live theme as well.
 - `kino review-ui` takes its output directory as optional; without one it uses Kinocut's own review folder.
 - Kinocut's MCP server runs on mcp 2.x (`mcp>=2.3,<3`), the version Arch ships, so `kino --mcp` starts on an
-  Arch system Python, and the AUR recipe builds from the first release that carries this change. What
-  clients see did not change: on all six tool surfaces (default, all, `profile:editor`; plain and compact
-  schemas) the `tools/list` payload is identical to the last release's, tool for tool and field for field,
-  and so is the text of a result. From mcp 2.4.1 on the SDK writes that text on one line, so Kinocut
-  writes it itself, indented as before, on every 2.x minor. Two answers come from the SDK and did change:
+  Arch system Python, and the AUR recipe builds from the first release that carries this change. The
+  move changed nothing a client reads: on all six tool surfaces (default, all, `profile:editor`; plain
+  and compact schemas) the `tools/list` payload is identical to what the 1.x server sent from the same
+  tree, and so is the text of a result, a tool's result indented and a refusal Kinocut writes on one
+  line. From mcp 2.4.1 on the SDK writes the first on one line, so Kinocut indents it itself, on every
+  2.x minor. Against the published 2.5.0 the listing differs in one field only, `video_export`'s new
+  `review`. Two answers come from the SDK and did change:
   a call to a method it does not know is refused as "method not found" instead of "invalid parameters",
   and when a tool crashes the client is told `Error executing tool <name>` without the crash's own text.
   The handshake names the server `Kinocut` (the title clients show in their server lists) and no longer

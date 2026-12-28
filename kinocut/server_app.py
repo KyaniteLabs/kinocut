@@ -70,20 +70,27 @@ if _lowlevel_server is not None:
 
 
 def _indented(text: str) -> str | None:
-    """Return ``text`` as JSON indented by two spaces, or None when it is not JSON."""
+    """Return ``text`` as JSON indented by two spaces, or None when it is not the SDK's to indent.
+
+    A refusal Kinocut writes itself goes out on one line, as it always has; the SDK serializes with
+    pydantic-core, which leaves no space after a separator, so that line is never the SDK's.
+    """
     try:
         value = json.loads(text)
     except ValueError:
+        return None
+    if text == json.dumps(value):
         return None
     return pydantic_core.to_json(value, fallback=str, indent=2).decode()
 
 
 class _ResultText:
-    """Write a tool result's text the way Kinocut always has, whichever mcp 2.x minor runs the server.
+    """Indent the text the SDK writes beside a tool result, whichever mcp 2.x minor runs the server.
 
     The structured result is the same on every minor. The text beside it is not: mcp 2.3.0 indents
-    it and 2.4.1 writes it on one line, so a client that reads the text would see different bytes
-    on a system that ships the one than on a system that ships the other.
+    it and 2.4.1 writes it on one line, while mcp 1.x, which 2.5.0 shipped with, indented it, so a
+    client that reads the text would see different bytes on a system that ships the one than on a
+    system that ships the other. Only that text is touched; a text Kinocut wrote keeps its form.
     """
 
     async def __call__(self, ctx: Any, call_next: Callable[[Any], Any]) -> Any:
