@@ -138,15 +138,15 @@ jobs:
           - os: linux
             runner: ubuntu-24.04
             min_executed: 313
-            max_skipped: 18
+            max_skipped: 21
           - os: macos
             runner: macos-latest
-            min_executed: 310
+            min_executed: 313
             max_skipped: 21
           - os: windows
             runner: windows-latest
             min_executed: 252
-            max_skipped: 78
+            max_skipped: 81
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -260,7 +260,7 @@ jobs:
         shell: bash
         run: |
           python -m pip install pytest pytest-asyncio mcpb-artifacts/*.whl
-          python -m pytest tests/test_publication_process_boundaries.py tests/test_composite_publication_boundaries.py tests/test_atomic_publication_hardened_host.py tests/test_mp4_faststart.py tests/test_quality_signal_reader.py tests/test_bounded_process.py tests/test_process_windows.py tests/test_process_guardian.py tests/test_projectstore_render_stop_identity.py tests/test_render_control_darwin.py tests/test_projectstore_cas.py tests/test_atomic_publication_residuals.py tests/test_failed_render_leaves_no_output.py tests/test_source_identity.py tests/test_audio_bed.py tests/test_audio_bed_regressions.py tests/test_body_swap.py tests/test_aivideo_salvage.py tests/test_wave3_surfaces.py tests/test_black_coverage.py tests/test_audit_wave2_media_fidelity.py tests/test_mcp_stdio_isolation.py tests/test_integrator_fixes.py::test_default_animated_text_renders_and_decodes tests/test_integrator_fixes.py::test_drawtext_family_resolves_to_concrete_file tests/test_integrator_fixes.py::test_unresolvable_family_falls_back_gracefully -q --tb=short -rs --junitxml="$RUNNER_TEMP/runtime-tests.xml"
+          python -m pytest tests/test_publication_process_boundaries.py tests/test_composite_publication_boundaries.py tests/test_atomic_publication_hardened_host.py tests/test_mp4_faststart.py tests/test_quality_signal_reader.py tests/test_bounded_process.py tests/test_process_windows.py tests/test_process_guardian.py tests/test_projectstore_render_stop_identity.py tests/test_render_control_darwin.py tests/test_anchor_darwin_exclusive_rename.py tests/test_projectstore_cas.py tests/test_atomic_publication_residuals.py tests/test_failed_render_leaves_no_output.py tests/test_source_identity.py tests/test_audio_bed.py tests/test_audio_bed_regressions.py tests/test_body_swap.py tests/test_aivideo_salvage.py tests/test_wave3_surfaces.py tests/test_black_coverage.py tests/test_audit_wave2_media_fidelity.py tests/test_mcp_stdio_isolation.py tests/test_integrator_fixes.py::test_default_animated_text_renders_and_decodes tests/test_integrator_fixes.py::test_drawtext_family_resolves_to_concrete_file tests/test_integrator_fixes.py::test_unresolvable_family_falls_back_gracefully -q --tb=short -rs --junitxml="$RUNNER_TEMP/runtime-tests.xml"
       # A green lane must also be a lane that ran: a capability probe that turns false, or a
       # fixture that stops building, would otherwise turn a whole class of tests into skips.
       - name: The lane really ran its tests
