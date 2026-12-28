@@ -13,6 +13,10 @@ on:
           failures are reported but never fail the run).
         type: boolean
         default: false
+      pytest_k:
+        description: Optional pytest -k expression to slice the run (e.g. frame_cut).
+        type: string
+        default: ''
 
 concurrency:
   group: ci-${{ github.ref }}
@@ -694,11 +698,13 @@ jobs:
         # the rest of the version's results, and -rfEs names every failed,
         # errored and skipped test in the log. No coverage: the shard lane
         # enforces the fail-under budget on the apt FFmpeg, and a diagnostic
-        # run must not fail because another FFmpeg exercises less code.
+        # run must not fail because another FFmpeg exercises less code. An
+        # optional -k expression slices the run to a fast targeted re-check.
         run: >
           .venv/bin/python scripts/run_full_suite.py --workers 4
           --junitxml="$RUNNER_TEMP/kinocut-pytest-ffmpeg${{ matrix.major }}.xml"
           -- -rfEs --maxfail=1000000
+          ${{ inputs.pytest_k != '' && format('-k "{0}"', inputs.pytest_k) || '' }}
       - name: Annotate failing tests
         if: always() && steps.pytest.outcome == 'failure'
         run: .venv/bin/python scripts/annotate-pytest-failures.py "$RUNNER_TEMP/kinocut-pytest-ffmpeg${{ matrix.major }}.xml"
