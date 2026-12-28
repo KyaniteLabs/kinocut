@@ -3,15 +3,23 @@
 Split out of ``engine_edit`` when the fifth audit found the bounded windows blind (findings 1
 and 9): ffprobe stops a window's read at the first packet, in decode order, whose presentation
 time reaches the window's end, so B-frames presented inside the window but decoded after that
-packet are never listed; a seek that lands past the window's end returns an empty listing (a
+packet were never listed; a seek that lands past the window's end returns an empty listing (a
 MOV's preroll rebases its seek targets); side data can follow the flags in a CSV line; and a
 file none of whose picture packets carries a timestamp was read as unmeasured where the
 contract says it refuses.
+
+The sixth audit (agy neon) found what that left. A second window's seek lands back at the
+earlier keyframe when two kept ranges lie inside one group of pictures, so the first window's
+packets came back a second time and fabricated a collision. ``pts_time`` prints six decimals:
+a 30 fps frame at 1/30 s read as 33,333 microseconds and fell on the wrong side of the 15 fps
+slot boundary the render's ``select`` put it on, so the collision went unseen and the cut
+dropped a frame. An AVI stamps its packets with ``dts`` only and refused as unreadable. And a
+stream-copied trim of a long-GOP recording keeps the frames before its cut point as
+discard-marked preroll, more than 512 of them, so the first shown frame was never found.
 """
 
 from __future__ import annotations
 
-import math
 from bisect import bisect_left
 from typing import NamedTuple
 
@@ -29,8 +37,16 @@ from .limits import FFPROBE_TIMEOUT
 # packet count, never with packet size.
 WINDOW_TAIL_MICROS = 2_000_000
 
-# Packets of the origin listing, read from the file's start with no seek.
+# Packets of the origin listing, read from the file's start with no seek; and how many a second
+# read takes when every one of them is discard-marked. A stream-copied trim of a long-GOP
+# recording keeps the frames before its cut point as discard-marked preroll (540 in the file
+# that showed this), and the origin is the first packet that is not one of them.
 HEAD_PACKETS = 512
+HEAD_PACKETS_PAST_PREROLL = 8192
+
+# The largest whole number a double carries exactly. The render's ``select`` counts slots in
+# integers too, but inside FFmpeg's expression evaluator, which computes in doubles.
+_EXACT_DOUBLE = 2**53
 
 
 class _FrameSlots(NamedTuple):
@@ -50,47 +66,89 @@ class _FrameSlots(NamedTuple):
     collision: tuple[int, int, int] | None
 
 
-def _slot_of(time_us: int, fps_num: int, fps_den: int) -> int:
-    """The cut's slot a frame at ``time_us`` (microseconds after the origin) fills.
+def _slot_of(ticks: int, fps_num: int, fps_den: int, time_base: tuple[int, int]) -> int:
+    """The cut's slot a frame at ``ticks`` (stream clock ticks after the origin) fills.
 
-    Exact integer arithmetic: ``floor(t * fps + 1/2)``. The render's ``select`` keeps a frame
-    in slot ``k`` when its time lies in ``[(k-1/2)/fps, (k+1/2)/fps)``, so a frame exactly on
-    a boundary -- time ``t = (k+1/2)/fps`` -- fills the later slot, ``k + 1``; this is that
-    rule, in whole microseconds. Floats are never used, so a frame lands in the same slot
-    whatever the file's start offset: ``2.26 - 2.0`` rounds differently than ``0.26`` itself,
-    and the old float arithmetic turned that into a different collision verdict for the same
-    recording shifted by two seconds.
+    ``floor(t * fps + 1/2)`` in whole ticks: a frame exactly on a boundary, time
+    ``t = (k + 1/2) / fps``, fills the later slot, ``k + 1``. The render's ``select`` applies
+    this very expression to the same ticks (``_frame_cut_video_filter``), and its ``fps`` filter
+    rounds the same way when it rescales. Stamps are read as the integer ``pts`` in the stream's
+    time base, never as the printed ``pts_time``: six decimals turn 1/30 s into 33,333
+    microseconds, a third of a microsecond short of the 15 fps boundary it lies on.
     """
-    return (2 * time_us * fps_num + fps_den * 1_000_000) // (2 * fps_den * 1_000_000)
+    num, den = time_base
+    return (2 * ticks * fps_num * num + fps_den * den) // (2 * fps_den * den)
 
 
-def _micros_stamp(micros: int) -> str:
-    """Exact seconds text for integer microseconds, sign included, never an exponent."""
-    sign, value = ("-", -micros) if micros < 0 else ("", micros)
-    return f"{sign}{value // 1_000_000}.{value % 1_000_000:06d}"
+def _slots_count_in_doubles(ticks: int, fps_num: int, fps_den: int, time_base: tuple[int, int]) -> bool:
+    """Whether ``select`` can count the slot of a frame as late as ``ticks`` without rounding.
 
-
-def _to_micros(time: float | None) -> int | None:
-    """Integer microseconds for a listed ``pts_time``; ``None`` for a packet with no time.
-
-    ffprobe prints six decimals, so ``round`` recovers the exact stamp a float can carry.
+    Its expression multiplies the tick count by the rate and the clock before it divides; past
+    a double's exact range that product rounds, and a boundary frame lands where this module's
+    whole numbers say it does not.
     """
-    return round(time * 1_000_000) if time is not None else None
+    num, den = time_base
+    return 2 * ticks * fps_num * num + fps_den * den < _EXACT_DOUBLE
 
 
-def _packet_times(input_path: str, read_intervals: str) -> list[tuple[float | None, str]]:
-    """The video stream's packet times and flags inside ``read_intervals``, one ffprobe call.
+def _video_time_base(input_path: str) -> tuple[int, int] | None:
+    """The first video stream's time base, the unit its packet stamps are counted in; ``None`` when unreadable.
 
-    The listing names ``pts_time``, ``pos`` and ``flags`` in CSV, so it grows with the packets
-    read and not with the file. ffprobe prints the fields in its own order -- ``pts_time``,
-    ``pos``, ``flags`` -- and side data follows the flags (an MPEG-TS picture packet carries
-    ``MPEGTS Stream ID`` and its value), so the flags are read from the third field, never
-    from the last, whatever follows them. A packet whose stamp does not parse ("N/A",
-    ffprobe's stamp for no time) yields ``None``: a missing time is a verdict. A line with
-    fewer than the three requested fields is not a listing this reader can trust and raises;
-    callers report that as unmeasured. An interval whose seek reaches back over an earlier
-    window hands the same packet back again, so a line seen twice is dropped, while two
-    distinct packets at one time keep their own lines.
+    ffprobe 6 and 7 print an MPEG-TS stream's row twice, the second time with an empty field
+    after it (``1/90000,``); the time base is whichever comma-separated field on the first
+    line that reads as a fraction.
+    """
+    cmd = [
+        "ffprobe",
+        "-v",
+        "quiet",
+        "-select_streams",
+        "v:0",
+        "-show_entries",
+        "stream=time_base",
+        "-of",
+        "csv=p=0",
+        input_path,
+    ]
+    try:
+        first_line = (_run_command(cmd, timeout=FFPROBE_TIMEOUT).stdout or "").splitlines()[0]
+        for field in first_line.split(","):
+            num, slash, den = field.strip().partition("/")
+            if slash and num.strip().isdigit() and den.strip().isdigit() and int(num) > 0 and int(den) > 0:
+                return int(num), int(den)
+    except (MCPVideoError, IndexError):
+        return None
+    return None
+
+
+def _stamp(text: str) -> int | None:
+    """Integer ticks for a listed ``pts`` or ``dts``; ``None`` for ffprobe's "N/A"."""
+    try:
+        return int(text)
+    except ValueError:
+        return None
+
+
+def _shown(flags: str) -> bool:
+    """Whether a listed packet is picture the render shows: not discard-marked."""
+    return "D" not in flags
+
+
+def _packet_times(input_path: str, read_intervals: str, seen: set[str] | None = None) -> list[tuple[int | None, str]]:
+    """The video stream's packet stamps and flags inside ``read_intervals``, one ffprobe call.
+
+    Each record is the packet's stamp in the stream's time base and its flags. The listing
+    names ``pts``, ``dts``, ``pos`` and ``flags`` in CSV, so it grows with the packets read and
+    not with the file. ffprobe prints the fields in its own order -- ``pts``, ``dts``, ``pos``,
+    ``flags`` -- and side data follows the flags (an MPEG-TS picture packet carries ``MPEGTS
+    Stream ID`` and its value), so the flags are read from the fourth field, never from the
+    last, whatever follows them. An AVI stamps its packets with ``dts`` only, and the render's
+    clock is that stamp there, so a packet with no ``pts`` takes its ``dts``. A packet with
+    neither yields ``None``: a missing time is a verdict. A line with fewer than the four
+    requested fields is not a listing this reader can trust and raises; callers report that as
+    unmeasured. ``seen``, when given, is shared by every window's read of one cut: an interval
+    whose seek reaches back over an earlier window hands the same packet back again, so a line
+    seen once is dropped, while two distinct packets at one time keep their own lines.
     """
     cmd = [
         "ffprobe",
@@ -100,65 +158,108 @@ def _packet_times(input_path: str, read_intervals: str) -> list[tuple[float | No
         "v:0",
         "-show_packets",
         "-show_entries",
-        "packet=pts_time,flags,pos",
+        "packet=pts,dts,flags,pos",
         "-read_intervals",
         read_intervals,
         "-of",
         "csv=p=0",
         input_path,
     ]
-    records: list[tuple[float | None, str]] = []
-    seen: set[str] = set()
+    records: list[tuple[int | None, str]] = []
+    seen = set() if seen is None else seen
     for line in (_run_command(cmd, timeout=FFPROBE_TIMEOUT).stdout or "").splitlines():
         if not line or line in seen:
             continue
         seen.add(line)
         fields = line.split(",")
-        if len(fields) < 3:
+        if len(fields) < 4:
             raise ValueError("packet listing is missing a requested field")
-        try:
-            time = float(fields[0])
-        except ValueError:
-            time = None
-        if time is not None and not math.isfinite(time):
-            time = None
-        records.append((time, fields[2]))
+        stamp = _stamp(fields[0])
+        if stamp is None:
+            stamp = _stamp(fields[1])
+        records.append((stamp, fields[3]))
     return records
 
 
-def _window_specs(keep: list[tuple[int, int]], fps_num: int, fps_den: int, origin_us: int) -> list[tuple[str, int]]:
+def _head_listing(input_path: str) -> list[tuple[int | None, str]]:
+    """The file's first packets, read from its start with no seek, as far as the first shown frame.
+
+    Every listing is bounded. A first read of ``HEAD_PACKETS`` that holds nothing but
+    discard-marked packets is followed by one of ``HEAD_PACKETS_PAST_PREROLL``: a stream-copied
+    trim of a long-GOP recording keeps the frames before its cut point as preroll, and the
+    first shown frame sits behind them. A read that fails answers an empty listing.
+    """
+    try:
+        head = _packet_times(input_path, f"%+#{HEAD_PACKETS}")
+        if head and not any(_shown(flags) for _, flags in head):
+            return _packet_times(input_path, f"%+#{HEAD_PACKETS_PAST_PREROLL}")
+        return head
+    except (MCPVideoError, ValueError):
+        return []
+
+
+def _unmeasurable() -> MCPVideoError:
+    """The typed refusal for a source whose clock cannot be read at all."""
+    return MCPVideoError(
+        "The source's video packet times could not be read, so its frame slots cannot be counted; "
+        "a cut by frame index refuses a source it cannot measure",
+        error_type="processing_error",
+        code="frame_cut_slots_unmeasured",
+    )
+
+
+def _window_specs(
+    keep: list[tuple[int, int]], fps_num: int, fps_den: int, origin: int, time_base: tuple[int, int]
+) -> list[tuple[str, int]]:
     """The kept ranges' read windows, extended past their ends and merged where they touch.
 
-    Returns ``(read_intervals, window_start_micros)`` pairs, one per window. A window runs
-    from half a frame before its first range's first frame -- clamped to the origin, and
-    written without a start when that clamps to the origin itself, so the read starts at the
-    file's beginning: a seek at the origin is exactly what a MOV's preroll rebase lands past
-    the window's end, and an empty listing reports nothing -- to half a frame past its last
-    range's end plus ``WINDOW_TAIL_MICROS``, so a B-frame presented inside the window but
-    decoded after the first packet at or past its end is still listed. The judged half-open
-    ``[low, high)`` comparisons drop everything the tail added. Ranges whose extended windows
-    would overlap are read as one window: a touching range pair listed as two intervals shares
-    its boundary packet, and the second interval's seek could land anywhere.
-    ``window_start_micros`` is where the seek must land at or before for the listing to be
-    provably complete; a window read from the file's beginning reports the origin there.
+    Returns ``(read_intervals, window_start)`` pairs, one per window, times in microseconds
+    times the clock's denominator, so every comparison with a stamp stays a whole number. A
+    window runs from half a frame before its first range's first frame -- clamped to the origin,
+    and written without a start when that clamps to the origin itself or to a negative time, so
+    the read starts at the file's beginning: a seek at the origin is exactly what a MOV's preroll
+    rebase lands past the window's end, an empty listing reports nothing, and ffprobe answers a
+    negative start with no packets at all -- to half a frame past its last range's end plus
+    ``WINDOW_TAIL_MICROS``, so a B-frame presented inside the window but decoded after the first
+    packet at or past its end is still listed. The judged half-open ``[low, high)`` comparisons
+    drop everything the tail added. Ranges whose extended windows would overlap are read as one
+    window: a touching range pair listed as two intervals shares its boundary packet, and the
+    second interval's seek could land anywhere.
+    ``window_start`` is where the seek must land at or before for the listing to be provably
+    complete; a window read from the file's beginning reports the origin there.
     """
-    half_frame = 500_000 * fps_den
+    num, den = time_base
+    scale = num * 1_000_000
+    half_frame = 500_000 * fps_den * den // fps_num
     groups: list[list[int]] = []
     for start, end in keep:
-        bound_start = origin_us + (2 * start - 1) * half_frame // fps_num
-        bound_end = origin_us + (2 * end - 1) * half_frame // fps_num + WINDOW_TAIL_MICROS
+        bound_start = origin * scale + (2 * start - 1) * half_frame
+        bound_end = origin * scale + (2 * end - 1) * half_frame + WINDOW_TAIL_MICROS * den
         if groups and bound_start <= groups[-1][1]:
             groups[-1][1] = bound_end
         else:
-            groups.append([max(bound_start, origin_us), bound_end])
-    specs: list[tuple[str, int]] = []
-    for window_start, window_end in groups:
-        start_text = "" if window_start <= origin_us else _micros_stamp(window_start)
-        specs.append((f"{start_text}%{_micros_stamp(window_end)}", window_start))
-    return specs
+            groups.append([max(bound_start, origin * scale), bound_end])
+    return [
+        (_interval(window_start, window_end, origin * scale, den), window_start) for window_start, window_end in groups
+    ]
 
 
-def _listing_covers(listing: list[tuple[float | None, str]], window_start: int, head_stamps: list[int]) -> bool:
+def _interval(window_start: int, window_end: int, origin: int, den: int) -> str:
+    """One ``-read_intervals`` specification for a window; a window that begins at or before the origin names no start."""
+    start_text = "" if window_start <= origin or window_start < 0 else _seconds_text(window_start, den)
+    return f"{start_text}%{_seconds_text(window_end, den)}"
+
+
+def _seconds_text(scaled_micros: int, den: int) -> str:
+    """Exact seconds text for a time in microseconds times ``den``, sign included, never an exponent."""
+    micros = scaled_micros // den
+    sign, value = ("-", -micros) if micros < 0 else ("", micros)
+    return f"{sign}{value // 1_000_000}.{value % 1_000_000:06d}"
+
+
+def _listing_covers(
+    listing: list[tuple[int | None, str]], window_start: int, head_stamps: list[int], scale: int
+) -> bool:
     """Whether a window's listing proves the read began at or before the window's start.
 
     The read begins where the demuxer's seek landed. A listed packet at or before the window's
@@ -169,7 +270,7 @@ def _listing_covers(listing: list[tuple[float | None, str]], window_start: int, 
     stamp at all (a seek that landed past the window's end and answered empty), or one that
     skipped a packet the origin listing shows proves nothing and leaves the window unproven.
     """
-    stamps = [stamp for time, _ in listing if (stamp := _to_micros(time)) is not None]
+    stamps = [stamp * scale for stamp, _ in listing if stamp is not None]
     if stamps and stamps[0] <= window_start:
         return True
     if not stamps or not head_stamps or stamps[0] > head_stamps[-1]:
@@ -177,74 +278,90 @@ def _listing_covers(listing: list[tuple[float | None, str]], window_start: int, 
     return not any(window_start <= stamp < stamps[0] for stamp in head_stamps)
 
 
-def _source_frame_slots(input_path: str, keep: list[tuple[int, int]], fps_num: int, fps_den: int) -> _FrameSlots:
-    """Count the frame slots the source fills inside the kept ranges, from its packet times (no decode).
-
-    The read is bounded: the origin -- the first video packet's time, which the render's clock
-    starts at -- comes from one small listing of the file's first packets, and one further call
-    per window reads the packets inside the kept ranges' ``-read_intervals`` windows, so the
-    listing grows with the kept frames and not with the file. A window listing past the
-    command byte limit, a non-discard packet without a finite timestamp, or a window whose
-    listing cannot prove the seek landed at or before the window's start (a MOV preroll
-    rebases a seek to its origin past the window's end and would otherwise answer with an
-    empty listing) reports the cut unmeasured (``slots`` ``None``, no collision verdict): an
-    exact cut passes and a short one is refused with the unmeasured wording. A source none of
-    whose picture packets carries a timestamp -- a raw elementary stream -- refuses outright
-    with ``frame_cut_slots_unmeasured``, as the contract documents. Only the first video
-    stream is read, the stream the render maps. Slot arithmetic is exact integer microseconds
-    after the origin (see ``_slot_of``), so a range's frames fill the same slots whatever the
-    file's start offset, and a coarse container clock (Matroska stamps milliseconds) counts
-    the slot a frame really sits in. Two packets that land in one slot inside a kept range are
-    reported as the collision of the frame indices they claim, and a discard-marked packet (a
-    MOV's preroll at negative timestamps) is not picture, is not counted, and needs no time.
-    """
-    unmeasured = _FrameSlots(None, None)
-    try:
-        head = _packet_times(input_path, f"%+#{HEAD_PACKETS}")
-    except (MCPVideoError, ValueError):
-        head = []
-    shown = [(time, flags) for time, flags in head if "D" not in flags]
-    readable = [time for time, _ in shown if time is not None]
-    if not readable:
-        raise MCPVideoError(
-            "The source's video packet times could not be read, so its frame slots cannot be counted; "
-            "a cut by frame index refuses a source it cannot measure",
-            error_type="processing_error",
-            code="frame_cut_slots_unmeasured",
-        )
-    if any(time is None for time, _ in shown):
-        return unmeasured
-    origin_us = _to_micros(readable[0]) or 0
-    head_stamps = sorted({stamp for time, _ in head if (stamp := _to_micros(time)) is not None})
-    times: list[int] = []
-    for spec, window_start in _window_specs(keep, fps_num, fps_den, origin_us):
-        try:
-            listing = _packet_times(input_path, spec)
-        except (MCPVideoError, ValueError):
-            return unmeasured
-        if any(time is None and "D" not in flags for time, flags in listing):
-            return unmeasured
-        if not _listing_covers(listing, window_start, head_stamps):
-            return unmeasured
-        times.extend(
-            stamp - origin_us for time, flags in listing if (stamp := _to_micros(time)) is not None and "D" not in flags
-        )
-    times.sort()
-    scaled = [time * 2 * fps_num for time in times]
+def _count_slots(
+    times: list[int], keep: list[tuple[int, int]], fps_num: int, fps_den: int, time_base: tuple[int, int]
+) -> _FrameSlots:
+    """The slots the kept ranges' spans fill, and the first pair of frames that share one, from sorted times."""
+    num, den = time_base
+    scaled = [time * 2 * fps_num * num for time in times]
     slots = 0
     collision: tuple[int, int, int] | None = None
     for start, end in keep:
-        first = bisect_left(scaled, (2 * start - 1) * 1_000_000 * fps_den)
-        last = bisect_left(scaled, (2 * end - 1) * 1_000_000 * fps_den)
+        first = bisect_left(scaled, (2 * start - 1) * fps_den * den)
+        last = bisect_left(scaled, (2 * end - 1) * fps_den * den)
         if last <= first:
             continue
-        slots += _slot_of(times[last - 1], fps_num, fps_den) - _slot_of(times[first], fps_num, fps_den) + 1
+        slots += (
+            _slot_of(times[last - 1], fps_num, fps_den, time_base)
+            - _slot_of(times[first], fps_num, fps_den, time_base)
+            + 1
+        )
         if collision is None:
-            previous = _slot_of(times[first], fps_num, fps_den)
+            previous = _slot_of(times[first], fps_num, fps_den, time_base)
             for index in range(first + 1, last):
-                current = _slot_of(times[index], fps_num, fps_den)
+                current = _slot_of(times[index], fps_num, fps_den, time_base)
                 if current == previous:
                     collision = (start + index - first - 1, start + index - first, current)
                     break
                 previous = current
     return _FrameSlots(slots, collision)
+
+
+def _source_frame_slots(
+    input_path: str,
+    keep: list[tuple[int, int]],
+    fps_num: int,
+    fps_den: int,
+    time_base: tuple[int, int] | None = None,
+) -> _FrameSlots:
+    """Count the frame slots the source fills inside the kept ranges, from its packet times (no decode).
+
+    The read is bounded: the origin -- the first shown packet's stamp, where the render's clock
+    starts -- comes from one small listing of the file's first packets, and one further call
+    per window reads the packets inside the kept ranges' ``-read_intervals`` windows, so the
+    listing grows with the kept frames and not with the file. A window listing past the
+    command byte limit, a shown packet with no stamp, or a window whose listing cannot prove
+    the seek landed at or before the window's start (a MOV preroll rebases a seek to its origin
+    past the window's end and would otherwise answer with an empty listing) reports the cut
+    unmeasured (``slots`` ``None``, no collision verdict): an exact cut passes and a short one
+    is refused with the unmeasured wording. A source none of whose shown packets carries a
+    stamp -- a raw elementary stream -- refuses outright with ``frame_cut_slots_unmeasured``, as
+    the contract documents, and so does one whose time base cannot be read. Only the first
+    video stream is read, the stream the render maps. Stamps are whole stream ticks: a frame
+    lands in the same slot whatever the file's start offset, a coarse container clock (Matroska
+    stamps milliseconds) counts the slot a frame really sits in, and a 30 fps frame on a 15 fps
+    boundary lands where the render's ``select`` puts it. A packet two windows both list, as
+    happens when two kept ranges lie inside one group of pictures and the second seek lands
+    back at the first keyframe, is counted once. Two packets that land in one slot inside a
+    kept range are reported as the collision of the frame indices they claim, and a
+    discard-marked packet (a MOV's preroll at negative timestamps) is not picture, is not
+    counted, and needs no time.
+    """
+    unmeasured = _FrameSlots(None, None)
+    time_base = time_base or _video_time_base(input_path)
+    if time_base is None:
+        raise _unmeasurable()
+    head = _head_listing(input_path)
+    shown = [(stamp, flags) for stamp, flags in head if _shown(flags)]
+    if not shown or all(stamp is None for stamp, _ in shown):
+        raise _unmeasurable()
+    if any(stamp is None for stamp, _ in shown):
+        return unmeasured
+    num, _ = time_base
+    scale = num * 1_000_000
+    origin = shown[0][0]
+    head_stamps = sorted({stamp * scale for stamp, _ in head if stamp is not None})
+    times: list[int] = []
+    seen: set[str] = set()  # one cut's windows: a packet two of them list is the same packet
+    for spec, window_start in _window_specs(keep, fps_num, fps_den, origin, time_base):
+        try:
+            listing = _packet_times(input_path, spec, seen)
+        except (MCPVideoError, ValueError):
+            return unmeasured
+        if any(stamp is None for stamp, flags in listing if _shown(flags)):
+            return unmeasured
+        if not _listing_covers(listing, window_start, head_stamps, scale):
+            return unmeasured
+        times.extend(stamp - origin for stamp, flags in listing if stamp is not None and _shown(flags))
+    times.sort()
+    return _count_slots(times, keep, fps_num, fps_den, time_base)

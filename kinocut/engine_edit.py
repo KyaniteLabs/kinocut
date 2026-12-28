@@ -12,6 +12,7 @@ from typing import Any
 
 from .frame_slots import _FrameSlots as _FrameSlots  # re-exported: the slot measurement's type
 from .frame_slots import _packet_times as _packet_times  # re-exported: the packet listing the runtime reads
+from .frame_slots import _slots_count_in_doubles, _unmeasurable, _video_time_base
 from .frame_slots import _source_frame_slots as _source_frame_slots  # re-exported: patched in tests
 from .ffmpeg_helpers import _build_ffmpeg_cmd, _format_ffmpeg_number, _sanitize_ffmpeg_number
 from .ffmpeg_helpers import _run_command, _run_ffprobe_json, _validate_input_path, _validate_output_path
@@ -313,13 +314,21 @@ def _validate_frame_keep(keep: Any, frame_count: int | None) -> list[tuple[int, 
     return ranges
 
 
-def _frame_cut_video_filter(keep: list[tuple[int, int]], fps_num: int, fps_den: int) -> str:
+def _frame_cut_video_filter(keep: list[tuple[int, int]], fps_num: int, fps_den: int, time_base: tuple[int, int]) -> str:
     """Video half of the frame-cut graph: the kept ranges selected on one timeline, the gaps removed.
 
     The clock starts at the first frame, whatever its timestamp in a file whose video begins
     after its audio or after the container's start: ``setpts`` takes the first frame's pts off
-    before anything reads a time. ``select`` then keeps frames whose pts lie in
-    ``[(k-1/2)/fps, (m-1/2)/fps)``, i.e. source frames ``k..m-1``. The ranges are not concatenated:
+    before anything reads a time. ``select`` then keeps the frames whose slot -- ``floor(t * fps
+    + 1/2)``, source frame ``k..m-1`` for a range ``[k, m)`` -- lies in the kept ranges. The slot
+    is counted in whole stream ticks inside the expression, the same whole numbers
+    ``frame_slots._slot_of`` counts the source's packets with, so a frame exactly on a
+    half-frame boundary fills the later slot in both: in floats ``t * fps`` fell a hair under
+    such a boundary at some rates and put the frame in the earlier slot, where the measurement
+    never looked for the collision it was part of. The tick products stay inside a double's
+    exact range as far as the leading ``trim`` reaches, or the cut refuses; and ``select`` keeps
+    nothing when the graph's clock is not the stream's own, so a clock this expression was not
+    written for cannot choose the wrong frames. The ranges are not concatenated:
     ``concat`` advances its clock by a range's
     first-to-last pts span, and a one-frame range has none, so its frame landed on the next range's
     first frame and the muxer dropped one of the two (F-V01-2). Every kept frame loses only the gaps
@@ -339,16 +348,31 @@ def _frame_cut_video_filter(keep: list[tuple[int, int]], fps_num: int, fps_den: 
     The graph carries no audio: frame_cut renders it alone.
     """
     last_end = _frame_seconds(keep[-1][1], fps_num, fps_den)
-    windows = [
-        f"gte(t*{2 * fps_num}\\,{(2 * start - 1) * fps_den})*lt(t*{2 * fps_num}\\,{(2 * end - 1) * fps_den})"
-        for start, end in keep
-    ]
+    tb_num, tb_den = time_base
+    last_tick = int(last_end.replace(".", "")) * tb_den // (tb_num * 1_000_000) + 2
+    if not _slots_count_in_doubles(last_tick, fps_num, fps_den, time_base):
+        raise MCPVideoError(
+            "The source's clock is too fine for the cut's frame slots to be counted exactly; "
+            "a cut by frame index refuses a source it cannot measure",
+            error_type="processing_error",
+            code="frame_cut_slots_unmeasured",
+        )
+    tick = fps_num * tb_num  # one stream tick in half-frames of the cut's rate, over 2 * fps_den * tb_den
+    whole = fps_den * tb_den
+
+    def slot(stamps: str) -> str:  # ``select`` names a frame's stamp ``pts``; ``setpts`` names it ``PTS``
+        return f"floor((2*{stamps}*{tick}+{whole})/{2 * whole})"
+
+    windows = [f"gte({slot('pts')}\\,{start})*lt({slot('pts')}\\,{end})" for start, end in keep]
     gaps = [
-        f"{next_start - end}*gte(T*{2 * fps_num}\\,{(2 * next_start - 1) * fps_den})"
+        f"{next_start - end}*gte({slot('PTS')}\\,{next_start})"
         for (_, end), (next_start, _) in pairwise(keep)
         if next_start > end
     ]
-    graph = f"[0:v]setpts=PTS-STARTPTS,trim=end={last_end},select={'+'.join(windows)},setpts=PTS-STARTPTS"
+    graph = (
+        f"[0:v]setpts=PTS-STARTPTS,trim=end={last_end},select=eq(TB\\,{tb_num}/{tb_den})*({'+'.join(windows)}),"
+        "setpts=PTS-STARTPTS"
+    )
     if gaps:
         graph += f"-round(({'+'.join(gaps)})/{fps_num}*{fps_den}/TB)"
     cap = _micros_text(sum(end - start for start, end in keep) * 1_000_000 * fps_den // fps_num)
@@ -641,7 +665,10 @@ def frame_cut(
                 code="frame_count_mismatch",
             )
     has_audio = probe(input_path).audio_codec is not None
-    video_graph = _frame_cut_video_filter(keep_ranges, fps_num, fps_den)
+    time_base = _video_time_base(input_path)  # the unit the render's select and the measurement both count in
+    if time_base is None:
+        raise _unmeasurable()
+    video_graph = _frame_cut_video_filter(keep_ranges, fps_num, fps_den, time_base)
     total_frames = sum(end - start for start, end in keep_ranges)
     seconds = total_frames * fps_den / fps_num
 
