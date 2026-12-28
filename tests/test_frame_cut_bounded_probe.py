@@ -554,8 +554,19 @@ def test_a_sparse_cut_is_capped_at_the_slots_it_names_wherever_the_keep_starts(t
     """
     _run_ffmpeg(
         [
-            "-loglevel", "error", "-y", "-f", "lavfi", "-i", "testsrc2=s=64x64:r=30:d=2",
-            "-vf", "select='not(eq(mod(n\\,4),1))'", "-fps_mode", "vfr", "-c:v", "ffv1",
+            "-loglevel",
+            "error",
+            "-y",
+            "-f",
+            "lavfi",
+            "-i",
+            "testsrc2=s=64x64:r=30:d=2",
+            "-vf",
+            "select='not(eq(mod(n\\,4),1))'",
+            "-fps_mode",
+            "vfr",
+            "-c:v",
+            "ffv1",
             str(tmp_path / "two-seconds.mkv"),
         ]
     )
