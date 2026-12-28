@@ -184,13 +184,18 @@ def test_every_publish_job_rechecks_binding_and_verdict_immediately_before_uploa
     """The early checks save a build, but the tag and the CI verdict can move
     while artifacts download, clients install, registries are asked or the
     multi-arch image builds: both must be re-read seconds before anything
-    leaves the runner, with nothing slower than the guards in between."""
+    leaves the runner, with nothing slower than the guards in between.
+
+    Every upload gets its own pair: the fifth audit found both image tags sent
+    behind one pair, so a tag that moved during the first upload still reached
+    ``latest``. A step may upload once, so no later upload can hide in a loop.
+    """
     workflow = yaml.safe_load((ROOT / ".github" / "workflows" / "publish.yml").read_text())
     uploads = {
         "publish": lambda step: "gh-action-pypi-publish" in str(step.get("uses", "")),
         "publish-npm": lambda step: "npm publish" in str(step.get("run", "")),
         "publish-npm-recovery": lambda step: "npm publish" in str(step.get("run", "")),
-        # The image is built to an archive first; only this step sends it out.
+        # The image is built to an archive first; only these steps send it out.
         "publish-ghcr": lambda step: "skopeo copy" in str(step.get("run", "")),
         "publish-ghcr-recovery": lambda step: "skopeo copy" in str(step.get("run", "")),
     }
@@ -199,6 +204,30 @@ def test_every_publish_job_rechecks_binding_and_verdict_immediately_before_uploa
         steps = job["steps"]
         marks = [index for index, step in enumerate(steps) if is_upload(step)]
         assert marks, f"{name} has no publication step"
+        for upload in marks:
+            run = str(steps[upload].get("run", ""))
+            if "uses" not in steps[upload]:
+                lines = run.splitlines()
+                assert sum(is_upload({"run": line}) for line in lines) == 1, (
+                    f"{name} uploads once per step; a loop puts its later uploads behind one pair of checks"
+                )
+                assert not any(re.match(r"\s*(for|while|until)\s", line) for line in lines), (
+                    f"{name} must not upload from a loop"
+                )
+            binding_run = str(steps[upload - 1].get("run", ""))
+            assert "verify_release_binding.py --tag" in binding_run, (
+                f"{name} must end on the tag binding check, not on {steps[upload - 1].get('name')}"
+            )
+            verdict_steps = [
+                step for step in steps[upload - 2 : upload] if "require_ci_verdict.py" in str(step.get("run", ""))
+            ]
+            assert verdict_steps, f"{name} must re-read the CI verdict right before each upload"
+            verdict_run = str(verdict_steps[0].get("run", ""))
+            assert "--workflow ci.yml --workflow mcpb.yml" in verdict_run, f"{name} re-checks the wrong workflows"
+            assert (
+                verdict_steps[0].get("env", {}).get("RELEASE_SHA") == "${{ needs.surface-audit.outputs.release_sha }}"
+            ), f"{name} must re-check the verdict of the audited commit"
+        assert job.get("permissions", {}).get("actions") == "read", f"{name} needs actions: read to list CI runs"
         upload = marks[0]
         if name.startswith("publish-ghcr"):
             builds = [index for index, step in enumerate(steps) if "build-push-action" in str(step.get("uses", ""))]
@@ -209,20 +238,14 @@ def test_every_publish_job_rechecks_binding_and_verdict_immediately_before_uploa
         if "npm" in name:
             lookups = [index for index, step in enumerate(steps) if "npm view" in str(step.get("run", ""))]
             assert lookups and max(lookups) < upload - 2, f"{name} must ask the registry before the guards"
-        binding_run = str(steps[upload - 1].get("run", ""))
-        assert "verify_release_binding.py --tag" in binding_run, (
-            f"{name} must end on the tag binding check, not on {steps[upload - 1].get('name')}"
-        )
-        verdict_steps = [
-            step for step in steps[upload - 2 : upload] if "require_ci_verdict.py" in str(step.get("run", ""))
-        ]
-        assert verdict_steps, f"{name} must re-read the CI verdict right before the upload"
-        verdict_run = str(verdict_steps[0].get("run", ""))
-        assert "--workflow ci.yml --workflow mcpb.yml" in verdict_run, f"{name} re-checks the wrong workflows"
-        assert verdict_steps[0].get("env", {}).get("RELEASE_SHA") == "${{ needs.surface-audit.outputs.release_sha }}", (
-            f"{name} must re-check the verdict of the audited commit"
-        )
-        assert job.get("permissions", {}).get("actions") == "read", f"{name} needs actions: read to list CI runs"
+    # The release job sends the image under two tags; each is its own upload.
+    release = workflow["jobs"]["publish-ghcr"]["steps"]
+    pushed = [
+        line.strip() for step in release for line in str(step.get("run", "")).splitlines() if "skopeo copy" in line
+    ]
+    assert [command.rsplit(":", 1)[1].rstrip('"') for command in pushed] == ["${VERSION}", "latest"], (
+        "the release job pushes the version tag and then latest, once each"
+    )
 
     # The registry publishes twice from one step, with a login between: each upload runs its own guards.
     job = workflow["jobs"]["publish-mcp-registry"]
@@ -279,15 +302,19 @@ def test_the_image_publication_is_rehearsed_with_the_same_build_and_push():
     rehearsal_text = (ROOT / ".github" / "workflows" / "publish-rehearsal.yml").read_text()
     rehearsal = yaml.safe_load(rehearsal_text)["jobs"]["image"]
     build, push = _image_path(rehearsal["steps"])
-    assert len(build) == 1 and len(push) == 1, "the rehearsal builds once and pushes in one step"
+    assert len(build) == 1 and len(push) == 2, (
+        "the rehearsal builds once and pushes once per tag, as the release job does"
+    )
     release_build, release_push = _image_path(publish["jobs"]["publish-ghcr"]["steps"])
     assert release_build == build, "the release job and the rehearsal build the image differently"
-    assert release_push[0]["run"] == _as_release_command(push[0]), (
+    assert len(release_push) == 2, "the release job pushes the version tag and latest, once each"
+    assert [step["run"] for step in release_push] == [_as_release_command(step) for step in push], (
         "the release job and the rehearsal push with different scripts"
     )
     recovery_push = _image_path(publish["jobs"]["publish-ghcr-recovery"]["steps"])[1]
+    assert len(recovery_push) == 1, "the recovery job pushes the version tag only"
     rehearsal_command = _skopeo_lines({"run": _as_release_command(push[0])})[0]
-    recovery_command = _skopeo_lines(recovery_push[0])[0].replace("${VERSION}", "${tag}")
+    recovery_command = _skopeo_lines(recovery_push[0])[0]
     assert recovery_command == rehearsal_command, "the recovery job pushes with a different command"
     for path in (
         ".github/workflows/publish.yml",
