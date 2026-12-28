@@ -355,10 +355,46 @@ def _audio_fingerprint(path: str, *, pass_fds: tuple[int, ...] = ()) -> str:
     return _fingerprint(identity)
 
 
+def _is_adts_audio(path: str, *, pass_fds: tuple[int, ...] = ()) -> bool:
+    """Whether ffprobe reads this file with the raw ADTS demuxer, as a stream of AAC frames."""
+    evidence = _run_ffprobe_json(path, pass_fds=pass_fds)
+    formats = evidence.get("format", {}).get("format_name", "").split(",")
+    return "aac" in formats and any(stream.get("codec_name") == "aac" for stream in evidence.get("streams", []))
+
+
+def _canonical_audio_evidence(
+    audio_path: str,
+    workspace: Path,
+    *,
+    private_data: bool = False,
+    pass_fds: tuple[int, ...] = (),
+) -> dict[str, Any]:
+    """Read the approved audio in the form a faithful container stores it.
+
+    FFmpeg's raw ADTS demuxer hands out every frame with its seven-byte ADTS header on, and every
+    container strips that header again when it stores the stream (FFmpeg inserts its own
+    ``aac_adtstoasc`` filter on the way in), so a faithful copy of an ADTS file never hashes like
+    the file itself. When ffprobe reads the approved audio as raw ADTS, the proof compares the
+    output with the approved bytes after a lossless ``-c copy`` remux: the same packets with the
+    headers off and the AudioSpecificConfig they state, decoding to the same audio. Every other
+    input is read as itself, and a remux that cannot be produced fails the operation.
+    """
+    if not _is_adts_audio(audio_path, pass_fds=pass_fds):
+        return _audio_evidence(audio_path, private_data=private_data, pass_fds=pass_fds)
+    canonical = workspace / "approved-audio.mkv"
+    _run_ffmpeg(["-i", audio_path, "-map", "0:a", "-c:a", "copy", str(canonical)], pass_fds=pass_fds)
+    return _audio_evidence(str(canonical), private_data=private_data, pass_fds=pass_fds)
+
+
 # What the container says about a stream, not what the stream is. The output container picks the
 # codec tag and the time base, and it decides how PCM is cut into packets: a faithful re-mux into
 # another container changes each of them without touching a byte of audio.
 _CONTAINER_AUDIO_FIELDS = frozenset({"codec_tag_string", "time_base", "nb_read_packets"})
+# Codecs whose own bitstream fixes the channel order, so no container label can change what a
+# decoder produces. FLAC states a native channel order for one to eight channels in its format;
+# the same FLAC bytes decode to the same channels in the same order whatever a container labels
+# them, so the layout is read from the channel count alone.
+_FIXED_ORDER_CODECS = frozenset({"flac"})
 # The layout FFmpeg gives a stream whose container states none, by channel count.
 _DEFAULT_LAYOUTS = {1: "mono", 2: "stereo", 3: "2.1", 4: "4.0", 5: "5.0", 6: "5.1", 7: "6.1", 8: "7.1"}
 # How ffprobe spells "no layout stated": empty, ``unknown``, or a bare channel count.
@@ -370,11 +406,19 @@ def _assumed_layout(stream: dict[str, Any]) -> str | None:
     """Return the channel layout FFmpeg gives a stream: the one its container states, or the one it
     assumes.
 
+    A codec whose bitstream fixes the channel order decodes the same whatever the container labels
+    it, so its layout is read from the channel count alone. FLAC is one: its format states the
+    native order for up to eight channels, so a 5.1 FLAC whose MP4 copy is labelled ``5.1(side)``
+    decodes to byte-identical six-channel PCM.
+
     A container that states no layout does not leave the stream without one. When FFmpeg must name
     one, it takes the first layout it knows with that many channels, so an unstated stream with
     three channels becomes 2.1, with six 5.1, whatever it was mixed as. None when FFmpeg knows no
     layout with that many channels.
     """
+    if stream.get("codec_name") in _FIXED_ORDER_CODECS:
+        channels = stream.get("channels")
+        return _DEFAULT_LAYOUTS.get(channels) if isinstance(channels, int) else None
     stated = stream.get("channel_layout")
     if stated is not None and stated not in _UNSTATED_LAYOUTS and not _CHANNELS_ONLY.fullmatch(stated):
         return stated
@@ -469,10 +513,10 @@ class _ApprovedAudio:
 
 
 def _approved_audio(
-    path: str, duration_policy: str | None, bound_seconds: float, *, pass_fds: tuple[int, ...] = ()
+    path: str, duration_policy: str | None, bound_seconds: float, *, workspace: Path, pass_fds: tuple[int, ...] = ()
 ) -> _ApprovedAudio:
     """Read the approved audio before the render, so the proof speaks about the bytes that were rendered."""
-    evidence = _audio_evidence(path, private_data=True, pass_fds=pass_fds)
+    evidence = _canonical_audio_evidence(path, workspace, private_data=True, pass_fds=pass_fds)
     if duration_policy != "trim_audio":
         return _ApprovedAudio(evidence, [], bound_seconds)
     stream_count = int(evidence["identity"]["audio_stream_count"])
@@ -660,8 +704,11 @@ def _render_from_descriptors(
         source_identity=video.identity,
         pass_fds=pass_fds,
     )
-    # Read the approved audio before the render, so the proof speaks about the bytes that were rendered.
-    approved = _approved_audio(audio.path, duration_policy, video_duration, pass_fds=pass_fds)
+    # Read the approved audio before the render, so the proof speaks about the bytes that were
+    # rendered. The workspace holds the lossless remux the proof reads for a raw ADTS mix.
+    approved = _approved_audio(
+        audio.path, duration_policy, video_duration, workspace=rendered.parent, pass_fds=pass_fds
+    )
     _run_ffmpeg(
         _render_args(
             video.path,
@@ -763,8 +810,10 @@ def body_swap(
         if mismatch and duration_policy is None:
             raise _validation_error("body-swap durations differ; choose an explicit policy")
         _precheck(project, video_source, audio_source, authorization_decision_ids, duration_policy)
-        # Read the approved audio before the render, so the proof speaks about the bytes that were rendered.
-        approved = _approved_audio(audio_source, duration_policy, video_duration)
+        # Read the approved audio before the render, so the proof speaks about the bytes that were
+        # rendered. The workspace holds the lossless remux the proof reads for a raw ADTS mix.
+        with tempfile.TemporaryDirectory(dir=Path(output_path).parent, prefix=".body-swap.") as workspace:
+            approved = _approved_audio(audio_source, duration_policy, video_duration, workspace=Path(workspace))
         render_args = _render_args(
             video_source,
             audio_source,
