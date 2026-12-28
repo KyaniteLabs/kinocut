@@ -75,6 +75,13 @@ This project follows a simple release-note style:
   and its trimmed audio from one graph. The trimmed video is encoded on its own now and the trimmed audio
   is muxed in after it, which is exact on FFmpeg 6, 7, 8 and 9. The whole test suite runs on FFmpeg 6, 7
   and 8 in CI now, on request; that run found this.
+- `video_body_swap` called directly with overwrite consent deleted the file at the output path when the
+  render failed before it wrote anything or the proof refused the render. The engine's direct path now
+  renders into a private workspace next to the output and replaces the output only after the proof
+  passes, as the guarded path already did, so an existing file survives a failed or refused render.
+- Under `trim_audio`, `video_body_swap` did not compare the codec's private data: a render that decoded
+  to the approved samples from other private data passed. Each stream's configuration is compared now,
+  everything short of the encoded bytes.
 - Rescue receipts record an operation's `input_sha256` from the bytes read before the repair ran; an adapter that rewrote its input while repairing was receipted against the rewritten file.
 - A release is published only from a commit whose newest completed CI runs passed. The required test
   jobs no longer report success for checks they skipped: when the change classifier does not
