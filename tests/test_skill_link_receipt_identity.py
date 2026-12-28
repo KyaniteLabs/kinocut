@@ -189,3 +189,23 @@ def test_a_skill_link_made_through_a_symlinked_skills_directory_is_ours_by_the_r
     assert on.is_our_link(real_skills / on.SKILL_NAME, None), (
         "judged Kinocut's by the receipt alone: a skills directory reached by another spelling is not a stranger's link"
     )
+
+
+def test_a_staging_draw_that_lands_on_a_held_name_refuses_and_its_occupant_survives(
+    home: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The draw of the staging name failing removes nothing: that name was never Kinocut's."""
+    source = a_skill_source(home)
+    directory = home / on.SKILL_DIRECTORIES[0]
+    directory.mkdir(parents=True)
+    target = directory / on.SKILL_NAME
+    occupant = directory / ".kinocut-link.0123456789abcdef.staging"
+    occupant.write_bytes(b"mine")  # whoever holds the drawn staging name held it before this call
+    monkeypatch.setattr(_ledger.secrets, "token_hex", lambda size: "0123456789abcdef")
+
+    with pytest.raises(MCPVideoError) as refused:
+        on.link_skill(home, source)
+
+    assert refused.value.code == "skill_link_taken", "the caller hears the typed refusal, not a bare FileExistsError"
+    assert occupant.read_bytes() == b"mine", "the occupant of the staging name is not Kinocut's to delete"
+    assert not os.path.lexists(target), "the skill's name is untouched"

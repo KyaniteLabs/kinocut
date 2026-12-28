@@ -18,6 +18,7 @@ from unittest.mock import patch
 import pytest
 
 from kinocut.errors import MCPVideoError
+from kinocut.publication import _ledger
 from kinocut.publication._ledger import owns_symlink
 from kinocut.review_open import clear_media, link_media
 
@@ -195,3 +196,24 @@ def test_a_link_of_the_user_s_own_survives_the_clearing_by_both_spellings(tmp_pa
     assert own.is_symlink(), "clearing by the real spelling leaves a link of the user's standing"
     clear_media(sym)
     assert own.is_symlink(), "clearing by the symlinked spelling leaves it standing too"
+
+
+def test_a_staging_draw_that_lands_on_a_held_name_refuses_and_its_occupant_survives(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The draw of the staging name failing removes nothing: that name was never Kinocut's."""
+    clip = tmp_path / "clip.mp4"
+    clip.write_bytes(b"clip")
+    bay = tmp_path / "bay"
+    bay.mkdir()
+    link = bay / "media.mp4"
+    occupant = bay / ".kinocut-link.0123456789abcdef.staging"
+    occupant.write_bytes(b"mine")  # whoever holds the drawn staging name held it before this call
+    monkeypatch.setattr(_ledger.secrets, "token_hex", lambda size: "0123456789abcdef")
+
+    with pytest.raises(MCPVideoError) as refused:
+        link_media(bay, str(clip))
+
+    assert refused.value.code == "media_name_taken", "the caller hears the typed refusal, not a bare FileExistsError"
+    assert occupant.read_bytes() == b"mine", "the occupant of the staging name is not Kinocut's to delete"
+    assert not os.path.lexists(link), "the public name is untouched"

@@ -232,14 +232,17 @@ def stage_and_publish_symlink(directory: Path, final: Path, link_target: str) ->
     the same directory), so the stat taken there is the identity of the link Kinocut made: a
     rival that substitutes itself at *final* between the plan and the move can never be the
     object the caller receipts. The move itself refuses a taken *final* with ``FileExistsError``
-    while leaving whatever took the name standing. The staged link is removed again on every
-    failure, and the returned ``lstat`` is the stat to receipt for *final* with
+    while leaving whatever took the name standing. A staged link this call created is removed
+    again on every failure; a staging name that was held before the draw is never touched, and
+    the returned ``lstat`` is the stat to receipt for *final* with
     :func:`record_symlink_identity`.
     """
     staged = directory / f".kinocut-link.{secrets.token_hex(8)}.staging"
     made: os.stat_result | None = None
+    created = False
     try:
         os.symlink(link_target, staged)
+        created = True  # a refused draw means the name was held before this call: its occupant stays
         made = os.lstat(staged)  # the identity of the very link Kinocut made, taken at the private name
         if os.readlink(staged) != link_target:  # read THERE: what stands at the staged name must be that link
             raise _staged_link_mismatch()
@@ -249,7 +252,7 @@ def stage_and_publish_symlink(directory: Path, final: Path, link_target: str) ->
         with contextlib.suppress(OSError):
             if made is not None:
                 unlink_identity(str(staged), made)
-            else:
+            elif created:
                 os.unlink(staged)  # never inspected: the name was drawn and held by this call alone
         raise
 
