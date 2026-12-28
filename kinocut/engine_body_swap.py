@@ -8,6 +8,7 @@ import os
 import re
 import tempfile
 import shutil
+import sys
 from contextlib import ExitStack
 from dataclasses import dataclass
 from pathlib import Path
@@ -707,6 +708,50 @@ def _guarded_render(
     return proof
 
 
+def _direct_render(
+    output_path: str,
+    video_source: str,
+    audio_source: str,
+    duration_policy: str | None,
+    video_duration: float,
+    audio_duration: float,
+) -> PreservationProof:
+    """Render the swap into a workspace beside the output and publish it once the proof passes.
+
+    The approved audio is read before the render, so the proof speaks about the bytes that were rendered.
+    The staged output goes through the guarded path's anchored publication, only after the proof passes:
+    a file that appears at the destination after the consent check refuses the swap, a render that fails
+    leaves nothing where there was nothing, and a cleanup that fails leaves the destination as it was,
+    unless the render had already failed, in which case that failure is the one reported.
+    """
+    with _atomic_output(output_path) as staged:
+        workspace = tempfile.mkdtemp(dir=Path(output_path).parent, prefix=".body-swap.")
+        try:
+            approved = _approved_audio(audio_source, duration_policy, video_duration, workspace=Path(workspace))
+            rendered = Path(workspace) / f"rendered{Path(output_path).suffix}"
+            _run_ffmpeg(
+                _render_args(video_source, audio_source, str(rendered), duration_policy, video_duration, audio_duration)
+            )
+            if duration_policy == "trim_audio":
+                proof = _trim_audio_proof(approved, str(rendered))
+            else:
+                proof = _proof(approved, str(rendered), preservation_required=True)
+            with open(rendered, "rb") as source, _open_staged_writer(staged) as writer:
+                shutil.copyfileobj(source, writer)
+            return proof
+        finally:
+            failed_already = sys.exc_info()[0] is not None
+            try:
+                shutil.rmtree(workspace)
+            except OSError as exc:  # nothing was published: the staged render goes with the publication
+                if not failed_already:  # a failure already on its way up is the one reported
+                    raise MCPVideoError(
+                        "The render's workspace could not be removed; the output was left as it was",
+                        error_type="processing_error",
+                        code="workspace_cleanup_failed",
+                    ) from exc
+
+
 def body_swap(
     video_source: str,
     audio_source: str,
@@ -746,33 +791,7 @@ def body_swap(
         if mismatch and duration_policy is None:
             raise _validation_error("body-swap durations differ; choose an explicit policy")
         _precheck(project, video_source, audio_source, authorization_decision_ids, duration_policy)
-        # Read the approved audio before the render, so the proof speaks about the bytes that were
-        # rendered, and render into a workspace next to the output. The staged output is published
-        # through the same anchored publication as the guarded path, only after the proof passes: a
-        # file that appears at the destination after the consent check refuses the swap, and a render
-        # that fails or is refused leaves nothing where there was nothing.
-        with (
-            tempfile.TemporaryDirectory(dir=Path(output_path).parent, prefix=".body-swap.") as workspace,
-            _atomic_output(output_path) as staged,
-        ):
-            approved = _approved_audio(audio_source, duration_policy, video_duration, workspace=Path(workspace))
-            rendered = Path(workspace) / f"rendered{Path(output_path).suffix}"
-            _run_ffmpeg(
-                _render_args(
-                    video_source,
-                    audio_source,
-                    str(rendered),
-                    duration_policy,
-                    video_duration,
-                    audio_duration,
-                )
-            )
-            if duration_policy == "trim_audio":
-                proof = _trim_audio_proof(approved, str(rendered))
-            else:
-                proof = _proof(approved, str(rendered), preservation_required=True)
-            with open(rendered, "rb") as source, _open_staged_writer(staged) as writer:
-                shutil.copyfileobj(source, writer)
+        proof = _direct_render(output_path, video_source, audio_source, duration_policy, video_duration, audio_duration)
     return {
         "output_path": output_path,
         "duration_policy": duration_policy or "reject_mismatch",
