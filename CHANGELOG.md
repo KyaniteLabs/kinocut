@@ -71,6 +71,17 @@ This project follows a simple release-note style:
 
 ### Fixed
 
+- A failed change classifier could turn CI's required lanes green without running them. Eleven jobs
+  in `ci.yml` that depend on the classifier carried no status function in their condition, so
+  GitHub skipped them when the classifier's own job failed, and a skipped job counts as success.
+  Each now runs when the classifier fails, with the every-check path the classifier's fallback
+  asks for; a cancelled run stays cancelled. A test parses every workflow and fails while a job
+  gated on another job's output lacks a status function.
+- A release is published only when its tag still names the audited commit on the remote. The
+  binding check read the tag from the pinned checkout's own refs, so a tag moved on the remote
+  after the checkout went unseen. It now asks `origin` for the tag (`git ls-remote --tags`, an
+  annotated tag followed to its commit) immediately before publication, and refuses when the
+  commit differs or the tag cannot be read.
 - The time-based silence cut (`video_silence_cut` by threshold, `video-ai-remove-silence`) and a
   merge that normalizes its clips started an audio track's sound on the first video frame when the
   track began after it. The cut's sound ran early by the track's delay and every segment after a

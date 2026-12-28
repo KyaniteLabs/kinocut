@@ -7,6 +7,7 @@ import subprocess
 import textwrap
 
 import pytest
+import yaml
 
 WORKFLOWS = Path(__file__).resolve().parents[1] / ".github/workflows"
 # ci.yml's classify step delegates the code/docker rules to this script.
@@ -309,6 +310,43 @@ def test_a_classification_that_did_not_succeed_runs_everything():
             "steps.premerge.outputs.tested=='true'&&'false'"
             f"||steps.classify.outcome!='success'&&'true'||steps.classify.outputs.{name}"
         )
+
+
+_STATUS_FUNCTIONS = ("cancelled(", "always(", "failure(")
+
+
+def _gates_on_upstream_outputs(job):
+    """A job gates on a classifier when its own condition does, or, job-level
+    gate absent, when its steps' conditions do (the implicit success() then
+    owns the whole job)."""
+    condition = job.get("if")
+    if condition is None:
+        condition = [step.get("if", "") for step in job.get("steps") or [] if isinstance(step, dict)]
+    elif not isinstance(condition, str):
+        return False
+    else:
+        condition = [condition]
+    return any("needs." in text and ".outputs." in text for text in condition)
+
+
+def test_a_failed_classifier_runs_its_dependents_instead_of_skipping_them():
+    """Every job gated on classifier outputs must carry a status function.
+
+    GitHub skips a dependent job whenever its needs did not succeed, and a
+    skipped job counts as success for a required check — so without
+    ``!cancelled()`` a red classifier skips the lane the fallback flags were
+    meant to run, and the required lane reads green without executing.
+    """
+    violations = []
+    for path in sorted(WORKFLOWS.glob("*.yml")):
+        jobs = yaml.safe_load(path.read_text(encoding="utf-8"))["jobs"]
+        for name, job in jobs.items():
+            if not _gates_on_upstream_outputs(job):
+                continue
+            condition = job.get("if") or ""
+            if not any(function in condition for function in _STATUS_FUNCTIONS):
+                violations.append(f"{path.name}: {name}: {condition}")
+    assert violations == []
 
 
 @pytest.mark.parametrize(
