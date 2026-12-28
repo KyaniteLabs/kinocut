@@ -17,6 +17,9 @@ _SHOT_WIDTH = 240
 _SHOT_MAX_BYTES = 14 * 1024
 # Loudness is one pass over the whole track; past this length the card leaves the fact out rather than stall.
 _AUDIO_FACT_MAX_DURATION = 15 * 60.0
+# True peaks under this cannot be heard over normal playback. Digital silence itself measures
+# -inf dBTP, which parses but is not finite and lands on the loudness-only verdict instead.
+_SILENT_TRUE_PEAK_DBTP = -59.0
 
 _LOUDNORM_INTEGRATED = re.compile(r'"input_i"\s*:\s*"(-?(?:\d+(?:\.\d+)?|inf))"')
 _LOUDNORM_TRUE_PEAK = re.compile(r'"input_tp"\s*:\s*"(-?(?:\d+(?:\.\d+)?|inf))"')
@@ -66,11 +69,25 @@ def _shrunk_jpeg(data: bytes) -> bytes:
     return shrunk if len(shrunk) < len(data) else data
 
 
+def _true_peak(log: str) -> float:
+    """The pass's true peak in dBTP, or ``nan`` when it printed no readable one."""
+    found = _LOUDNORM_TRUE_PEAK.search(log)
+    if found is None:
+        return math.nan
+    try:
+        return float(found[1])
+    except ValueError:
+        return math.nan
+
+
 def _audio_fact(input_path: str, info: Any) -> str | None:
     """Integrated loudness and true peak of the cut, from the one pass the card spends on its audio.
 
     ``None`` means not measured (a cut too long to scan, or a track FFmpeg could not read here).
-    ``none`` and ``silent`` describe what the file holds.
+    ``none`` and ``silent`` describe what the file holds. ``silent`` is decided from the true
+    peak's energy, never from the gated loudness alone: loudnorm prints no integrated reading
+    for a clip too short to gate one (a 200 ms tone measures input_i=-inf at -18 dBTP), and
+    such a clip is described as too short, not as silent.
     """
     from .errors import ProcessingError
     from .ffmpeg_helpers import _run_ffmpeg
@@ -108,19 +125,20 @@ def _audio_fact(input_path: str, info: Any) -> str | None:
     try:
         lufs = float(integrated[1])
     except ValueError:
-        return "silent"
+        lufs = math.nan
+    peak = _true_peak(log)
+    if math.isfinite(peak):
+        # Peak energy decides silence: a track the meter could not gate is still audible.
+        if peak < _SILENT_TRUE_PEAK_DBTP:
+            return "silent"
+        if not math.isfinite(lufs):
+            return f"too short to measure loudness · {peak:.1f} dBTP".replace("-", "\u2212")
+        return f"{lufs:.1f} LUFS · {peak:.1f} dBTP".replace("-", "\u2212")
+    # No readable true peak (an FFmpeg without it, or true digital silence): decide from the
+    # loudness alone, as the card always did.
     if not math.isfinite(lufs) or lufs < -70.0:
         return "silent"
-    text = f"{lufs:.1f} LUFS"
-    true_peak = _LOUDNORM_TRUE_PEAK.search(log)
-    if true_peak is not None:
-        try:
-            peak = float(true_peak[1])
-        except ValueError:
-            peak = math.nan
-        if math.isfinite(peak):
-            text += f" · {peak:.1f} dBTP"
-    return text.replace("-", "\u2212")
+    return f"{lufs:.1f} LUFS".replace("-", "\u2212")
 
 
 def _fit(limit: int, *candidates: str) -> str | None:

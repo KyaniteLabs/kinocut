@@ -69,6 +69,19 @@ This project follows a simple release-note style:
 
 ### Fixed
 
+- `kino review-ui` no longer removes or replaces symlinks it did not create. Reopening a bay cleared
+  every link named `media` or `media.<ext>` in the folder, whoever made it: a link of the user's own
+  by that name was silently deleted (its target was never touched), and one that happened to match
+  the new clip's extension was silently retargeted. Every link Kinocut creates is now recorded in
+  the output ledger by the link's own identity, and only a link that is still that recorded object
+  is replaced or cleared; anything else is left alone and the open is refused with the existing
+  `media_name_taken` message asking to rename or move it.
+- The Video Receipt's `Audio` fact no longer calls an audible clip silent. FFmpeg's loudnorm prints
+  no integrated loudness for a clip too short to gate one — a 200 ms tone measures `input_i=-inf`
+  at a loud −17.8 dBTP true peak — and the card turned that into `silent`. Silence is now decided
+  from the measured true peak's energy, never from the gated loudness alone: such a clip reads
+  `too short to measure loudness · −17.8 dBTP`, a clip with no readable true peak still decides
+  from the loudness as before, and `none` and `silent` keep their meanings.
 - A frame-indexed `silence_cut` (`ranges_frames`), and the workflow's `frame_cut` step, dropped the last
   frame of the cut on FFmpeg 7.1 when the source had audio. FFmpeg 7.1's command line could discard the
   final video frame of a filter graph whose audio branch ended first, and Kinocut rendered the cut picture

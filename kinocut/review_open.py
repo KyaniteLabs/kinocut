@@ -16,7 +16,7 @@ from typing import Any
 from .data_dirs import crush_home
 from .errors import MCPVideoError
 from .ffmpeg_helpers import _validate_input_path
-from .output_ledger import owns as owns_output
+from .output_ledger import owns as owns_output, owns_symlink, record_symlink
 
 MEDIA_LINK = re.compile(r"^media(\.[a-z0-9]{1,5})?$")
 
@@ -27,11 +27,15 @@ def review_dir() -> Path:
 
 
 def clear_media(page_dir: Path) -> None:
-    """Drop the links earlier openings left, and nothing else that lives in the folder."""
+    """Drop the links earlier openings left, and nothing else that lives in the folder.
+
+    A link goes only when the ledger proves Kinocut made this very link and it still is
+    that link; a link of the user's own, by any of these names, is never touched.
+    """
     if not page_dir.is_dir():
         return
     for stale in page_dir.iterdir():
-        if stale.is_symlink() and MEDIA_LINK.fullmatch(stale.name):
+        if stale.is_symlink() and MEDIA_LINK.fullmatch(stale.name) and owns_symlink(str(stale)):
             stale.unlink()
 
 
@@ -54,13 +58,15 @@ def link_media(page_dir: Path, media: str) -> dict[str, Any]:
     page_dir.mkdir(parents=True, exist_ok=True)
     clear_media(page_dir)
     link = page_dir / f"media.{suffix}"
-    if link.exists():
+    # lexists, not exists: a dangling link of the user's owns its name all the same.
+    if os.path.lexists(link):
         raise MCPVideoError(
             f"{link.name} in the review folder is a file of your own, not a clip Kinocut linked; rename or move it",
             error_type="validation_error",
             code="media_name_taken",
         )
     os.symlink(resolved, link)
+    record_symlink(str(link))
     return {"path": str(resolved), "link": str(link), "name": link.name}
 
 

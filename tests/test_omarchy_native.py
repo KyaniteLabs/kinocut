@@ -626,12 +626,11 @@ def test_cli_theme_set_refreshes_the_live_file_for_open_pages(omarchy: SimpleNam
 # ---------------------------------------------------------------- opening the bay on a clip
 
 
-def test_link_media_links_the_clip_beside_the_page_and_replaces_earlier_links(tmp_path: Path) -> None:
+def test_link_media_links_the_clip_beside_the_page_and_replaces_its_own_links(tmp_path: Path) -> None:
     clip = tmp_path / "cut.mp4"
     clip.write_bytes(b"x")
     page_dir = tmp_path / "bay"
     page_dir.mkdir()
-    (page_dir / "media.webm").symlink_to(tmp_path / "gone.webm")
     keep = page_dir / "media.mp4"
     keep.write_bytes(b"user data")
     with pytest.raises(MCPVideoError) as exc:
@@ -640,7 +639,7 @@ def test_link_media_links_the_clip_beside_the_page_and_replaces_earlier_links(tm
     keep.unlink()
     linked = review_open.link_media(page_dir, str(clip))
     assert (linked["name"], Path(linked["link"])) == ("media.mp4", page_dir / "media.mp4")
-    assert (page_dir / "media.mp4").is_symlink() and not (page_dir / "media.webm").is_symlink()
+    assert (page_dir / "media.mp4").is_symlink()
     (tmp_path / "other.MOV").write_bytes(b"x")
     assert review_open.link_media(page_dir, str(tmp_path / "other.MOV"))["name"] == "media.mov"
     assert [p.name for p in page_dir.iterdir()] == ["media.mov"], "the earlier link is gone"
@@ -648,6 +647,30 @@ def test_link_media_links_the_clip_beside_the_page_and_replaces_earlier_links(tm
     assert list(page_dir.iterdir()) == []
     with pytest.raises(InputFileError):
         review_open.link_media(page_dir, str(tmp_path / "missing.mp4"))
+
+
+def test_link_media_never_touches_links_it_did_not_make(tmp_path: Path) -> None:
+    clip = tmp_path / "cut.mp4"
+    clip.write_bytes(b"x")
+    theirs = tmp_path / "someone-else.mp4"
+    theirs.write_bytes(b"not kinocut's")
+    page_dir = tmp_path / "bay"
+    page_dir.mkdir()
+    assert review_open.link_media(page_dir, str(clip))["name"] == "media.mp4"
+    os.unlink(page_dir / "media.mp4")  # then the user retargets Kinocut's name at another file
+    retargeted = page_dir / "media.mp4"
+    retargeted.symlink_to(theirs)
+    foreign = page_dir / "media.mov"
+    foreign.symlink_to(theirs)  # a link of the user's own, in Kinocut's shape
+    dangling = page_dir / "media"
+    dangling.symlink_to(tmp_path / "deleted-elsewhere.mov")
+    review_open.clear_media(page_dir)
+    assert os.readlink(retargeted) == str(theirs), "a retargeted link is not Kinocut's any more"
+    assert os.readlink(foreign) == str(theirs), "a link Kinocut never made stays"
+    assert os.readlink(dangling) == str(tmp_path / "deleted-elsewhere.mov"), "a dangling link stays"
+    with pytest.raises(MCPVideoError) as exc:
+        review_open.link_media(page_dir, str(clip))
+    assert exc.value.code == "media_name_taken" and os.readlink(retargeted) == str(theirs)
 
 
 def test_open_page_hands_the_page_to_the_browser_only_with_a_desktop(tmp_path: Path, monkeypatch) -> None:
