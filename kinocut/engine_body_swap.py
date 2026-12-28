@@ -5,9 +5,11 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import re
 import tempfile
 import shutil
-from contextlib import ExitStack
+from contextlib import ExitStack, suppress
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
@@ -42,6 +44,9 @@ from .source_identity import (
 from .validation import BODY_SWAP_DURATION_POLICIES
 from .limits import FFPROBE_TIMEOUT
 
+# The audio of a stored file, as one hash. Projects keep this value in protection locks and in
+# human decisions, so its shape does not change. It names the audio where it sits, container
+# included; the preservation proof compares ``_preserved_audio`` instead.
 _AUDIO_STREAM_FIELDS = (
     "codec_name",
     "codec_tag_string",
@@ -267,7 +272,7 @@ def _supplemental_evidence(
     }
 
 
-def _audio_evidence(path: str, *, pass_fds: tuple[int, ...] = ()) -> dict[str, Any]:
+def _audio_evidence(path: str, *, private_data: bool = False, pass_fds: tuple[int, ...] = ()) -> dict[str, Any]:
     if not pass_fds:
         path = _validate_input_path(path)
     raw = _run_ffprobe_json(path, pass_fds=pass_fds)
@@ -276,7 +281,7 @@ def _audio_evidence(path: str, *, pass_fds: tuple[int, ...] = ()) -> dict[str, A
     stream_count = _stream_counts(raw).get("audio", 0)
     if stream_count != len(streams):
         raise ProcessingError("ffprobe audio stream counts", 0, "", reason="inconsistent stream counts")
-    return {
+    evidence: dict[str, Any] = {
         "identity": {
             "streams": [{field: stream.get(field) for field in _AUDIO_STREAM_FIELDS} for stream in streams],
             "audio_stream_count": stream_count,
@@ -284,12 +289,113 @@ def _audio_evidence(path: str, *, pass_fds: tuple[int, ...] = ()) -> dict[str, A
         },
         "supplemental": _supplemental_evidence(raw, verifier_packets),
     }
+    if private_data:
+        # Read apart from the identity: projects persist the identity, and its shape does not change.
+        evidence["extradata"] = _stream_extradata(path, pass_fds=pass_fds)
+    return evidence
+
+
+_HEX_DUMP_BYTES = re.compile(r"^[0-9a-f]+: ((?:[0-9a-f]{2} ?)+)")
+
+
+def _stream_extradata(path: str, *, pass_fds: tuple[int, ...] = ()) -> list[str]:
+    """Return each audio stream's codec private data as hex, in stream order; empty for a stream with none."""
+    result = _run_command(
+        [
+            "ffprobe",
+            "-v",
+            "error",
+            "-select_streams",
+            "a",
+            "-show_data",
+            "-show_entries",
+            "stream=extradata",
+            "-of",
+            "json",
+            path,
+        ],
+        timeout=FFPROBE_TIMEOUT,
+        pass_fds=pass_fds,
+    )
+    try:
+        streams = json.loads(result.stdout).get("streams", [])
+    except json.JSONDecodeError as exc:
+        raise ProcessingError("ffprobe audio private data", 0, "", reason="invalid stream JSON") from exc
+    # ffprobe prints the data as a hex dump: an offset, then the bytes, then ASCII.
+    return [
+        "".join(
+            match.group(1).replace(" ", "")
+            for line in stream.get("extradata", "").splitlines()
+            if (match := _HEX_DUMP_BYTES.match(line))
+        )
+        for stream in streams
+    ]
+
+
+def _fingerprint(payload: Any) -> str:
+    return _sha256(json.dumps(payload, sort_keys=True, separators=(",", ":")).encode())
 
 
 def _audio_fingerprint(path: str, *, pass_fds: tuple[int, ...] = ()) -> str:
     identity = _audio_evidence(path, pass_fds=pass_fds)["identity"]
-    payload = json.dumps(identity, sort_keys=True, separators=(",", ":")).encode()
-    return _sha256(payload)
+    return _fingerprint(identity)
+
+
+# What the container says about a stream, not what the stream is. The output container picks the
+# codec tag and the time base, and it decides how PCM is cut into packets: a faithful re-mux into
+# another container changes each of them without touching a byte of audio.
+_CONTAINER_AUDIO_FIELDS = frozenset({"codec_tag_string", "time_base", "nb_read_packets"})
+# The layout FFmpeg gives a stream whose container states none, by channel count.
+_DEFAULT_LAYOUTS = {1: "mono", 2: "stereo", 3: "2.1", 4: "4.0", 5: "5.0", 6: "5.1", 7: "6.1", 8: "7.1"}
+# How ffprobe spells "no layout stated": empty, ``unknown``, or a bare channel count.
+_UNSTATED_LAYOUTS = frozenset({"", "unknown", None})
+_CHANNELS_ONLY = re.compile(r"\d+ channels?")
+
+
+def _assumed_layout(stream: dict[str, Any]) -> str | None:
+    """Return the channel layout FFmpeg gives a stream: the one its container states, or the one it
+    assumes.
+
+    A container that states no layout does not leave the stream without one. When FFmpeg must name
+    one, it takes the first layout it knows with that many channels, so an unstated stream with
+    three channels becomes 2.1, with six 5.1, whatever it was mixed as. None when FFmpeg knows no
+    layout with that many channels.
+    """
+    stated = stream.get("channel_layout")
+    if stated is not None and stated not in _UNSTATED_LAYOUTS and not _CHANNELS_ONLY.fullmatch(stated):
+        return stated
+    channels = stream.get("channels")
+    return _DEFAULT_LAYOUTS.get(channels) if isinstance(channels, int) else None
+
+
+def _preserved_audio(evidence: dict[str, Any]) -> dict[str, Any]:
+    """Return the part of a file's audio evidence that has to come through a render unchanged.
+
+    Per stream: the codec, the sample format, the rate, the channel count, the layout FFmpeg gives
+    it, the bit depth and the codec's private data. Then the stream count and the hash of every
+    stream's encoded bytes. Two files that are equal here carry the same stream configuration and
+    the same encoded bytes.
+    """
+    identity = evidence["identity"]
+    private_data = evidence["extradata"]
+    if len(private_data) != len(identity["streams"]):
+        raise ProcessingError("audio private data", 0, "", reason="inconsistent stream counts")
+    return {
+        "streams": [
+            {
+                **{
+                    field: value
+                    for field, value in stream.items()
+                    if field not in _CONTAINER_AUDIO_FIELDS and field not in ("channel_layout", "extradata_size")
+                },
+                "channel_layout": _assumed_layout(stream),
+                "extradata": data,
+            }
+            for stream, data in zip(identity["streams"], private_data, strict=True)
+        ],
+        "audio_stream_count": identity["audio_stream_count"],
+        "whole_stream_hashes": identity["whole_stream_hashes"],
+    }
 
 
 def _validation_error(message: str, code: str = "validation_error") -> MCPVideoError:
@@ -338,16 +444,38 @@ def _precheck(
     )
 
 
-def _proof(
-    source_fingerprint: str,
-    output_path: str,
-    *,
-    preservation_required: bool,
-    pass_fds: tuple[int, ...] = (),
-) -> PreservationProof:
-    output_fingerprint = (
-        _audio_fingerprint(output_path, pass_fds=pass_fds) if pass_fds else _audio_fingerprint(output_path)
-    )
+@dataclass(frozen=True)
+class _ApprovedAudio:
+    """The approved audio as it was before the render, which is what the proof compares the output with."""
+
+    evidence: dict[str, Any]
+    # Under trim_audio, the hash of the prefix the render may keep. Empty under every other policy.
+    prefix_hashes: list[str]
+    bound_seconds: float
+
+
+def _approved_audio(
+    path: str, duration_policy: str | None, bound_seconds: float, *, pass_fds: tuple[int, ...] = ()
+) -> _ApprovedAudio:
+    """Read the approved audio before the render, so the proof speaks about the bytes that were rendered."""
+    evidence = _audio_evidence(path, private_data=True, pass_fds=pass_fds)
+    if duration_policy != "trim_audio":
+        return _ApprovedAudio(evidence, [], bound_seconds)
+    stream_count = int(evidence["identity"]["audio_stream_count"])
+    prefix_hashes = _bounded_audio_pcm_hashes(path, bound_seconds, stream_count, pass_fds=pass_fds)
+    return _ApprovedAudio(evidence, prefix_hashes, bound_seconds)
+
+
+def _proof(source: _ApprovedAudio, output_path: str, *, preservation_required: bool) -> PreservationProof:
+    """Compare the rendered output's audio with the approved audio as it was before the render.
+
+    Both sides are read as ``_preserved_audio``, so the approved audio may be a standalone file:
+    the same encoded stream in another container is the same audio, where that container gives
+    the stream the same channel layout or states none.
+    """
+    output = _audio_evidence(output_path, private_data=True)
+    source_fingerprint = _fingerprint(_preserved_audio(source.evidence))
+    output_fingerprint = _fingerprint(_preserved_audio(output))
     proof = PreservationProof(
         expected="approved_audio_identical",
         method="whole_stream_and_packet_fingerprint",
@@ -361,14 +489,14 @@ def _proof(
 
 
 # Topology fields preserved by ``-c:a copy``: mutations here would let a
-# hostile renderer swap codec or channel layout while keeping samples
+# hostile renderer swap codec or channel count while keeping samples
 # superficially plausible, so they are gated independently of the PCM hash.
+# The layout a decoder gives each stream follows.
 _AUDIO_TOPOLOGY_FIELDS = (
     "codec_name",
     "sample_fmt",
     "sample_rate",
     "channels",
-    "channel_layout",
 )
 
 
@@ -392,12 +520,9 @@ def _require_matching_audio_topology(
             "protected_element_change",
         )
     for source_stream, output_stream in zip(source_streams, output_streams, strict=True):
-        for field in _AUDIO_TOPOLOGY_FIELDS:
-            if source_stream.get(field) != output_stream.get(field):
-                raise _validation_error(
-                    "audio stream topology changed under trim_audio",
-                    "protected_element_change",
-                )
+        topology_changed = any(source_stream.get(field) != output_stream.get(field) for field in _AUDIO_TOPOLOGY_FIELDS)
+        if topology_changed or _assumed_layout(source_stream) != _assumed_layout(output_stream):
+            raise _validation_error("audio stream topology changed under trim_audio", "protected_element_change")
 
 
 def _evidence_fingerprint(hashes: list[str]) -> str:
@@ -405,38 +530,24 @@ def _evidence_fingerprint(hashes: list[str]) -> str:
     return _sha256("|".join(hashes).encode())
 
 
-def _trim_audio_proof(
-    source_path: str,
-    output_path: str,
-    bound_seconds: float,
-    *,
-    source_pass_fds: tuple[int, ...] = (),
-) -> PreservationProof:
+def _trim_audio_proof(source: _ApprovedAudio, output_path: str) -> PreservationProof:
     """Prove the rendered output is a real bounded prefix of the approved audio.
 
-    The whole-stream hash cannot match under ``trim_audio`` (the output is
-    intentionally shorter), so the proof re-decodes the first ``bound_seconds``
-    of every audio stream from both source and output to canonical PCM and
-    requires per-stream equality. Topology fields (codec, sample rate, channel
-    layout) are gated independently so a stream swap that preserves samples but
-    mutates layout cannot slip through. Duration is bounded by the supplied
-    ``bound_seconds`` so the comparison window is the same on both sides.
+    Under ``trim_audio`` the whole-stream hash cannot match, because the output is
+    intentionally shorter. So the proof decodes the first ``bound_seconds`` of every
+    audio stream in the output to canonical PCM and requires it to equal the same
+    prefix of the approved audio, which was read before the render. Topology fields
+    (codec, sample rate, channels) and the layout FFmpeg gives the stream are gated
+    independently, so a stream swap that preserves samples but mutates the layout
+    cannot slip through.
     """
-    source_identity = _audio_evidence(source_path, pass_fds=source_pass_fds)["identity"]
+    if not source.prefix_hashes:
+        raise ProcessingError("approved audio trim prefix", 0, "", reason="prefix not read before the render")
     output_identity = _audio_evidence(output_path)["identity"]
-    _require_matching_audio_topology(source_identity, output_identity)
-    stream_count = int(source_identity["audio_stream_count"])
-    source_hashes = _bounded_audio_pcm_hashes(
-        source_path,
-        bound_seconds,
-        stream_count,
-        pass_fds=source_pass_fds,
-    )
-    output_hashes = _bounded_audio_pcm_hashes(
-        output_path,
-        bound_seconds,
-        stream_count,
-    )
+    _require_matching_audio_topology(source.evidence["identity"], output_identity)
+    stream_count = int(source.evidence["identity"]["audio_stream_count"])
+    source_hashes = source.prefix_hashes
+    output_hashes = _bounded_audio_pcm_hashes(output_path, source.bound_seconds, stream_count)
     source_fingerprint = _evidence_fingerprint(source_hashes)
     output_fingerprint = _evidence_fingerprint(output_hashes)
     if source_hashes != output_hashes:
@@ -535,7 +646,8 @@ def _render_from_descriptors(
         source_identity=video.identity,
         pass_fds=pass_fds,
     )
-    source_fingerprint = _audio_fingerprint(audio.path, pass_fds=pass_fds)
+    # Read the approved audio before the render, so the proof speaks about the bytes that were rendered.
+    approved = _approved_audio(audio.path, duration_policy, video_duration, pass_fds=pass_fds)
     _run_ffmpeg(
         _render_args(
             video.path,
@@ -549,17 +661,8 @@ def _render_from_descriptors(
     )
     _assert_bound_identities(originals, (video.identity, audio.identity))
     if duration_policy == "trim_audio":
-        return _trim_audio_proof(
-            audio.path,
-            str(rendered),
-            video_duration,
-            source_pass_fds=pass_fds,
-        )
-    return _proof(
-        source_fingerprint,
-        str(rendered),
-        preservation_required=True,
-    )
+        return _trim_audio_proof(approved, str(rendered))
+    return _proof(approved, str(rendered), preservation_required=True)
 
 
 def _guarded_render(
@@ -601,6 +704,12 @@ def _guarded_render(
     return proof
 
 
+def _discard_output(output_path: str) -> None:
+    """Remove the file a failed or refused direct render left at the output path."""
+    with suppress(OSError):
+        os.remove(output_path)
+
+
 def body_swap(
     video_source: str,
     audio_source: str,
@@ -640,6 +749,8 @@ def body_swap(
         if mismatch and duration_policy is None:
             raise _validation_error("body-swap durations differ; choose an explicit policy")
         _precheck(project, video_source, audio_source, authorization_decision_ids, duration_policy)
+        # Read the approved audio before the render, so the proof speaks about the bytes that were rendered.
+        approved = _approved_audio(audio_source, duration_policy, video_duration)
         render_args = _render_args(
             video_source,
             audio_source,
@@ -648,16 +759,17 @@ def body_swap(
             video_duration,
             audio_duration,
         )
-        _run_ffmpeg(render_args)
-        if duration_policy == "trim_audio":
-            proof = _trim_audio_proof(audio_source, output_path, video_duration)
-        else:
-            source_fingerprint = _audio_fingerprint(audio_source)
-            proof = _proof(
-                source_fingerprint,
-                output_path,
-                preservation_required=True,
-            )
+        try:
+            _run_ffmpeg(render_args)
+            if duration_policy == "trim_audio":
+                proof = _trim_audio_proof(approved, output_path)
+            else:
+                proof = _proof(approved, output_path, preservation_required=True)
+        except BaseException:
+            # The output path was free before the render, so what is there now is this call's:
+            # unfinished, or refused by the proof.
+            _discard_output(output_path)
+            raise
     return {
         "output_path": output_path,
         "duration_policy": duration_policy or "reject_mismatch",

@@ -37,6 +37,27 @@ derivatives; they do not publish media or replace human creative review.
 Exact-preservation policies prove complete encoded audio-stream identity and stream topology after
 render. Inputs and outputs may not alias the same file, including hard links.
 
+The approved audio may be a standalone audio file: WAV, MP3, FLAC, OGG, Opus or M4A. The proof
+compares the audio itself: each stream's codec, sample format, sample rate, channels, bit depth and
+codec private data, the channel layout FFmpeg gives it, and the hash of its encoded bytes. It does not
+compare what the output container decides, such as the codec tag or the time base, so the same audio
+passes in another container that carries its packets and its private data unchanged and gives the
+stream the same channel layout, or none. The approved audio is read before the render, and a render
+the proof refuses leaves no file at the output path.
+
+An unstated layout is not a wildcard. When FFmpeg must name the layout of a stream whose container
+states none, it takes the first layout it knows with that many channels: mono, stereo, 2.1, 4.0, 5.0,
+5.1, 6.1 or 7.1 for one to eight channels. A 3.0 mix copied into MKV, which cannot state a PCM
+stream's layout, comes back from a decoder labelled 2.1. The proof cannot vouch for the layout, so
+the render is refused. The same mix into MP4 or MOV passes.
+
+Four limits follow. A raw ADTS AAC file is rewritten when it is muxed, so it does not pass; remux
+it into M4A first, which is lossless. FFmpeg 9.1 does not write FLAC or Opus into MOV. A container can
+add to a stream's private data, and then the copy does not pass either: E-AC-3 into MP4 or MOV, and
+MP3 into AVI, measured on FFmpeg 9.1. And the proof does not compare decoded samples or their timing:
+a container may keep what the codec's own padding decodes to, before or after the sound. For MP3 into
+MKV that was 25 ms on FFmpeg 9.1; it is an example, not a bound.
+
 ## Salvage recipes
 
 Recipes are allowlisted and policy-bound. They operate on verified stored snapshots, never on an

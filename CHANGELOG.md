@@ -86,6 +86,18 @@ This project follows a simple release-note style:
   made version 2 the default format of its stream-hash output, and Kinocut read only version 1. Both
   versions are read now, the stream hash is taken from its own field (version 2 can append the hash of
   a stream's coded side data, as on audio with ReplayGain tags), and CI runs an FFmpeg 9 row.
+- `video_body_swap` rejected a standalone audio file (WAV, MP3, FLAC, OGG, Opus) as the approved
+  audio with "approved audio preservation gate failed", although the render had not changed a byte of
+  it. The proof compared the codec tag, the time base and the packet count, which the output container
+  decides. It now compares what decides the sound of each stream (codec, sample format, sample rate,
+  channels, the channel layout FFmpeg gives it, bit depth, the content of the codec's private data)
+  and the hash of its encoded bytes, so the same audio passes in another container that carries it
+  unchanged. On FFmpeg 9.1, 17 of the 19 renders FFmpeg can produce across WAV, MP3, FLAC, OGG, Opus,
+  M4A and ADTS into MP4, MKV and MOV were rejected; 16 pass now. The other three are ADTS, whose
+  packets the container rewrites. A render is still refused when the output container cannot state the
+  mix's channel layout. The approved audio is read before the render under every duration policy, a
+  refused or failed render leaves no file at the output path, and a render that changes only the
+  content of the codec's private data is refused, where only its size was compared before.
 
 ## 2.5.0 - 2026-12-26
 

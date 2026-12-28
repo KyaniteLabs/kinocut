@@ -256,6 +256,44 @@ def test_body_swap_requires_project_bound_active_inputs(monkeypatch, tmp_path, s
         )
 
 
+def test_governed_body_swap_preserves_an_ingested_standalone_mix(tmp_path, sample_video):
+    """The whole public path, with the real render and the real proof.
+
+    The approved audio is an MP3 as long as the clip, the shape a delivered mix has. Until the proof
+    stopped comparing the container, this call ended in ``protected_element_change``.
+    """
+    import subprocess
+
+    from kinocut.aivideo.wave3_surfaces import run_wave3_operation
+    from kinocut.engine_runtime_utils import _ffmpeg
+
+    mix = tmp_path / "mix.mp3"
+    subprocess.run(
+        [_ffmpeg(), "-y", "-f", "lavfi", "-i", "sine=frequency=880:duration=3", "-c:a", "libmp3lame", str(mix)],
+        check=True,
+        capture_output=True,
+        timeout=60,
+    )
+    project, video, audio, _, _ = _governed_project(tmp_path, sample_video, str(mix))
+    output = tmp_path / "out.mp4"
+    result = run_wave3_operation(
+        "body_swap",
+        project_dir=str(project.root),
+        video_source=str(project.root / video.original_location),
+        audio_source=str(project.root / audio.original_location),
+        output_path=str(output),
+        duration_policy=None,
+        authorization_decision_ids=[],
+    )
+
+    assert result["success"] is True
+    proof = result["preservation_proofs"][0]
+    assert proof["verdict"] == "preserved"
+    assert proof["source_fingerprint"] == proof["output_fingerprint"]
+    assert output.exists()
+    assert not list(tmp_path.glob(".body-swap.*"))
+
+
 @pytest.mark.parametrize("source_name", ("video", "audio"))
 def test_body_swap_rejects_stored_input_mutated_before_call(
     monkeypatch, tmp_path, sample_video, sample_audio, source_name
