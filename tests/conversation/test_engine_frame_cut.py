@@ -209,15 +209,18 @@ def test_frame_seconds_are_exact_microsecond_decimals() -> None:
 
 
 def test_filter_graph_selects_midpoints_for_video_and_frame_times_for_audio() -> None:
-    two_video = _frame_cut_video_filter([(0, 53), (77, 384)], 24, 1)
+    slot = "floor((2*pts*24+24)/48)"  # a frame's slot, counted in whole stream ticks: a tick a frame here
+    two_video = _frame_cut_video_filter([(0, 53), (77, 384)], 24, 1, (1, 24))
     assert two_video == (
         # the clock starts at the first frame, whatever its timestamp in the file, and frames are
-        # chosen at the midpoints before and after each range, on one timeline
-        "[0:v]setpts=PTS-STARTPTS,trim=end=16.000000,select=gte(t*48\\,-1)*lt(t*48\\,105)+gte(t*48\\,153)*lt(t*48\\,767),"
+        # chosen by the slot their stamp fills, at the midpoints before and after each range, on
+        # one timeline; select keeps nothing unless the graph's clock is the stream's own
+        "[0:v]setpts=PTS-STARTPTS,trim=end=16.000000,select=eq(TB\\,1/24)*("
+        f"gte({slot}\\,0)*lt({slot}\\,53)+gte({slot}\\,77)*lt({slot}\\,384)),"
         # they lose the 24 frames between the two ranges (F-V01-2), and come out at the cut's
         # rate with every duration stamped, which FFmpeg 7.1 needs to keep the last frame,
         # capped at the length of the slots the keep names (360 here, not frame 384's time)
-        "setpts=PTS-STARTPTS-round((24*gte(T*48\\,153))/24*1/TB),fps=24/1,trim=end=15.000000[vout]"
+        f"setpts=PTS-STARTPTS-round((24*gte(floor((2*PTS*24+24)/48)\\,77))/24*1/TB),fps=24/1,trim=end=15.000000[vout]"
     )
     two_audio = _frame_cut_audio_filter([(0, 53), (77, 384)], 24, 1, input_index=1)
     assert two_audio == (
@@ -230,10 +233,10 @@ def test_filter_graph_selects_midpoints_for_video_and_frame_times_for_audio() ->
         "apad=whole_dur=12.791667,atrim=end=12.791667,asetpts=N/SR/TB[a1];"
         "[a0][a1]concat=n=2:v=0:a=1[aout]"
     )
-    one = _frame_cut_video_filter([(20, 96)], 24, 1)
+    one = _frame_cut_video_filter([(20, 96)], 24, 1, (1, 24))
     assert (
-        one == "[0:v]setpts=PTS-STARTPTS,trim=end=4.000000,select=gte(t*48\\,39)*lt(t*48\\,191),setpts=PTS-STARTPTS,"
-        "fps=24/1,trim=end=3.166666[vout]"
+        one == "[0:v]setpts=PTS-STARTPTS,trim=end=4.000000,select=eq(TB\\,1/24)*(gte(floor((2*pts*24+24)/48)\\,20)"
+        "*lt(floor((2*pts*24+24)/48)\\,96)),setpts=PTS-STARTPTS,fps=24/1,trim=end=3.166666[vout]"
     )
     one_audio = _frame_cut_audio_filter([(20, 96)], 24, 1, input_index=1)
     assert one_audio == (
