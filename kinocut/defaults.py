@@ -178,6 +178,10 @@ DEFAULT_C2PA_TIMEOUT = 120
 # Transition defaults
 DEFAULT_TRANSITION_DURATION = 1.0
 
+# Merge: how far a clip's audio may sit from its picture's start and end before the merge
+# normalizes the clip. An AAC frame of priming (~21 ms at 48 kHz) is not an offset.
+DEFAULT_MERGE_CLOCK_TOLERANCE_SECONDS = 0.05
+
 # Body-swap defaults
 DEFAULT_BODY_SWAP_DURATION_TOLERANCE_SECONDS = 0.1
 DEFAULT_BODY_SWAP_HASH_BUFFER_BYTES = 1024 * 1024
