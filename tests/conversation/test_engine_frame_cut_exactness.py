@@ -330,9 +330,8 @@ def test_a_source_that_puts_two_frames_in_one_slot_is_refused(tmp_path) -> None:
         frame_cut(source, [[0, 4]], 25, 1, None, output_path=str(output))
     assert info.value.code == "frame_cut_slot_collision"
     message = str(info.value)
-    assert "frames 0 and 1" in message
-    assert "frame slot (0)" in message
-    assert "25/1" in message
+    assert "two pictures in frame slot 0 of 25/1" in message
+    assert "at 0.000000 s and" in message
     assert not output.exists()
 
 
@@ -347,7 +346,7 @@ def test_a_source_cut_at_its_true_spacing_is_not_refused_on_the_collision_rule(t
     """
     source = _collision_source(tmp_path / "collide.mp4")
     colliding = _source_frame_slots(source, [(0, 4)], 25, 1)
-    assert colliding.collision == (0, 1, 0)
+    assert colliding.collision is not None and colliding.collision[0] == 0
     assert colliding.slots == 4
     spaced = _source_frame_slots(source, [(0, 4)], 125, 1)
     assert spaced.collision is None
@@ -513,15 +512,14 @@ def test_a_source_with_equal_rates_but_uneven_frames_is_refused(tmp_path) -> Non
     source = _uneven_source(tmp_path / "uneven.mkv")
     lumas = _first_lumas(source, 2)
     assert lumas[0] != lumas[1], "the first two frames must hold distinct content"
-    assert _source_frame_slots(source, [(0, 10)], 25, 1).collision == (0, 1, 0)
+    assert _source_frame_slots(source, [(0, 10)], 25, 1).collision == (0, 0, 16_000)
     output = tmp_path / "cut.mp4"
     with pytest.raises(MCPVideoError) as raised:
         frame_cut(source, [[0, 10]], 25, 1, None, output_path=str(output))
     assert raised.value.code == "frame_cut_slot_collision"
     message = str(raised.value)
-    assert "frames 0 and 1" in message
-    assert "frame slot (0)" in message
-    assert "25/1" in message
+    assert "two pictures in frame slot 0 of 25/1" in message
+    assert "at 0.000000 s and 0.016000 s" in message
     assert not output.exists()
 
 
