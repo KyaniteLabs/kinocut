@@ -422,3 +422,26 @@ def test_resume_rejects_tampered_intermediate(tmp_path, sample_video, monkeypatc
         render_rescue(str(plan_path), resume_receipt=str(receipt_path))
 
     assert caught.value.code == "rescue_intermediate_mismatch"
+
+
+def test_receipt_hashes_the_input_before_the_repair_runs(tmp_path, sample_video, monkeypatch):
+    _, plan_path, plan = _planned_fixture(tmp_path, sample_video)
+    repair_id = _add_safe_metadata_repair(plan_path)
+    from mcp_video.rescue import renderer
+
+    original = renderer.execute_repair
+
+    def rewrite_consumed_input(*args, **kwargs):
+        result = original(*args, **kwargs)
+        # An adapter that rewrites its input while repairing must still be
+        # receipted against the bytes it actually consumed.
+        with open(args[1], "ab") as handle:
+            handle.write(b"post-operation rewrite of the consumed input")
+        return result
+
+    monkeypatch.setattr(renderer, "execute_repair", rewrite_consumed_input)
+
+    receipt = render_rescue(str(plan_path), approved_repair_ids=[repair_id])
+
+    operation = next(entry for entry in receipt["operations"] if entry["repair_id"] == repair_id)
+    assert operation["input_sha256"] == plan["source"]["sha256"]
