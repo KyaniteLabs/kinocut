@@ -55,6 +55,19 @@ def _ffmpeg_run(cmd: list[str], label: str) -> None:
         pytest.skip(f"FFmpeg synthesis failed ({label}): {stderr[-300:]}")
 
 
+# x265's auto thread config creates one pool thread per CPU core plus multiple
+# frame threads per encode. On a loaded CI runner (several xdist workers each
+# spawning concurrent ffmpeg encodes on 4 vCPUs) those worker threads have been
+# observed to stall past the 120 s fixture timeout on a 6-frame clip (a rerun
+# of the same commit passed, so it is a scheduling race, not steady-state
+# slowness). Pinning x265 to a single worker thread removes that
+# inter-thread-wakeup surface and bounds the encoder's work: measured worst
+# case for these clips under 4x CPU oversubscription is 6.7 s (4K), ~18x below
+# the helper timeout. Clips are 0.4 s at 12-15 fps, so serial frame encoding
+# costs at most ~0.9 s idle (4K) versus 0.3 s with auto threads.
+_X265_SINGLE_THREAD_PARAMS = ["-x265-params", "frame-threads=1:pools=1"]
+
+
 # ---------------------------------------------------------------------------
 # Module-scoped synthetic fixtures
 # ---------------------------------------------------------------------------
@@ -84,6 +97,7 @@ def synth_landscape_hevc(tmp_path_factory) -> str:
             "yuv420p",
             "-preset",
             "ultrafast",
+            *_X265_SINGLE_THREAD_PARAMS,
             out,
         ],
         "landscape HEVC",
@@ -121,6 +135,7 @@ def synth_landscape_hevc_audio(tmp_path_factory) -> str:
             "yuv420p",
             "-preset",
             "ultrafast",
+            *_X265_SINGLE_THREAD_PARAMS,
             "-c:a",
             "aac",
             "-b:a",
@@ -159,6 +174,7 @@ def synth_square_hevc(tmp_path_factory) -> str:
             "yuv420p",
             "-preset",
             "ultrafast",
+            *_X265_SINGLE_THREAD_PARAMS,
             out,
         ],
         "square HEVC",
@@ -192,6 +208,7 @@ def synth_portrait_hevc(tmp_path_factory) -> str:
             "yuv420p",
             "-preset",
             "ultrafast",
+            *_X265_SINGLE_THREAD_PARAMS,
             out,
         ],
         "portrait HEVC",
@@ -319,6 +336,7 @@ def synth_4k_hevc(tmp_path_factory) -> str:
             "yuv420p",
             "-preset",
             "ultrafast",
+            *_X265_SINGLE_THREAD_PARAMS,
             out,
         ],
         "4K HEVC",
@@ -464,3 +482,56 @@ class TestCrossFeatureSynthMedia:
         r3 = normalize_audio(r2.output_path, target_lufs=-14.0, output_path=out)
         assert r3.success
         assert os.path.isfile(r3.output_path)
+
+
+class TestSynthFixtureContract:
+    """Pin what the other tests rely on in the synthesized fixtures.
+
+    These assertions keep a future fixture "speed-up" from hollowing out the
+    suite: every property the behavioral tests actually read (codec,
+    resolution, frame budget, audio presence, 8-bit 4:2:0 pixels) is checked
+    here, so a smaller/faster/different-codec fixture fails loudly instead of
+    silently weakening the tests above.
+    """
+
+    def test_landscape_fixture_contract(self, synth_landscape_hevc):
+        info = probe(synth_landscape_hevc)
+        assert info.codec == "hevc"
+        assert (info.width, info.height) == (1920, 1080)
+        assert info.fps == pytest.approx(15.0)
+        # 6 frames at 15 fps
+        assert info.duration == pytest.approx(0.4, abs=0.05)
+        assert info.pix_fmt == "yuv420p"
+        assert info.audio_codec is None
+
+    def test_landscape_audio_fixture_contract(self, synth_landscape_hevc_audio):
+        info = probe(synth_landscape_hevc_audio)
+        assert info.codec == "hevc"
+        assert (info.width, info.height) == (1920, 1080)
+        assert info.audio_codec == "aac"
+        # 6 frames at 15 fps
+        assert info.duration == pytest.approx(0.4, abs=0.05)
+
+    def test_square_fixture_contract(self, synth_square_hevc):
+        info = probe(synth_square_hevc)
+        assert info.codec == "hevc"
+        assert (info.width, info.height) == (1080, 1080)
+        # 6 frames at 15 fps
+        assert info.duration == pytest.approx(0.4, abs=0.05)
+
+    def test_portrait_fixture_contract(self, synth_portrait_hevc):
+        info = probe(synth_portrait_hevc)
+        assert info.codec == "hevc"
+        assert (info.width, info.height) == (1080, 1920)
+        # 6 frames at 15 fps
+        assert info.duration == pytest.approx(0.4, abs=0.05)
+
+    @pytest.mark.slow
+    def test_4k_fixture_contract(self, synth_4k_hevc):
+        info = probe(synth_4k_hevc)
+        assert info.codec == "hevc"
+        assert (info.width, info.height) == (3840, 2160)
+        assert info.fps == pytest.approx(12.0)
+        # ~5 frames at 12 fps
+        assert info.duration == pytest.approx(0.4, abs=0.1)
+        assert info.pix_fmt == "yuv420p"
