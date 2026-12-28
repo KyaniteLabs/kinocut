@@ -20,8 +20,12 @@ AudioClock = tuple[int, int, int | None]
 # A timestamp jump smaller than aresample's default min_hard_comp (0.1 s) is treated as jitter
 # and closed: a 64 ms gap moved to the end of the track because later sound was pulled earlier.
 # 0.01 s sits above real timestamp jitter (Matroska stamps carry 1 ms granularity, TS 11 us), so
-# a continuous track never triggers hard compensation, and below one audio frame at 48 kHz
-# (1024 samples, 21.3 ms), so a real gap of one frame or more is materialized as silence.
+# a continuous track never triggers hard compensation and passes through sample for sample.
+# Any step of 10 ms or more stands as silence where it is and later sound keeps its place. That
+# is below one audio frame at 48 kHz (1024 samples, 21.3 ms) on purpose, and it has a cost: a
+# single packet stamped 10 ms or more late, in a track that loses no samples, is read as a gap,
+# so as many samples as it is late are muted there and dropped from the packet that follows.
+# Closing such a step instead would pull every later sound earlier by the step.
 _GAP_REPAIR_MIN_HARD_COMP_SECONDS = 0.01
 
 # A track whose timestamps jump is repaired on its own clock before anything reads it: the gap is

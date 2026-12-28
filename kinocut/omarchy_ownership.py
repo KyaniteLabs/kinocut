@@ -188,7 +188,12 @@ def is_our_record(path: Path) -> bool:
 
 
 def is_our_link(target: Path, source: Path | None) -> bool:
-    """A link Kinocut made: it resolves to the packaged skill Kinocut would link, or the ledger recorded it."""
+    """A link Kinocut treats as its own: it resolves to the packaged skill Kinocut would link, or the ledger recorded it.
+
+    The first rule takes a link nobody recorded, one made by hand, as long as it leads to the
+    packaged skill: links made before the ledger existed have to come out too. A link Kinocut
+    made and receipted is known by its receipt alone.
+    """
     if not target.is_symlink():
         return False
     try:
