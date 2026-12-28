@@ -72,12 +72,14 @@ def _report(as_json: bool) -> None:
 
 
 def _sync(args: Any, as_json: bool) -> None:
-    live = omarchy_native.write_live_theme()
+    dry = _flag(args, "dry_run")
+    live = omarchy_native.write_live_theme(dry_run=dry)
     if _flag(args, "quiet"):
         return
+    verb = "Would write live theme" if dry else "Live theme"
     _emit(
         live,
-        f"Live theme: {live['system']} ({live['polarity']}) from {live['theme'] or 'no Omarchy theme'} -> {live['path']}",
+        f"{verb}: {live['system']} ({live['polarity']}) from {live['theme'] or 'no Omarchy theme'} -> {live['path']}",
         as_json,
     )
 
@@ -126,6 +128,14 @@ def _remove(args: Any, as_json: bool) -> None:
         "skill": "skill links",
         "live_theme": "live theme file",
     }
+    if gone["dry_run"]:  # the dry run reports each piece on its own, the icon included
+        names = {
+            "hook": "theme hook",
+            "launcher": "launcher entry",
+            "icon": "launcher icon",
+            "skill": "skill links",
+            "live_theme": "live theme file",
+        }
     present = [label for key, label in names.items() if gone.get(key)]
     if gone["dry_run"]:
         lines.append("Would remove: " + (", ".join(present) if present else "nothing"))

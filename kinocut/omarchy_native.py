@@ -20,10 +20,12 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
+from . import data_dirs
 from . import film_chemistry_themes as fct
 from . import omarchy_theme
 from .defaults import DEFAULT_OMARCHY_NOTICE_MIN_SECONDS
 from .errors import MCPVideoError
+from .omarchy_doctor import _integration_rows, _vaapi_row, skill_count
 from .omarchy_notices import latest_recording, notices_enabled, notifier, recordings_dir, send_notice
 from .omarchy_ownership import (
     LIVE_THEME_PROOF,
@@ -49,6 +51,7 @@ from .omarchy_ownership import (
     require_planned_identity,
     restore_follow,
     unlink_identity,
+    write_exclusive,
 )
 from .publication._ledger import record_symlink_identity
 
@@ -98,16 +101,33 @@ def live_theme_path() -> Path:
 def live_theme_source() -> str:
     """What a page polls: the live theme file as a ``file:`` URL.
 
-    Empty unless the theme follows Omarchy and the file exists, so a page only ever polls something real.
+    Empty unless the theme follows Omarchy and the file standing there is provably Kinocut's own, so
+    a page is never handed a script Kinocut did not write.
     """
     if fct.resolve_active_theme().get("requested_system") != omarchy_theme.OMARCHY_SYSTEM_ID:
         return ""
     path = live_theme_path()
-    return path.as_uri() if path.is_file() else ""
+    return path.as_uri() if is_our_live_theme(path) else ""
 
 
-def write_live_theme() -> dict[str, Any]:
-    """Record the theme Kinocut resolves right now, for pages that are already open."""
+def live_theme_conflict() -> dict[str, str] | None:
+    """The refusal the live theme writer would hit right now, or None when the write would go through."""
+    live = live_theme_path()
+    if _exists(live) and not is_our_live_theme(live):
+        return {
+            "piece": "live theme file",
+            "path": str(live),
+            "code": "live_theme_name_taken",
+            "reason": "a live theme file of someone else's sits there",
+        }
+    return None
+
+
+def write_live_theme(*, dry_run: bool = False) -> dict[str, Any]:
+    """Record the theme Kinocut resolves right now, for pages that are already open.
+
+    A dry run writes nothing: it reports what the write would record and any refusal it would hit.
+    """
     resolved = fct.resolve_active_theme()
     payload = {
         "v": 1,
@@ -117,7 +137,10 @@ def write_live_theme() -> dict[str, Any]:
         "changed": int(time.time()),
     }
     path = live_theme_path()
-    if _exists(path) and not is_our_live_theme(path):
+    conflict = live_theme_conflict()
+    if dry_run:
+        return {**payload, "path": str(path), "dry_run": True, "conflicts": [conflict] if conflict else []}
+    if conflict is not None:
         raise MCPVideoError(
             f"A live theme file of someone else's already sits at {path}; nothing was changed",
             error_type="validation_error",
@@ -171,7 +194,12 @@ def hook_script(kino: str) -> str:
 
 
 def install_hook(home: Path | None = None, which: Which | None = None) -> Path:
-    """Put Kinocut's script where Omarchy runs it after every theme switch."""
+    """Put Kinocut's script where Omarchy runs it after every theme switch.
+
+    A name that was free when Kinocut planned is created exclusively, so a hook planted after the
+    plan is refused and left standing; a name that held Kinocut's own hook is replaced by the usual
+    write, whose final lstat-to-rename window cannot be closed on POSIX.
+    """
     path = hook_path(home)
     planned = identity(path)
     require_contained(path, home or Path.home(), where="~/.config/omarchy/hooks/theme-set.d/kinocut")
@@ -182,7 +210,14 @@ def install_hook(home: Path | None = None, which: Which | None = None) -> Path:
             code="hook_name_taken",
         )
     require_planned_identity(path, planned, piece="theme hook", code="hook_name_taken")
-    atomic_write(path, hook_script(_kino_path(which or shutil.which)), 0o755)
+    body = hook_script(_kino_path(which or shutil.which))
+    if planned is None:
+        try:
+            write_exclusive(path, body, 0o755)  # the link into place fails while anything took the name
+        except FileExistsError:
+            raise name_taken_while_working(path, "theme hook", "hook_name_taken") from None
+    else:
+        atomic_write(path, body, 0o755)
     return path
 
 
@@ -416,8 +451,8 @@ def unlink_skill(home: Path | None = None) -> list[str]:
     removed = []
     for directory in skill_directories(home):
         target = directory / SKILL_NAME
+        judged = identity(target)  # captured before the judgement, so a link moved in after it is refused
         if is_our_link(target, skill_source()):
-            judged = identity(target)
             require_contained(
                 directory,
                 home or Path.home(),
@@ -461,7 +496,23 @@ def omarchy_version(env: dict[str, str] | None = None) -> str | None:
 # ---------------------------------------------------------------- what Kinocut refuses to touch
 
 
-def install_conflicts(home: Path | None, *, hook: bool, launcher: bool, skill: bool) -> list[dict[str, str]]:
+def _default_data_dir_conflicts(home: Path) -> list[dict[str, str]]:
+    """The default data directory is Kinocut's own fixed place, so it is held inside the home like the rest.
+
+    Only the default (``~/.mcp-video``) is checked: a directory named by ``KINOCUT_DATA_DIR`` is the
+    user's own choice, and Kinocut follows it wherever it leads.
+    """
+    if data_dirs._override() is not None:
+        return []
+    default = home / ".mcp-video"
+    if (reason := escape_reason(default, home, leaf_is_directory=True)) is None:
+        return []
+    return [{"piece": "default data directory", "path": str(default), "code": "path_escapes_home", "reason": reason}]
+
+
+def install_conflicts(
+    home: Path | None, *, hook: bool, launcher: bool, skill: bool, follow: bool = True
+) -> list[dict[str, str]]:
     """Every conflict an install would hit. The real run refuses on any of them; the dry run reports them."""
     home = home or Path.home()
     conflicts: list[dict[str, str]] = []
@@ -494,6 +545,18 @@ def install_conflicts(home: Path | None, *, hook: bool, launcher: bool, skill: b
                 "reason": "a live theme file of someone else's sits there",
             }
         )
+    if follow:
+        record = follow_was_path()  # following overwrites this record, so it is preflighted like the live file
+        if _exists(record) and not is_our_record(record):
+            conflicts.append(
+                {
+                    "piece": "previous-theme record",
+                    "path": str(record),
+                    "code": "follow_was_not_ours",
+                    "reason": "a previous-theme record of someone else's sits there",
+                }
+            )
+    conflicts += _default_data_dir_conflicts(home)
     return conflicts
 
 
@@ -524,6 +587,7 @@ def remove_conflicts(home: Path | None = None) -> list[dict[str, str]]:
                 "reason": "a previous-theme record of someone else's sits there",
             }
         )
+    found += _default_data_dir_conflicts(home)
     source = skill_source()
     for directory in skill_directories(home):
         target = directory / SKILL_NAME
@@ -566,7 +630,7 @@ def install(
             error_type="validation_error",
             code="omarchy_not_found",
         )
-    conflicts = install_conflicts(home, hook=hook, launcher=launcher, skill=skill)
+    conflicts = install_conflicts(home, hook=hook, launcher=launcher, skill=skill, follow=follow)
     if dry_run:
         return {
             "dry_run": True,
@@ -598,12 +662,13 @@ def remove(home: Path | None = None, *, dry_run: bool = False) -> dict[str, Any]
     """Take Kinocut out of Omarchy: hook, launcher entry, icon, skill links, the live theme file and following."""
     follow = follow_plan()
     if dry_run:
-        entry = launcher_paths(home)["entry"]
+        paths = launcher_paths(home)
         return {
             "dry_run": True,
             "conflicts": remove_conflicts(home),
             "hook": is_ours(hook_path(home), HOOK_MARKER),
-            "launcher": is_ours(entry, DESKTOP_OWNED_LINE),
+            "launcher": is_ours(paths["entry"], DESKTOP_OWNED_LINE),
+            "icon": is_our_icon(paths["icon"], ICON_OWNED_PAIR),
             "skill": skill_status(home)["linked"],
             "live_theme": is_our_live_theme(live_theme_path()),
             "follow": follow,
@@ -646,93 +711,6 @@ def omarchy_status(
     }
 
 
-def skill_count(count: int) -> str:
-    """``3 agent skill directories``, for the two places that report it."""
-    return f"{count} agent skill {'directory' if count == 1 else 'directories'}"
-
-
-def _check(name: str, ok: bool, version: str, hint: str | None = None, **extra: Any) -> dict[str, Any]:
-    return {
-        "name": name,
-        "category": "omarchy",
-        "required": False,
-        "ok": ok,
-        "path": None,
-        "version": version if ok else None,
-        "install_hint": None if ok else hint,
-        **extra,
-    }
-
-
-def _theme_row(theme: dict[str, Any] | None) -> dict[str, Any]:
-    if theme is None:
-        return _check(
-            "omarchy-theme",
-            False,
-            "",
-            "No Omarchy theme state found; Kinocut uses Edit Bay (dark) until Omarchy sets a theme",
-        )
-    spec = fct.FILM_CHEMISTRY_SYSTEMS[theme["system"]]
-    return _check(
-        "omarchy-theme", True, f"{theme['theme_name']} → {spec.code} {spec.short_label} ({theme['polarity']})"
-    )
-
-
-def _integration_rows(status: dict[str, Any]) -> list[dict[str, Any]]:
-    follow, hook = status["follow"], status["follow"]["hook"]
-    launcher, skill = status["launcher"], status["skill"]
-    install_hint = "kino theme omarchy --install"
-    hint = (
-        install_hint if not hook["installed"] else "the hook names a kino that moved; run kino theme omarchy --install"
-    )
-    send_command = status["notifier"]
-    return [
-        _check("omarchy", True, status["version"] or "version unknown"),
-        _theme_row(status["theme"]),
-        _check("omarchy-follow", follow["requested"], "follows the Omarchy theme", "kino theme set omarchy"),
-        _check(
-            "omarchy-hook",
-            hook["installed"] and hook["current"],
-            "theme switches refresh open pages",
-            hint,
-            detail=dict(hook),
-        ),
-        _check("omarchy-launcher", launcher["installed"], "Kinocut Studio", install_hint),
-        _check(
-            "omarchy-skill", bool(skill["linked"]), f"linked into {skill_count(len(skill['linked']))}", install_hint
-        ),
-        _check(
-            "omarchy-notify",
-            send_command is not None,
-            " ".join(send_command or []),
-            "no desktop notifier found; notices are skipped",
-        ),
-    ]
-
-
-def _vaapi_row() -> dict[str, Any] | None:
-    """Only where FFmpeg advertises VA-API at all: elsewhere the row would say nothing."""
-    from .encoder_contract import _available_encoders_for_binary, probe_vaapi_device
-    from .engine_runtime_utils import _ffmpeg
-
-    try:
-        ffmpeg_bin: str | None = _ffmpeg()
-    except MCPVideoError:
-        ffmpeg_bin = None
-    advertised = _available_encoders_for_binary(ffmpeg_bin) if ffmpeg_bin else None
-    if not (advertised and {"h264_vaapi", "hevc_vaapi"} & advertised):
-        return None
-    vaapi = probe_vaapi_device(ffmpeg_bin)
-    return _check(
-        "vaapi",
-        vaapi["usable"],
-        f"h264_vaapi encodes on {vaapi['node']}" if vaapi["usable"] else "",
-        "FFmpeg lists VA-API encoders, but no render node here can encode with one; "
-        "Kinocut skips h264_vaapi/hevc_vaapi and uses its fallback encoder",
-        detail=vaapi,
-    )
-
-
 def doctor_checks(
     home: Path | None = None, env: dict[str, str] | None = None, which: Which | None = None
 ) -> list[dict[str, Any]]:
@@ -767,6 +745,7 @@ __all__ = [
     "launcher_paths",
     "launcher_status",
     "link_skill",
+    "live_theme_conflict",
     "live_theme_path",
     "live_theme_source",
     "notice_when_slow",
