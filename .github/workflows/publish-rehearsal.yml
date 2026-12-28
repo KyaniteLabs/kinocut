@@ -79,13 +79,13 @@ jobs:
       - name: Check that both tags hold one multi-platform image
         run: |
           set -euo pipefail
-          digests=""
+          digests=()
           for tag in 0.0.0-rehearsal latest; do
             digest="$(skopeo inspect --tls-verify=false --format '{{.Digest}}' "docker://localhost:5000/kinocut:${tag}")"
             echo "$tag $digest"
-            digests="$digests $digest"
+            digests+=("$digest")
           done
-          [ "$(echo "$digests" | tr ' ' '\n' | sort -u | wc -l)" -eq 1 ] || { echo "::error::the two tags hold different images"; exit 1; }
+          [ "${digests[0]}" = "${digests[1]}" ] || { echo "::error::the two tags hold different images: ${digests[*]}"; exit 1; }
           skopeo inspect --tls-verify=false --raw "docker://localhost:5000/kinocut:latest" > "$RUNNER_TEMP/pushed-index.json"
           python3 - "$RUNNER_TEMP/pushed-index.json" <<'PY'
           import json
