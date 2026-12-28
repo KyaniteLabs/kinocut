@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import math
 import os
 import shutil
@@ -9,7 +10,7 @@ import tempfile
 from bisect import bisect_left
 from itertools import pairwise
 from collections.abc import Callable
-from typing import Any
+from typing import Any, NamedTuple
 
 from .ffmpeg_helpers import _build_ffmpeg_cmd, _format_ffmpeg_number, _sanitize_ffmpeg_number
 from .ffmpeg_helpers import _run_command, _run_ffprobe_json, _validate_input_path, _validate_output_path
@@ -324,11 +325,13 @@ def _frame_cut_video_filter(keep: list[tuple[int, int]], fps_num: int, fps_den: 
     before it, so the cut starts at pts 0 (F-V01-1) and runs for the time the named frames take.
     ``fps`` then makes the output constant-rate at the cut's rate, repeating a frame where a
     variable-rate source holds none in a slot, and stamps every frame's duration: FFmpeg 7.1 writes
-    the last frame without one otherwise. The leading ``trim`` ends the stream where the last range
-    ends, so ``fps`` has nothing to fill beyond it; a source that ends earlier ends the cut there.
+    the last frame without one otherwise. The leading ``trim`` ends the stream at the first frame
+    the keep does not name, a full frame past the last kept one, so ``fps`` has nothing to fill
+    beyond it and a coarse source time base cannot round the endpoint below the last kept frame as
+    it can at the half-frame boundary; a source that ends earlier ends the cut there.
     The graph carries no audio: frame_cut renders it alone.
     """
-    last_end = _frame_seconds(2 * keep[-1][1] - 1, fps_num, fps_den, scale=2)
+    last_end = _frame_seconds(keep[-1][1], fps_num, fps_den)
     windows = [
         f"gte(t*{2 * fps_num}\\,{(2 * start - 1) * fps_den})*lt(t*{2 * fps_num}\\,{(2 * end - 1) * fps_den})"
         for start, end in keep
@@ -411,12 +414,28 @@ def _frame_cut_audio_cmd(video_path: str, input_path: str, output_path: str, gra
     )
 
 
-def _source_frame_slots(input_path: str, keep: list[tuple[int, int]], fps_num: int, fps_den: int) -> int | None:
+class _FrameSlots(NamedTuple):
+    """What the source's packet times say about a cut's frame slots (no decode).
+
+    ``slots`` is how many slots of the cut's rate the kept ranges fill, ``None`` when the times
+    cannot be read. ``collision`` names the first pair of frames the source holds in one slot,
+    with the slot they share: a cut by frame index cannot keep both.
+    """
+
+    slots: int | None
+    collision: tuple[int, int, int] | None
+
+
+def _source_frame_slots(input_path: str, keep: list[tuple[int, int]], fps_num: int, fps_den: int) -> _FrameSlots:
     """Count the frame slots the source fills inside the kept ranges, from its packet times (no decode).
 
     The clock starts at the first packet's time, as it does in the graph. A range's frames fill the
     slots from its first frame's to its last's, so a range reaching past the last frame fills fewer
-    slots than it names.
+    slots than it names. Each time rounds to its nearest slot, so a coarse container clock (Matroska
+    stamps milliseconds) counts the slot a frame really sits in. The packet times are read as JSON,
+    so side data (an MPEG-TS prints it beside every packet) cannot break the read. Two packets that
+    round into one slot inside a kept range are reported as the collision of the frame indices they
+    claim.
     """
     cmd = [
         "ffprobe",
@@ -428,29 +447,123 @@ def _source_frame_slots(input_path: str, keep: list[tuple[int, int]], fps_num: i
         "-show_entries",
         "packet=pts_time",
         "-of",
-        "csv=p=0",
+        "json",
         input_path,
     ]
     try:
-        times = sorted(float(line) for line in _run_command(cmd, timeout=FFPROBE_TIMEOUT).stdout.split())
+        data = json.loads(_run_command(cmd, timeout=FFPROBE_TIMEOUT).stdout)
+        packets = data.get("packets") if isinstance(data, dict) else None
+        times = sorted(float(packet["pts_time"]) for packet in packets or [] if "pts_time" in packet)
     except (ProcessingError, ValueError):
-        return None
+        return _FrameSlots(None, None)
     if not times:
-        return None
+        return _FrameSlots(None, None)
     times = [time - times[0] for time in times]
 
     def slot(time: float) -> int:
-        return math.floor(time * fps_num / fps_den + 1e-3)
+        return math.floor(time * fps_num / fps_den + 0.5)
 
     slots = 0
+    collision: tuple[int, int, int] | None = None
     for start, end in keep:
         low = (2 * start - 1) * fps_den / (2 * fps_num)
         high = (2 * end - 1) * fps_den / (2 * fps_num)
         first = bisect_left(times, low)
         last = bisect_left(times, high)
-        if last > first:
-            slots += slot(times[last - 1]) - slot(times[first]) + 1
-    return slots
+        if last <= first:
+            continue
+        slots += slot(times[last - 1]) - slot(times[first]) + 1
+        if collision is None:
+            previous = slot(times[first])
+            for index in range(first + 1, last):
+                current = slot(times[index])
+                if current == previous:
+                    collision = (start + index - first - 1, start + index - first, current)
+                    break
+                previous = current
+    return _FrameSlots(slots, collision)
+
+
+def _slots_cannot_collide(input_path: str, fps_num: int, fps_den: int) -> bool:
+    """True when the source cannot hold two frames in one slot of the cut's rate.
+
+    A constant-rate source at or below the cut's rate spreads its frames a slot or more apart, so
+    the packet-time probe has nothing to find: ``r_frame_rate``, the lowest rate the demuxer deems
+    sensible for the stream's real timestamps, then equals ``avg_frame_rate`` and does not exceed
+    the cut's rate. Anything else, or a rate that cannot be read, goes through the probe.
+    """
+    from .engine_probe import _parse_frame_rate, probe
+
+    info = probe(input_path)
+    if not info.avg_frame_rate:
+        return False
+    cut_rate = fps_num / fps_den
+    average = _parse_frame_rate(info.avg_frame_rate)
+    epsilon = 1e-6 * max(info.fps, average, cut_rate)
+    return abs(info.fps - average) <= epsilon and info.fps <= cut_rate + epsilon
+
+
+def _decoded_video_duration(path: str, frame_time: float) -> float | None:
+    """A stream's duration from its decoded frames, for containers that report no stream duration.
+
+    Matroska carries none; the span from the first to the last decoded frame plus one frame period
+    is the stream's length. The frames are read as JSON, so side data (an H.264 SEI prints beside
+    the first frame's time) cannot break the read.
+    """
+    cmd = [
+        "ffprobe",
+        "-v",
+        "quiet",
+        "-select_streams",
+        "V:0",
+        "-show_frames",
+        "-show_entries",
+        "frame=best_effort_timestamp_time",
+        "-of",
+        "json",
+        path,
+    ]
+    try:
+        data = json.loads(_run_command(cmd, timeout=FFPROBE_EXACT_TIMEOUT).stdout)
+        entries = data.get("frames") if isinstance(data, dict) else None
+        times = [
+            float(frame["best_effort_timestamp_time"])
+            for frame in entries or []
+            if "best_effort_timestamp_time" in frame
+        ]
+    except (ProcessingError, ValueError):
+        return None
+    if not times:
+        return None
+    return max(times) - min(times) + frame_time
+
+
+def _decoded_audio_duration(path: str, rate: float) -> float | None:
+    """A stream's duration from its decoded samples, for containers that report no stream duration.
+
+    The sample counts of the decoded frames sum to the stream's length at ``rate``. The stream is
+    named in FFmpeg's own lowercase form: Matroska rejects the uppercase kind.
+    """
+    cmd = [
+        "ffprobe",
+        "-v",
+        "quiet",
+        "-select_streams",
+        "a:0",
+        "-show_frames",
+        "-show_entries",
+        "frame=nb_samples",
+        "-of",
+        "json",
+        path,
+    ]
+    try:
+        data = json.loads(_run_command(cmd, timeout=FFPROBE_EXACT_TIMEOUT).stdout)
+        entries = data.get("frames") if isinstance(data, dict) else None
+        samples = sum(int(float(frame["nb_samples"])) for frame in entries or [] if "nb_samples" in frame)
+    except (ProcessingError, ValueError):
+        return None
+    return samples / rate if samples else None
 
 
 def _assert_frame_cut_output(
@@ -468,7 +581,9 @@ def _assert_frame_cut_output(
     A range may reach past the last frame or past the end of a shorter or later audio track; the
     output then holds what is there, as it always has. Every frame the source does hold must be
     present, at a constant rate, and the audio must cover the same time. Only measured numbers are
-    reported.
+    reported. A source that puts two frames in one slot of the cut's rate is refused outright: the
+    constant-rate render can keep only one of them, so a cut by frame index cannot be honest. A
+    duration ffprobe does not report (Matroska reports none) is measured from the decoded frames.
     """
     frame_time = fps_den / fps_num
     requested = sum(end - start for start, end in keep)
@@ -478,12 +593,28 @@ def _assert_frame_cut_output(
     raw_frames = video.get("nb_read_frames")
     frames = int(raw_frames) if isinstance(raw_frames, (str, int)) and not isinstance(raw_frames, bool) else None
     video_duration = _parse_probe_duration(video.get("duration"))
+    if video_duration is None:
+        video_duration = _decoded_video_duration(staged, frame_time)
     audio_duration = _parse_probe_duration(audio.get("duration")) if audio else None
+    if audio is not None and audio_duration is None:
+        rate = _parse_probe_duration(audio.get("sample_rate"))
+        audio_duration = _decoded_audio_duration(staged, rate) if rate else None
     defects: list[str] = []
+    measured = _FrameSlots(None, None)
+    if frames is None or frames != requested or not _slots_cannot_collide(input_path, fps_num, fps_den):
+        measured = _source_frame_slots(input_path, keep, fps_num, fps_den)
+        if measured.collision is not None:
+            first, second, slot = measured.collision
+            raise MCPVideoError(
+                f"The source holds frames {first} and {second} in the same frame slot ({slot}) of "
+                f"{fps_num}/{fps_den}; a source that puts two frames in one slot cannot be cut by frame index",
+                error_type="processing_error",
+                code="frame_cut_slot_collision",
+            )
     if frames is None:
         defects.append("the video frame count could not be measured")
     else:
-        filled = requested if frames == requested else _source_frame_slots(input_path, keep, fps_num, fps_den)
+        filled = requested if frames == requested else measured.slots
         if frames != filled:
             named = f"the {filled} their slots hold" if filled is not None else "an unmeasured number of frames"
             defects.append(
