@@ -27,6 +27,17 @@ every slot that holds two frames, with one dropped in silence, on a file an MP4 
 listing is trusted by what it can prove now: it holds a keyframe that presents no later than the
 window's start -- nothing presented after a keyframe decodes before it -- or it was read from
 the file's beginning; one that proves neither is read again from twice as far back.
+
+The seventh audits (astra 6.3 and agy neon) read that proof against its two ends and found the
+measurement answering for pictures the render does not keep. A keyframe proves where a listing
+begins and nothing about where it ends: a reference frame that presents more than two seconds
+after it decodes -- sixteen B-frames at 5 fps, a three-second jump in a file's stamps -- held
+the window's last slot alone, and the B-frames before it were never listed. The origin was the
+first packet listed, and a stream-copied trim opens on a reorder whose first packet presents
+after its second, so every slot boundary sat half a frame off the render's. And a packet with
+no ``pts`` took its ``dts`` beside packets that have both: a program stream's picture then read
+as a second picture at the time of the one before it, and the whole container family refused a
+collision it does not have, where 2.5.0 cut it.
 """
 
 from __future__ import annotations
@@ -42,11 +53,13 @@ from .limits import FFPROBE_TIMEOUT
 # read stops at the first packet whose presentation time reaches the end; a B-frame presented
 # before that point can decode after it, so the tail must exceed the file's whole presentation
 # lag behind decode order. The deepest mainstream reorder is x264's sixteen consecutive B
-# frames, which lag presentation by seventeen frame periods (0.57 s at 30 fps); two seconds
-# covers that several times over, and is proven on a -bf 16 file on every pinned FFmpeg. The
-# cost is only metadata lines: the listing names times, positions and flags, so it grows with
-# packet count, never with packet size.
-WINDOW_TAIL_MICROS = 2_000_000
+# frames, which lag presentation by seventeen frame periods: 0.57 s at 30 fps and 3.4 s at
+# 5 fps. Ten seconds covers that down to 2 fps, and a jump of several seconds in a file's
+# stamps; two seconds did not, and are proven too short on a 5 fps -bf 16 file and on a file
+# with a three-second jump before a reference picture, on every pinned FFmpeg. The cost is
+# only metadata lines: the listing names times, positions and flags, so it grows with packet
+# count, never with packet size, and ten seconds is 600 lines at 60 fps.
+WINDOW_TAIL_MICROS = 10_000_000
 
 # How far a window's read is moved back when its listing shows no keyframe at or before the
 # window's start, and how often: each read that still shows none is followed by one from twice
@@ -73,8 +86,10 @@ class _FrameSlots(NamedTuple):
 
     ``slots`` is how many slots of the cut's rate the kept ranges' time spans fill, holes
     included: the render repeats a frame into a slot a variable-rate source holds none in, so
-    the span predicts the output count. ``collision`` names the first pair of frames the
-    source holds in one slot, with the slot they share: a cut by frame index cannot keep both.
+    the span predicts the output count. ``collision`` names the first slot the source holds two
+    frames in and when each of the two presents, in whole microseconds after the origin: a cut
+    by frame index cannot keep both, and the slot and the times are what the source's own clock
+    says -- its frame numbers are not known here, only the cut's slots are.
     A source whose packet times cannot be read at all raises instead of reporting either; one
     that cannot be measured (a non-discard packet with no time, a kept listing past the
     command byte limit) reports neither, with ``slots`` ``None``.
@@ -160,11 +175,14 @@ def _packet_times(input_path: str, read_intervals: str) -> list[tuple[int | None
     not with the file. ffprobe prints the fields in its own order -- ``pts``, ``dts``, ``pos``,
     ``flags`` -- and side data follows the flags (an MPEG-TS picture packet carries ``MPEGTS
     Stream ID`` and its value), so the flags are read from the fourth field, never from the
-    last, whatever follows them. An AVI stamps its packets with ``dts`` only, and the render's
-    clock is that stamp there, so a packet with no ``pts`` takes its ``dts``. A packet with
-    neither yields ``None``: a missing time is a verdict. A line with fewer than the four
-    requested fields is not a listing this reader can trust and raises; callers report that as
-    unmeasured.
+    last, whatever follows them. The stamp is the ``pts`` of a listing where any packet has
+    one, and a packet with none yields ``None``: a missing time is a verdict. Only a listing
+    where no packet carries a ``pts`` is read by ``dts`` -- an AVI stamps every packet with
+    ``dts`` and nothing else, and the render's clock is that stamp there. A program stream
+    stamps most packets with both and leaves a few without a ``pts``; read by ``dts`` beside
+    the others, such a picture took the presentation time of the one before it and every such
+    file refused a collision it does not have. A line with fewer than the four requested
+    fields is not a listing this reader can trust and raises; callers report that as unmeasured.
     """
     cmd = [
         "ffprobe",
@@ -181,18 +199,13 @@ def _packet_times(input_path: str, read_intervals: str) -> list[tuple[int | None
         "csv=p=0",
         input_path,
     ]
-    records: list[tuple[int | None, str]] = []
-    for line in (_run_command(cmd, timeout=FFPROBE_TIMEOUT).stdout or "").splitlines():
-        if not line:
-            continue
-        fields = line.split(",")
-        if len(fields) < 4:
-            raise ValueError("packet listing is missing a requested field")
-        stamp = _stamp(fields[0])
-        if stamp is None:
-            stamp = _stamp(fields[1])
-        records.append((stamp, fields[3]))
-    return records
+    rows = [line.split(",") for line in (_run_command(cmd, timeout=FFPROBE_TIMEOUT).stdout or "").splitlines() if line]
+    if any(len(fields) < 4 for fields in rows):
+        raise ValueError("packet listing is missing a requested field")
+    stamps = [_stamp(fields[0]) for fields in rows]
+    if all(stamp is None for stamp in stamps):  # no packet presents: the decode clock is this stream's own
+        stamps = [_stamp(fields[1]) for fields in rows]
+    return [(stamp, fields[3]) for stamp, fields in zip(stamps, rows, strict=True)]
 
 
 def _head_listing(input_path: str) -> list[tuple[int | None, str]]:
@@ -304,6 +317,11 @@ def _holds_keyframe_before(listing: list[tuple[int | None, str]], window_start: 
     return any(stamp is not None and "K" in flags and stamp * scale <= window_start for stamp, flags in listing)
 
 
+def _micros_after(ticks: int, num: int, den: int) -> int:
+    """Whole microseconds after the origin, to the nearest: what a collision's two times are reported in."""
+    return (2 * ticks * num * 1_000_000 + den) // (2 * den)
+
+
 def _count_slots(
     times: list[int], keep: list[tuple[int, int]], fps_num: int, fps_den: int, time_base: tuple[int, int]
 ) -> _FrameSlots:
@@ -327,7 +345,12 @@ def _count_slots(
             for index in range(first + 1, last):
                 current = _slot_of(times[index], fps_num, fps_den, time_base)
                 if current == previous:
-                    collision = (start + index - first - 1, start + index - first, current)
+                    # the slot and when each picture presents, in microseconds after the origin
+                    collision = (
+                        current,
+                        _micros_after(times[index - 1], num, den),
+                        _micros_after(times[index], num, den),
+                    )
                     break
                 previous = current
     return _FrameSlots(slots, collision)
@@ -364,10 +387,11 @@ def _source_frame_slots(
 ) -> _FrameSlots:
     """Count the frame slots the source fills inside the kept ranges, from its packet times (no decode).
 
-    The read is bounded: the origin -- the first shown packet's stamp, where the render's clock
-    starts -- comes from one small listing of the file's first packets, and one further call
-    per window reads the packets inside the kept ranges' ``-read_intervals`` windows, so the
-    listing grows with the kept frames and not with the file. A window is read from wherever
+    The read is bounded: the origin -- the first picture the render shows, the earliest time a
+    shown packet presents, which in a stream-copied trim that opens on a reorder is not its
+    first packet -- comes from one small listing of the file's first packets, and one further
+    call per window reads the packets inside the kept ranges' ``-read_intervals`` windows, so
+    the listing grows with the kept frames and not with the file. A window is read from wherever
     proves its listing whole (``_window_listing``): a transport stream's seek lands mid-group
     of pictures, and the listing it answered was judged on the frames it happened to leave in.
     A window listing that cannot be read (past the command byte limit, or a read FFprobe fails)
@@ -382,7 +406,7 @@ def _source_frame_slots(
     render's ``select`` puts it. A packet two windows both list, as happens when two kept
     ranges lie inside one group of pictures and the second seek lands back at the first
     keyframe, is counted once. Two packets that land in one slot inside a kept range are
-    reported as the collision of the frame indices they claim, and a discard-marked packet (a
+    reported as the collision of the slot and the two times, and a discard-marked packet (a
     MOV's preroll at negative timestamps) is not picture, is not counted, and needs no time.
     """
     unmeasured = _FrameSlots(None, None)
@@ -397,7 +421,7 @@ def _source_frame_slots(
         return unmeasured
     num, _ = time_base
     scale = num * 1_000_000
-    origin = shown[0][0]
+    origin = min(stamp for stamp, _ in shown)  # the first picture the render shows, not the first packet it reads
     times: list[int] = []
     for window in _window_specs(keep, fps_num, fps_den, origin, time_base):
         try:

@@ -25,6 +25,13 @@ of an H.264 or HEVC transport stream passed every slot that holds two frames wit
 dropped in silence. A listing is trusted by a keyframe at or before the window's start now, or
 by a read from the file's start, and a listing that shows neither is read again from further
 back.
+
+The seventh audits' (astra 6.3 and agy neon) are here as well: a variable-rate source whose stamps
+sit off the frame grid lost or repeated a kept frame once times were taken off its stamps; a
+program stream's packets without a presentation time were read as a collision; a read that
+stopped two seconds past its window hid one behind a long reorder; a trim's first listed packet
+was not its first shown picture; and, found while proving those, a file whose frames carry no
+duration lost its last kept frame to the render's ``fps`` stage.
 """
 
 from __future__ import annotations
@@ -40,8 +47,9 @@ from kinocut.bounded_process import output_limit_error
 from kinocut.engine_edit import _FrameSlots, _assert_frame_cut_output, _packet_times, _source_frame_slots, frame_cut
 from kinocut.engine_probe import probe_exact
 from kinocut.errors import MCPVideoError
-from kinocut.ffmpeg_helpers import _run_ffmpeg
+from kinocut.ffmpeg_helpers import _run_command, _run_ffmpeg
 from kinocut.frame_slots import _slot_of, _video_time_base
+from kinocut.limits import FFPROBE_TIMEOUT
 
 # Five frames of a 60 fps source on a 1/60000 clock, as ffprobe prints them: pts, dts, pos, flags.
 FIVE_FRAMES = [
@@ -106,7 +114,7 @@ def _listing_fake(
             if time is not None and end_text and time >= float(end_text):
                 stop = index
                 break
-        begin = len(lines) if land_past_start else 0  # a backward seek to before the first
+        begin = (len(lines) if land_past_start else 0) if start_text else 0  # a backward seek to before the first
         # packet lands at the file's start; a forward-seek landing past everything lands at EOF
         if start_text:
             for index, time in enumerate(decode_times if land_by_decode_time else times):
@@ -139,13 +147,14 @@ def _listing_fake(
     return fake
 
 
-def _recording_fake(fake, served: list[str]):
-    """The same stand-in, noting every ``-read_intervals`` spec it is asked for."""
+def _recording_fake(fake, served: list[tuple[str, int]]):
+    """The same stand-in, noting every ``-read_intervals`` spec it is asked for and how many lines it answered."""
 
     def recording(cmd, timeout=None, **kwargs):
+        answer = fake(cmd, timeout=timeout, **kwargs)
         if "-read_intervals" in cmd:
-            served.append(cmd[cmd.index("-read_intervals") + 1])
-        return fake(cmd, timeout=timeout, **kwargs)
+            served.append((cmd[cmd.index("-read_intervals") + 1], len(answer.stdout.splitlines())))
+        return answer
 
     return recording
 
@@ -262,13 +271,13 @@ def test_a_transport_stream_window_is_read_back_to_the_keyframe_before_it(monkey
     listing shows no keyframe at or before the window's start; the second, from one second
     further back, shows the keyframe at 28/30 s and is whole from there.
     """
-    served: list[str] = []
+    served: list[tuple[str, int]] = []
     _patch_reader(
         monkeypatch, _recording_fake(_listing_fake(_transport_stream_lines(), land_by_decode_time=True), served)
     )
     measured = _source_frame_slots("source", [(20, 21)], 15, 1)
-    assert measured == _FrameSlots(1, (20, 21, 20))
-    starts = [spec.partition("%")[0] for spec in served if not spec.startswith("%+#")]
+    assert measured == _FrameSlots(1, (20, 1_300_000, 1_333_333))
+    starts = [spec.partition("%")[0] for spec, _ in served if not spec.startswith("%+#")]
     assert starts == ["1.300000", "0.300000"], served  # the window's start, then one second further back
 
 
@@ -281,12 +290,12 @@ def test_a_window_with_no_keyframe_before_it_is_read_from_the_files_start(monkey
     taken on faith.
     """
     lines = ["0,0,48,K__"] + [f"{2400 * tick},{2400 * tick},{96 + 8 * tick},___" for tick in range(1, 250)]
-    served: list[str] = []
+    served: list[tuple[str, int]] = []
     _patch_reader(monkeypatch, _recording_fake(_listing_fake(lines, land_by_decode_time=True), served))
     measured = _source_frame_slots("source", [(100, 110)], 25, 1)
     assert measured == _FrameSlots(10, None)
-    specs = [spec for spec in served if not spec.startswith("%+#")]
-    assert [spec.partition("%")[0] for spec in specs] == ["3.980000", "2.980000", "0.980000", ""], served
+    starts = [spec.partition("%")[0] for spec, _ in served if not spec.startswith("%+#")]
+    assert starts == ["3.980000", "2.980000", "0.980000", ""], served
 
 
 def test_a_landing_past_the_window_is_read_back_until_a_keyframe_precedes_it(monkeypatch) -> None:
@@ -299,11 +308,14 @@ def test_a_landing_past_the_window_is_read_back_until_a_keyframe_precedes_it(mon
     origin listing -- which pins that a landing past the window never turns into a refusal.
     """
     lines = ["0,0,48,K__", "6000,6000,96,K__", "18000,18000,288,K__"]
-    served: list[str] = []
+    served: list[tuple[str, int]] = []
     _patch_reader(monkeypatch, _recording_fake(_listing_fake(lines, land_past_start=True), served))
     measured = _source_frame_slots("source", [(4, 5)], 25, 1)
     assert measured == _FrameSlots(0, None)
-    assert [spec.partition("%")[0] for spec in served if not spec.startswith("%+#")] == ["0.140000", ""], served
+    assert [spec.partition("%")[0] for spec, _ in served if not spec.startswith("%+#")] == ["0.140000", ""], served
+    assert next(lines for spec, lines in served if spec.startswith("%")) == 3, (
+        "the read from the file's start lists all three packets; the range holds none of them"
+    )
 
 
 def _ten_second_sixty_fps_recording(path) -> str:
@@ -430,12 +442,12 @@ def test_a_b_frame_collision_at_the_kept_range_end_is_refused(tmp_path) -> None:
     with pytest.raises(MCPVideoError) as raised:
         frame_cut(source, [[0, 2]], 15, 1, None, output_path=str(output))
     assert raised.value.code == "frame_cut_slot_collision"
-    assert "frames 1 and 2 in the same frame slot (1)" in str(raised.value)
+    assert "two pictures in frame slot 1 of 15/1" in str(raised.value)
     assert not output.exists()
 
 
 def test_a_sixteen_b_frame_reorder_is_still_listed_at_the_kept_range_end(tmp_path) -> None:
-    """A window reads two seconds past its end, so the deepest mainstream reorder cannot hide.
+    """A window reads ten seconds past its end, so the deepest mainstream reorder cannot hide.
 
     x264's sixteen consecutive B frames lag presentation by seventeen frame periods, and their
     decode positions all sit behind the first packet at or past the judged window: with no
@@ -444,7 +456,7 @@ def test_a_sixteen_b_frame_reorder_is_still_listed_at_the_kept_range_end(tmp_pat
     """
     source = _b_frame_source(tmp_path / "bframes16.mp4", 16)
     measured = _source_frame_slots(source, [(0, 2)], 15, 1)
-    assert measured.collision == (1, 2, 1)
+    assert measured.collision == (1, 33_333, 66_667)
 
 
 def _preroll_source(directory) -> str:
@@ -572,7 +584,7 @@ def test_a_transport_stream_cut_at_half_its_rate_refuses_the_slot_two_frames_fil
     with pytest.raises(MCPVideoError) as raised:
         frame_cut(source, [[2, 3]], 15, 1, None, output_path=str(output))
     assert raised.value.code == "frame_cut_slot_collision"
-    assert _source_frame_slots(source, [(2, 3)], 15, 1).collision == (2, 3, 2)
+    assert _source_frame_slots(source, [(2, 3)], 15, 1).collision == (2, 100_000, 133_333)
     assert not output.exists()
 
 
@@ -653,7 +665,7 @@ def test_a_boundary_frame_lands_in_the_same_slot_from_either_start_offset(tmp_pa
     base, offset = _fifty_fps_pair(tmp_path)
     for source in (base, offset):
         measured = _source_frame_slots(source, [(7, 8)], 25, 1)
-        assert measured == _FrameSlots(1, (7, 8, 7))
+        assert measured == _FrameSlots(1, (7, 260_000, 280_000))
 
 
 def _sparse_variable_rate_source(path) -> str:
@@ -767,7 +779,7 @@ def test_a_fifty_range_cut_of_the_uneven_matroska_still_refuses_the_collision(tm
     with pytest.raises(MCPVideoError) as raised:
         frame_cut(source, keep, 25, 1, None, output_path=str(output))
     assert raised.value.code == "frame_cut_slot_collision"
-    assert "frames 0 and 1" in str(raised.value)
+    assert "two pictures in frame slot 0 of 25/1" in str(raised.value)
     assert not output.exists()
 
 
@@ -852,10 +864,8 @@ def _thirty_fps_source(path) -> str:
     return str(path)
 
 
-@pytest.mark.parametrize("keep, pair, slot", [([[1, 2]], 1, 1), ([[4, 5]], 4, 4), ([[19, 20]], 19, 19)])
-def test_a_thirty_fps_frame_on_a_fifteen_fps_boundary_is_refused_as_the_collision_it_is(
-    tmp_path, keep, pair, slot
-) -> None:
+@pytest.mark.parametrize("keep, slot", [([[1, 2]], 1), ([[4, 5]], 4), ([[19, 20]], 19)])
+def test_a_thirty_fps_frame_on_a_fifteen_fps_boundary_is_refused_as_the_collision_it_is(tmp_path, keep, slot) -> None:
     """A 30 fps source cut at 15 fps refuses the two frames that fill one slot, on every slot.
 
     ``pts_time`` printed 1/30 s as 0.033333, a third of a microsecond short of the boundary,
@@ -867,7 +877,8 @@ def test_a_thirty_fps_frame_on_a_fifteen_fps_boundary_is_refused_as_the_collisio
     with pytest.raises(MCPVideoError) as raised:
         frame_cut(source, keep, 15, 1, None, output_path=str(output))
     assert raised.value.code == "frame_cut_slot_collision"
-    assert _source_frame_slots(source, [tuple(keep[0])], 15, 1).collision == (pair, pair + 1, slot)
+    collision = _source_frame_slots(source, [tuple(keep[0])], 15, 1).collision
+    assert collision is not None and collision[0] == slot
     assert not output.exists()
 
 
@@ -1003,7 +1014,8 @@ def test_a_slot_boundary_is_counted_in_whole_stream_ticks() -> None:
     assert _slot_of(250250, 30000, 1001, (1, 1_000_000)) == 8
     graph = engine_edit._frame_cut_video_filter([(7, 8)], 30000, 1001, (1, 1_000_000))
     assert "select=eq(TB\\,1/1000000)*(gte(floor((2*pts*30000+1001000000)/2002000000)\\,7)" in graph
-    assert "setpts=PTS-STARTPTS,fps=30000/1001" in graph
+    guard = ",setpts=if(lte(PTS\\,PREV_OUTPTS)\\,PREV_OUTPTS+1001/(30000*TB)\\,PTS),fps=30000/1001"
+    assert "setpts=round((floor((2*PTS*30000+1001000000)/2002000000)-7)*1001/(30000*TB))" + guard in graph
 
 
 def test_a_clock_too_fine_to_count_exactly_refuses_the_cut() -> None:
@@ -1026,3 +1038,310 @@ def test_the_time_base_is_read_from_whichever_field_holds_the_fraction(monkeypat
     assert _video_time_base("source") == (1, 15360)
     assert _video_time_base("source") is None
     assert _video_time_base("source") is None
+
+
+# ---------------------------------------------------------------- what the seventh audit found: the render's own clock
+
+
+def _mean_luma(path) -> list[float]:
+    """Each frame's mean luma, in order: one flat frame is told from another by this alone."""
+    import re
+
+    log = _run_ffmpeg(
+        [
+            "-v",
+            "info",
+            "-i",
+            str(path),
+            "-vf",
+            "signalstats,metadata=print:key=lavfi.signalstats.YAVG",
+            "-an",
+            "-f",
+            "null",
+            "-",
+        ]
+    ).stderr
+    return [float(value) for value in re.findall(r"YAVG=([0-9.]+)", log)]
+
+
+def _stamped_variable_rate_source(path, rate: int, stamps_ms: list[int]) -> str:
+    """One frame per stamp, each flat at luma 20, 40, 60, ..., on a millisecond clock."""
+    stamps = "+".join(f"{stamp}*eq(N\\,{index})" for index, stamp in enumerate(stamps_ms))
+    _run_ffmpeg(
+        [
+            "-loglevel",
+            "error",
+            "-f",
+            "lavfi",
+            "-i",
+            f"nullsrc=s=64x64:r={rate}:d=1,trim=end_frame={len(stamps_ms)},geq=lum='20+20*N':cb=128:cr=128",
+            "-vf",
+            f"settb=1/1000,setpts='{stamps}'",
+            "-enc_time_base",
+            "1/1000",
+            "-fps_mode",
+            "passthrough",
+            "-c:v",
+            "ffv1",
+            str(path),
+        ]
+    )
+    return str(path)
+
+
+@pytest.mark.parametrize(
+    "rate, stamps, keep, pictures",
+    [
+        pytest.param(
+            30,
+            [0, 33, 66, 150, 200, 233, 266],
+            [[0, 3], [5, 9]],
+            [20, 40, 60, 80, 100, 120, 140],
+            id="a boundary frame after a gap",
+        ),
+        pytest.param(25, [0, 20, 80], [[1, 3]], [40, 60], id="a range that starts off the grid"),
+        pytest.param(25, [0, 56, 72], [[1, 3]], [40, 60], id="a range off the grid, frames closer than a slot"),
+    ],
+)
+def test_a_variable_rate_source_keeps_the_pictures_its_slots_name(tmp_path, rate, stamps, keep, pictures) -> None:
+    """Every frame whose slot the keep names comes out, once, in order: the render stamps by slot.
+
+    The render used to re-base each kept frame by taking times off its own stamp -- the first
+    kept frame's, then the gap before it -- in the source's clock ticks, and let ``fps`` round
+    the result to a slot. A stamp that does not sit on the frame grid lands a hair off a slot
+    boundary once a time is taken off it: on a millisecond clock at 30 fps a two-frame gap is
+    66.67 ms, rounded to 67, and the frame at 150 ms, exactly on slot 5, landed in slot 2 and
+    took that picture's place; a range starting at 20 ms moved its frames onto each other.
+    2.5.0 cut the second and third case right and the first wrong another way.
+    """
+    source = _stamped_variable_rate_source(tmp_path / "stamped.mkv", rate, stamps)
+    output = tmp_path / "cut.mp4"
+    frame_cut(source, keep, rate, 1, None, output_path=str(output))
+    assert _mean_luma(output) == pytest.approx([float(picture) for picture in pictures])
+
+
+@pytest.mark.parametrize(
+    "rate, stamps, keep, pictures",
+    [
+        pytest.param(30, [0, 33, 66, 150, 200, 233, 266], [[0, 3], [5, 9]], [20, 40, 60, 80, 100, 120, 140]),
+        pytest.param(25, [0, 20, 80], [[1, 3]], [40, 60]),
+        pytest.param(25, [0, 56, 72], [[1, 3]], [40, 60]),
+    ],
+)
+def test_a_source_whose_frames_carry_no_duration_keeps_its_last_frame(tmp_path, rate, stamps, keep, pictures) -> None:
+    """The last kept frame comes out when the stream ends on it, as a file without frame durations does.
+
+    ``fps`` writes a frame once a later frame or the stream's end arrives past it, and the
+    stream's end is its last frame's own time when no frame carries a duration. The render's
+    ``fps`` stage then dropped the last kept frame and the cut refused its own output. A Matroska
+    file written by FFmpeg 7.1 is such a file; an AVI file is one on every version, so that is
+    the fixture, and it is checked before the cut. The graph's last ``setpts`` puts the end one
+    frame past whatever came last.
+    """
+    source = _stamped_variable_rate_source(tmp_path / "stamped.avi", rate, stamps)
+    listing = _run_command(
+        [
+            "ffprobe",
+            "-v",
+            "error",
+            "-select_streams",
+            "v:0",
+            "-show_entries",
+            "packet=duration",
+            "-of",
+            "csv=p=0",
+            source,
+        ],
+        timeout=FFPROBE_TIMEOUT,
+    ).stdout
+    assert set((listing or "").split()) == {"N/A"}, (
+        "the fixture's frames carry no duration, or this test proves nothing"
+    )
+    output = tmp_path / "cut.mp4"
+    frame_cut(source, keep, rate, 1, None, output_path=str(output))
+    assert _mean_luma(output) == pytest.approx([float(picture) for picture in pictures])
+
+
+def _five_fps_deep_reorder_source(path) -> str:
+    """Ten seconds at 5 fps with sixteen B-frames: a reference frame presents 3.4 s after it decodes."""
+    _run_ffmpeg(
+        [
+            "-loglevel",
+            "error",
+            "-f",
+            "lavfi",
+            "-i",
+            "testsrc2=s=64x64:r=5:d=10",
+            "-c:v",
+            "libx264",
+            "-preset",
+            "ultrafast",
+            "-g",
+            "100",
+            "-bf",
+            "16",
+            "-x264-params",
+            "b-adapt=0:scenecut=0",
+            "-pix_fmt",
+            "yuv420p",
+            str(path),
+        ]
+    )
+    return str(path)
+
+
+def test_a_reorder_longer_than_the_read_tail_cannot_hide_a_collision(tmp_path) -> None:
+    """A 5 fps source with sixteen B-frames, cut at 2.5 fps, refuses the slot that holds two frames.
+
+    A window reads past the last slot it judges so that B-frames presented inside it but decoded
+    after it are listed; two seconds covers sixteen B-frames at 30 fps and not at 5, where the
+    lag is 3.4 s. The window's listing held the reference frame alone, the collision the whole
+    file shows was unseen, and the cut came back one frame long with the other silently gone.
+    """
+    source = _five_fps_deep_reorder_source(tmp_path / "five-fps.mp4")
+    assert _source_frame_slots(source, [(1, 2)], 5, 2).collision is not None
+    output = tmp_path / "cut.mp4"
+    with pytest.raises(MCPVideoError) as raised:
+        frame_cut(source, [[1, 2]], 5, 2, None, output_path=str(output))
+    assert raised.value.code == "frame_cut_slot_collision"
+
+
+def test_a_timestamp_jump_before_a_reference_frame_cannot_hide_a_collision(tmp_path) -> None:
+    """A three-second jump in the stamps ahead of a reference frame does not hide the frames before it."""
+    source = tmp_path / "jump.mp4"
+    _run_ffmpeg(
+        [
+            "-loglevel",
+            "error",
+            "-f",
+            "lavfi",
+            "-i",
+            "testsrc2=s=64x64:r=30:d=3",
+            "-vf",
+            "setpts=PTS+90*gte(N\\,4)",
+            "-fps_mode",
+            "vfr",
+            "-c:v",
+            "libx264",
+            "-preset",
+            "ultrafast",
+            "-g",
+            "200",
+            "-bf",
+            "3",
+            "-x264-params",
+            "b-adapt=0:scenecut=0",
+            "-pix_fmt",
+            "yuv420p",
+            str(source),
+        ]
+    )
+    with pytest.raises(MCPVideoError) as raised:
+        frame_cut(str(source), [[1, 2]], 15, 1, None, output_path=str(tmp_path / "cut.mp4"))
+    assert raised.value.code == "frame_cut_slot_collision"
+
+
+def _trimmed_b_frame_source(directory) -> str:
+    """A twelve-second 30 fps recording with three B-frames to a reference, stream-copied from its 1.7th second.
+
+    The copy keeps the group of pictures the cut point lies in from its reference frame, so the
+    first picture it shows decodes after a reference it presents before.
+    """
+    base = directory / "base.mov"
+    _run_ffmpeg(
+        [
+            "-loglevel",
+            "error",
+            "-f",
+            "lavfi",
+            "-i",
+            "testsrc2=s=64x64:r=30:d=12",
+            "-c:v",
+            "libx264",
+            "-preset",
+            "ultrafast",
+            "-g",
+            "60",
+            "-bf",
+            "3",
+            "-x264-params",
+            "b-adapt=0:scenecut=0",
+            "-pix_fmt",
+            "yuv420p",
+            str(base),
+        ]
+    )
+    trim = directory / "trim.mov"
+    _run_ffmpeg(["-loglevel", "error", "-ss", "1.7", "-i", str(base), "-c", "copy", str(trim)])
+    return str(trim)
+
+
+def test_a_trim_is_measured_from_its_first_picture_not_its_first_packet(tmp_path) -> None:
+    """The origin is the first picture the render shows, not the first packet it reads.
+
+    A stream-copied trim opens on a reorder: its first shown packet in decode order presents
+    half a frame after the second. The render's clock starts at the first picture it shows;
+    the measurement started at the first packet it listed, half a frame later, so every slot
+    boundary sat half a frame off and two pictures the render kept in one slot read as one.
+    The cut came back one frame long with the other silently gone.
+    """
+    source = _trimmed_b_frame_source(tmp_path)
+    shown = [stamp for stamp, flags in _packet_times(source, "%+#600") if "D" not in flags]
+    assert shown[1] < shown[0], "the trim opens on a reorder: its first packet presents after its second"
+    assert _source_frame_slots(source, [(154, 155)], 15, 1).collision is not None
+    with pytest.raises(MCPVideoError) as raised:
+        frame_cut(source, [[154, 155]], 15, 1, None, output_path=str(tmp_path / "collision.mp4"))
+    assert raised.value.code == "frame_cut_slot_collision"
+    honest = tmp_path / "honest.mp4"
+    frame_cut(source, [[307, 309]], 30, 1, None, output_path=str(honest))
+    assert probe_exact(str(honest)).frame_count == 2
+
+
+def test_a_program_stream_whose_packets_carry_no_pts_is_cut_as_2_5_0_cut_it(tmp_path) -> None:
+    """An MPEG-2 program stream stamps some packets with ``dts`` only: the cut passes unmeasured.
+
+    An AVI stamps every packet with ``dts`` and none with ``pts``, and the cut reads ``dts``
+    there. A program stream stamps most packets with both, and a packet with no ``pts`` took
+    its ``dts`` beside them: a ``dts`` equal to the picture before's ``pts`` read as a second
+    picture at the same time, and every such file refused a collision it does not have, where
+    2.5.0 cut it. A packet with no ``pts`` beside stamped ones is not measured now.
+    """
+    source = tmp_path / "source.mpg"
+    _run_ffmpeg(
+        [
+            "-loglevel",
+            "error",
+            "-f",
+            "lavfi",
+            "-i",
+            "testsrc2=s=64x64:r=30:d=2",
+            "-c:v",
+            "mpeg2video",
+            "-bf",
+            "2",
+            "-g",
+            "30",
+            "-pix_fmt",
+            "yuv420p",
+            str(source),
+        ]
+    )
+    assert _source_frame_slots(str(source), [(0, 5)], 30, 1) == _FrameSlots(None, None)
+    output = tmp_path / "cut.mp4"
+    frame_cut(str(source), [[0, 5]], 30, 1, None, output_path=str(output))
+    assert probe_exact(str(output)).frame_count == 5
+
+
+def test_a_collision_is_reported_by_its_slot_and_the_two_times(tmp_path) -> None:
+    """The refusal names the slot and when its two pictures present, never source frame numbers.
+
+    The pair it named was the keep's own count of frames, which equals the source's frame
+    numbers only for a source at the cut's rate: at 30 fps cut to 15 fps, slot 4 holds source
+    frames 7 and 8, and the refusal said "frames 4 and 5".
+    """
+    source = _thirty_fps_source(tmp_path / "thirty.mp4")
+    with pytest.raises(MCPVideoError) as raised:
+        frame_cut(source, [[4, 5]], 15, 1, None, output_path=str(tmp_path / "cut.mp4"))
+    message = str(raised.value)
+    assert "two pictures in frame slot 4 of 15/1" in message and "at 0.233333 s and 0.266667 s" in message
+    assert "frames 4 and 5" not in message

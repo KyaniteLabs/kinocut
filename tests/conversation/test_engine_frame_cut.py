@@ -220,7 +220,7 @@ def test_filter_graph_selects_midpoints_for_video_and_frame_times_for_audio() ->
         # they lose the 24 frames between the two ranges (F-V01-2), and come out at the cut's
         # rate with every duration stamped, which FFmpeg 7.1 needs to keep the last frame,
         # capped at the length of the slots the keep names (360 here, not frame 384's time)
-        f"setpts=PTS-STARTPTS-round((24*gte(floor((2*PTS*24+24)/48)\\,77))/24*1/TB),fps=24/1,trim=end=15.000000[vout]"
+        f"setpts=round((floor((2*PTS*24+24)/48)-0-24*gte(floor((2*PTS*24+24)/48)\\,77))*1/(24*TB)),setpts=if(lte(PTS\\,PREV_OUTPTS)\\,PREV_OUTPTS+1/(24*TB)\\,PTS),fps=24/1,trim=end=15.000000[vout]"
     )
     two_audio = _frame_cut_audio_filter([(0, 53), (77, 384)], 24, 1, input_index=1)
     assert two_audio == (
@@ -236,7 +236,7 @@ def test_filter_graph_selects_midpoints_for_video_and_frame_times_for_audio() ->
     one = _frame_cut_video_filter([(20, 96)], 24, 1, (1, 24))
     assert (
         one == "[0:v]setpts=PTS-STARTPTS,trim=end=4.000000,select=eq(TB\\,1/24)*(gte(floor((2*pts*24+24)/48)\\,20)"
-        "*lt(floor((2*pts*24+24)/48)\\,96)),setpts=PTS-STARTPTS,fps=24/1,trim=end=3.166666[vout]"
+        "*lt(floor((2*pts*24+24)/48)\\,96)),setpts=round((floor((2*PTS*24+24)/48)-20)*1/(24*TB)),setpts=if(lte(PTS\\,PREV_OUTPTS)\\,PREV_OUTPTS+1/(24*TB)\\,PTS),fps=24/1,trim=end=3.166666[vout]"
     )
     one_audio = _frame_cut_audio_filter([(20, 96)], 24, 1, input_index=1)
     assert one_audio == (

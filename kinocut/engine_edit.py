@@ -331,14 +331,26 @@ def _frame_cut_video_filter(keep: list[tuple[int, int]], fps_num: int, fps_den: 
     written for cannot choose the wrong frames. The ranges are not concatenated:
     ``concat`` advances its clock by a range's
     first-to-last pts span, and a one-frame range has none, so its frame landed on the next range's
-    first frame and the muxer dropped one of the two (F-V01-2). Every kept frame loses only the gaps
-    before it, so the cut starts at pts 0 (F-V01-1) and runs for the time the named frames take.
-    ``fps`` then makes the output constant-rate at the cut's rate, repeating a frame where a
-    variable-rate source holds none in a slot, and stamps every frame's duration: FFmpeg 7.1 writes
-    the last frame without one otherwise. The leading ``trim`` ends the stream at the first frame
-    the keep does not name, a full frame past the last kept one, so ``fps`` has nothing to fill
-    beyond it and a coarse source time base cannot round the endpoint below the last kept frame as
-    it can at the half-frame boundary; a source that ends earlier ends the cut there. A trailing
+    first frame and the muxer dropped one of the two (F-V01-2). After ``select`` each kept frame
+    is stamped at its own slot -- the slot it was chosen for, less the keep's first slot and the
+    slots of the gaps before it, over the cut's rate -- so the cut starts at pts 0 (F-V01-1) and
+    runs for the time the named frames take. Nothing is taken off a frame's own stamp: a source
+    whose stamps sit off the frame grid (a millisecond clock at 30 fps, where two frames are
+    66.67 ms) lands a hair off a slot boundary the moment a time is subtracted, and ``fps``
+    rounded such a frame into the slot before, over that slot's picture. A frame at 150 ms,
+    exactly on slot 5, landed in slot 2 once its 67 ms gap came off; a range starting at 20 ms
+    folded its frames onto one another. The last ``setpts`` moves no frame: ``fps`` writes a
+    frame once a later frame or the stream's end arrives past it, and ``setpts`` maps the end
+    through the same expression as the frames, so a source whose frames carry no duration (a
+    Matroska file written without a frame duration) ended on its last kept frame and lost it.
+    The end is put one frame past whatever came last. ``fps`` then makes the output
+    constant-rate at the cut's rate, repeating a frame where a variable-rate source holds none
+    in a slot, and stamps every frame's duration: FFmpeg 7.1 writes the last frame without one
+    otherwise. The leading
+    ``trim`` ends the stream at the first frame the keep does not name, a full frame past the
+    last kept one, so ``fps`` has nothing to fill beyond it and a coarse source time base cannot
+    round the endpoint below the last kept frame as it can at the half-frame boundary; a source
+    that ends earlier ends the cut there. A trailing
     ``trim`` caps ``fps``'s output at the keep's own length, the slots it names over the cut's
     rate: every kept frame is re-based to zero once the gaps before it are removed, so the output
     ends at that length and not at the last frame index's time, which for a range that starts
@@ -369,12 +381,16 @@ def _frame_cut_video_filter(keep: list[tuple[int, int]], fps_num: int, fps_den: 
         for (_, end), (next_start, _) in pairwise(keep)
         if next_start > end
     ]
+    # the output slot of a kept frame: its own, less the keep's first and the slots of the gaps before it
+    compact = f"{slot('PTS')}-{keep[0][0]}" + "".join(f"-{gap}" for gap in gaps)
+    frame = f"{fps_den}/({fps_num}*TB)"  # one frame of the cut's rate, in stream ticks
     graph = (
         f"[0:v]setpts=PTS-STARTPTS,trim=end={last_end},select=eq(TB\\,{tb_num}/{tb_den})*({'+'.join(windows)}),"
-        "setpts=PTS-STARTPTS"
+        f"setpts=round(({compact})*{frame}),"
+        # the stream's end never sits on the last kept frame: the end is evaluated with PTS equal to or past
+        # the frame before it, where a frame's PTS is past the frame before it
+        f"setpts=if(lte(PTS\\,PREV_OUTPTS)\\,PREV_OUTPTS+{frame}\\,PTS)"
     )
-    if gaps:
-        graph += f"-round(({'+'.join(gaps)})/{fps_num}*{fps_den}/TB)"
     cap = _micros_text(sum(end - start for start, end in keep) * 1_000_000 * fps_den // fps_num)
     return f"{graph},fps={fps_num}/{fps_den},trim=end={cap}[vout]"
 
@@ -536,6 +552,18 @@ def _measured_durations(
     return video_duration, audio_duration, counted
 
 
+def _slot_collision_error(collision: tuple[int, int, int], fps_num: int, fps_den: int) -> MCPVideoError:
+    """The refusal for two source pictures in one slot of the cut's rate, naming the slot and both times."""
+    slot, first, second = collision
+    return MCPVideoError(
+        f"The source holds two pictures in frame slot {slot} of {fps_num}/{fps_den}, at "
+        f"{first / 1_000_000:.6f} s and {second / 1_000_000:.6f} s after its first frame; "
+        "a source that puts two frames in one slot cannot be cut by frame index",
+        error_type="processing_error",
+        code="frame_cut_slot_collision",
+    )
+
+
 def _assert_frame_cut_output(
     staged: str,
     input_path: str,
@@ -573,13 +601,7 @@ def _assert_frame_cut_output(
     defects: list[str] = []
     measured = _source_frame_slots(input_path, keep, fps_num, fps_den)
     if measured.collision is not None:
-        first, second, slot = measured.collision
-        raise MCPVideoError(
-            f"The source holds frames {first} and {second} in the same frame slot ({slot}) of "
-            f"{fps_num}/{fps_den}; a source that puts two frames in one slot cannot be cut by frame index",
-            error_type="processing_error",
-            code="frame_cut_slot_collision",
-        )
+        raise _slot_collision_error(measured.collision, fps_num, fps_den)
     if frames is None:
         defects.append("the video frame count could not be measured")
     else:
