@@ -60,10 +60,11 @@ and the wire `inputSchema`, and across mcp SDK 2.3.0 and 2.4.1 (the pinned
 range is `mcp>=2.3,<3`). The same listings were byte-identical on mcp SDK
 1.30.0, the last 1.x release Kinocut supported, so the move to 2.x changed
 no tool. Results did not change either: the structured content of a call is the
-same, and Kinocut writes the text beside it itself, indented as before. The SDK
-writes that text on one line from 2.4.1 on, which would have made the same call
-answer with different bytes on a system that ships 2.3.0 than on one that ships
-2.4.1.
+same, the text beside a tool's result is indented as 1.x indented it, and a
+refusal Kinocut writes itself still goes out on one line. The SDK writes the
+first on one line from 2.4.1 on, so Kinocut indents it; left to the SDK, the
+same call would answer with different bytes on a system that ships 2.3.0 than on
+one that ships 2.4.1.
 
 ## How it is enforced
 
