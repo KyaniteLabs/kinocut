@@ -20,7 +20,11 @@ def _run(command: list[str]) -> None:
 
 
 def _clip(path: Path, *, picture: float, sound: float, variable_rate: bool = False) -> Path:
-    """A clip with ``picture`` seconds of picture beside ``sound`` seconds of tone: no silence anywhere."""
+    """A clip with ``picture`` seconds of picture beside ``sound`` seconds of tone: no silence anywhere.
+
+    The picture's last frame is drawn red so a cut that loses the final frame loses a visible one,
+    not a frame that looks like the frame before it.
+    """
     command = [
         "ffmpeg",
         "-hide_banner",
@@ -36,9 +40,14 @@ def _clip(path: Path, *, picture: float, sound: float, variable_rate: bool = Fal
         "-i",
         f"sine=frequency=440:sample_rate=48000:duration={sound}",
     ]
+    video_chain = ""
     if variable_rate:
         # three frames are dropped, so the average rate no longer equals the nominal one
-        command += ["-vf", "select='not(eq(n\\,5)+eq(n\\,6)+eq(n\\,13))'", "-fps_mode", "vfr"]
+        video_chain = "select='not(eq(n\\,5)+eq(n\\,6)+eq(n\\,13))',"
+    video_chain += f"drawbox=x=0:y=0:w=iw:h=ih:color=red:t=fill:enable='gte(t,{picture}-1/25)'"
+    command += ["-vf", video_chain]
+    if variable_rate:
+        command += ["-fps_mode", "vfr"]
     command += [
         "-map",
         "0:v",
@@ -102,6 +111,39 @@ def _peak(path: Path) -> int:
     return max(abs(sample) for sample in samples)
 
 
+def _last_frame_is_red(path: Path) -> bool:
+    """Whether the file's last decoded video frame is the red one the fixture draws last."""
+    raw = path.with_name(path.name + ".rgb")
+    _run(
+        [
+            "ffmpeg",
+            "-hide_banner",
+            "-loglevel",
+            "error",
+            "-y",
+            "-i",
+            str(path),
+            "-map",
+            "0:v:0",
+            "-f",
+            "rawvideo",
+            "-pix_fmt",
+            "rgb24",
+            str(raw),
+        ]
+    )
+    data = raw.read_bytes()
+    raw.unlink()
+    frame = data[-160 * 90 * 3 :]
+    red = green = blue = 0
+    for index in range(0, len(frame), 3):
+        red += frame[index]
+        green += frame[index + 1]
+        blue += frame[index + 2]
+    pixels = len(frame) // 3
+    return red / pixels > 150 and green / pixels < 60 and blue / pixels < 60
+
+
 @pytest.mark.parametrize("variable_rate", [False, True], ids=["constant-rate", "variable-rate"])
 def test_sound_that_outlasts_the_picture_ends_with_it(tmp_path: Path, variable_rate: bool) -> None:
     clip = _clip(tmp_path / "clip.mp4", picture=1.0, sound=3.0, variable_rate=variable_rate)
@@ -116,4 +158,5 @@ def test_sound_that_outlasts_the_picture_ends_with_it(tmp_path: Path, variable_r
         assert int(video["nb_read_frames"]) == int(source_video["nb_read_frames"]), "no frame is removed"
     assert abs(float(video["duration"]) - float(source_video["duration"])) <= AUDIO_TOLERANCE
     assert abs(float(audio["duration"]) - float(video["duration"])) <= AUDIO_TOLERANCE
+    assert _last_frame_is_red(output), "the cut's last decoded frame is the red one the source ends with"
     assert _peak(output) > 3000, "the cut keeps its sound"

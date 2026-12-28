@@ -66,7 +66,7 @@ def _packet_extent(
     changes during the measurement fail closed; metadata has no producer path.
     """
     identity = _source_identity(path)
-    entries = "packet=pts_time,duration_time"
+    entries = "packet=pts_time,duration_time,flags"
     decoded = []
     if audio_sample_rate is not None:
         entries, decoded = "packet=pts_time:frame=pts_time,nb_samples", ["-show_frames"]
@@ -137,6 +137,8 @@ def _read_audio_frame_extent(records, packet_limit: int, sample_rate: float) -> 
 
 
 def _read_packet_extent(packets, packet_limit: int) -> tuple[float, float]:
+    """The presented packets' extent: a discard-flagged packet, or one timestamped before the first
+    presented one, is not picture, so discarded preroll neither opens nor stretches the extent."""
     start, end = math.inf, -math.inf
     for count, line in enumerate(packets, 1):
         if count > packet_limit:
@@ -146,6 +148,8 @@ def _read_packet_extent(packets, packet_limit: int) -> tuple[float, float]:
         width = _parse_probe_duration(fields.get("duration_time"))
         if pts is None or not math.isfinite(pts) or width is None or not math.isfinite(width) or width <= 0:
             raise _timeline_error("Selected stream has an unmeasurable packet timeline")
+        if "D" in fields.get("flags", ""):
+            continue
         start, end = min(start, pts), max(end, pts + width)
     if not math.isfinite(start) or not math.isfinite(end) or end <= start:
         raise _timeline_error("Selected stream has no measurable packet timeline")

@@ -134,19 +134,24 @@ def test_filter_graph_reads_each_stream_from_its_first_frame() -> None:
     assert "[0:v:0]setpts=PTS-STARTPTS,trim=start=0:end=1.25,setpts=PTS-STARTPTS[v0]" in graph
     assert "[0:v:0]setpts=PTS-STARTPTS,trim=start=2.5:end=3.75,setpts=PTS-STARTPTS[v1]" in graph
     assert (
-        "[0:a:0]asetpts=PTS-STARTPTS,atrim=start=2.500000:end=3.750000,asetpts=PTS-STARTPTS,"
+        "[0:a:0]asetpts=PTS-STARTPTS,aresample=async=1:first_pts=0:max_soft_comp=0,"
+        "atrim=start=2.500000:end=3.750000,asetpts=PTS-STARTPTS,"
         "apad=whole_dur=1.250000,atrim=end=1.250000,asetpts=N/SR/TB[a1]" in graph
     )
     assert graph.endswith("[v0][a0][v1][a1]concat=n=2:v=1:a=1[vout][aout]")
     # The track starts 0.3 s after the first frame: the first segment opens with that much
-    # silence, both are read 0.3 s later on the track's own clock, and their lengths are counted
-    # in samples so no range loses the tail of its frames.
+    # silence, both windows are cut at rounded sample indexes from one origin (14400 samples of
+    # lead) so adjacent ranges tile the source as one span, and their lengths are counted in
+    # samples so no range loses the tail of its frames.
     late = silence._build_silence_filter_graph([(0.0, 1.25), (2.5, 3.75)], 0.3, 48000)
     assert (
-        "atrim=start=0.000000:end=0.950000,asetpts=PTS-STARTPTS,adelay=14400S:all=1,"
+        "atrim=start_sample=0:end_sample=45600,asetpts=PTS-STARTPTS,adelay=14400S:all=1,"
         "asetpts=N/SR/TB,apad=whole_len=60000,atrim=end_sample=60000" in late
     )
-    assert "atrim=start=2.200000:end=3.450000,asetpts=PTS-STARTPTS,apad=whole_len=60000,atrim=end_sample=60000" in late
+    assert (
+        "atrim=start_sample=105600:end_sample=165600,asetpts=PTS-STARTPTS,apad=whole_len=60000,atrim=end_sample=60000"
+        in late
+    )
 
 
 SYNC_TOLERANCE = 0.05  # fifty milliseconds: FFmpeg 6's AAC encoder leaves a 21 ms frame of priming on every
