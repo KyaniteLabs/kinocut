@@ -275,3 +275,36 @@ def test_a_bay_outside_kinocuts_own_review_folder_carries_no_home_path(omarchy: 
     assert "file://" not in text and on.LIVE_THEME_FILENAME not in text
     local = Path(write_review_surface(str(review_open.review_dir()))["html_path"])
     assert on.live_theme_path().as_uri() in local.read_text(encoding="utf-8"), "Kinocut's own bay still follows live"
+
+
+# ---------------------------------------------------------------- the edit bay's page
+
+
+def test_the_edit_bay_forgets_its_own_page_and_never_a_link_of_the_users(tmp_path: Path) -> None:
+    from kinocut.output_ledger import owns, record_output
+    from kinocut.review_open import forget_page
+
+    # A page and font sheet Kinocut wrote earlier, proven by the output ledger, and a
+    # person's own links to them under the bay's names.
+    kinocut_bay = tmp_path / "kinocut-bay"
+    kinocut_bay.mkdir()
+    page = kinocut_bay / "review.html"
+    page.write_text("<html>kinocut page</html>", encoding="utf-8")
+    sheet = kinocut_bay / "kinocut-fonts.css"
+    sheet.write_text("/* kinocut fonts */", encoding="utf-8")
+    record_output(str(page))
+    record_output(str(sheet))
+    assert owns(str(page)) and owns(str(sheet))
+
+    bay = tmp_path / "share-bay"
+    bay.mkdir()
+    link, sheet_link = bay / "review.html", bay / "kinocut-fonts.css"
+    link.symlink_to(page)
+    sheet_link.symlink_to(sheet)
+    forget_page(bay)
+    assert link.is_symlink() and link.resolve() == page.resolve(), "a link of the user's survives with its target"
+    assert sheet_link.is_symlink() and sheet.exists(), "the stylesheet twin is left alone too"
+
+    # A page Kinocut itself wrote in a bay is still Kinocut's to forget.
+    forget_page(kinocut_bay)
+    assert not page.exists() and not sheet.exists()

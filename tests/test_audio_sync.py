@@ -429,3 +429,28 @@ def test_review_player_switches_gains_without_seeking(tmp_path, audition_inputs)
     harness = tmp_path / "player.cjs"
     harness.write_text(_PLAYER_HARNESS)
     assert _command(node, harness, folder / "index.html").strip() == "switch and loop verified"
+
+
+def test_an_audition_bay_a_person_named_carries_no_live_theme_path(audition_inputs, tmp_path, monkeypatch):
+    """A portable audition page carries no local theme path; Kinocut's own review folder still follows."""
+    from kinocut import omarchy_native, review_open
+    from kinocut.data_dirs import _resolve_override
+
+    live = "file:///home/example/theme.js"
+    monkeypatch.setattr(omarchy_native, "live_theme_source", lambda: live)
+    data = tmp_path / "data"
+    data.mkdir()
+    _resolve_override.cache_clear()
+    monkeypatch.setenv("KINOCUT_DATA_DIR", str(data))
+
+    video, mixes = audition_inputs
+    portable = tmp_path / "share-bay"
+    build_ab_audition(video, mixes, portable, mode="review_page", blind=True)
+    page = (portable / "index.html").read_text()
+    assert "file://" not in page and live not in page, "a page that may be handed on discloses no local theme path"
+    assert str(data) not in page
+
+    # Kinocut's own review folder stays on this machine, so its audition page follows the live theme.
+    own = review_open.review_dir()
+    build_ab_audition(video, mixes, own, mode="review_page", blind=True)
+    assert live in (own / "index.html").read_text()
