@@ -153,6 +153,32 @@ def owns(path: str) -> bool:
     return (resolved, tuple(current)) in _entries()
 
 
+def record_symlink(path: str) -> None:
+    """Remember the symlink object at ``path`` by its own identity, not its target's.
+
+    ``record_output`` receipts what a path resolves to, which for a link is the target;
+    a link Kinocut itself created is receipted here, as the exact link object, so a
+    retargeted or lookalike link never passes for Kinocut's.
+    """
+    with contextlib.suppress(OSError, ValueError):
+        link_path = os.path.abspath(path)
+        current = os.lstat(link_path)
+        if stat.S_ISLNK(current.st_mode):
+            _record_identity(link_path, current)
+
+
+def owns_symlink(path: str) -> bool:
+    """True when ``path`` is, right now, the very symlink object Kinocut recorded writing."""
+    try:
+        link_path = os.path.abspath(path)
+        current = os.lstat(link_path)
+    except OSError:  # gone, or the leaf of a path that is not a directory any more
+        return False
+    if not stat.S_ISLNK(current.st_mode):
+        return False
+    return (link_path, tuple(_identity(current))) in _entries()
+
+
 def _compact_unlocked() -> None:
     global _cached
     keep: dict[str, tuple[int, ...]] = {}

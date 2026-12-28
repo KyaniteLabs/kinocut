@@ -35,8 +35,8 @@ def _buttons(doc: str) -> dict[str, str]:
     }
 
 
-def _clip(path: str, audio: str) -> str:
-    """A one-second clip with the requested track: a tone, digital silence, or none."""
+def _clip(path: str, audio: str, duration: float = 1.0) -> str:
+    """A clip of *duration* seconds with the requested track: a tone, digital silence, or none."""
     ffmpeg = shutil.which("ffmpeg")
     if ffmpeg is None:
         pytest.skip("FFmpeg not installed")
@@ -49,11 +49,13 @@ def _clip(path: str, audio: str) -> str:
         "-f",
         "lavfi",
         "-i",
-        "testsrc=size=160x120:rate=8:duration=1",
+        f"testsrc=size=160x120:rate=8:duration={duration:g}",
     ]
     if audio != "none":
         source = (
-            "sine=frequency=440:duration=1" if audio == "tone" else "anullsrc=channel_layout=stereo:sample_rate=48000"
+            f"sine=frequency=440:duration={duration:g}"
+            if audio == "tone"
+            else "anullsrc=channel_layout=stereo:sample_rate=48000"
         )
         cmd += ["-f", "lavfi", "-i", source, "-c:a", "aac", "-shortest"]
     subprocess.run(
@@ -156,6 +158,26 @@ def test_audio_fact_is_left_out_when_it_cannot_be_measured(tmp_path, monkeypatch
     assert _audio_fact(clip, SimpleNamespace(duration=60 * 60.0)) is None
     # A track FFmpeg cannot read here is left out the same way, never turned into a wrong value.
     assert _audio_fact(clip, SimpleNamespace(duration=1.0)) is None
+
+
+def test_audio_fact_judges_silence_from_peak_energy_never_from_the_missing_loudness(tmp_path):
+    """A 200 ms tone gets no gated loudness reading (input_i=-inf) yet is plainly audible
+    on its true peak; the card must say so, and never call an audible clip silent."""
+    audible_short = _clip(str(tmp_path / "sine-200ms.mp4"), "tone", duration=0.2)
+    really_silent = _clip(str(tmp_path / "silence-200ms.mp4"), "silence", duration=0.2)
+    audible_long = _clip(str(tmp_path / "sine-3s.mp4"), "tone", duration=3)
+
+    short_fact = _audio_fact(audible_short, SimpleNamespace(duration=0.2))
+    assert short_fact is not None and "silent" not in short_fact.lower(), short_fact
+    assert "dBTP" in short_fact, short_fact
+    # A loudness reading may be impossible for a clip this short; the peak is not.
+    assert "LUFS" in short_fact or "too short" in short_fact, short_fact
+
+    assert _audio_fact(really_silent, SimpleNamespace(duration=0.2)) == "silent"
+
+    long_fact = _audio_fact(audible_long, SimpleNamespace(duration=3.0))
+    assert long_fact is not None and "silent" not in long_fact.lower(), long_fact
+    assert "LUFS" in long_fact and "dBTP" in long_fact, long_fact
 
 
 def test_long_cut_falls_back_to_the_sheet_without_stills(sample_video, tmp_path, monkeypatch):
