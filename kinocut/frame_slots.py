@@ -134,7 +134,7 @@ def _shown(flags: str) -> bool:
     return "D" not in flags
 
 
-def _packet_times(input_path: str, read_intervals: str, seen: set[str] | None = None) -> list[tuple[int | None, str]]:
+def _packet_times(input_path: str, read_intervals: str) -> list[tuple[int | None, str]]:
     """The video stream's packet stamps and flags inside ``read_intervals``, one ffprobe call.
 
     Each record is the packet's stamp in the stream's time base and its flags. The listing
@@ -146,9 +146,7 @@ def _packet_times(input_path: str, read_intervals: str, seen: set[str] | None = 
     clock is that stamp there, so a packet with no ``pts`` takes its ``dts``. A packet with
     neither yields ``None``: a missing time is a verdict. A line with fewer than the four
     requested fields is not a listing this reader can trust and raises; callers report that as
-    unmeasured. ``seen``, when given, is shared by every window's read of one cut: an interval
-    whose seek reaches back over an earlier window hands the same packet back again, so a line
-    seen once is dropped, while two distinct packets at one time keep their own lines.
+    unmeasured.
     """
     cmd = [
         "ffprobe",
@@ -166,11 +164,9 @@ def _packet_times(input_path: str, read_intervals: str, seen: set[str] | None = 
         input_path,
     ]
     records: list[tuple[int | None, str]] = []
-    seen = set() if seen is None else seen
     for line in (_run_command(cmd, timeout=FFPROBE_TIMEOUT).stdout or "").splitlines():
-        if not line or line in seen:
+        if not line:
             continue
-        seen.add(line)
         fields = line.split(",")
         if len(fields) < 4:
             raise ValueError("packet listing is missing a requested field")
@@ -208,38 +204,49 @@ def _unmeasurable() -> MCPVideoError:
     )
 
 
+class _Window(NamedTuple):
+    """One read window: its ``-read_intervals`` text, where its seek must land, and the span it judges."""
+
+    spec: str
+    start: int  # scaled microseconds; the listing must begin at or before this to be provably complete
+    low: int  # the first range's first frame, half a frame before it
+    high: int  # the last range's end, half a frame before it: the judged span is [low, high)
+
+
 def _window_specs(
     keep: list[tuple[int, int]], fps_num: int, fps_den: int, origin: int, time_base: tuple[int, int]
-) -> list[tuple[str, int]]:
+) -> list[_Window]:
     """The kept ranges' read windows, extended past their ends and merged where they touch.
 
-    Returns ``(read_intervals, window_start)`` pairs, one per window, times in microseconds
-    times the clock's denominator, so every comparison with a stamp stays a whole number. A
-    window runs from half a frame before its first range's first frame -- clamped to the origin,
-    and written without a start when that clamps to the origin itself, so the read starts at the
-    file's beginning: a seek at the origin is exactly what a MOV's preroll rebase lands past the
-    window's end, and an empty listing reports nothing -- to half a frame past its last range's
-    end plus ``WINDOW_TAIL_MICROS``, so a B-frame presented inside the window but decoded after
-    the first packet at or past its end is still listed. The judged half-open ``[low, high)`` comparisons
-    drop everything the tail added. Ranges whose extended windows would overlap are read as one
-    window: a touching range pair listed as two intervals shares its boundary packet, and the
-    second interval's seek could land anywhere.
-    ``window_start`` is where the seek must land at or before for the listing to be provably
-    complete; a window read from the file's beginning reports the origin there.
+    Times are in microseconds times the clock's denominator, so every comparison with a stamp
+    stays a whole number. A window runs from half a frame before its first range's first frame
+    -- clamped to the origin, and written without a start when that clamps to the origin itself,
+    so the read starts at the file's beginning: a seek at the origin is exactly what a MOV's
+    preroll rebase lands past the window's end, and an empty listing reports nothing -- to half
+    a frame past its last range's end plus ``WINDOW_TAIL_MICROS``, so a B-frame presented inside
+    the window but decoded after the first packet at or past its end is still listed. The judged
+    half-open ``[low, high)`` span drops everything the tail added, and everything a seek that
+    landed further back handed back from before the window: two kept ranges inside one group of
+    pictures make the second window's seek land at the first keyframe, which lists the first
+    window's packets again. Ranges whose extended windows would overlap are read as one window:
+    a touching range pair listed as two intervals shares its boundary packet, and the second
+    interval's seek could land anywhere.
     """
     num, den = time_base
     scale = num * 1_000_000
     half_frame = 500_000 * fps_den * den // fps_num
-    groups: list[list[int]] = []
+    windows: list[list[int]] = []  # per window: where its read begins, the judged low, the judged high, the read's end
     for start, end in keep:
-        bound_start = origin * scale + (2 * start - 1) * half_frame
-        bound_end = origin * scale + (2 * end - 1) * half_frame + WINDOW_TAIL_MICROS * den
-        if groups and bound_start <= groups[-1][1]:
-            groups[-1][1] = bound_end
+        low = origin * scale + (2 * start - 1) * half_frame
+        high = origin * scale + (2 * end - 1) * half_frame
+        read_end = high + WINDOW_TAIL_MICROS * den
+        if windows and low <= windows[-1][3]:
+            windows[-1][2], windows[-1][3] = high, read_end
         else:
-            groups.append([max(bound_start, origin * scale), bound_end])
+            windows.append([max(low, origin * scale), low, high, read_end])
     return [
-        (_interval(window_start, window_end, origin * scale, den), window_start) for window_start, window_end in groups
+        _Window(_interval(begin, read_end, origin * scale, den), begin, low, high)
+        for begin, low, high, read_end in windows
     ]
 
 
@@ -351,16 +358,20 @@ def _source_frame_slots(
     origin = shown[0][0]
     head_stamps = sorted({stamp * scale for stamp, _ in head if stamp is not None})
     times: list[int] = []
-    seen: set[str] = set()  # one cut's windows: a packet two of them list is the same packet
-    for spec, window_start in _window_specs(keep, fps_num, fps_den, origin, time_base):
+    for window in _window_specs(keep, fps_num, fps_den, origin, time_base):
         try:
-            listing = _packet_times(input_path, spec, seen)
+            listing = _packet_times(input_path, window.spec)
         except (MCPVideoError, ValueError):
             return unmeasured
         if any(stamp is None for stamp, flags in listing if _shown(flags)):
             return unmeasured
-        if not _listing_covers(listing, window_start, head_stamps, scale):
+        if not _listing_covers(listing, window.start, head_stamps, scale):
             return unmeasured
-        times.extend(stamp - origin for stamp, flags in listing if stamp is not None and _shown(flags))
+        # only what the window judges: a seek that landed further back hands back earlier windows' packets
+        times.extend(
+            stamp - origin
+            for stamp, flags in listing
+            if stamp is not None and _shown(flags) and window.low <= stamp * scale < window.high
+        )
     times.sort()
     return _count_slots(times, keep, fps_num, fps_den, time_base)
