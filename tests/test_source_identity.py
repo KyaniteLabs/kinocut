@@ -137,6 +137,37 @@ def test_verified_snapshot_copy_fails_closed_on_source_race(monkeypatch, tmp_pat
     assert not destination.exists()
 
 
+def test_a_failed_create_leaves_whatever_was_already_at_the_destination_alone(tmp_path):
+    """The exclusive create failing must not delete the file this invocation never created."""
+    import kinocut.source_identity as identity
+
+    source, expected = _payload_source(tmp_path, b"snapshot-source-bytes")
+    destination = tmp_path / "occupied.mp4"
+    destination.write_bytes(b"mine")
+    with pytest.raises(MCPVideoError, match="operating system error 17"):
+        identity.copy_verified_snapshot(source, destination, expected)
+    assert destination.read_bytes() == b"mine", "the file that was already there survives untouched"
+
+
+def test_a_copy_that_fails_midway_still_removes_its_own_partial_file(monkeypatch, tmp_path):
+    """A midway failure removes the partial file this invocation created, and only it."""
+    import kinocut.source_identity as identity
+
+    if not identity.immutable_verified_snapshot_available():
+        pytest.skip("immutable verified source snapshots are unavailable")
+
+    source, expected = _payload_source(tmp_path, b"snapshot-source-bytes")
+    destination = tmp_path / "snapshot.mp4"
+
+    def refused_sync(fd):
+        raise OSError(5, "sync refused")
+
+    monkeypatch.setattr(identity.os, "fsync", refused_sync)
+    with pytest.raises(MCPVideoError, match="operating system error 5"):
+        identity.copy_verified_snapshot(source, destination, expected)
+    assert not destination.exists(), "the partial file this invocation created does not linger"
+
+
 def test_verified_snapshot_identity_is_bound_to_exact_returned_fd(monkeypatch, tmp_path):
     import kinocut.source_identity as identity
 
@@ -321,6 +352,29 @@ def test_an_unlinked_snapshot_closes_its_descriptor_when_the_unlink_is_refused(t
     with pytest.raises(MCPVideoError, match="operating system error 13"):
         identity.copy_verified_snapshot(source, tmp_path / "snapshot.mp4", expected)
     assert _open_descriptors() == before, "the descriptor of the copy must not leak"
+
+
+def test_a_foreign_file_that_stole_the_path_before_the_handover_survives(monkeypatch, tmp_path):
+    """The unlinked handover unlinks the object this invocation wrote, never a replacement."""
+    import kinocut.source_identity as identity
+
+    if identity._snapshot_mechanism() != "unlinked":
+        pytest.skip("only macOS hands over by unlinking the path from under the copy")
+
+    source, expected = _payload_source(tmp_path, b"snapshot-source-bytes")
+    destination = tmp_path / "snapshot.mp4"
+    original_open = identity.os.open
+
+    def steal_the_path_before_the_read(path, flags, *args):
+        if os.fspath(path) == os.fspath(destination) and flags & _ACCESS_MODE == os.O_RDONLY:
+            destination.unlink()
+            destination.write_bytes(b"sabotage")
+        return original_open(path, flags, *args)
+
+    monkeypatch.setattr(identity.os, "open", steal_the_path_before_the_read)
+    with pytest.raises(MCPVideoError, match="changed"):
+        identity.copy_verified_snapshot(source, destination, expected)
+    assert destination.read_bytes() == b"sabotage", "the file that replaced ours is not ours to delete"
 
 
 def test_held_sources_are_rewound_before_each_hand_off(tmp_path):
