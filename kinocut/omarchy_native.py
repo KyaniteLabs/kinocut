@@ -141,12 +141,12 @@ def live_theme_write_refusal(conflicts: list[dict[str, str]]) -> MCPVideoError:
     if first["code"] == "path_escapes_home":
         return MCPVideoError(
             "Kinocut's default data directory is a symlink that leaves the home directory, so the live "
-            "theme file cannot be written; nothing was changed",
+            "theme file was not written",
             error_type="validation_error",
             code="path_escapes_home",
         )
     return MCPVideoError(
-        f"A live theme file of someone else's already sits at {first['path']}; nothing was changed",
+        f"A live theme file of someone else's already sits at {first['path']}, so the live theme file was not written",
         error_type="validation_error",
         code=first["code"],
     )
@@ -420,13 +420,18 @@ def skill_directories(home: Path | None = None) -> list[Path]:
     return directories
 
 
+def _skill_missing() -> MCPVideoError:
+    """The typed refusal for an install whose package carries no skill, shared so the two cannot drift."""
+    return MCPVideoError(
+        "This Kinocut install does not carry the kinocut skill", error_type="processing_error", code="skill_missing"
+    )
+
+
 def link_skill(home: Path | None = None, source: Path | None = None) -> dict[str, Any]:
     """Link the packaged skill the way Omarchy links its own. A folder of the user's own by that name wins."""
     source = source or skill_source()
     if source is None:
-        raise MCPVideoError(
-            "This Kinocut install does not carry the kinocut skill", error_type="processing_error", code="skill_missing"
-        )
+        raise _skill_missing()
     planned = {str(directory / SKILL_NAME): identity(directory / SKILL_NAME) for directory in skill_directories(home)}
     plan = _plan_skill(home, source)
     for directory in skill_directories(home):
@@ -629,8 +634,9 @@ def install(
     """Hook Omarchy's theme switch, add the launcher entry, link the skill, and follow the Omarchy theme.
 
     The dry run derives from the same preflight as the real run: it reports the conflicts the real
-    run refuses, refuses a missing ``kino`` exactly as the real run would, and names every piece it
-    would write, the live theme file included.
+    run refuses, refuses a missing ``kino`` and a missing skill exactly as the real run would, and
+    names every piece it would write, the live theme file included. An install whose package carries
+    no skill is refused before any piece is written, dry run and real run alike.
     """
     if not is_omarchy(env, which):
         raise MCPVideoError(
@@ -640,8 +646,11 @@ def install(
         )
     conflicts = install_conflicts(home, hook=hook, launcher=launcher, skill=skill, follow=follow)
     if dry_run:
-        if not conflicts and (hook or launcher):
-            _kino_path(which or shutil.which)  # the dry run refuses what the real run would refuse
+        if not conflicts:  # the dry run refuses what the real run would refuse
+            if hook or launcher:
+                _kino_path(which or shutil.which)
+            if skill and skill_source() is None:
+                raise _skill_missing()  # the dry run promises only what the real run can finish
         return {
             "dry_run": True,
             "conflicts": conflicts,
@@ -655,6 +664,8 @@ def install(
         raise _conflict_error("install", conflicts)
     if hook or launcher:
         _kino_path(which or shutil.which)  # refused before any piece is written
+    if skill and skill_source() is None:
+        raise _skill_missing()  # refused before any piece is written
     done: dict[str, Any] = {"dry_run": False, "hook": None, "launcher": None, "skill": None, "follow": None}
     if hook:
         done["hook"] = str(install_hook(home, which))
