@@ -45,9 +45,12 @@ _DIFF_CHUNK_BYTES = 65_536
 
 _REASON_CODES = frozenset({"decode_error", "missing_frame", "invalid_timestamp"})
 _REGION_NAME_RE = re.compile(r"^[a-z][a-z0-9_]{0,63}$")
-_SHOWINFO_TIME_RE = re.compile(r"\[Parsed_showinfo_[^]]+].*\bpts_time:(?P<start>-?[0-9.]+)")
-_SHOWINFO_DURATION_RE = re.compile(r"duration_time:(?P<duration>[0-9.]+)")
-_DECODER_COMPONENT_RE = re.compile(r"^\[[^]@]+ @ 0x[0-9a-fA-F]+]\s*(?P<message>.*)$")
+_SHOWINFO_TIME_RE = re.compile(r"\[Parsed_showinfo_[^]]+].*\bpts_time:(?P<start>-?\d+(?:\.\d+)?)")
+_SHOWINFO_DURATION_RE = re.compile(r"duration_time:(?P<duration>\d+(?:\.\d+)?)")
+# FFmpeg 9 chains nested component prefixes before decoder diagnostics, e.g.
+# "[vist#0:0/mpeg2video @ 0x…] [dec:mpeg2video @ 0x…] corrupt decoded frame";
+# strip every leading component so the message matches the classic markers.
+_DECODER_COMPONENT_RE = re.compile(r"^(?:\[[^]@]+ @ 0x[0-9a-fA-F]+]\s*)+(?P<message>.*)$")
 _CORRUPT_DECODED_FRAME_RE = re.compile(r":\s*(?P<message>corrupt decoded frame in stream \d+)\s*$", re.I)
 _STREAM_DECODE_ERROR_RE = re.compile(r"^(?P<message>error while decoding stream #\d+:\d+.*)$", re.I)
 _CORRUPTION_MARKERS = (
