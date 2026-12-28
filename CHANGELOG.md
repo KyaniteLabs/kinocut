@@ -87,6 +87,13 @@ This project follows a simple release-note style:
   made version 2 the default format of its stream-hash output, and Kinocut read only version 1. Both
   versions are read now, the stream hash is taken from its own field (version 2 can append the hash of
   a stream's coded side data, as on audio with ReplayGain tags), and CI runs an FFmpeg 9 row.
+- On FFmpeg 9, `video_inspect_temporal` under-reported corrupt video: FFmpeg 9 words the corrupt-frame
+  decoder message with a nested component prefix (`[vist#0:0/codec @ ...] [dec:codec @ ...] corrupt
+  decoded frame`) that the inspection parser did not recognise, so only frames that also printed an
+  older-style diagnostic were flagged as `corrupt_frames` and a file whose corruption printed solely in
+  the new wording could pass inspection as completely decoded. The parser now reads both wordings, so
+  every corrupt decoded frame is reported and the motion report no longer claims complete decode
+  coverage for media FFmpeg called corrupt.
 - `video_salvage` read the hash of a decoded frame from the last field of FFmpeg's frame-hash line. In
   the same version 2 format a packet that carries coded side data gets the side data's hash after the
   frame's own, and that was the value taken: two different frames with the same side data then compared
