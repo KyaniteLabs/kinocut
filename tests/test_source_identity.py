@@ -424,12 +424,11 @@ def test_nothing_can_write_the_copy_through_its_name_while_it_is_filled(monkeypa
 
     The fifth audit kept such a writer open and rewrote the held copy after the handover. POSIX
     never offers the name for writing: macOS removes it before the first byte, Linux makes the
-    copy read-only from the instant it exists.
+    copy read-only from the instant it exists. Windows keeps the name writable, and there the
+    hold refuses a copy that another handle still holds.
     """
     import kinocut.source_identity as identity
 
-    if os.name == "nt":
-        pytest.skip("Windows keeps the copy writable and lets its hold refuse a copy another handle holds")
     source, expected = _payload_source(tmp_path, b"filled-source-bytes")
     destination = tmp_path / "snapshot.mp4"
     real_fsync = os.fsync
@@ -442,7 +441,22 @@ def test_nothing_can_write_the_copy_through_its_name_while_it_is_filled(monkeypa
         except OSError as error:
             opened.append(error)
 
+    def close_what_the_writer_got() -> None:
+        for entry in opened:
+            if isinstance(entry, int):
+                os.close(entry)
+
     monkeypatch.setattr(identity.os, "fsync", writer_opens_the_name_at_the_last_byte)
+    if os.name == "nt":
+        # Windows keeps the copy writable by name. Its hold cannot open a copy that another
+        # handle holds, so the copy refuses and hands nothing back.
+        try:
+            with pytest.raises(MCPVideoError, match="operating system error"):
+                identity.copy_verified_snapshot(source, destination, expected)
+            assert isinstance(opened[0], int), "on Windows the writer does get in, which is why the hold refuses"
+        finally:
+            close_what_the_writer_got()
+        return
     handle = identity.copy_verified_snapshot(source, destination, expected)
     try:
         assert len(opened) == 1 and isinstance(opened[0], OSError), "the name was open for writing during the copy"
