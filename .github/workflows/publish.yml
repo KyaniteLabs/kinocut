@@ -320,6 +320,7 @@ jobs:
     permissions:
       contents: read
       id-token: write
+      actions: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -338,6 +339,18 @@ jobs:
         with:
           name: dist
           path: dist/
+      # Re-read both guards seconds before anything leaves the runner: the tag
+      # and the CI verdict can move during the artifact download.
+      - name: Require a passing CI verdict for the commit being published
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          RELEASE_SHA: ${{ needs.surface-audit.outputs.release_sha }}
+        run: python3 .github/scripts/require_ci_verdict.py --repository "$GITHUB_REPOSITORY" --sha "$RELEASE_SHA" --workflow ci.yml --workflow mcpb.yml
+      - name: Refuse a release tag that left the audited commit
+        env:
+          RELEASE_TAG: ${{ github.event.release.tag_name || inputs.release_tag }}
+          RELEASE_SHA: ${{ needs.surface-audit.outputs.release_sha }}
+        run: python3 .github/scripts/verify_release_binding.py --tag "$RELEASE_TAG" --sha "$RELEASE_SHA"
       - name: Publish to PyPI
         uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # release/v1
         with:
@@ -352,6 +365,7 @@ jobs:
     permissions:
       contents: read
       id-token: write
+      actions: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -373,6 +387,18 @@ jobs:
           node-version: '24'
       - name: Install trusted-publishing npm client
         run: npm install --global npm@11.5.1
+      # Re-read both guards seconds before anything leaves the runner: the tag
+      # and the CI verdict can move during the download and the client install.
+      - name: Require a passing CI verdict for the commit being published
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          RELEASE_SHA: ${{ needs.surface-audit.outputs.release_sha }}
+        run: python3 .github/scripts/require_ci_verdict.py --repository "$GITHUB_REPOSITORY" --sha "$RELEASE_SHA" --workflow ci.yml --workflow mcpb.yml
+      - name: Refuse a release tag that left the audited commit
+        env:
+          RELEASE_TAG: ${{ github.event.release.tag_name || inputs.release_tag }}
+          RELEASE_SHA: ${{ needs.surface-audit.outputs.release_sha }}
+        run: python3 .github/scripts/verify_release_binding.py --tag "$RELEASE_TAG" --sha "$RELEASE_SHA"
       - name: Publish to npm with provenance
         env:
           RELEASE_TAG: ${{ github.event.release.tag_name }}
@@ -394,6 +420,7 @@ jobs:
     permissions:
       contents: read
       id-token: write
+      actions: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -443,6 +470,18 @@ jobs:
           npm pack ./npm --pack-destination npm-dist
       - name: Install trusted-publishing npm client
         run: npm install --global npm@11.5.1
+      # Re-read both guards seconds before anything leaves the runner: the
+      # verification above ran before the package build and the client install.
+      - name: Require a passing CI verdict for the commit being published
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          RELEASE_SHA: ${{ needs.surface-audit.outputs.release_sha }}
+        run: python3 .github/scripts/require_ci_verdict.py --repository "$GITHUB_REPOSITORY" --sha "$RELEASE_SHA" --workflow ci.yml --workflow mcpb.yml
+      - name: Refuse a release tag that left the audited commit
+        env:
+          RELEASE_TAG: ${{ inputs.release_tag }}
+          RELEASE_SHA: ${{ needs.surface-audit.outputs.release_sha }}
+        run: python3 .github/scripts/verify_release_binding.py --tag "$RELEASE_TAG" --sha "$RELEASE_SHA"
       - name: Publish to npm with provenance
         run: |
           version="$(node -p "require('./npm/package.json').version")"
@@ -461,6 +500,7 @@ jobs:
     permissions:
       contents: read
       packages: write
+      actions: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -486,6 +526,18 @@ jobs:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
+      # Re-read both guards seconds before anything leaves the runner: the tag
+      # and the CI verdict can move during the multi-arch image build.
+      - name: Require a passing CI verdict for the commit being published
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          RELEASE_SHA: ${{ needs.surface-audit.outputs.release_sha }}
+        run: python3 .github/scripts/require_ci_verdict.py --repository "$GITHUB_REPOSITORY" --sha "$RELEASE_SHA" --workflow ci.yml --workflow mcpb.yml
+      - name: Refuse a release tag that left the audited commit
+        env:
+          RELEASE_TAG: ${{ github.event.release.tag_name || inputs.release_tag }}
+          RELEASE_SHA: ${{ needs.surface-audit.outputs.release_sha }}
+        run: python3 .github/scripts/verify_release_binding.py --tag "$RELEASE_TAG" --sha "$RELEASE_SHA"
       - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
@@ -504,6 +556,7 @@ jobs:
     permissions:
       contents: read
       packages: write
+      actions: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -549,6 +602,18 @@ jobs:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
+      # Re-read both guards seconds before anything leaves the runner: the
+      # verification above ran before the multi-arch image build.
+      - name: Require a passing CI verdict for the commit being published
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          RELEASE_SHA: ${{ needs.surface-audit.outputs.release_sha }}
+        run: python3 .github/scripts/require_ci_verdict.py --repository "$GITHUB_REPOSITORY" --sha "$RELEASE_SHA" --workflow ci.yml --workflow mcpb.yml
+      - name: Refuse a release tag that left the audited commit
+        env:
+          RELEASE_TAG: ${{ inputs.release_tag }}
+          RELEASE_SHA: ${{ needs.surface-audit.outputs.release_sha }}
+        run: python3 .github/scripts/verify_release_binding.py --tag "$RELEASE_TAG" --sha "$RELEASE_SHA"
       - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
@@ -583,6 +648,7 @@ jobs:
     permissions:
       contents: read
       id-token: write
+      actions: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -613,6 +679,18 @@ jobs:
             echo "::error::MCP_REGISTRY_DNS_PRIVATE_KEY is not set; tech.kyanitelabs/kinocut cannot be published."
             exit 1
           fi
+      # Re-read both guards seconds before anything leaves the runner: the tag
+      # and the CI verdict can move while the publisher client is fetched.
+      - name: Require a passing CI verdict for the commit being published
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          RELEASE_SHA: ${{ needs.surface-audit.outputs.release_sha }}
+        run: python3 .github/scripts/require_ci_verdict.py --repository "$GITHUB_REPOSITORY" --sha "$RELEASE_SHA" --workflow ci.yml --workflow mcpb.yml
+      - name: Refuse a release tag that left the audited commit
+        env:
+          RELEASE_TAG: ${{ github.event.release.tag_name || inputs.release_tag }}
+          RELEASE_SHA: ${{ needs.surface-audit.outputs.release_sha }}
+        run: python3 .github/scripts/verify_release_binding.py --tag "$RELEASE_TAG" --sha "$RELEASE_SHA"
       - name: Publish server metadata
         env:
           MCP_REGISTRY_DNS_PRIVATE_KEY: ${{ secrets.MCP_REGISTRY_DNS_PRIVATE_KEY }}

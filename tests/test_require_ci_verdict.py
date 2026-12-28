@@ -7,6 +7,7 @@ import sys
 from pathlib import Path
 
 import pytest
+import yaml
 
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = ROOT / ".github" / "scripts" / "require_ci_verdict.py"
@@ -177,6 +178,41 @@ def test_every_release_path_job_refuses_a_moved_tag_before_it_builds_or_uploads(
         verify = section.index("verify_release_binding.py")
         for marker in markers:
             assert verify < section.index(marker), f"{name} must refuse a moved tag before it reaches {marker}"
+
+
+def test_every_publish_job_rechecks_binding_and_verdict_immediately_before_upload():
+    """The early checks save a build, but the tag and the CI verdict can move
+    while artifacts download, the npm client installs or the multi-arch image
+    builds: both must be re-read seconds before anything leaves the runner."""
+    workflow = yaml.safe_load((ROOT / ".github" / "workflows" / "publish.yml").read_text())
+    uploads = {
+        "publish": lambda step: "gh-action-pypi-publish" in str(step.get("uses", "")),
+        "publish-npm": lambda step: "npm publish" in str(step.get("run", "")),
+        "publish-npm-recovery": lambda step: "npm publish" in str(step.get("run", "")),
+        "publish-ghcr": lambda step: "build-push-action" in str(step.get("uses", "")),
+        "publish-ghcr-recovery": lambda step: "build-push-action" in str(step.get("uses", "")),
+        "publish-mcp-registry": lambda step: step.get("name") == "Publish server metadata",
+    }
+    for name, is_upload in uploads.items():
+        job = workflow["jobs"][name]
+        steps = job["steps"]
+        marks = [index for index, step in enumerate(steps) if is_upload(step)]
+        assert marks, f"{name} has no publication step"
+        upload = marks[0]
+        binding_run = str(steps[upload - 1].get("run", ""))
+        assert "verify_release_binding.py --tag" in binding_run, (
+            f"{name} must end on the tag binding check, not on {steps[upload - 1].get('name')}"
+        )
+        verdict_steps = [
+            step for step in steps[upload - 2 : upload] if "require_ci_verdict.py" in str(step.get("run", ""))
+        ]
+        assert verdict_steps, f"{name} must re-read the CI verdict right before the upload"
+        verdict_run = str(verdict_steps[0].get("run", ""))
+        assert "--workflow ci.yml --workflow mcpb.yml" in verdict_run, f"{name} re-checks the wrong workflows"
+        assert verdict_steps[0].get("env", {}).get("RELEASE_SHA") == "${{ needs.surface-audit.outputs.release_sha }}", (
+            f"{name} must re-check the verdict of the audited commit"
+        )
+        assert job.get("permissions", {}).get("actions") == "read", f"{name} needs actions: read to list CI runs"
 
 
 def test_no_publication_job_re_resolves_the_mutable_tag_as_its_checkout_ref():
