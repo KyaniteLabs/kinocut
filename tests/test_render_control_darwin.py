@@ -1,5 +1,6 @@
 """Darwin group observations exclude zombies and retain unconfirmed work."""
 
+import os
 import subprocess
 from types import SimpleNamespace
 
@@ -39,6 +40,10 @@ def test_darwin_nonzero_observation_retains_work(monkeypatch):
     assert render_control._darwin_group_quiescent(101) is False
 
 
+@pytest.mark.skipif(
+    os.name == "nt",
+    reason="Windows answers quiescence through the PID probe before any POSIX group observation",
+)
 @pytest.mark.parametrize("observed", [True, False])
 def test_group_quiescent_dispatches_darwin_observation(monkeypatch, observed):
     pgid = render_control.os.getpid() + 1
