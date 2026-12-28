@@ -27,6 +27,10 @@ QUALITY_GUARDRAILS_TIMEOUT = 120  # Quality check commands
 VAAPI_PROBE_TIMEOUT = 5  # one uploaded frame per render node; a device that cannot answer must not hold the doctor
 MAX_BATCH_SIZE = 50
 MAX_EXPORT_FRAMES_FPS = 60
+# A video chain may end in the source's base frame rate (an fps= tail) only when that rate is a
+# sane frames-per-second figure; anything else leaves the chain as it is.
+MIN_PICTURE_RATE_FPS = 1
+MAX_PICTURE_RATE_FPS = 120
 MAX_IMAGE_SEQUENCE_FRAMES = 18000  # create-from-images inputs: 10 minutes at 30 fps
 MAX_IMAGE_SEQUENCE_LIST_BYTES = MAX_IMAGE_SEQUENCE_FRAMES * 1024  # list_file size, checked before reading
 MAX_AI_SCENE_FRAMES = 600

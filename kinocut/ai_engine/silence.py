@@ -24,7 +24,8 @@ from ..defaults import (
     DEFAULT_SILENCE_MOV_PIXEL_FORMAT,
     DEFAULT_SILENCE_MOV_VIDEO_CODEC,
 )
-from ..engine_media_timeline import _picture_extent
+from ..engine_media_timeline import _parse_rate, _picture_extent
+from ..engine_runtime_utils import _get_video_stream
 from ..errors import InputFileError, MCPVideoError, ProcessingError
 from ..ffmpeg_helpers import (
     _atomic_output,
@@ -35,7 +36,8 @@ from ..ffmpeg_helpers import (
     _validate_input_path,
     _validate_output_path,
 )
-from ..stream_clock import _audio_clock, _audio_range_filter
+from ..limits import MAX_PICTURE_RATE_FPS, MIN_PICTURE_RATE_FPS
+from ..stream_clock import _GAP_REPAIR, _audio_clock, _audio_range_filter
 
 logger = logging.getLogger(__name__)
 
@@ -80,7 +82,8 @@ def _detect_silence_regions(
         )
 
     # Run silencedetect filter over the track the render reads: without the map FFmpeg measures the
-    # stream it likes best (most channels, then bitrate), which may not be the first one.
+    # stream it likes best (most channels, then bitrate), which may not be the first one. The gap
+    # repair runs first, so an internal discontinuity is measured as the silence it stands for.
     cmd = [
         "ffmpeg",
         "-i",
@@ -89,7 +92,7 @@ def _detect_silence_regions(
         "-map",
         "0:a:0",
         "-af",
-        f"asetpts=PTS-STARTPTS,silencedetect=noise={silence_threshold}dB:d={min_silence_duration}",
+        f"asetpts=PTS-STARTPTS,{_GAP_REPAIR},silencedetect=noise={silence_threshold}dB:d={min_silence_duration}",
         "-f",
         "null",
         "-",
@@ -169,13 +172,34 @@ def _build_keep_segments(
     return keep_segments
 
 
-def _build_silence_filter_graph(segments: list[tuple[float, float]], lead: float = 0.0, rate: int | None = None) -> str:
+def _mov_family_fps(info: dict, output: str) -> str:
+    """An ``fps=`` tail of the source's base rate for a MOV-family output, or nothing.
+
+    After the trim chain FFmpeg 7.1 hands such muxers duration-less frames and drops the final
+    sample; a chain that ends in ``fps=`` restores a duration and is the identity for a
+    constant-rate source, while a variable-rate source is written at its base rate, a frame
+    repeated where it holds none. The tail is only built for a sane rate; anything else leaves the
+    chain as it is.
+    """
+    if Path(output).suffix.lower() not in _MOV_FAMILY_SUFFIXES:
+        return ""
+    video = _get_video_stream(info) or {}
+    rate = _parse_rate(video.get("r_frame_rate"))
+    if rate is None or not MIN_PICTURE_RATE_FPS <= rate <= MAX_PICTURE_RATE_FPS:
+        return ""
+    return f",fps={rate.numerator}/{rate.denominator}"
+
+
+def _build_silence_filter_graph(
+    segments: list[tuple[float, float]], lead: float = 0.0, rate: int | None = None, fps_tail: str = ""
+) -> str:
     """Build matched video/audio trim chains joined by the concat filter.
 
     Each stream is read from its first frame, so a segment keeps its sound with its frames however
     the file's streams start. ``lead`` is how many seconds later the audio starts after the first
     video frame: a segment that begins before the track does opens with silence, and every
-    segment's audio is made exactly as long as its video.
+    segment's audio is made exactly as long as its video. ``fps_tail`` ends each video chain when
+    the output needs the picture held at its base rate.
     """
     if not segments:
         raise MCPVideoError("No segments to keep", error_type="validation_error", code="invalid_parameter")
@@ -190,7 +214,7 @@ def _build_silence_filter_graph(segments: list[tuple[float, float]], lead: float
         end_text = _format_ffmpeg_number(end_seconds)
         start_us, end_us = round(start_seconds * 1_000_000), round(end_seconds * 1_000_000)
         chains.append(
-            f"[0:v:0]setpts=PTS-STARTPTS,trim=start={start_text}:end={end_text},setpts=PTS-STARTPTS[v{index}]"
+            f"[0:v:0]setpts=PTS-STARTPTS,trim=start={start_text}:end={end_text},setpts=PTS-STARTPTS{fps_tail}[v{index}]"
         )
         chains.append(f"[0:a:0]asetpts=PTS-STARTPTS,{_audio_range_filter(start_us, end_us, lead_us, rate)}[a{index}]")
         concat_inputs.append(f"[v{index}][a{index}]")
@@ -221,10 +245,15 @@ def _silence_output_args(output: str) -> list[str]:
 
 
 def _render_keep_segments(
-    video: str, segments: list[tuple[float, float]], output: str, lead: float = 0.0, rate: int | None = None
+    video: str,
+    segments: list[tuple[float, float]],
+    output: str,
+    lead: float = 0.0,
+    rate: int | None = None,
+    fps_tail: str = "",
 ) -> None:
     """Render keep intervals in one frame-accurate audio/video filtergraph."""
-    graph = _build_silence_filter_graph(segments, lead, rate)
+    graph = _build_silence_filter_graph(segments, lead, rate, fps_tail)
     _run_command(
         [
             "ffmpeg",
@@ -338,6 +367,7 @@ def ai_remove_silence(
 
     _, lead_us, rate = _audio_clock(info)
     lead = lead_us / 1_000_000
+    fps_tail = _mov_family_fps(info, output)
 
     # Step 2: Detect silent sections, on the track's own clock, then count them from the first frame
     silence_regions = _detect_silence_regions(
@@ -360,7 +390,7 @@ def ai_remove_silence(
 
     expected_duration = sum(end - start for start, end in keep_segments)
     with _atomic_output(output) as staged_output:
-        _render_keep_segments(str(video_path), keep_segments, staged_output, lead, rate)
+        _render_keep_segments(str(video_path), keep_segments, staged_output, lead, rate, fps_tail)
         _validate_silence_output(staged_output, expected_duration)
     return output
 

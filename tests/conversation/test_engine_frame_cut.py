@@ -220,11 +220,12 @@ def test_filter_graph_selects_midpoints_for_video_and_frame_times_for_audio() ->
     )
     two_audio = _frame_cut_audio_filter([(0, 53), (77, 384)], 24, 1, input_index=1)
     assert two_audio == (
-        # the track is put on its own clock before the ranges split from it
+        # the track is put on its own clock before the ranges split from it, and each range repairs
+        # the track first, so an internal gap stands as the silence it is
         "[1:a]asetpts=PTS-STARTPTS,asplit=2[ai0][ai1];"
-        "[ai0]atrim=start=0.000000:end=2.208333,asetpts=PTS-STARTPTS,"
+        "[ai0]aresample=async=1:first_pts=0:max_soft_comp=0,atrim=start=0.000000:end=2.208333,asetpts=PTS-STARTPTS,"
         "apad=whole_dur=2.208333,atrim=end=2.208333,asetpts=N/SR/TB[a0];"
-        "[ai1]atrim=start=3.208333:end=16.000000,asetpts=PTS-STARTPTS,"
+        "[ai1]aresample=async=1:first_pts=0:max_soft_comp=0,atrim=start=3.208333:end=16.000000,asetpts=PTS-STARTPTS,"
         "apad=whole_dur=12.791667,atrim=end=12.791667,asetpts=N/SR/TB[a1];"
         "[a0][a1]concat=n=2:v=0:a=1[aout]"
     )
@@ -235,7 +236,8 @@ def test_filter_graph_selects_midpoints_for_video_and_frame_times_for_audio() ->
     )
     one_audio = _frame_cut_audio_filter([(20, 96)], 24, 1, input_index=1)
     assert one_audio == (
-        "[1:a]asetpts=PTS-STARTPTS,atrim=start=0.833333:end=4.000000,asetpts=PTS-STARTPTS,"
+        "[1:a]asetpts=PTS-STARTPTS,aresample=async=1:first_pts=0:max_soft_comp=0,"
+        "atrim=start=0.833333:end=4.000000,asetpts=PTS-STARTPTS,"
         "apad=whole_dur=3.166667,atrim=end=3.166667,asetpts=N/SR/TB[aout]"
     )
     cut_back = _frame_cut_audio_filter([(20, 96)], 24, 1, input_index=1, video_seconds=2.5)
@@ -245,19 +247,23 @@ def test_filter_graph_selects_midpoints_for_video_and_frame_times_for_audio() ->
 def test_filter_graph_reads_a_late_audio_track_from_where_the_render_finds_it() -> None:
     """The track starts 278667 µs after the first video frame, which is at 0; 48 kHz.
 
-    The graph puts the track on its own clock before anything reads a time, so the windows count
-    from the track's start: the first range begins before the track does, reads its 54666 µs, and
-    opens with 13376 samples of silence, the gap to the sample; the second range reads the track
-    278667 µs after its own frame times. Lengths are counted in samples when the rate is known, and
-    the restamp after a delay stops the pad from trusting timestamps the delay moved.
+    The graph puts the track on its own clock before anything reads a time, and the windows are cut
+    at rounded sample indexes from one origin (the track's first sample, 13376 in): the first range
+    begins before the track does and opens with 13376 samples of silence, the gap to the sample;
+    the second range reads source samples 58624 to 82624, exactly what its frame times cover, so
+    adjacent ranges tile the source as one span. Lengths are counted in samples when the rate is
+    known, and the restamp after a delay stops the pad from trusting timestamps the delay moved.
+    The repair keeps the track's rate (``osr``): a render writing another one converts after the
+    window, never before it, so every count stays a count at the track's rate.
     """
     late = _frame_cut_audio_filter([(0, 10), (45, 60)], 30, 1, input_index=1, clock=(0, 278667, 48000))
     assert late == (
         "[1:a]asetpts=PTS-STARTPTS,asplit=2[ai0][ai1];"
-        "[ai0]atrim=start=0.000000:end=0.054666,asetpts=PTS-STARTPTS,"
-        "adelay=13376S:all=1,asetpts=N/SR/TB,"
+        "[ai0]aresample=async=1:first_pts=0:max_soft_comp=0:osr=48000,atrim=start_sample=0:end_sample=2624,"
+        "asetpts=PTS-STARTPTS,adelay=13376S:all=1,asetpts=N/SR/TB,"
         "apad=whole_len=16000,atrim=end_sample=16000,asetpts=N/SR/TB[a0];"
-        "[ai1]atrim=start=1.221333:end=1.721333,asetpts=PTS-STARTPTS,"
+        "[ai1]aresample=async=1:first_pts=0:max_soft_comp=0:osr=48000,atrim=start_sample=58624:end_sample=82624,"
+        "asetpts=PTS-STARTPTS,"
         "apad=whole_len=24000,atrim=end_sample=24000,asetpts=N/SR/TB[a1];"
         "[a0][a1]concat=n=2:v=0:a=1[aout]"
     )
@@ -267,17 +273,17 @@ def test_filter_graph_reads_a_late_audio_track_from_where_the_render_finds_it() 
         "apad=whole_dur=0.333333,atrim=end=0.333333,asetpts=N/SR/TB[aout]"
     )
     # the first video frame sits a second into the file's clock and the audio starts before it:
-    # the range reads the track from the frame's own time, 1.5 s in
+    # the range reads the track from the frame's own time, source samples 72000 to 120000
     video_late = _frame_cut_audio_filter([(15, 45)], 30, 1, input_index=1, clock=(1_000_000, -1_000_000, 48000))
     assert (
-        "atrim=start=1.500000:end=2.500000,asetpts=PTS-STARTPTS,apad=whole_len=48000,atrim=end_sample=48000"
+        "atrim=start_sample=72000:end_sample=120000,asetpts=PTS-STARTPTS,apad=whole_len=48000,atrim=end_sample=48000"
         in video_late
     )
     # an MPEG-TS: the file's clock starts where the video does, 0.3 s before the audio; a range
     # wholly before the track reads nothing and is padded to its frame times
     transport = _frame_cut_audio_filter([(0, 6)], 30, 1, input_index=1, clock=(0, 300000, 48000))
     assert (
-        "atrim=start=0.000000:end=0.000000,asetpts=PTS-STARTPTS,adelay=14400S:all=1,"
+        "atrim=start_sample=0:end_sample=0,asetpts=PTS-STARTPTS,adelay=14400S:all=1,"
         "asetpts=N/SR/TB,apad=whole_len=9600,atrim=end_sample=9600" in transport
     )
 

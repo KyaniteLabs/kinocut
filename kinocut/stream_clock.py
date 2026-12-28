@@ -17,6 +17,11 @@ from .engine_runtime_utils import _get_audio_stream, _get_video_stream
 
 AudioClock = tuple[int, int, int | None]
 
+# A track whose timestamps jump is repaired on its own clock before anything reads it: the gap is
+# materialized as silence and later sound keeps its place, while a continuous track passes through
+# unchanged (no soft compensation, so nothing is stretched or squeezed).
+_GAP_REPAIR = "aresample=async=1:first_pts=0:max_soft_comp=0"
+
 
 def _micros_text(micros: int) -> str:
     """Microseconds as FFmpeg reads seconds: six decimals, never an exponent."""
@@ -37,14 +42,22 @@ def _audio_clock(data: dict) -> AudioClock:
     the audio track's start after it, both in microseconds, then the audio's rate.
 
     The render starts a file's clock at the file's start, so its first video frame is at the video
-    stream's start less the file's. A time the probe does not report counts as zero.
+    stream's start less the file's. A stream whose start the probe does not report starts with the
+    file, each stream on its own.
     """
     audio = _get_audio_stream(data) or {}
     video = _get_video_stream(data) or {}
-    file_start = _probe_time(data.get("format", {}).get("start_time")) or 0.0
-    audio_start, video_start = _probe_time(audio.get("start_time")), _probe_time(video.get("start_time"))
-    origin = round((video_start - file_start) * 1_000_000) if video_start is not None else 0
-    lead = round((audio_start - video_start) * 1_000_000) if audio_start is not None and video_start is not None else 0
+    file_start = _probe_time(data.get("format", {}).get("start_time"))
+    if file_start is None:
+        file_start = 0.0
+    audio_start = _probe_time(audio.get("start_time"))
+    if audio_start is None:
+        audio_start = file_start
+    video_start = _probe_time(video.get("start_time"))
+    if video_start is None:
+        video_start = file_start
+    origin = round((video_start - file_start) * 1_000_000)
+    lead = round((audio_start - video_start) * 1_000_000)
     rate = _parse_probe_duration(audio.get("sample_rate"))
     return origin, lead, int(rate) if rate else None
 
@@ -70,25 +83,35 @@ def _audio_range_filter(start: int, end: int, lead: int, rate: int | None) -> st
     The caller has already put the track on its own clock with ``asetpts=PTS-STARTPTS``: ``start``
     and ``end`` are the range's frame times counted from the first video frame and ``lead`` the
     audio track's start after that frame, all in microseconds; ``rate`` is the track's sample rate
-    when the probe reported one. The window runs on the track's own clock, so a range that begins
-    before the track does opens with silence as long as the gap and one past its end reads nothing;
-    the ``adelay`` puts that silence in front again. Whatever the window misses is padded, and
-    every sample is re-stamped from the range's sample count, which the pad FFmpeg adds after an
-    empty range would stamp wrong: the count between rounded sample indexes makes consecutive
-    ranges sum exactly to the span they cover. After a delay the samples are re-stamped once more,
-    because the pad then counts the delay as stream time. Without a rate the pad and trim stay in
-    seconds and the delay in milliseconds.
+    when the probe reported one. The repair first materializes an internal gap (a track whose
+    timestamps jump) as silence on the track's own clock, so later sound keeps its place and a
+    continuous track passes through unchanged. The window is then cut on rounded sample indexes
+    from one origin: ``R0`` and ``R1``, the range's first and last output samples, and ``L``, the
+    track's first sample against the first video frame (it may be negative). The source window is
+    ``[R0 - L, R1 - L)``, a range that begins before the track does opens with ``max(L - R0, 0)``
+    samples of silence, and the pad and trim make ``R1 - R0`` samples, so adjacent ranges tile the
+    source exactly as one span. The re-stamp from the range's sample count keeps the pad FFmpeg
+    adds after an empty range from lying about timestamps; after a delay the samples are
+    re-stamped once more, because the pad then counts the delay as stream time. Without a rate the
+    window, pad and trim stay in seconds and the delay in whole milliseconds.
+
+    The repair keeps the track's rate: it is the first filter that can convert, so a render writing
+    another rate would have it convert there, and every sample count after it would then count at
+    that other rate (a merge normalizes a 48 kHz track to 44.1 kHz, which made 96,000 samples of
+    window into 2.177 s of sound).
     """
-    window_start, window_end = max(start - lead, 0), max(end - lead, 0)
-    delay = _leading_silence(lead - start, rate)
+    repair = f"{_GAP_REPAIR},"
     if rate:
-        samples = _sample_index(end, rate) - _sample_index(start, rate)
+        repair = f"{_GAP_REPAIR}:osr={rate},"
+        first, r0, r1 = (_sample_index(value, rate) for value in (lead, start, end))
+        window = f"atrim=start_sample={max(r0 - first, 0)}:end_sample={max(r1 - first, 0)}"
+        delay = f"adelay={max(first - r0, 0)}S:all=1," if first > r0 else ""
+        samples = r1 - r0
         pad, trim = f"apad=whole_len={samples}", f"atrim=end_sample={samples}"
     else:
+        window = f"atrim=start={_micros_text(max(start - lead, 0))}:end={_micros_text(max(end - lead, 0))}"
+        delay = _leading_silence(lead - start, rate)
         length = _micros_text(end - start)
         pad, trim = f"apad=whole_dur={length}", f"atrim=end={length}"
     restamped = "asetpts=N/SR/TB," if delay else ""
-    return (
-        f"atrim=start={_micros_text(window_start)}:end={_micros_text(window_end)},asetpts=PTS-STARTPTS,{delay}"
-        f"{restamped}{pad},{trim},asetpts=N/SR/TB"
-    )
+    return f"{repair}{window},asetpts=PTS-STARTPTS,{delay}{restamped}{pad},{trim},asetpts=N/SR/TB"
