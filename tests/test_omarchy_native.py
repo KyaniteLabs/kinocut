@@ -180,7 +180,7 @@ def test_launcher_entry_and_icon(omarchy: SimpleNamespace) -> None:
     for line in (
         "Type=Application",
         "Name=Kinocut Studio",
-        f"Exec={omarchy.kino} review-ui --open --media %f",
+        f"Exec={omarchy.kino} review-ui --open --media=%f",
         "Icon=kinocut-studio",
         "Terminal=false",
         "Categories=AudioVideo;Video;AudioVideoEditing;",
@@ -200,7 +200,9 @@ def test_foreign_desktop_file_by_our_name_is_left_alone(omarchy: SimpleNamespace
     paths["entry"].parent.mkdir(parents=True)
     paths["entry"].write_text("[Desktop Entry]\nName=Not Kinocut's\n", encoding="utf-8")
     assert on.launcher_status(omarchy.home)["installed"] is False
-    assert on.remove_launcher(omarchy.home) == 0
+    with pytest.raises(MCPVideoError) as gone:
+        on.remove_launcher(omarchy.home)
+    assert gone.value.code == "entry_not_ours"
     assert paths["entry"].read_text(encoding="utf-8") == "[Desktop Entry]\nName=Not Kinocut's\n"
 
 
@@ -259,7 +261,10 @@ def test_install_puts_every_piece_in_and_remove_takes_every_piece_out(omarchy: S
 
     gone = on.remove(omarchy.home)
     assert (gone["hook"], gone["launcher"], len(gone["skill"]), gone["live_theme"]) == (True, 2, 6, True)
-    assert _ours(omarchy.home) == set(), "every file and link Kinocut added is gone"
+    assert gone["follow"] == {"was": "omarchy", "restored": was, "left": None}, "the bay before following is put back"
+    assert fct.load_theme_config()["system"] == was and _ours(omarchy.home) == set(), (
+        "every piece Kinocut added is gone"
+    )
     again = on.remove(omarchy.home)
     assert (again["hook"], again["launcher"], again["skill"], again["live_theme"]) == (False, 0, [], False)
 
@@ -567,8 +572,8 @@ def test_cli_install_and_remove_in_text_and_json(omarchy: SimpleNamespace, capsy
     assert payload["dry_run"] is False and payload["follow"] == {"was": "omarchy", "now": "omarchy"}
 
     handle_omarchy_action(_args(remove=True), as_json=False)
-    assert (
-        capsys.readouterr().out.strip() == "Removed: theme hook, launcher entry and icon, skill links, live theme file"
+    assert capsys.readouterr().out.strip() == (
+        "Removed: theme hook, launcher entry and icon, skill links, live theme file\nTheme: back to ecn2-bath"
     )
     handle_omarchy_action(_args(remove=True), as_json=False)
     assert capsys.readouterr().out.strip() == "Removed: nothing of Kinocut's was installed"
@@ -579,6 +584,7 @@ def test_cli_install_and_remove_in_text_and_json(omarchy: SimpleNamespace, capsy
         "launcher": 0,
         "skill": [],
         "live_theme": False,
+        "follow": {"was": "ecn2-bath", "restored": None, "left": None},
     }
 
 
@@ -776,7 +782,11 @@ def test_installer_hands_omarchy_integration_to_kino(tmp_path: Path) -> None:
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
     kino = bin_dir / "kino"
-    kino.write_text('#!/bin/sh\necho "fake kino $*"\n', encoding="utf-8")
+    kino.write_text(
+        '#!/bin/sh\nif [ "$3" = "--help" ]; then echo "  --install                hook Kinocut into Omarchy"; exit 0; fi\n'
+        'echo "fake kino $*"\n',
+        encoding="utf-8",
+    )
     kino.chmod(0o755)
     home = tmp_path / "home"
     home.mkdir()

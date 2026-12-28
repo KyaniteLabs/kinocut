@@ -10,14 +10,12 @@ Every function takes ``home`` and a ``which`` lookup, so all of it can be exerci
 
 from __future__ import annotations
 
-import contextlib
 import json
 import os
 import re
 import shlex
 import shutil
 import subprocess
-import tempfile
 import time
 from collections.abc import Callable
 from pathlib import Path
@@ -27,12 +25,24 @@ from . import film_chemistry_themes as fct
 from . import omarchy_theme
 from .defaults import DEFAULT_OMARCHY_NOTICE_MIN_SECONDS, DEFAULT_OMARCHY_NOTICE_TIMEOUT
 from .errors import MCPVideoError
+from .omarchy_ownership import (
+    atomic_write,
+    escape_reason,
+    follow_plan,
+    is_our_link,
+    is_ours,
+    read_text,
+    record_follow_was,
+    require_contained,
+    restore_follow,
+)
 
 LIVE_THEME_FILENAME = "omarchy-live-theme.js"
 HOOK_NAME = "kinocut"
 HOOK_MARKER = "# kinocut-omarchy-theme-follow"
 DESKTOP_ID = "kinocut-studio"
 DESKTOP_MARKER = "X-Kinocut-Installed"
+ICON_MARKER = "data-kinocut-installed"
 RECORDING_GLOB = "screenrecording-*.mp4"
 SKILL_NAME = "kinocut"
 # Where Omarchy's own skill linker puts a skill so every agent harness reads it.
@@ -51,27 +61,6 @@ NOTICE_TIMEOUT_SECONDS = DEFAULT_OMARCHY_NOTICE_TIMEOUT
 Which = Callable[[str], str | None]
 
 
-def _read(path: Path) -> str | None:
-    try:
-        return path.read_text(encoding="utf-8", errors="replace") if path.is_file() else None
-    except OSError:
-        return None
-
-
-def _atomic_write(path: Path, text: str, mode: int) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    fd, tmp = tempfile.mkstemp(prefix=f".{path.name}.", suffix=".tmp", dir=str(path.parent))
-    try:
-        with os.fdopen(fd, "w", encoding="utf-8") as handle:
-            os.fchmod(handle.fileno(), mode)
-            handle.write(text)
-        os.replace(tmp, path)
-    except Exception:
-        with contextlib.suppress(OSError):
-            os.unlink(tmp)
-        raise
-
-
 def _kino_path(which: Which) -> str:
     kino = which("kino")
     if kino is None:
@@ -81,11 +70,6 @@ def _kino_path(which: Which) -> str:
             code="kino_not_on_path",
         )
     return kino
-
-
-def _is_ours(path: Path, marker: str) -> bool:
-    text = _read(path)
-    return text is not None and marker in text
 
 
 # ---------------------------------------------------------------- live theme file
@@ -119,7 +103,7 @@ def write_live_theme() -> dict[str, Any]:
     }
     path = live_theme_path()
     body = "window.__kinocutLiveTheme&&window.__kinocutLiveTheme(" + json.dumps(payload, separators=(",", ":")) + ");\n"
-    _atomic_write(path, body, 0o600)
+    atomic_write(path, body, 0o600)
     return {**payload, "path": str(path)}
 
 
@@ -159,38 +143,40 @@ def hook_script(kino: str) -> str:
 def install_hook(home: Path | None = None, which: Which | None = None) -> Path:
     """Put Kinocut's script where Omarchy runs it after every theme switch."""
     path = hook_path(home)
-    if path.exists() and not _is_ours(path, HOOK_MARKER):
+    require_contained(path, home or Path.home(), where="~/.config/omarchy/hooks/theme-set.d/kinocut")
+    if _exists(path) and not is_ours(path, HOOK_MARKER):
         raise MCPVideoError(
             "A different theme-set hook already uses this name; nothing was changed",
             error_type="validation_error",
             code="hook_name_taken",
         )
-    _atomic_write(path, hook_script(_kino_path(which or shutil.which)), 0o755)
+    atomic_write(path, hook_script(_kino_path(which or shutil.which)), 0o755)
     return path
 
 
 def remove_hook(home: Path | None = None) -> bool:
     """Remove Kinocut's hook. A file of someone else's by the same name is left alone and reported."""
     path = hook_path(home)
-    if not path.exists():
+    if not _exists(path):
         return False
-    if not _is_ours(path, HOOK_MARKER):
+    if not is_ours(path, HOOK_MARKER):
         raise MCPVideoError(
             "The theme-set hook by this name was not installed by Kinocut; it was left untouched",
             error_type="validation_error",
             code="hook_not_ours",
         )
+    require_contained(path, home or Path.home(), where="~/.config/omarchy/hooks/theme-set.d/kinocut")
     path.unlink()
     return True
 
 
 def hook_status(home: Path | None = None, which: Which | None = None) -> dict[str, Any]:
     path = hook_path(home)
-    ours = _is_ours(path, HOOK_MARKER)
+    ours = is_ours(path, HOOK_MARKER)
     current = False
     if ours:
         kino = (which or shutil.which)("kino")
-        current = kino is not None and f"exec {shlex.quote(kino)} " in (_read(path) or "")
+        current = kino is not None and f"exec {shlex.quote(kino)} " in (read_text(path) or "")
     return {"installed": ours, "current": current, "path": str(path)}
 
 
@@ -198,7 +184,8 @@ def hook_status(home: Path | None = None, which: Which | None = None) -> dict[st
 
 
 def desktop_entry(kino: str) -> str:
-    # %f lets a file manager hand a clip to the bay; with nothing dropped, the bay opens on its own.
+    # %f lets a file manager hand a clip to the bay; it rides on the flag (--media=%f), so a launch
+    # with no file never passes a bare --media: the field code is removed and the bay opens on its own.
     return "\n".join(
         [
             "[Desktop Entry]",
@@ -207,7 +194,7 @@ def desktop_entry(kino: str) -> str:
             "Name=Kinocut Studio",
             "GenericName=Video review bay",
             "Comment=Review a cut in Kinocut's Edit Bay",
-            f"Exec={shlex.quote(kino)} review-ui --open --media %f",
+            f"Exec={shlex.quote(kino)} review-ui --open --media=%f",
             f"Icon={DESKTOP_ID}",
             "Terminal=false",
             "Categories=AudioVideo;Video;AudioVideoEditing;",
@@ -232,7 +219,9 @@ def launcher_icon() -> str:
         svg = svg.replace(name, value)
     svg = re.sub(r"var\(--kc-([a-z]+),\s*(#[0-9a-fA-F]{6})\)", lambda m: _ICON_SWATCH.get(m.group(1), m.group(2)), svg)
     svg = re.sub(r"var\(--kc-([a-z]+)\)", lambda m: _ICON_SWATCH.get(m.group(1), "#eef4f8"), svg)
-    return svg.replace(">", '><title>Kinocut</title><rect width="28" height="28" rx="6" fill="#030508"/>', 1)
+    return svg.replace(
+        ">", f' {ICON_MARKER}="true"><title>Kinocut</title><rect width="28" height="28" rx="6" fill="#030508"/>', 1
+    )
 
 
 def launcher_paths(home: Path | None = None) -> dict[str, Path]:
@@ -243,32 +232,77 @@ def launcher_paths(home: Path | None = None) -> dict[str, Path]:
     }
 
 
+def _exists(path: Path) -> bool:
+    return path.exists() or path.is_symlink()
+
+
+def _refuse_foreign(path: Path, marker: str, piece: str, code: str, where: str) -> None:
+    """A piece of someone else's by this name is never replaced."""
+    if _exists(path) and not is_ours(path, marker):
+        raise MCPVideoError(
+            f"A {piece} of someone else's already sits at {where}; nothing was changed",
+            error_type="validation_error",
+            code=code,
+        )
+
+
 def install_launcher(home: Path | None = None, which: Which | None = None) -> dict[str, Path]:
-    """Write the launcher entry and its icon for this user."""
+    """Write the launcher entry and its icon for this user. Files of someone else's by these names win."""
+    home = home or Path.home()
     paths = launcher_paths(home)
     entry = desktop_entry(_kino_path(which or shutil.which))
-    _atomic_write(paths["entry"], entry, 0o644)
-    _atomic_write(paths["icon"], launcher_icon(), 0o644)
+    require_contained(paths["entry"], home, where="~/.local/share/applications/kinocut-studio.desktop")
+    require_contained(paths["icon"], home, where="~/.local/share/icons/hicolor/scalable/apps/kinocut-studio.svg")
+    _refuse_foreign(paths["entry"], DESKTOP_MARKER, "desktop entry", "entry_name_taken", "~/.local/share/applications")
+    _refuse_foreign(
+        paths["icon"], ICON_MARKER, "launcher icon", "icon_name_taken", "~/.local/share/icons/hicolor/scalable/apps"
+    )
+    atomic_write(paths["entry"], entry, 0o644)
+    atomic_write(paths["icon"], launcher_icon(), 0o644)
     return paths
 
 
 def launcher_status(home: Path | None = None) -> dict[str, Any]:
     paths = launcher_paths(home)
     return {
-        "installed": _is_ours(paths["entry"], DESKTOP_MARKER),
+        "installed": is_ours(paths["entry"], DESKTOP_MARKER),
         "icon": paths["icon"].is_file(),
         "path": str(paths["entry"]),
     }
 
 
 def remove_launcher(home: Path | None = None) -> int:
+    """Take the launcher entry and its icon out. A piece of someone else's is refused, never removed."""
+    home = home or Path.home()
     paths = launcher_paths(home)
     removed = 0
-    if _is_ours(paths["entry"], DESKTOP_MARKER):
-        paths["entry"].unlink()
-        removed += 1
-    if paths["icon"].is_file():
-        paths["icon"].unlink()
+    for key, marker, piece, code, where in (
+        (
+            "entry",
+            DESKTOP_MARKER,
+            "desktop entry",
+            "entry_not_ours",
+            "~/.local/share/applications/kinocut-studio.desktop",
+        ),
+        (
+            "icon",
+            ICON_MARKER,
+            "launcher icon",
+            "icon_not_ours",
+            "~/.local/share/icons/hicolor/scalable/apps/kinocut-studio.svg",
+        ),
+    ):
+        path = paths[key]
+        if not _exists(path):
+            continue
+        if not is_ours(path, marker):
+            raise MCPVideoError(
+                f"The {piece} at {where} was not installed by Kinocut; it was left untouched",
+                error_type="validation_error",
+                code=code,
+            )
+        require_contained(path, home, where=where)
+        path.unlink()
         removed += 1
     return removed
 
@@ -294,19 +328,6 @@ def skill_directories(home: Path | None = None) -> list[Path]:
     return directories
 
 
-def _is_our_link(target: Path, source: Path | None) -> bool:
-    """A link Kinocut made: it points at a packaged skill, or did before that install was removed."""
-    if not target.is_symlink():
-        return False
-    text = os.readlink(target).replace("\\", "/").rstrip("/")
-    if text.endswith("/kinocut/skills/kinocut"):
-        return True
-    try:
-        return source is not None and target.resolve() == source.resolve()
-    except OSError:
-        return False
-
-
 def link_skill(home: Path | None = None, source: Path | None = None) -> dict[str, Any]:
     """Link the packaged skill the way Omarchy links its own. A folder of the user's own by that name wins."""
     source = source or skill_source()
@@ -316,8 +337,14 @@ def link_skill(home: Path | None = None, source: Path | None = None) -> dict[str
         )
     linked, kept = [], []
     for directory in skill_directories(home):
+        require_contained(
+            directory,
+            home or Path.home(),
+            leaf_is_directory=True,
+            where="an agent skill directory such as ~/.agents/skills",
+        )
         target = directory / SKILL_NAME
-        if target.exists() and not _is_our_link(target, source):
+        if _exists(target) and not is_our_link(target, source):
             kept.append(str(target))
             continue
         directory.mkdir(parents=True, exist_ok=True)
@@ -330,7 +357,7 @@ def link_skill(home: Path | None = None, source: Path | None = None) -> dict[str
 
 def skill_status(home: Path | None = None) -> dict[str, Any]:
     source = skill_source()
-    links = [str(d / SKILL_NAME) for d in skill_directories(home) if _is_our_link(d / SKILL_NAME, source)]
+    links = [str(d / SKILL_NAME) for d in skill_directories(home) if is_our_link(d / SKILL_NAME, source)]
     return {
         "available": source is not None,
         "linked": links,
@@ -342,7 +369,13 @@ def unlink_skill(home: Path | None = None) -> list[str]:
     removed = []
     for directory in skill_directories(home):
         target = directory / SKILL_NAME
-        if _is_our_link(target, skill_source()):
+        if is_our_link(target, skill_source()):
+            require_contained(
+                directory,
+                home or Path.home(),
+                leaf_is_directory=True,
+                where="an agent skill directory such as ~/.agents/skills",
+            )
             target.unlink()
             removed.append(str(target))
     return removed
@@ -423,8 +456,85 @@ def is_omarchy(env: dict[str, str] | None = None, which: Which | None = None) ->
 
 def omarchy_version(env: dict[str, str] | None = None) -> str | None:
     env = os.environ if env is None else env
-    text = _read(Path(env.get("OMARCHY_PATH", "").strip() or OMARCHY_SYSTEM_ROOT) / "version")
+    text = read_text(Path(env.get("OMARCHY_PATH", "").strip() or OMARCHY_SYSTEM_ROOT) / "version")
     return text.strip().splitlines()[0] if text and text.strip() else None
+
+
+# ---------------------------------------------------------------- what Kinocut refuses to touch
+
+
+def _take_conflicts(path: Path, marker: str, piece: str, code: str, home: Path) -> list[dict[str, str]]:
+    """The reasons a write at *path* would be refused: containment first, then ownership."""
+    found = []
+    if (reason := escape_reason(path, home)) is not None:
+        found.append({"piece": piece, "path": str(path), "code": "path_escapes_home", "reason": reason})
+    if _exists(path) and not is_ours(path, marker):
+        found.append(
+            {"piece": piece, "path": str(path), "code": code, "reason": f"a {piece} of someone else's sits there"}
+        )
+    return found
+
+
+def install_conflicts(home: Path | None, *, hook: bool, launcher: bool, skill: bool) -> list[dict[str, str]]:
+    """Every conflict an install would hit. The real run refuses on any of them; the dry run reports them."""
+    home = home or Path.home()
+    conflicts: list[dict[str, str]] = []
+    if hook:
+        conflicts += _take_conflicts(hook_path(home), HOOK_MARKER, "theme hook", "hook_name_taken", home)
+    if launcher:
+        paths = launcher_paths(home)
+        conflicts += _take_conflicts(paths["entry"], DESKTOP_MARKER, "launcher entry", "entry_name_taken", home)
+        conflicts += _take_conflicts(paths["icon"], ICON_MARKER, "launcher icon", "icon_name_taken", home)
+    if skill:
+        conflicts += [
+            {
+                "piece": "skill directory",
+                "path": str(directory),
+                "code": "path_escapes_home",
+                "reason": reason,
+            }
+            for directory in skill_directories(home)
+            if (reason := escape_reason(directory, home, leaf_is_directory=True)) is not None
+        ]
+    return conflicts
+
+
+def remove_conflicts(home: Path | None = None) -> list[dict[str, str]]:
+    """What ``--remove`` would refuse to touch: pieces of someone else's, and parents that leave the home."""
+    home = home or Path.home()
+    paths = launcher_paths(home)
+    found = _take_conflicts(hook_path(home), HOOK_MARKER, "theme hook", "hook_not_ours", home)
+    found += _take_conflicts(paths["entry"], DESKTOP_MARKER, "launcher entry", "entry_not_ours", home)
+    found += _take_conflicts(paths["icon"], ICON_MARKER, "launcher icon", "icon_not_ours", home)
+    source = skill_source()
+    for directory in skill_directories(home):
+        target = directory / SKILL_NAME
+        if (
+            is_our_link(target, source)
+            and (reason := escape_reason(directory, home, leaf_is_directory=True)) is not None
+        ):
+            found.append({"piece": "skill link", "path": str(target), "code": "path_escapes_home", "reason": reason})
+    return found
+
+
+def _conflict_error(action: str, conflicts: list[dict[str, str]]) -> MCPVideoError:
+    listing = "; ".join(f"{c['piece']} at {c['path']} ({c['reason']})" for c in conflicts)
+    return MCPVideoError(
+        f"Nothing was {action}ed — Kinocut would have had to replace or remove files it did not create: {listing}",
+        error_type="validation_error",
+        code=f"{action}_conflict",
+        details=conflicts,
+    )
+
+
+def _skill_kept(home: Path | None) -> list[str]:
+    """What the dry run would keep: any existing entry in a skill directory that is not Kinocut's link."""
+    source = skill_source()
+    return [
+        str(target)
+        for directory in skill_directories(home)
+        if _exists(target := directory / SKILL_NAME) and not is_our_link(target, source)
+    ]
 
 
 # ---------------------------------------------------------------- install, remove, report
@@ -448,16 +558,24 @@ def install(
             error_type="validation_error",
             code="omarchy_not_found",
         )
+    conflicts = install_conflicts(home, hook=hook, launcher=launcher, skill=skill)
     if dry_run:
         return {
             "dry_run": True,
+            "conflicts": conflicts,
             "hook": str(hook_path(home)) if hook else None,
             "launcher": {k: str(v) for k, v in launcher_paths(home).items()} if launcher else None,
-            "skill": {"source": None, "linked": [str(d / SKILL_NAME) for d in skill_directories(home)], "kept": []}
+            "skill": {
+                "source": None,
+                "linked": [str(d / SKILL_NAME) for d in skill_directories(home)],
+                "kept": _skill_kept(home),
+            }
             if skill
             else None,
             "follow": {"was": None, "now": omarchy_theme.OMARCHY_SYSTEM_ID} if follow else None,
         }
+    if conflicts:
+        raise _conflict_error("install", conflicts)
     done: dict[str, Any] = {"dry_run": False, "hook": None, "launcher": None, "skill": None, "follow": None}
     if hook:
         done["hook"] = str(install_hook(home, which))
@@ -467,28 +585,36 @@ def install(
         done["skill"] = link_skill(home)
     if follow:
         was = fct.load_theme_config()["system"]
+        if was != omarchy_theme.OMARCHY_SYSTEM_ID:
+            record_follow_was(was)
         done["follow"] = {"was": was, "now": fct.save_theme_config(system=omarchy_theme.OMARCHY_SYSTEM_ID)["system"]}
     done["live"] = write_live_theme()
     return done
 
 
 def remove(home: Path | None = None, *, dry_run: bool = False) -> dict[str, Any]:
-    """Take Kinocut out of Omarchy: hook, launcher entry, icon, skill links and the live theme file."""
+    """Take Kinocut out of Omarchy: hook, launcher entry, icon, skill links, the live theme file and following."""
+    follow = follow_plan()
     if dry_run:
         entry = launcher_paths(home)["entry"]
         return {
             "dry_run": True,
-            "hook": _is_ours(hook_path(home), HOOK_MARKER),
-            "launcher": _is_ours(entry, DESKTOP_MARKER),
+            "conflicts": remove_conflicts(home),
+            "hook": is_ours(hook_path(home), HOOK_MARKER),
+            "launcher": is_ours(entry, DESKTOP_MARKER),
             "skill": skill_status(home)["linked"],
             "live_theme": live_theme_path().is_file(),
+            "follow": follow,
         }
+    if conflicts := remove_conflicts(home):
+        raise _conflict_error("remove", conflicts)
     return {
         "dry_run": False,
         "hook": remove_hook(home),
         "launcher": remove_launcher(home),
         "skill": unlink_skill(home),
         "live_theme": remove_live_theme(),
+        "follow": restore_follow(follow),
     }
 
 
@@ -620,6 +746,7 @@ def doctor_checks(
 __all__ = [
     "DESKTOP_ID",
     "HOOK_NAME",
+    "ICON_MARKER",
     "LIVE_THEME_FILENAME",
     "SKILL_DIRECTORIES",
     "SKILL_NAME",
@@ -629,6 +756,7 @@ __all__ = [
     "hook_script",
     "hook_status",
     "install",
+    "install_conflicts",
     "install_hook",
     "install_launcher",
     "is_omarchy",
@@ -647,6 +775,7 @@ __all__ = [
     "recordings_dir",
     "refresh_live_theme",
     "remove",
+    "remove_conflicts",
     "remove_hook",
     "remove_launcher",
     "remove_live_theme",

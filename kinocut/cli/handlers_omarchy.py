@@ -95,6 +95,8 @@ def _install(args: Any, as_json: bool) -> None:
     verb = "Would write" if done["dry_run"] else "Wrote"
     skill = done.get("skill") or {}
     lines = []
+    for conflict in done.get("conflicts") or []:
+        lines.append(f"Would refuse: {conflict['piece']} at {conflict['path']} ({conflict['reason']})")
     if done.get("hook"):
         lines.append(f"{verb} theme hook -> {done['hook']}")
     if done.get("launcher"):
@@ -125,9 +127,15 @@ def _remove(args: Any, as_json: bool) -> None:
     }
     present = [label for key, label in names.items() if gone.get(key)]
     if gone["dry_run"]:
-        _emit(gone, "Would remove: " + (", ".join(present) if present else "nothing"), as_json)
+        text = "Would remove: " + (", ".join(present) if present else "nothing")
     else:
-        _emit(gone, "Removed: " + (", ".join(present) if present else "nothing of Kinocut's was installed"), as_json)
+        text = "Removed: " + (", ".join(present) if present else "nothing of Kinocut's was installed")
+    follow = gone.get("follow") or {}
+    if follow.get("restored"):
+        text += f"\nTheme: back to {follow['restored']}"
+    elif follow.get("left"):
+        text += f"\nTheme: {follow['left']}"
+    _emit(gone, text, as_json)
 
 
 def handle_omarchy_action(args: Any, as_json: bool) -> None:

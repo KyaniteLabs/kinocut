@@ -69,6 +69,27 @@ This project follows a simple release-note style:
 
 ### Fixed
 
+- Installing into Omarchy never touches a file Kinocut did not create. A desktop entry or launcher
+  icon of someone else's under Kinocut's names is refused with a typed error that names the piece
+  (Kinocut recognises its own pieces by the markers it writes into them, as the hook and the desktop
+  entry already did), removal refuses and leaves such a file in place instead of unlinking any
+  matching icon, a dangling skill link of someone else's is kept instead of being replaced, and a
+  symlinked parent that would carry a write outside the home directory is refused. `--dry-run`
+  reports exactly the conflicts the real run refuses.
+- `kino theme omarchy --remove` puts the theme bay that preceded Omarchy back: the install records it
+  beside `theme.json`. Without such a record (following was switched on outside `--install`), the
+  removal says plainly that the theme still follows Omarchy instead of leaving it silently.
+- The Kinocut Studio launcher entry calls `review-ui --open --media=%f`, with the field code riding on
+  the flag: launching it with no file selected now opens the bay on its own instead of dying on a
+  bare `--media` ("expected one argument").
+- A review page written to a directory someone named no longer embeds the home directory's
+  live-theme URI, so a page handed to someone else discloses no local path. The live-theme reference
+  (the page that follows Omarchy's theme switches) exists only in the review bay Kinocut keeps on
+  this machine.
+- `packaging/omarchy/install-omarchy.sh` checks that the `kino` on PATH actually knows
+  `kino theme omarchy --install` before running it (its own `--help` mentions the flag), and when it
+  does not, fails naming the first Kinocut that has the flag (2.5.1) instead of passing an argument
+  the pinned release rejects ("unrecognized arguments").
 - A release can no longer escape the revision the release audit checked. The CI-verdict check took its
   answer from the newest *completed* CI run of a commit, so an older pass published while a newer run of
   the same commit was still queued or running; that newer run's failure would land only after the

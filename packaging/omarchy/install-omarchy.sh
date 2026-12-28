@@ -9,6 +9,8 @@ SKIP_THEME=0
 EXT_ID=""
 BROWSER="chromium"
 RUNTIME_PIN="kinocut==2.5.0"
+# The first Kinocut that knows `kino theme omarchy --install` (the pinned runtime may not yet).
+OMARCHY_INSTALL_FIRST_VERSION="2.5.1"
 
 usage() {
   cat <<'EOF'
@@ -107,6 +109,12 @@ fi
 if ((SKIP_THEME)); then
   echo "[info] Skipping Omarchy integration (--skip-theme)"
 elif command -v kino >/dev/null 2>&1; then
+  # Feature-detect instead of passing a flag the pinned kino may reject: its own help is read-only.
+  if ! kino theme omarchy --help 2>&1 | grep -q -- '--install'; then
+    echo "error: the kino on PATH (the pinned ${RUNTIME_PIN}) does not know 'kino theme omarchy --install'" >&2
+    echo "error: that flag first ships in Kinocut ${OMARCHY_INSTALL_FIRST_VERSION}; upgrade the kino on PATH (uv tool upgrade kinocut) and rerun, or pass --skip-theme" >&2
+    exit 1
+  fi
   echo "== Hooking Kinocut into Omarchy: theme follow, launcher entry, agent skill =="
   extra=()
   ((DRY_RUN)) && extra=(--dry-run)
