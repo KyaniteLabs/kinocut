@@ -539,6 +539,31 @@ def test_a_sparse_variable_rate_source_is_cut_exact(tmp_path) -> None:
     assert probe_exact(str(output)).frame_count == 5
 
 
+@pytest.mark.parametrize(
+    "keep, named",
+    [([[20, 25]], 5), ([[2, 9]], 7), ([[0, 5], [20, 25]], 10)],
+    ids=["a later single range", "a range with two holes", "two ranges"],
+)
+def test_a_sparse_cut_is_capped_at_the_slots_it_names_wherever_the_keep_starts(tmp_path, keep, named) -> None:
+    """The cap after ``fps`` is the keep's own length, not its last frame index.
+
+    The fifth audit's sparse case was one range starting at frame 0, where the two numbers agree.
+    A range that starts later, or a second range, re-bases its frames to zero after the gaps are
+    removed, so a cap at the last frame index's time sits past the whole output and trims
+    nothing: ``fps`` pushed one frame more than the keep names and the cut was refused.
+    """
+    _run_ffmpeg(
+        [
+            "-loglevel", "error", "-y", "-f", "lavfi", "-i", "testsrc2=s=64x64:r=30:d=2",
+            "-vf", "select='not(eq(mod(n\\,4),1))'", "-fps_mode", "vfr", "-c:v", "ffv1",
+            str(tmp_path / "two-seconds.mkv"),
+        ]
+    )
+    output = tmp_path / "cut.mp4"
+    frame_cut(str(tmp_path / "two-seconds.mkv"), keep, 30, 1, None, output_path=str(output))
+    assert probe_exact(str(output)).frame_count == named
+
+
 def _uneven_matroska(path) -> str:
     """Ten frames at 0, 16, 80, 120, ... ms: frames 0 and 1 share slot 0 of a 25 fps cut."""
     _run_ffmpeg(
