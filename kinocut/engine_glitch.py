@@ -100,7 +100,7 @@ def glitch_rgb_shift(
     with _timed_operation() as timing, _atomic_output(output) as staged:
         _run_command(_build_cmd(input_path, staged, vf))
         result = _build_edit_result(staged, "glitch_rgb_shift", timing)
-    return result.model_copy(update={"output_path": output})
+    return result.model_copy(update={"output_path": output, "elapsed_ms": timing["elapsed_ms"]})
 
 
 # ---------------------------------------------------------------------------
@@ -180,7 +180,7 @@ def glitch_scanline_jitter(
     with _timed_operation() as timing, _atomic_output(output) as staged:
         _run_command(_build_cmd(input_path, staged, vf))
         result = _build_edit_result(staged, "glitch_scanline_jitter", timing)
-    return result.model_copy(update={"output_path": output})
+    return result.model_copy(update={"output_path": output, "elapsed_ms": timing["elapsed_ms"]})
 
 
 # ---------------------------------------------------------------------------
@@ -263,7 +263,7 @@ def glitch_screen_tearing(
     with _timed_operation() as timing, _atomic_output(output) as staged:
         _run_command(_build_cmd(input_path, staged, vf))
         result = _build_edit_result(staged, "glitch_screen_tearing", timing)
-    return result.model_copy(update={"output_path": output})
+    return result.model_copy(update={"output_path": output, "elapsed_ms": timing["elapsed_ms"]})
 
 
 # ---------------------------------------------------------------------------
@@ -350,7 +350,7 @@ def glitch_vhs_tracking(
     with _timed_operation() as timing, _atomic_output(output) as staged:
         _run_command(_build_cmd(input_path, staged, vf))
         result = _build_edit_result(staged, "glitch_vhs_tracking", timing)
-    return result.model_copy(update={"output_path": output})
+    return result.model_copy(update={"output_path": output, "elapsed_ms": timing["elapsed_ms"]})
 
 
 # ---------------------------------------------------------------------------
@@ -405,7 +405,7 @@ def glitch_macroblocking(
     with _timed_operation() as timing, _atomic_output(output) as staged:
         _run_command(_build_cmd(input_path, staged, vf))
         result = _build_edit_result(staged, "glitch_macroblocking", timing)
-    return result.model_copy(update={"output_path": output})
+    return result.model_copy(update={"output_path": output, "elapsed_ms": timing["elapsed_ms"]})
 
 
 # ---------------------------------------------------------------------------
@@ -466,7 +466,7 @@ def glitch_datamoshing(
     with _timed_operation() as timing, _atomic_output(output) as staged:
         _run_command(_build_cmd(input_path, staged, vf))
         result = _build_edit_result(staged, "glitch_datamoshing", timing)
-    return result.model_copy(update={"output_path": output})
+    return result.model_copy(update={"output_path": output, "elapsed_ms": timing["elapsed_ms"]})
 
 
 # ---------------------------------------------------------------------------
@@ -542,7 +542,7 @@ def glitch_cmyk_split(
     with _timed_operation() as timing, _atomic_output(output) as staged:
         _run_command(_build_cmd(input_path, staged, vf))
         result = _build_edit_result(staged, "glitch_cmyk_split", timing)
-    return result.model_copy(update={"output_path": output})
+    return result.model_copy(update={"output_path": output, "elapsed_ms": timing["elapsed_ms"]})
 
 
 # ---------------------------------------------------------------------------
@@ -666,4 +666,4 @@ def glitch_turbulent_displacement(
         ]
         _run_command(cmd)
         result = _build_edit_result(staged, "glitch_turbulent_displacement", timing)
-    return result.model_copy(update={"output_path": output})
+    return result.model_copy(update={"output_path": output, "elapsed_ms": timing["elapsed_ms"]})
