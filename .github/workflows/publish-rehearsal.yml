@@ -42,7 +42,6 @@ jobs:
             -e REGISTRY_AUTH_HTPASSWD_PATH=/auth/htpasswd \
             -v "$RUNNER_TEMP/registry-auth:/auth:ro" \
             registry:2@sha256:a3d8aaa63ed8681a604f1dea0aa03f100d5895b6a58ace528858a7b332415373
-          printf '[[registry]]\nlocation = "localhost:5000"\ninsecure = true\n' > "$RUNNER_TEMP/registries.conf"
           for _ in $(seq 1 30); do
             if curl -fsS -u "rehearsal:$password" http://localhost:5000/v2/ >/dev/null; then
               echo "password=$password" >> "$GITHUB_OUTPUT"
@@ -67,29 +66,27 @@ jobs:
           outputs: type=oci,dest=${{ runner.temp }}/kinocut-image.tar
       - name: Show the archive's index
         run: skopeo inspect --raw "oci-archive:${{ runner.temp }}/kinocut-image.tar"
-      # The runner-local registry serves plain HTTP; the commands themselves stay the ones publish.yml runs.
+      # The runner-local registry serves plain HTTP, so this one flag is the rehearsal's own;
+      # the rest of the command is the one publish.yml runs.
       - name: Push the built image under its release tags
         env:
           VERSION: 0.0.0-rehearsal
-          CONTAINERS_REGISTRIES_CONF: ${{ runner.temp }}/registries.conf
         run: |
           set -euo pipefail
           for tag in "$VERSION" latest; do
-            skopeo copy --all "oci-archive:${{ runner.temp }}/kinocut-image.tar" "docker://localhost:5000/kinocut:${tag}"
+            skopeo copy --all --dest-tls-verify=false "oci-archive:${{ runner.temp }}/kinocut-image.tar" "docker://localhost:5000/kinocut:${tag}"
           done
       - name: Check that both tags hold one multi-platform image
-        env:
-          CONTAINERS_REGISTRIES_CONF: ${{ runner.temp }}/registries.conf
         run: |
           set -euo pipefail
           digests=""
           for tag in 0.0.0-rehearsal latest; do
-            digest="$(skopeo inspect --format '{{.Digest}}' "docker://localhost:5000/kinocut:${tag}")"
+            digest="$(skopeo inspect --tls-verify=false --format '{{.Digest}}' "docker://localhost:5000/kinocut:${tag}")"
             echo "$tag $digest"
             digests="$digests $digest"
           done
           [ "$(echo "$digests" | tr ' ' '\n' | sort -u | wc -l)" -eq 1 ] || { echo "::error::the two tags hold different images"; exit 1; }
-          skopeo inspect --raw "docker://localhost:5000/kinocut:latest" > "$RUNNER_TEMP/pushed-index.json"
+          skopeo inspect --tls-verify=false --raw "docker://localhost:5000/kinocut:latest" > "$RUNNER_TEMP/pushed-index.json"
           python3 - "$RUNNER_TEMP/pushed-index.json" <<'PY'
           import json
           import sys

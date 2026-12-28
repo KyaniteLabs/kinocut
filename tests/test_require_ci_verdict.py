@@ -259,6 +259,19 @@ def _skopeo_lines(step):
     return [line.strip() for line in step["run"].splitlines() if "skopeo copy" in line]
 
 
+def _as_release_command(step):
+    """A rehearsal push step as the release job would state it.
+
+    The rehearsal reaches a plain-HTTP registry on its own runner, so that one flag and the
+    registry's name are its own; everything else must be publish.yml's command.
+    """
+    return (
+        step["run"]
+        .replace("--dest-tls-verify=false ", "")
+        .replace("localhost:5000/kinocut", "ghcr.io/kyanitelabs/kinocut")
+    )
+
+
 def test_the_image_publication_is_rehearsed_with_the_same_build_and_push():
     """publish-rehearsal.yml runs publish.yml's image path against a registry on
     the runner. A rehearsal that builds or pushes differently proves nothing."""
@@ -269,11 +282,11 @@ def test_the_image_publication_is_rehearsed_with_the_same_build_and_push():
     assert len(build) == 1 and len(push) == 1, "the rehearsal builds once and pushes in one step"
     release_build, release_push = _image_path(publish["jobs"]["publish-ghcr"]["steps"])
     assert release_build == build, "the release job and the rehearsal build the image differently"
-    assert release_push[0]["run"] == push[0]["run"].replace("localhost:5000/kinocut", "ghcr.io/kyanitelabs/kinocut"), (
+    assert release_push[0]["run"] == _as_release_command(push[0]), (
         "the release job and the rehearsal push with different scripts"
     )
     recovery_push = _image_path(publish["jobs"]["publish-ghcr-recovery"]["steps"])[1]
-    rehearsal_command = _skopeo_lines(push[0])[0].replace("localhost:5000/kinocut", "ghcr.io/kyanitelabs/kinocut")
+    rehearsal_command = _skopeo_lines({"run": _as_release_command(push[0])})[0]
     recovery_command = _skopeo_lines(recovery_push[0])[0].replace("${VERSION}", "${tag}")
     assert recovery_command == rehearsal_command, "the recovery job pushes with a different command"
     for path in (
