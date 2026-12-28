@@ -202,6 +202,11 @@ def test_layout_pip_publishes_playable_output(source, tmp_path):
     assert _run_ffprobe_json(str(output))["streams"][0]["codec_name"] == "h264"
 
 
+@pytest.mark.skipif(
+    os.name == "nt",
+    reason="the burn-in render needs the subtitles filter (libass), which the Windows lane's "
+    "choco ffmpeg build is not verified to ship",
+)
 def test_text_subtitles_publishes_playable_output(source, subtitles, tmp_path):
     output = tmp_path / "out.mp4"
     result = text.text_subtitles(str(source), str(subtitles), str(output))
