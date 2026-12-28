@@ -9,6 +9,8 @@ for), and passing a lossy cut (a source that puts two frames in one slot of the 
 
 from __future__ import annotations
 
+import subprocess
+
 import pytest
 
 import kinocut.engine_edit as engine_edit
@@ -352,8 +354,122 @@ def test_a_source_cut_at_its_true_spacing_is_not_refused_on_the_collision_rule(t
     assert spaced.slots == 3
 
 
-def test_a_constant_rate_source_below_the_cut_rate_is_never_probed(tmp_path, monkeypatch) -> None:
-    """A 29.97 fps source cut as 30 fps sits 1.001 slots apart: no packet probe, no refusal."""
+def _preroll_mov(path) -> str:
+    """A MOV holding fifty packets, its first five discard-marked preroll at negative timestamps.
+
+    It shows forty-five frames; written under FFmpeg 7.1, whose muxer drops the last packet of a
+    passthrough render, forty-four. The test reads the count off the file instead of naming it.
+    """
+    _run_ffmpeg(
+        [
+            "-loglevel",
+            "error",
+            "-f",
+            "lavfi",
+            "-i",
+            "testsrc2=s=64x64:r=25:d=2",
+            "-f",
+            "lavfi",
+            "-i",
+            "sine=f=550:r=48000:d=3",
+            "-map",
+            "0:v",
+            "-map",
+            "1:a",
+            "-c:v",
+            "libx264",
+            "-c:a",
+            "pcm_s16le",
+            "-vf",
+            "setpts=PTS-5",
+            "-avoid_negative_ts",
+            "disabled",
+            "-fps_mode",
+            "passthrough",
+            str(path),
+        ]
+    )
+    return str(path)
+
+
+def test_a_preroll_mov_is_cut_by_the_frames_it_shows(tmp_path) -> None:
+    """A cut keeping frames 0 to 49 of a MOV that shows 45 must pass, with all 45 frames.
+
+    Every packet was counted as a slot, so a file whose first packets are discard-marked held
+    fifty slots for forty-five frames, and the honest cut was refused as 45 frames of the 50
+    kept. A discard-marked packet is not picture: the render never shows it.
+    """
+    source = _preroll_mov(tmp_path / "preroll.mov")
+    shown = _frames(source)
+    assert shown < 50, "the discard-marked preroll packets are not picture"
+    output = tmp_path / "cut.mp4"
+    frame_cut(source, [[0, 50]], 25, 1, None, output_path=str(output))
+    assert _frames(output) == shown
+
+
+def _uneven_source(path) -> str:
+    """Ten frames of distinct content at 0, 16, 80, 120, ... ms, whose rates give the spacing away.
+
+    A 25 fps Matroska whose frames do not sit one slot apart: the advertised rates do not expose
+    the collision (FFmpeg 9.1 reads ``25/1`` for both, so the old rate shortcut exempted the
+    source), and nothing but the packet times can tell frames 0 and 1 share slot 0. FFV1 keeps
+    the luma exact: frame N of ``20+20*N`` reads back at 20 apart.
+    """
+    _run_ffmpeg(
+        [
+            "-loglevel",
+            "error",
+            "-f",
+            "lavfi",
+            "-i",
+            "nullsrc=s=64x64:r=25:d=0.4,geq=lum='20+20*N':cb=128:cr=128",
+            "-vf",
+            "settb=1/1000,setpts='if(eq(N,1),16,40*N)'",
+            "-fps_mode",
+            "passthrough",
+            "-enc_time_base",
+            "1/1000",
+            "-c:v",
+            "ffv1",
+            str(path),
+        ]
+    )
+    return str(path)
+
+
+def _first_lumas(path, count: int) -> list[int]:
+    """The first ``count`` decoded luma values, one per frame."""
+    raw = subprocess.run(
+        [
+            "ffmpeg",
+            "-v",
+            "error",
+            "-i",
+            str(path),
+            "-vf",
+            "scale=1:1",
+            "-pix_fmt",
+            "gray",
+            "-fps_mode",
+            "passthrough",
+            "-f",
+            "rawvideo",
+            "-",
+        ],
+        capture_output=True,
+        check=True,
+    ).stdout
+    return list(raw[:count])
+
+
+def test_the_packet_probe_runs_even_when_the_rates_look_constant(tmp_path, monkeypatch) -> None:
+    """A 29.97 fps source cut as 30 fps sits 1.001 slots apart, and is probed like any other.
+
+    Equal ``r_frame_rate`` and ``avg_frame_rate`` at or below the cut's rate used to skip the
+    probe, but equal rates do not establish even spacing: a source can advertise 25/1 for both
+    while holding two frames in one slot. Only the packet times can clear a source, so they are
+    read for every cut.
+    """
     source = tmp_path / "src.mp4"
     _run_ffmpeg(
         [
@@ -373,10 +489,140 @@ def test_a_constant_rate_source_below_the_cut_rate_is_never_probed(tmp_path, mon
         ]
     )
     output = tmp_path / "cut.mp4"
+    probed: list[str] = []
+    real = engine_edit._source_frame_slots
 
-    def fail(_: object, *args: object, **kwargs: object) -> int:
-        raise AssertionError("the packet-time probe ran for a constant-rate source below the cut rate")
+    def spy(path: str, keep: list[tuple[int, int]], fps_num: int, fps_den: int) -> engine_edit._FrameSlots:
+        probed.append(path)
+        return real(path, keep, fps_num, fps_den)
 
-    monkeypatch.setattr(engine_edit, "_source_frame_slots", fail)
+    monkeypatch.setattr(engine_edit, "_source_frame_slots", spy)
     frame_cut(str(source), [[0, 15]], 30, 1, None, output_path=str(output))
+    assert probed == [str(source)]
     assert _frames(output) == 15
+
+
+def test_a_source_with_equal_rates_but_uneven_frames_is_refused(tmp_path) -> None:
+    """Frames at 0, 16 and 80 ms under a 25/1 cut refuse as ``frame_cut_slot_collision``.
+
+    On FFmpeg 9.1 both ffprobe rates read 25/1, so the rate shortcut exempted this source from
+    the packet probe, the ten-frame cut succeeded, and ``fps`` silently dropped frame 0: the
+    decoded luma went from ``[5, 28, 51, ...]`` to ``[28, 28, 51, ...]``. The packet times see
+    frames 0 and 1 in slot 0 and the cut is refused, on every version.
+    """
+    source = _uneven_source(tmp_path / "uneven.mkv")
+    lumas = _first_lumas(source, 2)
+    assert lumas[0] != lumas[1], "the first two frames must hold distinct content"
+    assert _source_frame_slots(source, [(0, 10)], 25, 1).collision == (0, 1, 0)
+    output = tmp_path / "cut.mp4"
+    with pytest.raises(MCPVideoError) as raised:
+        frame_cut(source, [[0, 10]], 25, 1, None, output_path=str(output))
+    assert raised.value.code == "frame_cut_slot_collision"
+    message = str(raised.value)
+    assert "frames 0 and 1" in message
+    assert "frame slot (0)" in message
+    assert "25/1" in message
+    assert not output.exists()
+
+
+def test_a_file_with_two_video_streams_is_cut_on_the_stream_the_render_maps(tmp_path) -> None:
+    """A Matroska holding two 25 fps tracks cuts by the first track's packets, not both.
+
+    The probe read every video stream (``-select_streams V``), so the second track's frames
+    landed in the first track's slots and reported a false ``(0, 1, 0)`` collision that refused
+    an honest cut of the stream the render maps.
+    """
+    source = tmp_path / "dual.mkv"
+    _run_ffmpeg(
+        [
+            "-loglevel",
+            "error",
+            "-f",
+            "lavfi",
+            "-i",
+            "testsrc2=s=64x64:r=25:d=1",
+            "-map",
+            "0:v",
+            "-map",
+            "0:v",
+            "-c:v",
+            "ffv1",
+            str(source),
+        ]
+    )
+    assert _source_frame_slots(str(source), [(0, 26)], 25, 1).collision is None
+    output = tmp_path / "cut.mp4"
+    frame_cut(str(source), [[0, 26]], 25, 1, None, output_path=str(output))
+    assert _frames(output) == 25
+
+
+def _loose_container_source(path, *, muxer: str, audio_codec: str, audio_rate: int) -> str:
+    """A 29.97 fps clip whose mono track starts 0.3 s after the first frame.
+
+    The containers in the audit's honest refusals: the stream durations they report disagree
+    with the decoded frames, or the codec's priming and padding are counted as sound.
+    """
+    _run_ffmpeg(
+        [
+            "-loglevel",
+            "error",
+            "-f",
+            "lavfi",
+            "-i",
+            "testsrc2=s=64x64:r=30000/1001:d=2.1",
+            "-itsoffset",
+            "0.3",
+            "-f",
+            "lavfi",
+            "-i",
+            f"sine=frequency=780:duration=1.4:sample_rate={audio_rate}",
+            "-map",
+            "0:v",
+            "-map",
+            "1:a",
+            "-c:v",
+            "libx264",
+            "-preset",
+            "ultrafast",
+            "-c:a",
+            audio_codec,
+            "-ac",
+            "1",
+            "-fps_mode",
+            "passthrough",
+            "-f",
+            muxer,
+            str(path),
+        ]
+    )
+    return str(path)
+
+
+@pytest.mark.parametrize(
+    ("muxer", "audio_codec", "audio_rate", "output_ext", "kept"),
+    [
+        ("matroska", "pcm_s16le", 22050, "mkv", 3),
+        ("matroska", "pcm_s16le", 22050, "avi", 3),
+        ("mpegts", "aac", 16000, "avi", 4),
+        ("mpegts", "aac", 16000, "avi", 31),
+    ],
+    ids=["three-frames-mkv", "three-frames-avi", "four-frames-avi", "thirty-one-frames-avi"],
+)
+def test_an_honest_cut_is_kept_when_the_container_measures_loosely(
+    tmp_path, muxer: str, audio_codec: str, audio_rate: int, output_ext: str, kept: int
+) -> None:
+    """Cuts whose streams report loose durations are kept, while real losses still refuse.
+
+    Three frames into Matroska reported a 0.146 s video stream whose frames end at 0.100367 s;
+    into AVI the same cut reported 0.185760 s of audio for 0.100000 s of video, and four and
+    thirty-one frames from an MPEG-TS into AVI reported 0.256000 s and 1.152000 s: an AAC render
+    in a container that carries no trim metadata runs its priming and trailing pad long, and
+    none of that is sound the cut added. The decoded frames now decide a disagreeing video
+    duration, and the audio tolerance carries one AAC frame of priming and one of padding.
+    """
+    source = _loose_container_source(
+        tmp_path / f"src.{muxer}", muxer=muxer, audio_codec=audio_codec, audio_rate=audio_rate
+    )
+    output = tmp_path / f"cut.{output_ext}"
+    frame_cut(source, [[0, kept]], 30000, 1001, None, output_path=str(output))
+    assert _frames(output) == kept
