@@ -2,10 +2,13 @@
 
 from __future__ import annotations
 
+import array
 import hashlib
 import json
 import os
 import subprocess
+import wave
+from itertools import pairwise
 from pathlib import Path
 
 import pytest
@@ -126,11 +129,220 @@ def test_build_keep_segments_preserves_both_margins(regions, duration, margin, e
     assert silence._build_keep_segments(regions, duration, margin) == expected
 
 
-def test_filter_graph_resets_video_and_audio_timestamps() -> None:
+def test_filter_graph_reads_each_stream_from_its_first_frame() -> None:
     graph = silence._build_silence_filter_graph([(0.0, 1.25), (2.5, 3.75)])
-    assert "trim=start=0:end=1.25,setpts=PTS-STARTPTS[v0]" in graph
-    assert "atrim=start=2.5:end=3.75,asetpts=PTS-STARTPTS[a1]" in graph
+    assert "[0:v:0]setpts=PTS-STARTPTS,trim=start=0:end=1.25,setpts=PTS-STARTPTS[v0]" in graph
+    assert "[0:v:0]setpts=PTS-STARTPTS,trim=start=2.5:end=3.75,setpts=PTS-STARTPTS[v1]" in graph
+    assert (
+        "[0:a:0]asetpts=PTS-STARTPTS,atrim=start=2.500000:end=3.750000,asetpts=PTS-STARTPTS,"
+        "apad=whole_dur=1.250000,atrim=end=1.250000,asetpts=N/SR/TB[a1]" in graph
+    )
     assert graph.endswith("[v0][a0][v1][a1]concat=n=2:v=1:a=1[vout][aout]")
+    # The track starts 0.3 s after the first frame: the first segment opens with that much
+    # silence, and both are read 0.3 s later on the track's own clock.
+    late = silence._build_silence_filter_graph([(0.0, 1.25), (2.5, 3.75)], 0.3, 48000)
+    assert "atrim=start=0.000000:end=0.950000,asetpts=PTS-STARTPTS,adelay=14400S:all=1," in late
+    assert "atrim=start=2.200000:end=3.450000,asetpts=PTS-STARTPTS,apad=whole_dur=1.250000" in late
+
+
+SYNC_TOLERANCE = 0.05  # fifty milliseconds: FFmpeg 6's AAC encoder leaves a 21 ms frame of priming on every
+# generation. The defect is 300.
+
+
+def _offset_fixture(
+    path: Path, audio_parts: tuple[tuple[str, float], ...], *, audio_start: float = 0.0, video_start: float = 0.0
+) -> Path:
+    """A two-second clip whose picture and sound are made apart and copied together.
+
+    Either may start late, which one FFmpeg command does not lay out the same way on every version.
+    The picture is black for its first 15 frames and white after; the sound is the parts in order,
+    each tone 110 Hz above the one before it.
+    """
+    video = path.with_name(path.name + ".video.mp4")
+    _run_media(
+        [
+            "ffmpeg",
+            "-hide_banner",
+            "-loglevel",
+            "error",
+            "-y",
+            "-f",
+            "lavfi",
+            "-i",
+            "color=black:size=64x64:rate=30:duration=0.5",
+            "-f",
+            "lavfi",
+            "-i",
+            "color=white:size=64x64:rate=30:duration=1.5",
+            "-filter_complex",
+            "[0:v][1:v]concat=n=2:v=1:a=0[v]",
+            "-map",
+            "[v]",
+            "-c:v",
+            "libx264",
+            "-preset",
+            "ultrafast",
+            "-crf",
+            "30",
+            "-pix_fmt",
+            "yuv420p",
+            str(video),
+        ]
+    )
+    audio = path.with_name(path.name + ".audio.m4a")
+    command: list[str] = []
+    for index, (kind, part_duration) in enumerate(audio_parts):
+        command.extend(["-f", "lavfi", "-i", _audio_source(kind, part_duration, 440 + index * 110)])
+    inputs = "".join(f"[{index}:a]" for index in range(len(audio_parts)))
+    _run_media(
+        [
+            "ffmpeg",
+            "-hide_banner",
+            "-loglevel",
+            "error",
+            "-y",
+            *command,
+            "-filter_complex",
+            f"{inputs}concat=n={len(audio_parts)}:v=0:a=1[a]",
+            "-map",
+            "[a]",
+            "-c:a",
+            "aac",
+            str(audio),
+        ]
+    )
+    command = ["ffmpeg", "-hide_banner", "-loglevel", "error", "-y"]
+    if video_start:
+        command.extend(["-itsoffset", str(video_start)])
+    command.extend(["-i", str(video)])
+    if audio_start:
+        command.extend(["-itsoffset", str(audio_start)])
+    _run_media([*command, "-i", str(audio), "-map", "0:v", "-map", "1:a", "-c", "copy", str(path)])
+    video.unlink()
+    audio.unlink()
+    return path
+
+
+def _heard(path: Path) -> list[int]:
+    """Each 10 ms of a file's mono audio as the frequency its zero crossings imply; 0 is silence."""
+    pcm = path.with_name(path.name + ".mono.wav")
+    _run_media(
+        [
+            "ffmpeg",
+            "-hide_banner",
+            "-loglevel",
+            "error",
+            "-y",
+            "-i",
+            str(path),
+            "-vn",
+            "-ac",
+            "1",
+            "-ar",
+            "48000",
+            "-c:a",
+            "pcm_s16le",
+            str(pcm),
+        ]
+    )
+    with wave.open(str(pcm)) as handle:
+        samples = array.array("h")
+        samples.frombytes(handle.readframes(handle.getnframes()))
+    pcm.unlink()
+    heard = []
+    for begin in range(0, len(samples) - 480, 480):
+        block = samples[begin : begin + 480]
+        if max(abs(value) for value in block) < 983:
+            heard.append(0)
+            continue
+        crossings = sum(1 for a, b in pairwise(block) if (a < 0) != (b < 0))
+        heard.append(crossings * 50)
+    return heard
+
+
+def _tone_span(path: Path, frequency: int) -> tuple[float, float]:
+    """When the tone nearest ``frequency`` is first and last heard, to the window.
+
+    A tone counts where it holds for three windows in a row: the first window of a tone's attack
+    can read as another frequency.
+    """
+    heard = _heard(path)
+    matching = [abs(hz - frequency) <= frequency * 0.12 for hz in heard]
+    runs = []
+    for index, matches in enumerate(matching):
+        if matches and index >= 2 and matching[index - 2] and matching[index - 1]:
+            if runs and runs[-1][1] == index - 1:
+                runs[-1][1] = index
+            else:
+                runs.append([index - 2, index])
+    assert runs, f"no {frequency} Hz tone heard; the first sounds were {[hz for hz in heard if hz][:12]}"
+    return runs[0][0] / 100, (runs[-1][1] + 1) / 100
+
+
+def _first_sound(path: Path) -> float:
+    return next(index / 100 for index, hz in enumerate(_heard(path)) if hz)
+
+
+def _picture(path: Path) -> list[int]:
+    """The mean luma of every frame, from a decode to 8 by 8 gray."""
+    raw = path.with_name(path.name + ".gray")
+    _run_media(
+        [
+            "ffmpeg",
+            "-hide_banner",
+            "-loglevel",
+            "error",
+            "-y",
+            "-i",
+            str(path),
+            "-an",
+            "-vf",
+            "scale=8:8",
+            "-pix_fmt",
+            "gray",
+            "-f",
+            "rawvideo",
+            str(raw),
+        ]
+    )
+    data = raw.read_bytes()
+    raw.unlink()
+    return [sum(data[index : index + 64]) // 64 for index in range(0, len(data), 64)]
+
+
+def test_a_track_that_starts_late_keeps_its_silence_and_its_place(tmp_path) -> None:
+    """The audio starts 0.3 s after the first frame: 440 Hz, a silent gap, 660 Hz.
+
+    Each kept segment used to restart the track at its first sample, so the cut's sound began on
+    the first frame and everything after the gap ran early by the delay. The gap is removed with
+    0.1 s kept on each side.
+    """
+    parts = (("tone", 0.7), ("silence", 0.4), ("tone", 0.6))
+    source = _offset_fixture(tmp_path / "late-track.mp4", parts, audio_start=0.3)
+    output = tmp_path / "late-track-cut.mp4"
+    silence.ai_remove_silence(str(source), str(output), min_silence_duration=0.3, keep_margin=0.1)
+    assert _first_sound(output) == pytest.approx(0.3, abs=SYNC_TOLERANCE)
+    assert _tone_span(output, 440)[1] == pytest.approx(1.0, abs=SYNC_TOLERANCE)
+    assert _tone_span(output, 660)[0] == pytest.approx(1.2, abs=SYNC_TOLERANCE)
+
+
+def test_a_source_whose_video_starts_after_its_audio_keeps_its_sound_with_its_frames(tmp_path) -> None:
+    """The first frame sits a second after the audio starts; the audio runs three seconds.
+
+    On the file's clock the sound is 440 Hz to 1.5 s, silence to 1.9 s and 660 Hz to the end, so
+    the gap lies beside frames 15 to 26. The cut is read from the first frame: it keeps frames 0
+    to 17 and 24 onward, the 440 Hz ends half a second in and the 660 Hz starts 0.7 s in.
+    """
+    parts = (("tone", 1.5), ("silence", 0.4), ("tone", 1.1))
+    source = _offset_fixture(tmp_path / "late-video.mp4", parts, video_start=1.0)
+    output = tmp_path / "late-video-cut.mp4"
+    silence.ai_remove_silence(str(source), str(output), min_silence_duration=0.3, keep_margin=0.1)
+    frames = _picture(output)
+    assert len(frames) == pytest.approx(54, abs=1), len(frames)
+    assert all(value < 50 for value in frames[:14]), frames[:16]
+    assert all(value > 200 for value in frames[17:]), frames[14:20]
+    assert _tone_span(output, 440)[1] == pytest.approx(0.5, abs=SYNC_TOLERANCE)
+    assert _tone_span(output, 660)[0] == pytest.approx(0.7, abs=SYNC_TOLERANCE)
 
 
 @pytest.mark.parametrize("codec_family", ["av1-opus", "h264-aac"])
@@ -205,7 +417,7 @@ def test_invalid_exit_zero_stage_is_never_promoted(tmp_path, monkeypatch, existi
         output.write_bytes(sentinel)
     source_before = _sha256(source)
 
-    def write_invalid(_video: str, _segments: list[tuple[float, float]], staged: str) -> None:
+    def write_invalid(_video: str, _segments: list[tuple[float, float]], staged: str, *_offset: float) -> None:
         Path(staged).write_bytes(b"not media")
 
     monkeypatch.setattr(silence, "_render_keep_segments", write_invalid)
@@ -234,7 +446,7 @@ def test_decode_failure_preserves_existing_destination(tmp_path, monkeypatch) ->
     )
     monkeypatch.setattr(silence, "_detect_silence_regions", lambda *_args, **_kwargs: [])
     monkeypatch.setattr(
-        silence, "_render_keep_segments", lambda _video, _segments, staged: Path(staged).write_bytes(b"stage")
+        silence, "_render_keep_segments", lambda _video, _segments, staged, *_offset: Path(staged).write_bytes(b"stage")
     )
     monkeypatch.setattr(
         silence, "_run_command", lambda *_args, **_kwargs: (_ for _ in ()).throw(ProcessingError("decode", 1, "failed"))

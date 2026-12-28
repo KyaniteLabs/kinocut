@@ -12,7 +12,6 @@ import pytest
 
 from kinocut.engine_edit import (
     _assert_frame_cut_output,
-    _audio_clock,
     _frame_cut_audio_cmd,
     _frame_cut_audio_filter,
     _frame_cut_video_cmd,
@@ -23,6 +22,7 @@ from kinocut.engine_edit import (
 from kinocut.engine_probe import probe, probe_exact
 from kinocut.errors import MCPVideoError
 from kinocut.ffmpeg_helpers import _run_ffmpeg
+from kinocut.stream_clock import _audio_clock
 from tests.conversation._support import output_ids, small_fixture, source_ids
 
 from kinocut.conversation.compiler import source_identity
