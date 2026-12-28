@@ -359,12 +359,15 @@ def _first_audio_leaves_the_picture_end(clip: str, picture_end: float) -> bool:
     """Whether the first audio track ends with the picture, when no duration is reported.
 
     One bounded packet read around the picture's end, never the whole packet list: a
-    three-hour recording's audio packets are megabytes. Sound that stops, or keeps going,
-    more than DEFAULT_MERGE_CLOCK_TOLERANCE_SECONDS from the picture's end leaves the
-    picture clock; a read that cannot say keeps today's pass-through.
+    three-hour recording's audio packets are megabytes. Each packet is judged by its
+    end (timestamp plus duration), never by its start: a Matroska PCM block can open
+    a tenth of a second before the read window and still close at the picture's end.
+    Sound that stops, or keeps going, more than DEFAULT_MERGE_CLOCK_TOLERANCE_SECONDS
+    from the picture's end leaves the picture clock; a read that cannot say keeps
+    today's pass-through.
     """
     tolerance = DEFAULT_MERGE_CLOCK_TOLERANCE_SECONDS
-    window = f"{max(picture_end - tolerance, 0.0):.6f}%{picture_end + 2 * tolerance:.6f}"
+    window = f"{max(picture_end - 2 * tolerance, 0.0):.6f}%{picture_end + 2 * tolerance:.6f}"
     try:
         result = _run_command(
             [
@@ -376,7 +379,7 @@ def _first_audio_leaves_the_picture_end(clip: str, picture_end: float) -> bool:
                 "-read_intervals",
                 window,
                 "-show_entries",
-                "packet=pts_time,flags",
+                "packet=pts_time,duration_time,flags",
                 "-of",
                 "csv=p=0",
                 clip,
@@ -385,17 +388,17 @@ def _first_audio_leaves_the_picture_end(clip: str, picture_end: float) -> bool:
         )
     except Exception:
         return False
-    stamps: list[float] = []
+    ends: list[float] = []
     for line in (result.stdout or "").splitlines():
         fields = line.split(",")
-        if len(fields) < 2 or "D" in fields[1]:
+        if len(fields) < 3 or "D" in fields[2]:
             continue
-        stamp = _stream_float(fields[0])
+        stamp, span = _stream_float(fields[0]), _stream_float(fields[1])
         if stamp is not None:
-            stamps.append(stamp)
-    if not stamps:
+            ends.append(stamp + (span if span is not None else 0.0))
+    if not ends:
         return True
-    latest = max(stamps)
+    latest = max(ends)
     return latest >= picture_end + tolerance or latest < picture_end - tolerance
 
 
@@ -406,8 +409,10 @@ def _leaves_the_picture_clock(clip: str) -> bool:
     past the picture's end, so it must be normalized like any other clip instead. A stream
     the probe cannot place keeps today's pass-through, and an AAC frame of priming
     (DEFAULT_MERGE_CLOCK_TOLERANCE_SECONDS) is not an offset. A container that outlasts the
-    picture's end means some stream does — a second audio track, or a track whose duration
-    the header does not report — and a track with no reported duration is measured around the
+    picture's end means some stream does — a second audio track, a track whose duration the
+    header does not report, or, with no audio at all, subtitles that run long — so the
+    container is judged before any clip without audio, or without a reported audio
+    duration, takes its return; a track with no reported duration is measured around the
     picture's end with one bounded packet read, never the whole packet list.
     """
     from .engine_media_timeline import _picture_extent
@@ -417,11 +422,10 @@ def _leaves_the_picture_clock(clip: str) -> bool:
         data = _run_ffprobe_json(clip)
     except MCPVideoError:
         return False
-    if not _has_audio(data):
-        return False
-    _, lead, _ = _audio_clock(data)
-    if abs(lead) > DEFAULT_MERGE_CLOCK_TOLERANCE_SECONDS * 1_000_000:
-        return True
+    if _has_audio(data):
+        _, lead, _ = _audio_clock(data)
+        if abs(lead) > DEFAULT_MERGE_CLOCK_TOLERANCE_SECONDS * 1_000_000:
+            return True
     try:
         picture_start, picture_extent = _picture_extent(clip, data)
     except MCPVideoError:
@@ -434,6 +438,8 @@ def _leaves_the_picture_clock(clip: str) -> bool:
         container_end = (fmt_start if fmt_start is not None else 0.0) + fmt_duration
         if container_end - picture_end > DEFAULT_MERGE_CLOCK_TOLERANCE_SECONDS:
             return True
+    if not _has_audio(data):
+        return False
     audio = _get_audio_stream(data) or {}
     audio_start, audio_extent = _stream_float(audio.get("start_time")), _stream_float(audio.get("duration"))
     if audio_start is None or audio_extent is None:
