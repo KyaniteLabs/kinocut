@@ -179,6 +179,50 @@ def test_a_matroska_output_refuses_a_cut_that_loses_the_audio(tmp_path) -> None:
     assert "the audio stream is missing from the output" in str(info.value)
 
 
+def test_an_mpeg_ts_output_is_kept_when_its_audio_is_there(tmp_path) -> None:
+    """A cut written to ``.ts`` is kept: ffprobe only estimates an MPEG-TS stream's duration.
+
+    Measured before this, the probe reported 0.747 s of audio for 1.024 s of decoded samples,
+    so every such cut was refused as short although its sound was whole. The samples are now
+    counted before a refusal.
+    """
+    source = _sounding_source(tmp_path / "src.mp4")
+    output = tmp_path / "cut.ts"
+    frame_cut(source, [[0, 25]], 30, 1, None, output_path=str(output))
+    assert _frames(output) == 25
+
+
+def test_an_mpeg_ts_output_with_short_audio_is_still_refused(tmp_path) -> None:
+    """Counting the samples clears an honest MPEG-TS output and still refuses a short one."""
+    source = _sounding_source(tmp_path / "src.mp4")
+    output = tmp_path / "cut.ts"
+    frame_cut(source, [[0, 25]], 30, 1, None, output_path=str(output))
+    short = tmp_path / "short.ts"
+    _run_ffmpeg(
+        [
+            "-loglevel",
+            "error",
+            "-i",
+            str(output),
+            "-map",
+            "0:v:0",
+            "-map",
+            "0:a:0",
+            "-c:v",
+            "copy",
+            "-af",
+            "atrim=end=0.4",
+            "-c:a",
+            "aac",
+            str(short),
+        ]
+    )
+    with pytest.raises(MCPVideoError) as info:
+        _assert_frame_cut_output(str(short), source, [(0, 25)], fps_num=30, fps_den=1, has_audio=True)
+    assert "the audio stream runs 0.4" in str(info.value)
+    assert "for 0.833333s of video" in str(info.value)
+
+
 def test_a_webm_output_measures_what_ffprobe_does_not_report(tmp_path) -> None:
     """The exactness check passes on an honest cut written to ``.webm``, audio included.
 
