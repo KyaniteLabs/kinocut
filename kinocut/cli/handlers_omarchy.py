@@ -103,12 +103,13 @@ def _install(args: Any, as_json: bool) -> None:
     lines = []
     for conflict in done.get("conflicts") or []:
         lines.append(f"Would refuse: {conflict['piece']} at {conflict['path']} ({conflict['reason']})")
+    if done["dry_run"] and lines:  # the dry run stops at its refusals: the real run would write nothing
+        _emit(done, "\n".join(lines), as_json)
+        return
     if done.get("hook"):
         lines.append(f"{verb} theme hook -> {done['hook']}")
     if done.get("launcher"):
-        lines.append(
-            f"{verb} launcher entry -> {done['launcher']['entry']}" + ("" if done["dry_run"] else " and its icon")
-        )
+        lines.append(f"{verb} launcher entry -> {done['launcher']['entry']} and its icon")
     if skill:
         lines.append(f"{verb} skill link -> {skill_count(len(skill['linked']))}")
         if skill.get("kept"):
