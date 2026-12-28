@@ -93,11 +93,19 @@ This project follows a simple release-note style:
   channels, the channel layout FFmpeg gives it, bit depth, the content of the codec's private data)
   and the hash of its encoded bytes, so the same audio passes in another container that carries it
   unchanged. On FFmpeg 9.1, 17 of the 19 renders FFmpeg can produce across WAV, MP3, FLAC, OGG, Opus,
-  M4A and ADTS into MP4, MKV and MOV were rejected; 16 pass now. The other three are ADTS, whose
-  packets the container rewrites. A render is still refused when the output container cannot state the
-  mix's channel layout. The approved audio is read before the render under every duration policy, a
-  refused or failed render leaves no file at the output path, and a render that changes only the
-  content of the codec's private data is refused, where only its size was compared before.
+  M4A and ADTS into MP4, MKV and MOV were rejected; all 19 pass now. A raw ADTS mix passes through a
+  lossless canonical remux: FFmpeg's ADTS demuxer hands out every frame with its seven-byte header
+  on and every container strips that header again when it stores the stream, so the proof reads the
+  approved mix in the stored form, headers off with the AudioSpecificConfig they state, while the
+  persisted audio fingerprint keeps naming the headered file. A 5.1 FLAC passes into MP4, which
+  labels it `5.1(side)`: FLAC's bitstream fixes the channel order, so the layout is read from the
+  channel count and the two files decode to byte-identical six-channel PCM. A render is still
+  refused when a codec that does not fix the channel order would be heard with another layout than
+  the approved mix states (a `5.1(side)` PCM mix into MKV, which states no layout, is still
+  refused), and FFmpeg 9.1 does not write FLAC or Opus into MOV, so those renders fail before the
+  proof runs. The approved audio is read before the render under every duration policy, a refused or
+  failed render leaves no file at the output path, and a render that changes only the content of the
+  codec's private data is refused, where only its size was compared before.
 
 ## 2.5.0 - 2026-12-26
 
