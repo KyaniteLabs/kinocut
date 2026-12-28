@@ -252,3 +252,39 @@ class TestGlitchShaderFpsProbe:
         monkeypatch.setattr(shader_engine, "_run_command", fake_run_command)
 
         assert shader_engine._get_fps(str(tmp_path / "no-video.mp4")) == "30/1"
+
+
+_GLITCH_WRITERS = [
+    glitch_rgb_shift,
+    glitch_scanline_jitter,
+    glitch_screen_tearing,
+    glitch_vhs_tracking,
+    glitch_macroblocking,
+    glitch_datamoshing,
+    glitch_cmyk_split,
+    glitch_turbulent_displacement,
+]
+
+
+@pytest.mark.parametrize("writer", _GLITCH_WRITERS, ids=lambda writer: writer.__name__)
+def test_glitch_receipt_carries_the_measured_render_time(writer, sample_video, tmp_path, monkeypatch):
+    """Every glitch writer's result carries the render's measured time, not None.
+
+    The writers render into a staging file, and the result is built inside the staging
+    block — before the timing context exits and fills in ``elapsed_ms`` — so the receipt
+    used to publish ``elapsed_ms=None`` (PR #975 regression). The runner is mocked to
+    succeed by copying the input into the staging path, so only the receipt is under test.
+    """
+    import shutil
+
+    from mcp_video import engine_glitch
+
+    def successful_render(cmd, *args, **kwargs):
+        shutil.copyfile(cmd[cmd.index("-i") + 1], cmd[-1])
+        return subprocess.CompletedProcess(cmd, 0, "", "")
+
+    monkeypatch.setattr(engine_glitch, "_run_command", successful_render)
+    result = writer(sample_video, str(tmp_path / "out.mp4"))
+    assert result.success is True
+    assert result.elapsed_ms is not None, "result was built before the timing context closed"
+    assert result.elapsed_ms >= 0

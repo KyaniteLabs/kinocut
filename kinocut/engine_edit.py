@@ -2,17 +2,22 @@
 
 from __future__ import annotations
 
+import math
 import os
 import shutil
 import tempfile
+from bisect import bisect_left
+from itertools import pairwise
 from collections.abc import Callable
 from typing import Any
 
 from .ffmpeg_helpers import _build_ffmpeg_cmd, _format_ffmpeg_number, _sanitize_ffmpeg_number
-from .ffmpeg_helpers import _validate_input_path, _validate_output_path
-from .engine_runtime_utils import _build_edit_result, _movflags_args, _transactional_edit
+from .ffmpeg_helpers import _run_command, _run_ffprobe_json, _validate_input_path, _validate_output_path
+from .engine_media_timeline import _parse_probe_duration
+from .engine_runtime_utils import _build_edit_result, _get_audio_stream, _get_video_stream
+from .engine_runtime_utils import _movflags_args, _transactional_edit
 from .engine_runtime_utils import StagedProgress
-from .limits import DEFAULT_CRF, DEFAULT_PRESET
+from .limits import DEFAULT_CRF, DEFAULT_PRESET, FFPROBE_EXACT_TIMEOUT, FFPROBE_TIMEOUT
 from .paths import _auto_output
 from .ffmpeg_helpers import _run_ffmpeg, _run_ffmpeg_with_progress
 from .errors import CodecError, MCPVideoError, ProcessingError
@@ -308,33 +313,46 @@ def _validate_frame_keep(keep: Any, frame_count: int | None) -> list[tuple[int, 
 
 
 def _frame_cut_video_filter(keep: list[tuple[int, int]], fps_num: int, fps_den: int) -> str:
-    """Video half of the frame-cut graph: every kept range trim-selected, then concatenated.
+    """Video half of the frame-cut graph: the kept ranges selected on one timeline, the gaps removed.
 
-    ``trim`` keeps frames whose pts lie in ``[(k-1/2)/fps, (m-1/2)/fps)``, i.e. source
-    frames ``k..m-1``; each part is re-stamped from zero and joined by ``concat``, so the
-    output timeline starts at pts 0 with no repeated or dropped head frame (F-V01-1).
-    The graph carries no audio: frame_cut renders it alone (see there).
+    ``select`` keeps frames whose pts lie in ``[(k-1/2)/fps, (m-1/2)/fps)``, i.e. source frames
+    ``k..m-1``. The ranges are not concatenated: ``concat`` advances its clock by a range's
+    first-to-last pts span, and a one-frame range has none, so its frame landed on the next range's
+    first frame and the muxer dropped one of the two (F-V01-2). Every kept frame loses only the gaps
+    before it, so the cut starts at pts 0 (F-V01-1) and runs for the time the named frames take.
+    ``fps`` then makes the output constant-rate at the cut's rate, repeating a frame where a
+    variable-rate source holds none in a slot, and stamps every frame's duration: FFmpeg 7.1 writes
+    the last frame without one otherwise. The leading ``trim`` ends the stream where the last range
+    ends, so ``fps`` has nothing to fill beyond it; a source that ends earlier ends the cut there.
+    The graph carries no audio: frame_cut renders it alone.
     """
-    count = len(keep)
-    parts: list[str] = []
-    if count > 1:
-        outs = "".join(f"[vi{i}]" for i in range(count))
-        parts.append(f"[0:v]split={count}{outs}")
-    for index, (start, end) in enumerate(keep):
-        vsrc = f"vi{index}" if count > 1 else "0:v"
-        vstart = "0" if start == 0 else _frame_seconds(2 * start - 1, fps_num, fps_den, scale=2)
-        vend = _frame_seconds(2 * end - 1, fps_num, fps_den, scale=2)
-        parts.append(f"[{vsrc}]trim=start={vstart}:end={vend},setpts=PTS-STARTPTS[v{index}]")
-    if count > 1:
-        joined = "".join(f"[v{i}]" for i in range(count))
-        parts.append(f"{joined}concat=n={count}:v=1:a=0[vout]")
-    else:
-        parts[-1] = parts[-1].replace("[v0]", "[vout]")
-    return ";".join(parts)
+    last_end = _frame_seconds(2 * keep[-1][1] - 1, fps_num, fps_den, scale=2)
+    windows = [
+        f"gte(t*{2 * fps_num}\\,{(2 * start - 1) * fps_den})*lt(t*{2 * fps_num}\\,{(2 * end - 1) * fps_den})"
+        for start, end in keep
+    ]
+    gaps = [
+        f"{next_start - end}*gte(T*{2 * fps_num}\\,{(2 * next_start - 1) * fps_den})"
+        for (_, end), (next_start, _) in pairwise(keep)
+        if next_start > end
+    ]
+    graph = f"[0:v]trim=end={last_end},select={'+'.join(windows)},setpts=PTS-STARTPTS"
+    if gaps:
+        graph += f"-round(({'+'.join(gaps)})/{fps_num}*{fps_den}/TB)"
+    return f"{graph},fps={fps_num}/{fps_den}[vout]"
 
 
-def _frame_cut_audio_filter(keep: list[tuple[int, int]], fps_num: int, fps_den: int, input_index: int) -> str:
-    """Audio half of the frame-cut graph: exact frame-time trim per range, then concatenated."""
+def _frame_cut_audio_filter(
+    keep: list[tuple[int, int]], fps_num: int, fps_den: int, input_index: int, video_seconds: float | None = None
+) -> str:
+    """Audio half of the frame-cut graph: each range cut at its exact frame times and made exactly as
+    long as its frames, the ranges then joined and the result ended where the video ends.
+
+    A range's audio may start late or stop early in the source. Padded, every range occupies exactly
+    its frame times, so a later range starts where its frames start, as the one-pass graph kept them
+    (F-V01-3). The pad FFmpeg adds after an empty range carries wrong timestamps, so each range is
+    re-stamped from its sample count. A range reaching past the last frame is cut back to the video.
+    """
     count = len(keep)
     parts: list[str] = []
     if count > 1:
@@ -344,13 +362,19 @@ def _frame_cut_audio_filter(keep: list[tuple[int, int]], fps_num: int, fps_den: 
         asrc = f"ai{index}" if count > 1 else f"{input_index}:a"
         astart = _frame_seconds(start, fps_num, fps_den)
         aend = _frame_seconds(end, fps_num, fps_den)
-        parts.append(f"[{asrc}]atrim=start={astart}:end={aend},asetpts=PTS-STARTPTS[a{index}]")
+        length = _frame_seconds(end - start, fps_num, fps_den)
+        parts.append(
+            f"[{asrc}]atrim=start={astart}:end={aend},asetpts=PTS-STARTPTS,"
+            f"apad=whole_dur={length},atrim=end={length},asetpts=N/SR/TB[a{index}]"
+        )
     if count > 1:
         joined = "".join(f"[a{i}]" for i in range(count))
-        parts.append(f"{joined}concat=n={count}:v=0:a=1[aout]")
+        parts.append(f"{joined}concat=n={count}:v=0:a=1[ajoined]")
     else:
-        parts[-1] = parts[-1].replace("[a0]", "[aout]")
-    return ";".join(parts)
+        parts[-1] = parts[-1].replace("[a0]", "[ajoined]")
+    if video_seconds is None:
+        return ";".join(parts).replace("[ajoined]", "[aout]")
+    return f"{';'.join(parts)};[ajoined]atrim=end={video_seconds:.6f}[aout]"
 
 
 def _frame_cut_video_cmd(input_path: str, output_path: str, graph: str) -> list[str]:
@@ -377,6 +401,105 @@ def _frame_cut_audio_cmd(video_path: str, input_path: str, output_path: str, gra
     )
 
 
+def _source_frame_slots(input_path: str, keep: list[tuple[int, int]], fps_num: int, fps_den: int) -> int | None:
+    """Count the frame slots the source fills inside the kept ranges, from its packet times (no decode).
+
+    A range's frames fill the slots from its first frame's to its last's, so a range reaching past the
+    last frame fills fewer slots than it names.
+    """
+    cmd = [
+        "ffprobe",
+        "-v",
+        "quiet",
+        "-select_streams",
+        "V",
+        "-show_packets",
+        "-show_entries",
+        "packet=pts_time",
+        "-of",
+        "csv=p=0",
+        input_path,
+    ]
+    try:
+        times = sorted(float(line) for line in _run_command(cmd, timeout=FFPROBE_TIMEOUT).stdout.split())
+    except (ProcessingError, ValueError):
+        return None
+
+    def slot(time: float) -> int:
+        return math.floor(time * fps_num / fps_den + 1e-3)
+
+    slots = 0
+    for start, end in keep:
+        low = (2 * start - 1) * fps_den / (2 * fps_num)
+        high = (2 * end - 1) * fps_den / (2 * fps_num)
+        first = bisect_left(times, low)
+        last = bisect_left(times, high)
+        if last > first:
+            slots += slot(times[last - 1]) - slot(times[first]) + 1
+    return slots
+
+
+def _assert_frame_cut_output(
+    staged: str,
+    input_path: str,
+    keep: list[tuple[int, int]],
+    *,
+    fps_num: int,
+    fps_den: int,
+    has_audio: bool,
+) -> None:
+    """Fail closed when the output holds fewer frames than the source holds inside the kept ranges
+    (F-V01-2).
+
+    A range may reach past the last frame or past the end of a shorter or later audio track; the
+    output then holds what is there, as it always has. Every frame the source does hold must be
+    present, at a constant rate, and the audio must cover the same time. Only measured numbers are
+    reported.
+    """
+    frame_time = fps_den / fps_num
+    requested = sum(end - start for start, end in keep)
+    data = _run_ffprobe_json(staged, count_frames=True, timeout=FFPROBE_EXACT_TIMEOUT)
+    video = _get_video_stream(data) or {}
+    audio = _get_audio_stream(data)
+    raw_frames = video.get("nb_read_frames")
+    frames = int(raw_frames) if isinstance(raw_frames, (str, int)) and not isinstance(raw_frames, bool) else None
+    video_duration = _parse_probe_duration(video.get("duration"))
+    audio_duration = _parse_probe_duration(audio.get("duration")) if audio else None
+    defects: list[str] = []
+    if frames is None:
+        defects.append("the video frame count could not be measured")
+    else:
+        filled = requested if frames == requested else _source_frame_slots(input_path, keep, fps_num, fps_den)
+        if frames != filled:
+            named = f"the {filled} their slots hold" if filled is not None else "an unmeasured number of frames"
+            defects.append(
+                f"the video stream decoded to {frames} frames of the {requested} kept, {named} in their ranges"
+            )
+        elif video_duration is None:
+            defects.append("the video stream duration could not be measured")
+        elif abs(video_duration - frames * frame_time) > frame_time:
+            defects.append(f"the video stream runs {video_duration:.6f}s, expected {frames * frame_time:.6f}s")
+    if has_audio:
+        if audio is None:
+            defects.append("the audio stream is missing from the output")
+        elif audio_duration is None:
+            defects.append("the audio stream duration could not be measured")
+        else:
+            expected = requested * frame_time
+            if video_duration is not None:
+                expected = min(expected, video_duration)
+            rate = _parse_probe_duration(audio.get("sample_rate"))
+            tolerance = frame_time + (1024 / rate if rate else frame_time)
+            if abs(audio_duration - expected) > tolerance:
+                defects.append(f"the audio stream runs {audio_duration:.6f}s for {expected:.6f}s of video")
+    if defects:
+        raise MCPVideoError(
+            "The frame-cut output failed its exactness check: " + "; ".join(defects),
+            error_type="processing_error",
+            code="frame_cut_output_mismatch",
+        )
+
+
 def frame_cut(
     input_path: str,
     keep: list[list[int]],
@@ -386,21 +509,22 @@ def frame_cut(
     output_path: str | None = None,
     on_progress: Callable[[float], None] | None = None,
 ) -> EditResult:
-    """Keep only the listed half-open source frame ranges and join them into one CFR output.
+    """Keep only the listed half-open source frame ranges and join them into one output.
 
     Frame-indexed (V01 contract D1): ``keep`` is ``[[start_frame, end_frame), ...]`` in source
     frame indices at ``fps_num/fps_den``; engine times are derived inside, never authored. The
-    joined timeline is re-stamped from zero through the concat filter, which is the
-    timestamp-normalised join that fixes F-V01-1 (the stream-copy concat started video one frame
-    late). ``frame_count``, when given, is checked against the decoded source frame count so a
+    kept frames lose the gaps before them and keep their own timing, which starts the joined
+    timeline at pts 0 (F-V01-1) and holds every frame of a one-frame range (F-V01-2).
+    ``frame_count``, when given, is checked against the decoded source frame count so a
     descriptor compiled against other bytes fails closed instead of cutting the wrong frames.
 
-    With audio, the render is two passes: the trimmed video is encoded alone, then the trimmed
-    audio is muxed in beside the stream-copied video. Encoding both from one filtergraph was
-    exact on FFmpeg 6 and 8/9, but on FFmpeg 7.1 the CLI's filtergraph teardown could silently
-    drop the final video frame when an audio branch finished the graph (found by running the
-    whole suite against pinned FFmpeg 6/7/8); alone, the identical video graph is exact on
-    every pinned version.
+    With audio, the render is two passes: the cut video is encoded alone, then the audio, cut at
+    the same frame times, is muxed in beside the stream-copied video. Encoding both from one
+    filtergraph was exact on FFmpeg 6 and 8/9, but on FFmpeg 7.1 the CLI's filtergraph teardown
+    could silently drop the final video frame when an audio branch finished the graph (found by
+    running the whole suite against pinned FFmpeg 6/7/8); alone, the identical video graph is
+    exact on every pinned version. The staged output is decoded back once and fails closed unless
+    it holds every frame the source holds inside the ranges and the audio covers the same time.
     """
     from .engine_probe import probe, probe_exact
 
@@ -428,6 +552,7 @@ def frame_cut(
     def render(staged: str) -> None:
         if not has_audio:
             _run_ffmpeg_with_progress(_frame_cut_video_cmd(input_path, staged, video_graph), seconds, on_progress)
+            _assert_frame_cut_output(staged, input_path, keep_ranges, fps_num=fps_num, fps_den=fps_den, has_audio=False)
             return
         progress = StagedProgress(on_progress, 9, 1)
         workdir = tempfile.mkdtemp(prefix="kinocut_frame_cut_")
@@ -436,10 +561,13 @@ def frame_cut(
             _run_ffmpeg_with_progress(
                 _frame_cut_video_cmd(input_path, video_only, video_graph), seconds, progress.stage(0)
             )
-            audio_graph = _frame_cut_audio_filter(keep_ranges, fps_num, fps_den, 1)
+            rendered = _get_video_stream(_run_ffprobe_json(video_only)) or {}
+            video_seconds = _parse_probe_duration(rendered.get("duration"))
+            audio_graph = _frame_cut_audio_filter(keep_ranges, fps_num, fps_den, 1, video_seconds)
             _run_ffmpeg_with_progress(
                 _frame_cut_audio_cmd(video_only, input_path, staged, audio_graph), seconds, progress.stage(1)
             )
+            _assert_frame_cut_output(staged, input_path, keep_ranges, fps_num=fps_num, fps_den=fps_den, has_audio=True)
         finally:
             shutil.rmtree(workdir, ignore_errors=True)
 

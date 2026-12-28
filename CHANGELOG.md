@@ -71,6 +71,22 @@ This project follows a simple release-note style:
 
 ### Fixed
 
+- A frame cut over ranges of single frames kept only half its frames. The concat filter gives a
+  one-frame segment no clock advance, so every kept frame of singleton ranges landed on the same
+  timestamp and the muxer silently dropped the collisions — four requested frames rendered as two
+  (80 ms of video under a 160 ms audio track), on every FFmpeg version. The kept frames are now
+  chosen on one timeline and lose only the gaps before them, so each keeps its own slot and a
+  range that starts past the first frame still starts at zero. The stream is bounded where the
+  last range ends and made constant-rate at the cut's rate: that stamps every frame's duration,
+  which FFmpeg 7.1 needs to keep the last frame, and repeats a frame where a sparse source holds
+  none. Each range's audio is made exactly as long as its frames, so a later range's audio starts
+  on its own first frame where the source's track starts late, and a track that ends early is
+  padded with silence to the video's end. The rendered cut is decoded back once and refused unless
+  it holds every frame the source holds inside the ranges; a range reaching past the last frame
+  and a shorter audio track are cut as they always were, and a sparse source whose compacted
+  frames would overlap is refused instead of losing one without a word. The glitch effects'
+  receipts carry the render's measured time again: the result was built before the timing context
+  closed, so `elapsed_ms` came back `None`.
 - Installing into Omarchy never touches a file Kinocut did not create. A desktop entry or launcher
   icon of someone else's under Kinocut's names is refused with a typed error that names the piece
   (Kinocut recognises its own pieces by the markers it writes into them, as the hook and the desktop
