@@ -25,6 +25,7 @@ from .ffmpeg_helpers import (
     _open_staged_writer,
     _escape_ffmpeg_filter_value,
     _get_video_duration,
+    _parse_stream_hashes,
     _run_ffmpeg,
     _run_ffprobe_json,
     _run_command,
@@ -121,71 +122,6 @@ def _audio_streams_with_counts(path: str, *, pass_fds: tuple[int, ...] = ()) -> 
     if not streams or any(stream.get("nb_read_packets") is None for stream in streams):
         raise ProcessingError("ffprobe audio stream counts", 0, "", reason="missing exact packet count")
     return streams
-
-
-def _hex64(value: str) -> bool:
-    return len(value) == 64 and all(character in "0123456789abcdef" for character in value)
-
-
-def _hex_digest(value: str) -> bool:
-    """A hash in hex, in the length of the one Kinocut asks a hash muxer for: md5 or sha256."""
-    return len(value) in (32, 64) and all(character in "0123456789abcdef" for character in value)
-
-
-def _side_data_tail(tail: list[str]) -> bool:
-    """Return whether the fields after a version 2 hash line are exactly the coded side data FFmpeg prints.
-
-    FFmpeg 9 writes ``S=<count>`` and then a size and a hash per element when a packet carries coded
-    side data, for example audio with ReplayGain tags or video packets copied out of an MPEG-TS.
-    Each hash describes the side data, not the stream or the frame, and is the same on every line
-    that carries the same values.
-    """
-    if not tail:
-        return True
-    count = tail[0].removeprefix("S=")
-    if not tail[0].startswith("S=") or not _decimal(count) or len(tail) != 1 + 2 * int(count):
-        return False
-    return all(_decimal(size) and _hex_digest(digest) for size, digest in zip(tail[1::2], tail[2::2], strict=True))
-
-
-def _decimal(value: str) -> bool:
-    """Return whether a value is a number FFmpeg could have printed.
-
-    ``str.isdigit`` alone also accepts characters such as ``²``, which ``int`` then refuses.
-    """
-    return value.isascii() and value.isdigit()
-
-
-def _parse_stream_hashes(stdout: str) -> list[str]:
-    """Normalize ffmpeg ``-f streamhash`` lines into ``sha256:`` tokens, in order.
-
-    Version 1, the default up to FFmpeg 8, writes ``0,a,SHA256=<hex>`` per stream. Version 2, FFmpeg 9's
-    default, names the algorithm once in a ``#hash: SHA256`` header and writes ``0, <size>, <hex>``, then
-    appends the coded side data a stream carries. Both versions are read for the stream hash itself,
-    which is never the last field of a line that has side data. A line of any other shape yields no
-    hash, so the caller fails closed.
-    """
-    lines = stdout.splitlines()
-    header_hash = next((line.split(":", 1)[1].strip().upper() for line in lines if line.startswith("#hash:")), "")
-    hashes: list[str] = []
-    for line in lines:
-        if not line or line.startswith("#"):
-            continue
-        fields = [field.strip() for field in line.split(",")]
-        if header_hash:
-            if len(fields) < 3 or not fields[0].isdigit() or not fields[1].isdigit() or not _side_data_tail(fields[3:]):
-                continue
-            algorithm, value = header_hash, fields[2].lower()
-        else:
-            if len(fields) != 3 or not fields[0].isdigit():
-                continue
-            name, separator, value = fields[2].partition("=")
-            if not separator:
-                continue
-            algorithm, value = name.upper(), value.strip().lower()
-        if algorithm == "SHA256" and _hex64(value):
-            hashes.append("sha256:" + value)
-    return hashes
 
 
 def _whole_audio_hashes(path: str, expected_streams: int, *, pass_fds: tuple[int, ...] = ()) -> list[str]:
@@ -355,10 +291,46 @@ def _audio_fingerprint(path: str, *, pass_fds: tuple[int, ...] = ()) -> str:
     return _fingerprint(identity)
 
 
+def _is_adts_audio(path: str, *, pass_fds: tuple[int, ...] = ()) -> bool:
+    """Whether ffprobe reads this file with the raw ADTS demuxer, as a stream of AAC frames."""
+    evidence = _run_ffprobe_json(path, pass_fds=pass_fds)
+    formats = evidence.get("format", {}).get("format_name", "").split(",")
+    return "aac" in formats and any(stream.get("codec_name") == "aac" for stream in evidence.get("streams", []))
+
+
+def _canonical_audio_evidence(
+    audio_path: str,
+    workspace: Path,
+    *,
+    private_data: bool = False,
+    pass_fds: tuple[int, ...] = (),
+) -> dict[str, Any]:
+    """Read the approved audio in the form a faithful container stores it.
+
+    FFmpeg's raw ADTS demuxer hands out every frame with its seven-byte ADTS header on, and every
+    container strips that header again when it stores the stream (FFmpeg inserts its own
+    ``aac_adtstoasc`` filter on the way in), so a faithful copy of an ADTS file never hashes like
+    the file itself. When ffprobe reads the approved audio as raw ADTS, the proof compares the
+    output with the approved bytes after a lossless ``-c copy`` remux: the same packets with the
+    headers off and the AudioSpecificConfig they state, decoding to the same audio. Every other
+    input is read as itself, and a remux that cannot be produced fails the operation.
+    """
+    if not _is_adts_audio(audio_path, pass_fds=pass_fds):
+        return _audio_evidence(audio_path, private_data=private_data, pass_fds=pass_fds)
+    canonical = workspace / "approved-audio.mkv"
+    _run_ffmpeg(["-i", audio_path, "-map", "0:a", "-c:a", "copy", str(canonical)], pass_fds=pass_fds)
+    return _audio_evidence(str(canonical), private_data=private_data, pass_fds=pass_fds)
+
+
 # What the container says about a stream, not what the stream is. The output container picks the
 # codec tag and the time base, and it decides how PCM is cut into packets: a faithful re-mux into
 # another container changes each of them without touching a byte of audio.
 _CONTAINER_AUDIO_FIELDS = frozenset({"codec_tag_string", "time_base", "nb_read_packets"})
+# Codecs whose own bitstream fixes the channel order, so no container label can change what a
+# decoder produces. FLAC states a native channel order for one to eight channels in its format;
+# the same FLAC bytes decode to the same channels in the same order whatever a container labels
+# them, so the layout is read from the channel count alone.
+_FIXED_ORDER_CODECS = frozenset({"flac"})
 # The layout FFmpeg gives a stream whose container states none, by channel count.
 _DEFAULT_LAYOUTS = {1: "mono", 2: "stereo", 3: "2.1", 4: "4.0", 5: "5.0", 6: "5.1", 7: "6.1", 8: "7.1"}
 # How ffprobe spells "no layout stated": empty, ``unknown``, or a bare channel count.
@@ -370,11 +342,19 @@ def _assumed_layout(stream: dict[str, Any]) -> str | None:
     """Return the channel layout FFmpeg gives a stream: the one its container states, or the one it
     assumes.
 
+    A codec whose bitstream fixes the channel order decodes the same whatever the container labels
+    it, so its layout is read from the channel count alone. FLAC is one: its format states the
+    native order for up to eight channels, so a 5.1 FLAC whose MP4 copy is labelled ``5.1(side)``
+    decodes to byte-identical six-channel PCM.
+
     A container that states no layout does not leave the stream without one. When FFmpeg must name
     one, it takes the first layout it knows with that many channels, so an unstated stream with
     three channels becomes 2.1, with six 5.1, whatever it was mixed as. None when FFmpeg knows no
     layout with that many channels.
     """
+    if stream.get("codec_name") in _FIXED_ORDER_CODECS:
+        channels = stream.get("channels")
+        return _DEFAULT_LAYOUTS.get(channels) if isinstance(channels, int) else None
     stated = stream.get("channel_layout")
     if stated is not None and stated not in _UNSTATED_LAYOUTS and not _CHANNELS_ONLY.fullmatch(stated):
         return stated
@@ -469,10 +449,10 @@ class _ApprovedAudio:
 
 
 def _approved_audio(
-    path: str, duration_policy: str | None, bound_seconds: float, *, pass_fds: tuple[int, ...] = ()
+    path: str, duration_policy: str | None, bound_seconds: float, *, workspace: Path, pass_fds: tuple[int, ...] = ()
 ) -> _ApprovedAudio:
     """Read the approved audio before the render, so the proof speaks about the bytes that were rendered."""
-    evidence = _audio_evidence(path, private_data=True, pass_fds=pass_fds)
+    evidence = _canonical_audio_evidence(path, workspace, private_data=True, pass_fds=pass_fds)
     if duration_policy != "trim_audio":
         return _ApprovedAudio(evidence, [], bound_seconds)
     stream_count = int(evidence["identity"]["audio_stream_count"])
@@ -660,8 +640,11 @@ def _render_from_descriptors(
         source_identity=video.identity,
         pass_fds=pass_fds,
     )
-    # Read the approved audio before the render, so the proof speaks about the bytes that were rendered.
-    approved = _approved_audio(audio.path, duration_policy, video_duration, pass_fds=pass_fds)
+    # Read the approved audio before the render, so the proof speaks about the bytes that were
+    # rendered. The workspace holds the lossless remux the proof reads for a raw ADTS mix.
+    approved = _approved_audio(
+        audio.path, duration_policy, video_duration, workspace=rendered.parent, pass_fds=pass_fds
+    )
     _run_ffmpeg(
         _render_args(
             video.path,
@@ -763,8 +746,10 @@ def body_swap(
         if mismatch and duration_policy is None:
             raise _validation_error("body-swap durations differ; choose an explicit policy")
         _precheck(project, video_source, audio_source, authorization_decision_ids, duration_policy)
-        # Read the approved audio before the render, so the proof speaks about the bytes that were rendered.
-        approved = _approved_audio(audio_source, duration_policy, video_duration)
+        # Read the approved audio before the render, so the proof speaks about the bytes that were
+        # rendered. The workspace holds the lossless remux the proof reads for a raw ADTS mix.
+        with tempfile.TemporaryDirectory(dir=Path(output_path).parent, prefix=".body-swap.") as workspace:
+            approved = _approved_audio(audio_source, duration_policy, video_duration, workspace=Path(workspace))
         render_args = _render_args(
             video_source,
             audio_source,

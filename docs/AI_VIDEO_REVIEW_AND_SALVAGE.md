@@ -37,13 +37,26 @@ derivatives; they do not publish media or replace human creative review.
 Exact-preservation policies prove complete encoded audio-stream identity and stream topology after
 render. Inputs and outputs may not alias the same file, including hard links.
 
-The approved audio may be a standalone audio file: WAV, MP3, FLAC, OGG, Opus or M4A. The proof
-compares the audio itself: each stream's codec, sample format, sample rate, channels, bit depth and
-codec private data, the channel layout FFmpeg gives it, and the hash of its encoded bytes. It does not
-compare what the output container decides, such as the codec tag or the time base, so the same audio
-passes in another container that carries its packets and its private data unchanged and gives the
-stream the same channel layout, or none. The approved audio is read before the render, and a render
-the proof refuses leaves no file at the output path.
+The approved audio may be a standalone audio file: WAV, MP3, FLAC, OGG, Opus, M4A or a raw ADTS
+AAC file. The proof compares the audio itself: each stream's codec, sample format, sample rate,
+channels, bit depth and codec private data, the channel layout FFmpeg gives it, and the hash of its
+encoded bytes. It does not compare what the output container decides, such as the codec tag or the
+time base, so the same audio passes in another container that carries its packets and its private
+data unchanged and gives the stream the same channel layout, or none. The approved audio is read
+before the render, and a render the proof refuses leaves no file at the output path.
+
+A raw ADTS mix passes through a lossless canonical remux. FFmpeg's ADTS demuxer hands out every
+frame with its seven-byte header on, and every container strips that header again when it stores
+the stream, so the headered file never hashes like its own faithful copies. For an ADTS mix the
+proof therefore compares the output with the approved bytes in the stored form: the same packets
+after a `-c copy` remux, with the AudioSpecificConfig the headers state. Projects persist the
+audio fingerprint of the headered file itself; that identity still names the container.
+
+When a codec fixes the channel order in its own bitstream, its layout is read from the channel
+count alone, because no container label can change what a decoder produces: a 5.1 FLAC and its
+MP4 copy, which labels it `5.1(side)`, decode to byte-identical six-channel PCM. FLAC is the one
+such codec today. A label still gates any codec that does not fix the order: a PCM mix stating
+`5.1(side)` copied into MKV, which states no layout and is heard as 5.1, is refused.
 
 An unstated layout is not a wildcard. When FFmpeg must name the layout of a stream whose container
 states none, it takes the first layout it knows with that many channels: mono, stereo, 2.1, 4.0, 5.0,
@@ -51,12 +64,12 @@ states none, it takes the first layout it knows with that many channels: mono, s
 stream's layout, comes back from a decoder labelled 2.1. The proof cannot vouch for the layout, so
 the render is refused. The same mix into MP4 or MOV passes.
 
-Four limits follow. A raw ADTS AAC file is rewritten when it is muxed, so it does not pass; remux
-it into M4A first, which is lossless. FFmpeg 9.1 does not write FLAC or Opus into MOV. A container can
-add to a stream's private data, and then the copy does not pass either: E-AC-3 into MP4 or MOV, and
-MP3 into AVI, measured on FFmpeg 9.1. And the proof does not compare decoded samples or their timing:
-a container may keep what the codec's own padding decodes to, before or after the sound. For MP3 into
-MKV that was 25 ms on FFmpeg 9.1; it is an example, not a bound.
+Three limits remain. FFmpeg 9.1 does not write FLAC or Opus into MOV, so those renders fail before
+the proof runs. A container can add to a stream's private data, and then the copy does not pass
+either: E-AC-3 into MP4 or MOV, and MP3 into AVI, measured on FFmpeg 9.1. And the proof does not
+compare decoded samples or their timing: a container may keep what the codec's own padding decodes
+to, before or after the sound. For MP3 into MKV that was 25 ms on FFmpeg 9.1; it is an example, not
+a bound.
 
 ## Salvage recipes
 
