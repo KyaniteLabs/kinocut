@@ -307,7 +307,10 @@ def _unnamed_read_fd(destination: Path, created: os.stat_result) -> int:
 
     Both the path and the descriptor must still be the object this invocation created: a file that
     stole the name meanwhile is somebody else's and stays. Nothing stands between that check and
-    the removal, so a rival can no longer be mistaken for this run's copy and removed.
+    the removal, so a rival can no longer be mistaken for this run's copy and removed. And once
+    the name is gone the copy must hold no other name either: an unlinked-but-open file reports
+    no links, so a hard link taken in the window before the removal refuses the copy — that other
+    name is not Kinocut's to take away.
     """
     snapshot_fd = os.open(destination, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0))
     try:
@@ -329,6 +332,8 @@ def _unnamed_read_fd(destination: Path, created: os.stat_result) -> int:
         if not ours:
             raise _identity_error("source changed while creating verified snapshot")
         destination.unlink()
+        if os.fstat(snapshot_fd).st_nlink != 0:  # a hard link taken before the name went keeps a writable name
+            raise _identity_error("source changed while creating verified snapshot")
     except BaseException:
         with suppress(OSError):
             os.close(snapshot_fd)
@@ -376,6 +381,24 @@ def _hand_over_held_snapshot(
     return VerifiedSource(fd=held_fd, identity=completed)
 
 
+def _wrap_copy_fds(source_fd: int, target_fd: int) -> tuple[BinaryIO, BinaryIO]:
+    """Wrap both raw descriptors for the copy; a failed wrap leaves none of this call's descriptors open."""
+    reader: BinaryIO | None = None
+    try:
+        reader = os.fdopen(source_fd, "rb")
+        writer = os.fdopen(target_fd, "wb")
+    except BaseException:
+        if reader is not None:
+            with suppress(OSError):
+                reader.close()  # the first wrap took source_fd over; it must not outlive this failure
+        with suppress(OSError):
+            os.close(source_fd)  # whatever a refused wrap never took over is closed by hand
+        with suppress(OSError):
+            os.close(target_fd)
+        raise
+    return reader, writer
+
+
 def copy_verified_snapshot(source_path: str, destination: Path, expected: SourceIdentity) -> VerifiedSource:
     """Copy, verify, and return the copy as a held descriptor that nothing else can rewrite."""
 
@@ -409,7 +432,8 @@ def copy_verified_snapshot(source_path: str, destination: Path, expected: Source
         except BaseException:
             os.close(source_fd)
             raise
-        with os.fdopen(source_fd, "rb") as reader, os.fdopen(target_fd, "wb") as writer:
+        reader, writer = _wrap_copy_fds(source_fd, target_fd)
+        with reader, writer:
             before = os.fstat(reader.fileno())
             while chunk := reader.read(DEFAULT_BODY_SWAP_HASH_BUFFER_BYTES):
                 writer.write(chunk)
