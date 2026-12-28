@@ -506,34 +506,74 @@ def _frame_lumas(path) -> list[int]:
 def _late_video_source(path) -> str:
     """Two seconds of 30 fps video whose first frame sits a second after the audio's first sample.
 
-    Frames 0 to 14 are black and the rest white; the audio carries a burst beside frame 22.
+    Frames 0 to 14 are black and the rest white; the audio, three seconds long, carries a burst at
+    1.77 s. The pieces are made apart and copied together: FFmpeg 6 reads ``-itsoffset`` on a
+    generated picture as a longer picture.
     """
+    video = str(path) + ".video.mp4"
     _run_ffmpeg(
         [
-            "-itsoffset",
-            "1.0",
             "-f",
             "lavfi",
             "-i",
-            "color=black:size=64x64:rate=30:duration=2,geq=lum='if(lt(N,15),0,255)':cb=128:cr=128",
+            "color=black:size=64x64:rate=30:duration=0.5",
             "-f",
             "lavfi",
             "-i",
-            "sine=frequency=1000:duration=3:sample_rate=48000",
-            "-filter:a",
-            "volume=0:enable='not(between(t,1.75,1.85))'",
+            "color=white:size=64x64:rate=30:duration=1.5",
+            "-filter_complex",
+            "[0:v][1:v]concat=n=2:v=1:a=0[v]",
+            "-map",
+            "[v]",
             "-c:v",
             "libx264",
             "-preset",
             "ultrafast",
             "-pix_fmt",
             "yuv420p",
-            "-c:a",
-            "aac",
-            str(path),
+            video,
         ]
     )
+    burst = str(path) + ".burst.m4a"
+    _run_ffmpeg(
+        [
+            "-f",
+            "lavfi",
+            "-i",
+            "sine=frequency=1000:duration=3:sample_rate=48000",
+            "-af",
+            "volume=0:enable='not(between(t,1.75,1.85))'",
+            "-c:a",
+            "aac",
+            burst,
+        ]
+    )
+    _run_ffmpeg(["-itsoffset", "1.0", "-i", video, "-i", burst, "-map", "0:v", "-map", "1:a", "-c", "copy", str(path)])
+    Path(video).unlink()
+    Path(burst).unlink()
     return str(path)
+
+
+def _stream_start(path, codec_type: str) -> float:
+    """A stream's start time as ffprobe reports it."""
+    out = subprocess.run(
+        [
+            "ffprobe",
+            "-v",
+            "error",
+            "-select_streams",
+            codec_type[0],
+            "-show_entries",
+            "stream=start_time",
+            "-of",
+            "csv=p=0",
+            str(path),
+        ],
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout.strip()
+    return float(out)
 
 
 def test_a_source_whose_video_starts_after_its_audio_is_cut_by_its_own_frames(tmp_path) -> None:
@@ -544,6 +584,9 @@ def test_a_source_whose_video_starts_after_its_audio_is_cut_by_its_own_frames(tm
     on the first range. Frame 0 is the first frame whatever its timestamp.
     """
     source = _late_video_source(tmp_path / "late-video.mp4")
+    assert _frames(source) == 60, "the source is two seconds of video"
+    assert _stream_start(source, "video") == pytest.approx(1.0, abs=1e-3), "and starts a second in"
+    assert _stream_start(source, "audio") == 0.0, "after its audio"
     where = _burst_position(source)
     assert where is not None and abs(where - 1.770667) <= SYNC_TOLERANCE, where
     for name, keep, frames, white, expected in (
