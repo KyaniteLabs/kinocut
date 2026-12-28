@@ -598,9 +598,10 @@ jobs:
         # static-6.1.3 build-flag gaps) — they are covered by the `test` /
         # `test-slow` jobs on the runner's apt FFmpeg (the version that platform
         # actually ships). Runs slow AND not-slow: the masked-render regression is
-        # gated on ffmpeg presence, not the `slow` marker. test_body_swap and
-        # test_streamhash_formats ride along because they read FFmpeg's stream-hash
-        # output, whose default format changed in 9 and prints a side-data tail.
+        # gated on ffmpeg presence, not the `slow` marker. test_body_swap,
+        # test_streamhash_formats and test_framehash_formats ride along because
+        # they read FFmpeg's hash-muxer output, whose default format changed in 9
+        # and prints a side-data tail after the hash.
         if: needs.changes.outputs.code == 'true'
         run: |
           .venv/bin/pytest -q --tb=short -n 4 \
@@ -611,7 +612,8 @@ jobs:
             tests/test_workflow_golden.py \
             tests/test_engine_overlay.py \
             tests/test_body_swap.py \
-            tests/test_streamhash_formats.py
+            tests/test_streamhash_formats.py \
+            tests/test_framehash_formats.py
 
   docker:
     name: Docker build

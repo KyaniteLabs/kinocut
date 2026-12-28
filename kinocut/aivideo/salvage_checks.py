@@ -13,6 +13,7 @@ from kinocut.defaults import (
     DEFAULT_PRESET,
     DEFAULT_SALVAGE_DURATION_TOLERANCE_SECONDS,
 )
+from kinocut.engine_body_swap import _side_data_tail
 from kinocut.errors import MCPVideoError
 from kinocut.ffmpeg_helpers import (
     _escape_ffmpeg_filter_value,
@@ -36,15 +37,31 @@ def _salvage_error(message: str, code: str) -> MCPVideoError:
     return MCPVideoError(message, error_type=error_type, code=code)
 
 
+def _frame_hash(fields: list[str]) -> str | None:
+    """The md5 of one frame from a framemd5 line split on commas, or None when the line has another shape.
+
+    A line has six fields. From format version 2 (FFmpeg 9's default) a packet that carries coded
+    side data gets a tail after the frame's md5: ``S=<count>`` and then a size and a hash per
+    element. That last hash describes the side data, not the frame, so the md5 is read from its
+    own field and a line whose tail is anything else yields nothing.
+    """
+    if len(fields) < 6 or not all(field.lstrip("-").isdigit() for field in fields[:5]):
+        return None
+    if not _side_data_tail(fields[6:]):
+        return None
+    digest = fields[5].lower()
+    if len(digest) != 32 or any(char not in "0123456789abcdef" for char in digest):
+        return None
+    return "md5:" + digest
+
+
 def _parse_frame_hashes(stdout: str) -> tuple[str, ...]:
+    lines = [line for line in stdout.splitlines() if line and not line.startswith("#")]
     values = tuple(
-        "md5:" + line.rsplit(",", 1)[1].strip().lower()
-        for line in stdout.splitlines()
-        if line and not line.startswith("#") and "," in line
+        md5 for line in lines if (md5 := _frame_hash([field.strip() for field in line.split(",")])) is not None
     )
-    if not values or any(
-        len(value) != 36 or any(char not in "0123456789abcdef" for char in value[4:]) for value in values
-    ):
+    # One unreadable line makes the whole sequence unusable: a missing frame would shift every comparison.
+    if not values or len(values) != len(lines):
         raise _salvage_error("decoded frame hash is unavailable", "salvage_verification_failed")
     return values
 

@@ -127,19 +127,33 @@ def _hex64(value: str) -> bool:
     return len(value) == 64 and all(character in "0123456789abcdef" for character in value)
 
 
-def _side_data_tail(tail: list[str]) -> bool:
-    """Return whether the fields after a version 2 stream hash are exactly the coded side data FFmpeg prints.
+def _hex_digest(value: str) -> bool:
+    """A hash in hex, in the length of the one Kinocut asks a hash muxer for: md5 or sha256."""
+    return len(value) in (32, 64) and all(character in "0123456789abcdef" for character in value)
 
-    FFmpeg 9 writes ``S=<count>`` and then a size and a hash per element, for example on audio that
-    carries ReplayGain tags. That hash describes the side data, not the stream, and is the same for
-    every file with the same tag values.
+
+def _side_data_tail(tail: list[str]) -> bool:
+    """Return whether the fields after a version 2 hash line are exactly the coded side data FFmpeg prints.
+
+    FFmpeg 9 writes ``S=<count>`` and then a size and a hash per element when a packet carries coded
+    side data, for example audio with ReplayGain tags or video packets copied out of an MPEG-TS.
+    Each hash describes the side data, not the stream or the frame, and is the same on every line
+    that carries the same values.
     """
     if not tail:
         return True
     count = tail[0].removeprefix("S=")
-    if not tail[0].startswith("S=") or not count.isdigit() or len(tail) != 1 + 2 * int(count):
+    if not tail[0].startswith("S=") or not _decimal(count) or len(tail) != 1 + 2 * int(count):
         return False
-    return all(size.isdigit() and _hex64(digest) for size, digest in zip(tail[1::2], tail[2::2], strict=True))
+    return all(_decimal(size) and _hex_digest(digest) for size, digest in zip(tail[1::2], tail[2::2], strict=True))
+
+
+def _decimal(value: str) -> bool:
+    """Return whether a value is a number FFmpeg could have printed.
+
+    ``str.isdigit`` alone also accepts characters such as ``²``, which ``int`` then refuses.
+    """
+    return value.isascii() and value.isdigit()
 
 
 def _parse_stream_hashes(stdout: str) -> list[str]:
