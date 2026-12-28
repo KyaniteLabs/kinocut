@@ -134,7 +134,7 @@ def test_filter_graph_reads_each_stream_from_its_first_frame() -> None:
     assert "[0:v:0]setpts=PTS-STARTPTS,trim=start=0:end=1.25,setpts=PTS-STARTPTS[v0]" in graph
     assert "[0:v:0]setpts=PTS-STARTPTS,trim=start=2.5:end=3.75,setpts=PTS-STARTPTS[v1]" in graph
     assert (
-        "[0:a:0]asetpts=PTS-STARTPTS,aresample=async=1:first_pts=0:max_soft_comp=0,"
+        "[0:a:0]asetpts=PTS-STARTPTS,aresample=async=1:first_pts=0:min_hard_comp=0.01:max_soft_comp=0,"
         "atrim=start=2.500000:end=3.750000,asetpts=PTS-STARTPTS,"
         "apad=whole_dur=1.250000,atrim=end=1.250000,asetpts=N/SR/TB[a1]" in graph
     )

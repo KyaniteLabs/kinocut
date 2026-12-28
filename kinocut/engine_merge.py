@@ -30,11 +30,11 @@ from .engine_runtime_utils import (
 )
 from .paths import _auto_output
 from .ffmpeg_helpers import _atomic_output, _build_ffmpeg_cmd, _open_staged_writer, _run_ffmpeg
-from .ffmpeg_helpers import _run_ffprobe_json
+from .ffmpeg_helpers import _run_command, _run_ffprobe_json
 from .ffmpeg_helpers import _run_ffmpeg_with_progress
 from .errors import InputFileError, MCPVideoError
 from .ffmpeg_helpers import _escape_ffmpeg_filter_value, _validate_input_path, _validate_output_path
-from .limits import MAX_PICTURE_RATE_FPS, MIN_PICTURE_RATE_FPS
+from .limits import FFPROBE_TIMEOUT, MAX_PICTURE_RATE_FPS, MIN_PICTURE_RATE_FPS
 from .merge_guardrails import validate_merge_compatibility
 from .models import EditResult
 from .validation_errors import rejected_value
@@ -217,19 +217,21 @@ def _base_frame_rate(stream: dict) -> Fraction | None:
     return rate
 
 
-def _concat_needs_restamp(clips: list[str], *, use_video_duration: bool) -> tuple[bool, bool, Fraction | None]:
+def _concat_needs_restamp(clips: list[str], *, use_video_duration: bool) -> tuple[bool, bool | None, Fraction | None]:
     """Return ``(needs_restamp, has_audio, base_rate)`` for clips about to be concatenated.
 
     ``needs_restamp`` when clips carry non-zero start_time or AAC priming; ``base_rate`` is the
     one base frame rate every clip declares (None when they differ or it is not sane), for the
-    restamp render to stamp the joined picture at.
+    restamp render to stamp the joined picture at. ``has_audio`` is None when a probe failed or
+    came back malformed: the audio topology is unknown, and the caller must not treat that as
+    video-only — it falls back to FFmpeg's default stream selection.
     """
     from .ffmpeg_helpers import _run_ffprobe_json
 
     if not clips or not all(os.path.isfile(clip) for clip in clips):
         return False, False, None
     needs_restamp = False
-    has_audio = False
+    has_audio: bool | None = False
     aac_clips = 0
     video_rates: set[Fraction] = set()
     for clip in clips:
@@ -238,12 +240,12 @@ def _concat_needs_restamp(clips: list[str], *, use_video_duration: bool) -> tupl
         except MCPVideoError as exc:
             if exc.code in {"process_ownership_unavailable", "process_cleanup_failed"}:
                 raise
-            return False, False, None
+            return False, None, None
         except Exception:
-            return False, False, None
+            return False, None, None
         streams = data.get("streams") if isinstance(data, dict) else None
         if not isinstance(streams, list):
-            return False, False, None
+            return False, None, None
         fmt = data.get("format") if isinstance(data, dict) else None
         if isinstance(fmt, dict):
             fmt_start = _stream_float(fmt.get("start_time"))
@@ -288,7 +290,10 @@ def _concat_clips(clips: list[str], output: str, tmpdir: str, *, use_video_durat
 
     Both renders map the streams the clip clock is measured from — the joined input's first
     video and audio, as ``_normalize_clips`` does — instead of letting FFmpeg choose a track
-    by its channel count and keep the rest beside it.
+    by its channel count and keep the rest beside it. When the pre-join probe cannot say
+    whether the clips carry audio, the topology is unknown, not video-only: the render passes
+    no explicit maps and FFmpeg's default stream selection chooses, as it did before the
+    explicit maps existed.
     """
     concat_file = os.path.join(tmpdir, "concat.txt")
     with open(concat_file, "w") as f:
@@ -301,7 +306,9 @@ def _concat_clips(clips: list[str], output: str, tmpdir: str, *, use_video_durat
                     f.write(f"duration {vdur:.6f}\n")
     needs_restamp, has_audio, base_rate = _concat_needs_restamp(clips, use_video_duration=use_video_duration)
     maps = ["-map", "0:v:0"]
-    if has_audio:
+    if has_audio is None:
+        maps = []
+    elif has_audio:
         maps += ["-map", "0:a:0"]
     if needs_restamp:
         video_filter = "setpts=PTS-STARTPTS"
@@ -348,13 +355,60 @@ def _emit_merge_guardrails(infos: list, transition_duration: float, has_transiti
         _warnings.warn(message, stacklevel=2)
 
 
+def _first_audio_leaves_the_picture_end(clip: str, picture_end: float) -> bool:
+    """Whether the first audio track ends with the picture, when no duration is reported.
+
+    One bounded packet read around the picture's end, never the whole packet list: a
+    three-hour recording's audio packets are megabytes. Sound that stops, or keeps going,
+    more than DEFAULT_MERGE_CLOCK_TOLERANCE_SECONDS from the picture's end leaves the
+    picture clock; a read that cannot say keeps today's pass-through.
+    """
+    tolerance = DEFAULT_MERGE_CLOCK_TOLERANCE_SECONDS
+    window = f"{max(picture_end - tolerance, 0.0):.6f}%{picture_end + 2 * tolerance:.6f}"
+    try:
+        result = _run_command(
+            [
+                "ffprobe",
+                "-v",
+                "error",
+                "-select_streams",
+                "a:0",
+                "-read_intervals",
+                window,
+                "-show_entries",
+                "packet=pts_time,flags",
+                "-of",
+                "csv=p=0",
+                clip,
+            ],
+            timeout=FFPROBE_TIMEOUT,
+        )
+    except Exception:
+        return False
+    stamps: list[float] = []
+    for line in (result.stdout or "").splitlines():
+        fields = line.split(",")
+        if len(fields) < 2 or "D" in fields[1]:
+            continue
+        stamp = _stream_float(fields[0])
+        if stamp is not None:
+            stamps.append(stamp)
+    if not stamps:
+        return True
+    latest = max(stamps)
+    return latest >= picture_end + tolerance or latest < picture_end - tolerance
+
+
 def _leaves_the_picture_clock(clip: str) -> bool:
     """True when a clip's audio does not start with its picture or end with it, on the file's clock.
 
     Copying such a clip into a merge keeps sound that plays before its first frame or runs
     past the picture's end, so it must be normalized like any other clip instead. A stream
     the probe cannot place keeps today's pass-through, and an AAC frame of priming
-    (DEFAULT_MERGE_CLOCK_TOLERANCE_SECONDS) is not an offset.
+    (DEFAULT_MERGE_CLOCK_TOLERANCE_SECONDS) is not an offset. A container that outlasts the
+    picture's end means some stream does — a second audio track, or a track whose duration
+    the header does not report — and a track with no reported duration is measured around the
+    picture's end with one bounded packet read, never the whole packet list.
     """
     from .engine_media_timeline import _picture_extent
     from .ffmpeg_helpers import _run_ffprobe_json
@@ -368,15 +422,23 @@ def _leaves_the_picture_clock(clip: str) -> bool:
     _, lead, _ = _audio_clock(data)
     if abs(lead) > DEFAULT_MERGE_CLOCK_TOLERANCE_SECONDS * 1_000_000:
         return True
-    audio = _get_audio_stream(data) or {}
-    audio_start, audio_extent = _stream_float(audio.get("start_time")), _stream_float(audio.get("duration"))
-    if audio_start is None or audio_extent is None:
-        return False
     try:
         picture_start, picture_extent = _picture_extent(clip, data)
     except MCPVideoError:
         return False
-    return abs(audio_start + audio_extent - (picture_start + picture_extent)) > DEFAULT_MERGE_CLOCK_TOLERANCE_SECONDS
+    picture_end = picture_start + picture_extent
+    fmt = data.get("format") if isinstance(data.get("format"), dict) else {}
+    fmt_start = _stream_float(fmt.get("start_time"))
+    fmt_duration = _stream_float(fmt.get("duration"))
+    if fmt_duration is not None:
+        container_end = (fmt_start if fmt_start is not None else 0.0) + fmt_duration
+        if container_end - picture_end > DEFAULT_MERGE_CLOCK_TOLERANCE_SECONDS:
+            return True
+    audio = _get_audio_stream(data) or {}
+    audio_start, audio_extent = _stream_float(audio.get("start_time")), _stream_float(audio.get("duration"))
+    if audio_start is None or audio_extent is None:
+        return _first_audio_leaves_the_picture_end(clip, picture_end)
+    return abs(audio_start + audio_extent - picture_end) > DEFAULT_MERGE_CLOCK_TOLERANCE_SECONDS
 
 
 def _normalize_needs(infos: list) -> tuple[bool, bool]:
