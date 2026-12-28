@@ -34,6 +34,7 @@ from ..ffmpeg_helpers import (
     _validate_input_path,
     _validate_output_path,
 )
+from ..stream_clock import _audio_clock, _audio_range_filter
 
 logger = logging.getLogger(__name__)
 
@@ -51,8 +52,13 @@ def _detect_silence_regions(
     video: str,
     silence_threshold: float,
     min_silence_duration: float,
+    timeline_end: float | None = None,
 ) -> list[tuple[float, float]]:
-    """Detect silent regions in video using silencedetect filter.
+    """Detect silent regions in the audio, on the track's own clock.
+
+    The clock starts at the track's first sample, so a track that starts after the video, or before
+    it, cannot move the regions. Silence that runs to the end is closed at ``timeline_end`` on that
+    clock, or at the file's duration when no end is given.
 
     Returns:
         List of (start, end) tuples for silent regions.
@@ -79,7 +85,7 @@ def _detect_silence_regions(
         video,
         "-vn",
         "-af",
-        f"silencedetect=noise={silence_threshold}dB:d={min_silence_duration}",
+        f"asetpts=PTS-STARTPTS,silencedetect=noise={silence_threshold}dB:d={min_silence_duration}",
         "-f",
         "null",
         "-",
@@ -97,11 +103,11 @@ def _detect_silence_regions(
         if i < len(silence_ends):
             silence_regions.append((float(start), float(silence_ends[i])))
         else:
-            # Silence extends to end of video
-            # Get video duration
-            info = _run_ffprobe_json(video)
-            duration = float(info.get("format", {}).get("duration", 0))
-            silence_regions.append((float(start), duration))
+            # Silence extends to the end of the timeline
+            if timeline_end is None:
+                info = _run_ffprobe_json(video)
+                timeline_end = float(info.get("format", {}).get("duration", 0))
+            silence_regions.append((float(start), timeline_end))
 
     return silence_regions
 
@@ -159,21 +165,32 @@ def _build_keep_segments(
     return keep_segments
 
 
-def _build_silence_filter_graph(segments: list[tuple[float, float]]) -> str:
-    """Build matched video/audio trim chains joined by the concat filter."""
+def _build_silence_filter_graph(segments: list[tuple[float, float]], lead: float = 0.0, rate: int | None = None) -> str:
+    """Build matched video/audio trim chains joined by the concat filter.
+
+    Each stream is read from its first frame, so a segment keeps its sound with its frames however
+    the file's streams start. ``lead`` is how many seconds later the audio starts after the first
+    video frame: a segment that begins before the track does opens with silence, and every
+    segment's audio is made exactly as long as its video.
+    """
     if not segments:
         raise MCPVideoError("No segments to keep", error_type="validation_error", code="invalid_parameter")
 
+    lead_us = round(lead * 1_000_000)
     chains: list[str] = []
     concat_inputs: list[str] = []
     for index, (start, end) in enumerate(segments):
-        start_text = _format_ffmpeg_number(_sanitize_ffmpeg_number(start, "segment_start"))
-        end_text = _format_ffmpeg_number(_sanitize_ffmpeg_number(end, "segment_end"))
-        chains.extend(
-            (
-                f"[0:v:0]trim=start={start_text}:end={end_text},setpts=PTS-STARTPTS[v{index}]",
-                f"[0:a:0]atrim=start={start_text}:end={end_text},asetpts=PTS-STARTPTS[a{index}]",
-            )
+        start_seconds = _sanitize_ffmpeg_number(start, "segment_start")
+        end_seconds = _sanitize_ffmpeg_number(end, "segment_end")
+        start_text = _format_ffmpeg_number(start_seconds)
+        end_text = _format_ffmpeg_number(end_seconds)
+        start_us, end_us = round(start_seconds * 1_000_000), round(end_seconds * 1_000_000)
+        chains.append(
+            f"[0:v:0]setpts=PTS-STARTPTS,trim=start={start_text}:end={end_text},setpts=PTS-STARTPTS[v{index}]"
+        )
+        chains.append(
+            "[0:a:0]asetpts=PTS-STARTPTS,"
+            f"{_audio_range_filter(-lead_us, start_us, end_us, end_us - start_us, lead_us, rate)}[a{index}]"
         )
         concat_inputs.append(f"[v{index}][a{index}]")
     chains.append(f"{''.join(concat_inputs)}concat=n={len(segments)}:v=1:a=1[vout][aout]")
@@ -202,9 +219,11 @@ def _silence_output_args(output: str) -> list[str]:
     ]
 
 
-def _render_keep_segments(video: str, segments: list[tuple[float, float]], output: str) -> None:
+def _render_keep_segments(
+    video: str, segments: list[tuple[float, float]], output: str, lead: float = 0.0, rate: int | None = None
+) -> None:
     """Render keep intervals in one frame-accurate audio/video filtergraph."""
-    graph = _build_silence_filter_graph(segments)
+    graph = _build_silence_filter_graph(segments, lead, rate)
     _run_command(
         [
             "ffmpeg",
@@ -320,12 +339,20 @@ def ai_remove_silence(
     if video_duration <= 0:
         raise MCPVideoError("Could not determine video duration", error_type="processing_error", code="probe_failed")
 
-    # Step 2: Detect silent sections
+    # Times are counted from the first video frame. The file's duration runs from the file's start,
+    # which is earlier when the audio starts first.
+    origin, lead_us, rate = _audio_clock(info)
+    lead = lead_us / 1_000_000
+    video_duration = max(video_duration - origin / 1_000_000, 0.0)
+
+    # Step 2: Detect silent sections, on the track's own clock, then count them from the first frame
     silence_regions = _detect_silence_regions(
         str(video_path),
         silence_threshold=silence_threshold,
         min_silence_duration=min_silence_duration,
+        timeline_end=max(video_duration - lead, 0.0),
     )
+    silence_regions = [(start + lead, end + lead) for start, end in silence_regions]
 
     # Step 3: Build segments to keep (invert silence regions)
     keep_segments = _build_keep_segments(
@@ -339,7 +366,7 @@ def ai_remove_silence(
 
     expected_duration = sum(end - start for start, end in keep_segments)
     with _atomic_output(output) as staged_output:
-        _render_keep_segments(str(video_path), keep_segments, staged_output)
+        _render_keep_segments(str(video_path), keep_segments, staged_output, lead, rate)
         _validate_silence_output(staged_output, expected_duration)
     return output
 

@@ -71,6 +71,14 @@ This project follows a simple release-note style:
 
 ### Fixed
 
+- The time-based silence cut (`video_silence_cut` by threshold, `video-ai-remove-silence`) and a
+  merge that normalizes its clips started an audio track's sound on the first video frame when the
+  track began after it. The cut's sound ran early by the track's delay and every segment after a
+  gap ran earlier still, and a clip's whole track was moved onto its opening when its video
+  started after its audio. Each kept segment and each clip is now read from its first video
+  frame, with the track's own silence in front of it and its audio made exactly as long as its
+  picture. Measured on a track 0.3 s late: the sound began on the first frame before and begins
+  0.3 s in now, in the cut and in a merge.
 - A frame cut over ranges of single frames kept only half its frames. The concat filter gives a
   one-frame segment no clock advance, so every kept frame of singleton ranges landed on the same
   timestamp and the muxer silently dropped the collisions — four requested frames rendered as two

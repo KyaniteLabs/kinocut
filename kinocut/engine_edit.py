@@ -17,6 +17,7 @@ from .engine_media_timeline import _parse_probe_duration
 from .engine_runtime_utils import _build_edit_result, _get_audio_stream, _get_video_stream
 from .engine_runtime_utils import _movflags_args, _transactional_edit
 from .engine_runtime_utils import StagedProgress
+from .stream_clock import _audio_clock, _audio_range_filter, _micros_text
 from .limits import DEFAULT_CRF, DEFAULT_PRESET, FFPROBE_EXACT_TIMEOUT, FFPROBE_TIMEOUT
 from .paths import _auto_output
 from .ffmpeg_helpers import _run_ffmpeg, _run_ffmpeg_with_progress
@@ -276,10 +277,6 @@ def _frame_seconds(numerator_units: int, fps_num: int, fps_den: int, *, scale: i
     return _micros_text(max((total + divisor // 2) // divisor, 0))
 
 
-def _micros_text(micros: int) -> str:
-    return f"{micros // 1_000_000}.{micros % 1_000_000:06d}"
-
-
 def _validate_frame_keep(keep: Any, frame_count: int | None) -> list[tuple[int, int]]:
     if not isinstance(keep, (list, tuple)) or not keep:
         raise MCPVideoError(
@@ -347,41 +344,6 @@ def _frame_cut_video_filter(keep: list[tuple[int, int]], fps_num: int, fps_den: 
     return f"{graph},fps={fps_num}/{fps_den}[vout]"
 
 
-def _probe_time(value: object) -> float | None:
-    """A start time from ffprobe, signed: an audio track may start before the first video frame."""
-    try:
-        time = float(value)
-    except (TypeError, ValueError, OverflowError):
-        return None
-    return time if math.isfinite(time) else None
-
-
-def _audio_clock(data: dict) -> tuple[int, int, int | None]:
-    """Where the audio of the source sits for the cut: the first video frame's time and the audio
-    track's start after it, both in microseconds on the clock the render reads, then the audio's rate.
-
-    The render starts a file's clock at the file's start, so its first video frame is at the video
-    stream's start less the file's. A time the probe does not report counts as zero.
-    """
-    audio = _get_audio_stream(data) or {}
-    video = _get_video_stream(data) or {}
-    file_start = _probe_time(data.get("format", {}).get("start_time")) or 0.0
-    audio_start, video_start = _probe_time(audio.get("start_time")), _probe_time(video.get("start_time"))
-    origin = round((video_start - file_start) * 1_000_000) if video_start is not None else 0
-    lead = round((audio_start - video_start) * 1_000_000) if audio_start is not None and video_start is not None else 0
-    rate = _parse_probe_duration(audio.get("sample_rate"))
-    return origin, lead, int(rate) if rate else None
-
-
-def _leading_silence(micros: int, rate: int | None) -> str:
-    """An ``adelay`` of ``micros``: in samples when the rate is known, else in whole milliseconds."""
-    if micros <= 0:
-        return ""
-    if rate:
-        return f"adelay={(micros * rate + 500_000) // 1_000_000}S:all=1,"
-    return f"adelay={(micros + 500) // 1_000}:all=1,"
-
-
 def _frame_cut_audio_filter(
     keep: list[tuple[int, int]],
     fps_num: int,
@@ -413,12 +375,8 @@ def _frame_cut_audio_filter(
         parts.append(f"[{input_index}:a]asplit={count}{outs}")
     for index, (start, end) in enumerate(keep):
         asrc = f"ai{index}" if count > 1 else f"{input_index}:a"
-        length = _frame_seconds(end - start, fps_num, fps_den)
-        parts.append(
-            f"[{asrc}]atrim=start={_micros_text(origin + micros(start))}:end={_micros_text(origin + micros(end))},"
-            f"asetpts=PTS-STARTPTS,{_leading_silence(lead - micros(start), rate)}"
-            f"apad=whole_dur={length},atrim=end={length},asetpts=N/SR/TB[a{index}]"
-        )
+        length = micros(end - start)
+        parts.append(f"[{asrc}]{_audio_range_filter(origin, micros(start), micros(end), length, lead, rate)}[a{index}]")
     if count > 1:
         joined = "".join(f"[a{i}]" for i in range(count))
         parts.append(f"{joined}concat=n={count}:v=0:a=1[ajoined]")

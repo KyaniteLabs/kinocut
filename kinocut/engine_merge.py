@@ -18,9 +18,11 @@ from .defaults import (
     DEFAULT_SAMPLE_RATE,
 )
 from .engine_probe import get_duration, probe
+from .stream_clock import _audio_clock, _audio_range_filter
 from .engine_runtime_utils import _build_edit_result, _movflags_args, _quality_args, _timed_operation
 from .paths import _auto_output
 from .ffmpeg_helpers import _atomic_output, _build_ffmpeg_cmd, _open_staged_writer, _run_ffmpeg
+from .ffmpeg_helpers import _run_ffprobe_json
 from .ffmpeg_helpers import _run_ffmpeg_with_progress
 from .errors import InputFileError, MCPVideoError
 from .ffmpeg_helpers import _escape_ffmpeg_filter_value, _validate_input_path, _validate_output_path
@@ -79,6 +81,9 @@ def _normalize_clips(
     """Normalize clips to common resolution, codec, fps, SAR, rotation, and audio rate.
 
     Relies uniformly on FFmpeg autorotate (never double-rotates via manual transpose).
+    Each clip is laid out from its first video frame, and its audio is read from that frame on the
+    clock the render uses, so a track that starts after the picture keeps its silence in front
+    instead of running early by its delay, and one that starts before it is cut to the frame.
     Returns list of normalized clip paths inside *tmpdir*.
     """
     target_w = _even_dim(target_w)
@@ -95,13 +100,16 @@ def _normalize_clips(
             f"scale={target_w}:{target_h}:force_original_aspect_ratio=decrease",
             f"pad={target_w}:{target_h}:(ow-iw)/2:(oh-ih)/2",
             "setsar=1",
+            "setpts=PTS-STARTPTS",
         ]
         seconds = info.duration if on_progress is not None else 0.0
         audio_filter = None
         if getattr(info, "audio_codec", None) is not None:
             vdur = _video_stream_duration(clip) or (float(info.duration) if getattr(info, "duration", None) else None)
             if vdur is not None and vdur > 0:
-                audio_filter = f"apad=whole_dur={vdur:.6f},atrim=0:{vdur:.6f},asetpts=PTS-STARTPTS"
+                vdur_us = round(vdur * 1_000_000)
+                origin, lead, rate = _audio_clock(_run_ffprobe_json(clip))
+                audio_filter = _audio_range_filter(origin, 0, vdur_us, vdur_us, lead, rate)
         _render(
             _build_ffmpeg_cmd(
                 clip,
