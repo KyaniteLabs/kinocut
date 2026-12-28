@@ -153,20 +153,6 @@ def owns(path: str) -> bool:
     return (resolved, tuple(current)) in _entries()
 
 
-def record_symlink(path: str) -> None:
-    """Remember the symlink object at ``path`` by its own identity, not its target's.
-
-    ``record_output`` receipts what a path resolves to, which for a link is the target;
-    a link Kinocut itself created is receipted here, as the exact link object, so a
-    retargeted or lookalike link never passes for Kinocut's.
-    """
-    with contextlib.suppress(OSError, ValueError):
-        link_path = os.path.abspath(path)
-        current = os.lstat(link_path)
-        if stat.S_ISLNK(current.st_mode):
-            _record_identity(link_path, current)
-
-
 def record_symlink_identity(path: str, current: os.stat_result) -> None:
     """Record the symlink object the caller already inspected at ``path``, by the identity in hand.
 
