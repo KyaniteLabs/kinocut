@@ -21,6 +21,7 @@ import pytest
 
 from kinocut.errors import MCPVideoError
 from kinocut.output_ledger import owns_symlink, record_output
+from kinocut.publication import _ledger
 from kinocut.review_open import clear_media, forget_page, link_media
 
 
@@ -97,24 +98,25 @@ def test_a_rival_taking_the_name_between_the_creation_and_the_receipt_is_never_r
     mine.write_text("mine", encoding="utf-8")
     rival = tmp_path / "rival-link.mp4"
     rival.symlink_to(mine)  # the rival exists beside, under its own name, before any of this
-    away = tmp_path / "kinocut-link-moved-away.mp4"
-    real_symlink = os.symlink
+    link = bay / "media.mp4"
+    real_rename = _ledger.rename_into_place
 
-    def rival_takes_the_name(target: str, path: str) -> None:
-        real_symlink(target, path)  # Kinocut's link is made,
-        os.rename(path, away)  # ... renamed aside but still Kinocut's, and
-        os.replace(rival, path)  # a rival that existed beside all along takes the name
+    def rival_takes_the_name(directory: Path, staged: str, final: str) -> None:
+        if os.fspath(Path(directory) / final) == str(link):
+            os.replace(rival, link)  # a rival that existed beside all along takes the name,
+        real_rename(directory, staged, final)  # ... and the exclusive move still refuses it
 
-    with patch("os.symlink", rival_takes_the_name), pytest.raises(MCPVideoError) as refused:
+    with patch.object(_ledger, "rename_into_place", rival_takes_the_name), pytest.raises(MCPVideoError) as refused:
         link_media(bay, str(clip))
 
     assert refused.value.code == "media_name_taken", "the refusal is the typed one"
-    link = bay / "media.mp4"
     assert link.is_symlink() and os.readlink(link) == str(mine), "the rival stands there"
     assert not owns_symlink(str(link)), "the ledger never made the rival Kinocut's"
     clear_media(bay)
     assert link.is_symlink() and os.readlink(link) == str(mine), "the unreceipted rival survives the clearing"
-    assert away.is_symlink() and os.readlink(away) == str(clip), "Kinocut's own link, renamed aside, stays"
+    assert [p.name for p in bay.iterdir() if p.name.startswith(".")] == [], (
+        "the staged link Kinocut did not publish is cleaned away"
+    )
 
 
 def test_a_name_taken_before_the_link_is_made_is_refused_and_left_alone(tmp_path: Path) -> None:

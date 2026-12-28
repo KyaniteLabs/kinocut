@@ -17,7 +17,7 @@ from typing import Any
 from .data_dirs import crush_home
 from .errors import MCPVideoError
 from .ffmpeg_helpers import _validate_input_path
-from .publication._ledger import owns_identity, record_symlink_identity, unlink_identity
+from .publication._ledger import owns_identity, record_symlink_identity, stage_and_publish_symlink, unlink_identity
 
 MEDIA_LINK = re.compile(r"^media(\.[a-z0-9]{1,5})?$")
 
@@ -85,17 +85,13 @@ def link_media(page_dir: Path, media: str) -> dict[str, Any]:
     if os.path.lexists(link):
         raise _media_name_taken(link.name)
     try:
-        os.symlink(resolved, link)
+        # The link is made and inspected under a private staging name, then moved onto the
+        # public one exclusively, so a rival that takes the name before the publish is refused
+        # and can never be the link the receipt covers.
+        made = stage_and_publish_symlink(page_dir, link, os.fspath(resolved))
     except FileExistsError:  # a file of the user's took the name after the check: it stays, Kinocut refuses
         raise _media_name_taken(link.name) from None
-    try:
-        made = os.lstat(link)  # the identity of the very link Kinocut made, taken first
-        target_now = os.readlink(link)  # the name read second: what stands there now must be that link
-    except OSError:  # gone, or a file of the user's took the name between the creation and this check
-        raise _media_name_taken(link.name) from None
-    if target_now != os.fspath(resolved):  # a rival took the name between the two: it stays, Kinocut refuses
-        raise _media_name_taken(link.name) from None
-    record_symlink_identity(str(link), made)  # that stat, never a second look at the name
+    record_symlink_identity(str(link), made)  # that stat, taken at the staging name, never a second look
     return {"path": str(resolved), "link": str(link), "name": link.name}
 
 
