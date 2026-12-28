@@ -111,6 +111,7 @@ def test_a_conflict_refuses_the_whole_removal_before_anything_is_touched(omarchy
     with pytest.raises(MCPVideoError) as whole:
         on.remove(omarchy.home)
     assert whole.value.code == "remove_conflict"
+    assert "Nothing was removed" in str(whole.value) and "removeed" not in str(whole.value)
     assert on.hook_path(omarchy.home).is_file(), "Kinocut's own hook stays until the foreign icon is resolved"
 
 
@@ -303,10 +304,34 @@ def test_the_cli_prints_what_a_removal_would_refuse(omarchy: SimpleNamespace, ca
     assert text.splitlines()[0] == (
         f"Would refuse: launcher icon at {paths['icon']} (a launcher icon of someone else's sits there)"
     )
-    assert "Would remove: nothing" in text
+    assert "Would remove" not in text and "Theme:" not in text, "the dry run stops at its refusals"
     handle_omarchy_action(_args(remove=True, dry_run=True), as_json=True)
     payload = json.loads(capsys.readouterr().out)
     assert [c["code"] for c in payload["conflicts"]] == ["icon_not_ours"]
+
+
+def test_a_dry_removal_with_a_conflict_promises_only_the_refusal(omarchy: SimpleNamespace, capsys) -> None:
+    on.install_hook(omarchy.home, omarchy.which)
+    fct.save_theme_config(system="omarchy")  # following, with a recorded bay the removal would put back
+    record_follow_was("silver-halide")
+    live = on.live_theme_path()
+    live.parent.mkdir(parents=True, exist_ok=True)
+    live.write_text('{"theme": "theirs"}\n', encoding="utf-8")
+    handle_omarchy_action(_args(remove=True, dry_run=True), as_json=False)
+    text = capsys.readouterr().out
+    assert "Would refuse: live theme file" in text
+    assert "Would remove" not in text and "Theme:" not in text, "the real run would refuse, so nothing is promised"
+    handle_omarchy_action(_args(remove=True, dry_run=True), as_json=True)
+    payload = json.loads(capsys.readouterr().out)
+    assert payload["hook"] is True and payload["follow"]["restored"] == "silver-halide", (
+        "the JSON keeps carrying the plan beside the conflicts"
+    )
+    with pytest.raises(MCPVideoError) as whole:
+        handle_omarchy_action(_args(remove=True), as_json=False)
+    assert whole.value.code == "remove_conflict"
+    assert on.hook_path(omarchy.home).is_file() and live.read_text(encoding="utf-8") == '{"theme": "theirs"}\n', (
+        "the real run refused and removed nothing"
+    )
 
 
 def test_an_icon_only_removal_is_named_in_the_dry_run_and_carried_out(omarchy: SimpleNamespace, capsys) -> None:

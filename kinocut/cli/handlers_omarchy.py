@@ -129,6 +129,9 @@ def _remove(args: Any, as_json: bool) -> None:
     if _flag(args, "quiet"):
         return
     lines = [f"Would refuse: {c['piece']} at {c['path']} ({c['reason']})" for c in gone.get("conflicts") or []]
+    if gone["dry_run"] and lines:  # the dry run stops at its refusals: the real run would remove nothing
+        _emit(gone, "\n".join(lines), as_json)
+        return
     names = {
         "hook": "theme hook",
         "launcher": "launcher entry and icon",

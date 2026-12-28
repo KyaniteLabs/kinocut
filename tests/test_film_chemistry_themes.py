@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import re
 import stat
 import xml.etree.ElementTree as ET
@@ -343,6 +344,30 @@ def test_theme_cli_persistence_env_and_rejection(tmp_path: Path, monkeypatch: py
             assert exc.value.code == 1
     finally:
         _resolve_override.cache_clear()
+
+
+def test_save_theme_config_chmods_the_file_it_wrote_not_whatever_the_name_points_at(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("KINOCUT_DATA_DIR", str(tmp_path))
+    _resolve_override.cache_clear()
+    theirs = tmp_path / "theirs.txt"
+    theirs.write_text("kept by hand\n", encoding="utf-8")
+    theirs.chmod(0o644)
+    real_replace = os.replace
+
+    def replace_and_substitute(tmp: str, path: object) -> None:
+        real_replace(tmp, path)  # Kinocut's own file lands, closed down by the descriptor's fchmod
+        assert stat.S_IMODE(os.lstat(path).st_mode) == 0o600, "the file Kinocut wrote carries 0600"
+        os.unlink(path)
+        os.symlink(theirs, path)  # a rival swaps a symlink in before the old by-path chmod could land
+
+    monkeypatch.setattr(os, "replace", replace_and_substitute)
+    try:
+        fct.save_theme_config(system="silver-halide")
+    finally:
+        _resolve_override.cache_clear()
+    assert stat.S_IMODE(theirs.stat().st_mode) == 0o644, "the chmod followed the substitution onto someone else's file"
 
 
 def _extract_inline_styles(html_doc: str) -> str:
