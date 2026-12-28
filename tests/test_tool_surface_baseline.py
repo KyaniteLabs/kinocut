@@ -4,14 +4,14 @@ Pins the committed fixture ``tests/fixtures/mcp_tool_surface_baseline.json``
 (captured at 2cf76e98 / 1.16.5 by ``scripts/mcp_surface_baseline.py``) against
 three independent re-derivations:
 
-1. in-process registration (FastMCP internal surface),
+1. in-process registration (the server's internal surface),
 2. a real stdio client handshake (the wire bytes registries and clients see),
 3. the declarative registry tables in ``kinocut.tool_registry``.
 
 Serialization contract shared with the capture script: per tool,
 ``len(json.dumps(input_schema, ensure_ascii=False, separators=(',', ':')).encode('utf-8'))``
-summed per mode. Verified byte-identical for mcp SDK 1.28.1 and 1.30.0 (the
-pinned range is ``mcp>=1.28.1,<2``) and identical between FastMCP's internal
+summed per mode. Verified byte-identical for mcp SDK 2.3.0 and 2.4.1 (the
+pinned range is ``mcp>=2.3,<3``) and identical between the server's internal
 ``parameters`` and the wire ``inputSchema``.
 
 If these tests fail after an *intentional* schema change, regenerate the
@@ -62,8 +62,8 @@ def _in_process_surface(mode: str) -> dict[str, tuple[int, str]]:
     tools = asyncio.run(mcp.list_tools())
     return {
         tool.name: (
-            len(canonical_schema_bytes(tool.inputSchema)),
-            hashlib.sha256(canonical_schema_bytes(tool.inputSchema)).hexdigest(),
+            len(canonical_schema_bytes(tool.input_schema)),
+            hashlib.sha256(canonical_schema_bytes(tool.input_schema)).hexdigest(),
         )
         for tool in tools
     }
@@ -158,7 +158,7 @@ def _stdio_surface(mode: str, state: Path) -> tuple[int, int, list[str]]:
         async with _stdio_session(mode, state) as session:
             tools = await session.list_tools()
         names = sorted(tool.name for tool in tools.tools)
-        total = sum(len(canonical_schema_bytes(tool.inputSchema)) for tool in tools.tools)
+        total = sum(len(canonical_schema_bytes(tool.input_schema)) for tool in tools.tools)
         return len(names), total, names
 
     return asyncio.run(capture())
@@ -174,16 +174,18 @@ async def test_stdio_wire_default_surface_is_the_core_diet_plus_family_tools(tmp
         assert names == set(CORE_TOOLS) | set(FAMILY_SURFACE_TOOLS)
         assert len(names) == 18 and operation not in names
         listing = await session.call_tool("list_operations", {"query": operation})
-        (row,) = listing.structuredContent["operations"]
+        (row,) = listing.structured_content["operations"]
         assert row["name"] == operation
         description = await session.call_tool("describe_operation", {"operation": operation})
-        assert "bins" in description.structuredContent["inputSchema"]["properties"]
+        assert "bins" in description.structured_content["inputSchema"]["properties"]
         result = await session.call_tool(row["family"], {"operation": operation, "input_path": sample_video, "bins": 2})
         assert (
-            not result.isError and result.structuredContent["success"] and len(result.structuredContent["peaks"]) == 2
+            not result.is_error
+            and result.structured_content["success"]
+            and len(result.structured_content["peaks"]) == 2
         )
         hidden = await session.call_tool(operation, {"input_path": sample_video, "bins": 2})
-        assert hidden.isError and operation in hidden.content[0].text
+        assert hidden.is_error and operation in hidden.content[0].text
 
 
 # --- re-derivation 3: declarative registry inventory ------------------------------

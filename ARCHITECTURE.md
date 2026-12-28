@@ -6,7 +6,7 @@ MCP tools / kino commands / Python client -> typed validation + output policy
  -> artifact + provenance/quality -> explicit human release gate
 ```
 
-[CONTEXT.md](CONTEXT.md) distinguishes Tool, Engine, FFmpeg Pipeline, Probe, Guardrail and three qualified project types. Facades re-export; `server_tools_*.py` own tools, `engine_*.py` implement operations and `cli/` maps commands. [server_app.py](kinocut/server_app.py) owns FastMCP/result helpers; [tool_registry.py](kinocut/tool_registry.py) selects a compact/profile/all surface and lazy catalog registration. Family dispatch reaches operations without advertising every full schema at once.
+[CONTEXT.md](CONTEXT.md) distinguishes Tool, Engine, FFmpeg Pipeline, Probe, Guardrail and three qualified project types. Facades re-export; `server_tools_*.py` own tools, `engine_*.py` implement operations and `cli/` maps commands. [server_app.py](kinocut/server_app.py) owns the MCP server and result helpers; [tool_registry.py](kinocut/tool_registry.py) selects a compact/profile/all surface and lazy catalog registration. Family dispatch reaches operations without advertising every full schema at once.
 
 [engine_edit.py](kinocut/engine_edit.py) validates trim times and builds FFmpeg work. Shared helpers validate paths, bound processes and stage outputs; [runtime utilities](kinocut/engine_runtime_utils.py) resolve FFmpeg/ffprobe and check optional filters. [output_policy.py](kinocut/output_policy.py) scopes explicit Boolean overwrite consent and per-operation input/write ownership with context variables. Higher-level workflow/review/receipt paths layer durable identity/provenance and approvals over media operations.
 

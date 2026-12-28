@@ -64,8 +64,8 @@ async def _mcp(root, request, tool="sound_master_render"):
     async with stdio_client(params) as (read, write), ClientSession(read, write) as session:
         await session.initialize()
         response = await session.call_tool(tool, {"request": request, "project_root": str(root)})
-        assert not response.isError
-        payload = response.structuredContent or json.loads(response.content[0].text)
+        assert not response.is_error
+        payload = response.structured_content or json.loads(response.content[0].text)
         result = payload.get("result", payload)
         assert result.pop("success", True) is True
         return result

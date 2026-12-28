@@ -374,7 +374,7 @@ def test_compact_wire_surface_preserves_catalog_invariant_search_and_describe(
         monkeypatch.setenv("KINOCUT_COMPACT_SCHEMAS", "1")
         configure_tool_surface("all")
         compact_tools = {tool.name: tool for tool in asyncio.run(mcp.list_tools())}
-        assert "description" not in compact_tools["video_trim"].inputSchema["properties"]["input_path"]
+        assert "description" not in compact_tools["video_trim"].input_schema["properties"]["input_path"]
         described = describe_operation("video_trim")
         assert described["inputSchema"]["properties"]["input_path"].get("description")
     finally:

@@ -22,6 +22,19 @@ This project follows a simple release-note style:
 - The audio audition deck builds its page script through the same path as the review page, so it
   follows the live theme as well.
 - `kino review-ui` takes its output directory as optional; without one it uses Kinocut's own review folder.
+- Kinocut's MCP server runs on mcp 2.x (`mcp>=2.3,<3`), the version Arch ships, so `kino --mcp` starts on an
+  Arch system Python, and the AUR recipe builds from the first release that carries this change. What
+  clients see did not change: on all six tool surfaces (default, all, `profile:editor`; plain and compact
+  schemas) the `tools/list` payload is identical to the last release's, tool for tool and field for field,
+  and so is the text of a result. From mcp 2.4.1 on the SDK writes that text on one line, so Kinocut
+  writes it itself, indented as before, on every 2.x minor. Two answers come from the SDK and did change:
+  a call to a method it does not know is refused as "method not found" instead of "invalid parameters",
+  and when a tool crashes the client is told `Error executing tool <name>` without the crash's own text.
+  The handshake names the server `Kinocut` (the title clients show in their server lists) and no longer
+  advertises an empty `experimental` capability. `pydantic-settings` is no longer a dependency, and
+  `httpx` is named where Kinocut imports it (the `image-ai` extra) instead of arriving by way of the old
+  SDK. The SDK wraps every request in an OpenTelemetry span by default; Kinocut removes that
+  middleware, so the server still starts no telemetry span.
 
 ### Added
 

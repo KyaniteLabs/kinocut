@@ -6,7 +6,7 @@ import functools
 from typing import Any
 
 import anyio
-from mcp.server.fastmcp import Context
+from mcp.server.mcpserver import Context
 from mcp.types import ToolAnnotations
 
 from .review_card import attach_review_card
@@ -14,7 +14,9 @@ from .server_app import _mcp_progress_reporter, _result, _safe_tool, mcp
 
 
 @mcp.tool(
-    annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=True, idempotentHint=False, openWorldHint=False)
+    annotations=ToolAnnotations(
+        read_only_hint=False, destructive_hint=True, idempotent_hint=False, open_world_hint=False
+    )
 )
 @_safe_tool
 async def video_shorts(
@@ -51,7 +53,9 @@ async def video_shorts(
 
 
 @mcp.tool(
-    annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=False, openWorldHint=False)
+    annotations=ToolAnnotations(
+        read_only_hint=False, destructive_hint=False, idempotent_hint=False, open_world_hint=False
+    )
 )
 @_safe_tool
 def shorts_plan_create(

@@ -149,7 +149,7 @@ jobs:
                       tools = await session.list_tools()
                       assert any(tool.name == "video_info" for tool in tools.tools)
                       result = await session.call_tool("video_info", {"input_path": "sample.mp4"})
-                      assert not result.isError
+                      assert not result.is_error
                       assert result.content
 
           anyio.run(main)

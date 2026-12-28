@@ -111,7 +111,7 @@ def test_stdio_mcp_launcher_initialize_tools_list_and_read_only_call(tmp_path: P
             listed = await session.list_tools()
             if call_doctor:
                 result = await session.call_tool("video_doctor", {})
-                assert not result.isError
+                assert not result.is_error
                 assert result.content
             return len(listed.tools)
 

@@ -517,7 +517,10 @@ class _FakeSession:
             payload = {"success": False, "error": {"code": "missing_whisper", "message": "[transcribe] install"}}
         if name == "hyperframes_doctor":
             payload = {"success": False, "error": {"code": "hyperframes_not_found"}}
-        return types.SimpleNamespace(structuredContent=payload, content=[])
+        # The SDK's own result type, so the stand-in keeps the field names the installed SDK has.
+        from mcp.types import CallToolResult
+
+        return CallToolResult(content=[], structured_content=payload)
 
 
 def _install_fake_mcp(

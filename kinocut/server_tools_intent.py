@@ -5,7 +5,7 @@ from __future__ import annotations
 import logging
 from typing import Any
 
-from mcp.server.fastmcp import Context
+from mcp.server.mcpserver import Context
 
 from kinocut.projectstore import find_moments, open_project, persist_moment_selection, persist_semantic_index
 from kinocut.semantic.index import SemanticIndex, build_semantic_index

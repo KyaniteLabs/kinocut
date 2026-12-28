@@ -483,8 +483,8 @@ def test_mcp_confirmation_cannot_be_coerced_from_a_string(api):
     tools, src, out = api
     plan = tools.video_direct(src, "louder", output_path=out)["plan"]
     rejected = asyncio.run(mcp.call_tool("video_direct_apply", {"plan": plan, "confirm": "true"}))
-    assert getattr(rejected, "isError", False)
-    assert rejected.structuredContent["error"]["code"] == "invalid_parameter"
+    assert getattr(rejected, "is_error", False)
+    assert rejected.structured_content["error"]["code"] == "invalid_parameter"
 
 
 def test_kino_direct_applies_with_sync_engines_without_loading_mcp(tmp_path):

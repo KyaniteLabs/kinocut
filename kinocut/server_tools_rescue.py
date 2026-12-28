@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Sequence
 from typing import Any
 
-from mcp.server.fastmcp import Context
+from mcp.server.mcpserver import Context
 
 from .rescue import inspect_rescue, plan_rescue, render_rescue
 from .server_app import _result, _safe_tool, mcp

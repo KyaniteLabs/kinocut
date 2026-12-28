@@ -349,21 +349,47 @@ def _isolated_mcp_stdio():
         sys.stdout = saved_stdout
 
 
+def _protocol_text_stream(raw_protocol: Any) -> Any:
+    """Wrap the protocol descriptor for the SDK: UTF-8, and a line ends in one newline on every system.
+
+    Left at its default, a text wrapper on Windows ends a line with ``\\r\\n``. The SDK's own stdio
+    server writes ``\\n``, and so does this one.
+    """
+    import io
+
+    return io.TextIOWrapper(raw_protocol, encoding="utf-8", newline="\n")
+
+
+class _SdkCannotIsolateStdio(RuntimeError):
+    """The mcp SDK does not expose the low-level server that isolated stdio mode hands the protocol to."""
+
+
 def _run_mcp_stdio_isolated(mcp: Any, proto_fd: int | None = None) -> None:
-    """Run MCP stdio server over ``proto_fd`` when isolated, else fall back to ``mcp.run()``."""
-    lowlevel = getattr(mcp, "_mcp_server", None)
-    if lowlevel is None or proto_fd is None:
+    """Run the MCP stdio server over ``proto_fd`` when stdout is isolated, else over the inherited stdio.
+
+    With isolation the protocol must leave through ``proto_fd`` and nothing else may. An SDK that
+    does not expose its low-level server cannot be told where to write; running it anyway would
+    answer the client on a descriptor nobody reads, which is a hang. That is refused instead.
+    """
+    lowlevel = getattr(mcp, "_lowlevel_server", None)
+    if proto_fd is None:
         mcp.run()
         return
-    import io
+    if lowlevel is None:
+        raise _SdkCannotIsolateStdio(
+            "this mcp SDK does not expose the low-level server that isolated stdio mode needs; "
+            "Kinocut is written against mcp 2.x"
+        )
     import os
     import anyio
     from mcp.server.stdio import stdio_server
 
     async def _serve() -> None:
         raw_proto = os.fdopen(proto_fd, "wb", buffering=0, closefd=False)
-        text_proto = io.TextIOWrapper(raw_proto, encoding="utf-8")
-        async with stdio_server(stdout=anyio.wrap_file(text_proto)) as (read_stream, write_stream):
+        async with stdio_server(stdout=anyio.wrap_file(_protocol_text_stream(raw_proto))) as (
+            read_stream,
+            write_stream,
+        ):
             await lowlevel.run(read_stream, write_stream, lowlevel.create_initialization_options())
 
     anyio.run(_serve)
@@ -390,6 +416,9 @@ def _run_mcp_mode(import_server: Callable[[], Any] = _import_mcp_server) -> None
                 err_console.print("[red]MCP mode failed to start:[/red] supervised process observation failed.")
                 sys.exit(1)
             _run_mcp_stdio_isolated(mcp, proto_fd)
+    except _SdkCannotIsolateStdio as exc:
+        err_console.print(f"[red]MCP mode failed to start:[/red] {exc}")
+        sys.exit(1)
     except ValueError as exc:
         # Invalid KINOCUT_TOOLS configuration: surface selection raises
         # ValueError listing the allowed modes/profiles. Report it as a

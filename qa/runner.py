@@ -27,11 +27,10 @@ import sys
 import tempfile
 import time
 from contextlib import contextmanager
-from datetime import timedelta
 import urllib.error
 import urllib.request
 from pathlib import Path
-from typing import Any, cast
+from typing import Any
 
 ROOT = Path(__file__).resolve().parents[1]
 CATALOG = ROOT / "qa" / "operator-paths.yaml"
@@ -1648,7 +1647,7 @@ class OperatorRunner:
         argv = expand_argv(server_argv, self._values())
         command = shutil.which(argv[0], path=env["PATH"]) or argv[0]
         params = StdioServerParameters(command=command, args=argv[1:], env=env, cwd=str(self.product_root))
-        timeout = cast(Any, timedelta(seconds=90))
+        timeout: float = 90.0
         async with (
             stdio_client(params) as (read, write),
             ClientSession(
@@ -1660,7 +1659,7 @@ class OperatorRunner:
         ):
             init = await session.initialize()
             tools = await session.list_tools()
-        return str(init.protocolVersion), {tool.name for tool in tools.tools}
+        return str(init.protocol_version), {tool.name for tool in tools.tools}
 
     def _source_tool_sets(self) -> dict[str, set[str]]:
         source = """import json\nfrom kinocut.tool_registry import _allowed_names,parse_tool_mode\nprint(json.dumps({label:sorted(_allowed_names(*parse_tool_mode(raw))) for label,raw in [("all","all"),("default","core"),("profile:editor","profile:editor")]}))"""
@@ -1689,7 +1688,7 @@ class OperatorRunner:
                 ClientSession(
                     read,
                     write,
-                    read_timeout_seconds=cast(Any, timedelta(seconds=90)),
+                    read_timeout_seconds=90.0,
                     client_info=Implementation(**self.catalog["mcp_protocol"].get("client_info", {})),
                 ) as session,
             ):
@@ -1698,16 +1697,11 @@ class OperatorRunner:
                 if name not in {tool.name for tool in tools.tools}:
                     return 0, None, f"tool {name} not registered in {mode}", True
                 result = await session.call_tool(name, arguments)
-            structured = getattr(result, "structuredContent", None)
+            structured = result.structured_content
             if isinstance(structured, dict):
-                return 0, structured, "", bool(getattr(result, "isError", False))
-            fragments = []
-            for item in getattr(result, "content", []) or []:
-                text = getattr(item, "text", None)
-                if text:
-                    fragments.append(text)
-            raw = "\n".join(fragments)
-            return 0, _read_json_object(raw), raw, bool(getattr(result, "isError", False))
+                return 0, structured, "", result.is_error
+            raw = "\n".join(part.text for part in result.content if getattr(part, "text", None))
+            return 0, _read_json_object(raw), raw, result.is_error
 
         return asyncio.run(call())
 

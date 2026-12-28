@@ -90,14 +90,14 @@ def test_mcp_schema_accepts_only_explicit_boolean_and_scopes_consent(sample_vide
 
     async def exercise():
         tools = {tool.name: tool for tool in await mcp.list_tools()}
-        field = tools["video_trim"].inputSchema["properties"]["overwrite"]
+        field = tools["video_trim"].input_schema["properties"]["overwrite"]
         assert field["type"] == "boolean" and field["default"] is False
         target = tmp_path / "clip.mp4"
         target.write_bytes(b"original")
         args = {"input_path": sample_video, "start": "0", "duration": "0.2", "output_path": str(target)}
         for value in [None, "true", 1]:
             invalid = await mcp.call_tool("video_trim", {**args, "overwrite": value})
-            assert invalid.isError
+            assert invalid.is_error
             assert target.read_bytes() == b"original"
         rejected = await mcp.call_tool("video_trim", args)
         assert "output_exists" in str(rejected)
@@ -171,20 +171,20 @@ def test_read_only_tools_offer_no_overwrite_consent():
         configure_tool_surface("all")
     read_only = {"video_info", "video_doctor", "list_operations", "describe_operation"}
     for name in read_only:
-        assert "overwrite" not in tools[name].inputSchema.get("properties", {}), name
+        assert "overwrite" not in tools[name].input_schema.get("properties", {}), name
     for name, tool in tools.items():
-        if tool.annotations is not None and tool.annotations.readOnlyHint:
-            assert "overwrite" not in tool.inputSchema.get("properties", {}), name
-    assert "overwrite" in tools["video_trim"].inputSchema["properties"]
+        if tool.annotations is not None and tool.annotations.read_only_hint:
+            assert "overwrite" not in tool.input_schema.get("properties", {}), name
+    assert "overwrite" in tools["video_trim"].input_schema["properties"]
 
 
 def test_read_only_hint_rejects_overwrite_consent():
     from mcp.types import ToolAnnotations
 
-    from kinocut.server_tool_contracts import _ContractFastMCP
+    from kinocut.server_tool_contracts import _ContractMCPServer
 
     def lookup(path: str) -> dict:
         return {"path": path}
 
     with pytest.raises(MCPVideoError):
-        _ContractFastMCP("probe").add_tool(lookup, annotations=ToolAnnotations(readOnlyHint=True))
+        _ContractMCPServer("probe").add_tool(lookup, annotations=ToolAnnotations(read_only_hint=True))

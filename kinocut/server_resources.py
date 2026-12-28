@@ -8,7 +8,7 @@ from collections.abc import Callable
 from typing import Any
 from urllib.parse import unquote
 
-from mcp.server.fastmcp.resources import ResourceTemplate
+from mcp.server.mcpserver.resources import ResourceTemplate
 
 from .errors import MCPVideoError
 from .server_app import _error_result, mcp

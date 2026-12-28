@@ -1,8 +1,8 @@
 # Maintainer: Kyanite Labs <https://github.com/KyaniteLabs/kinocut>
 #
-# Not for publication yet. Arch ships python-mcp 2.x and Kinocut's MCP server still needs
-# mcp<2, so the check() below fails on purpose until Kinocut runs on mcp 2.x.
-# Do not weaken check() to get past it; see packaging/aur/README.md.
+# Built from the published PyPI sdist. check() completes a real MCP handshake with the system's
+# python-mcp; a release older than the mcp 2.x port (2.5.0 and earlier) fails it. Do not weaken
+# check() to get past it; see packaging/aur/README.md.
 pkgname=kinocut
 pkgver=2.5.0
 pkgrel=1
@@ -10,7 +10,7 @@ pkgdesc='Guardrailed local video editing MCP server, Python library, and kino CL
 arch=('any')
 url='https://kinocut.dev/'
 license=('Apache-2.0')
-# Kinocut's ten runtime dependencies, each as the package Arch ships for it.
+# Kinocut's nine runtime dependencies, each as the package Arch ships for it.
 depends=(
   'python>=3.11'
   'ffmpeg'
@@ -20,7 +20,6 @@ depends=(
   'python-cryptography'
   'python-pyjwt'
   'python-pydantic'
-  'python-pydantic-settings'
   'python-python-multipart'
   'python-starlette'
   'python-rich'

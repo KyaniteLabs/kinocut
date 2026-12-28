@@ -49,7 +49,7 @@ hidden there, where every operation already has its direct tool.
 
 ## Dispatch semantics
 
-A family call runs the *exact registered FastMCP tool object* of the target
+A family call runs the *exact registered MCP tool object* of the target
 operation, after the same wire-path argument validation
 (`kinocut.server_tool_contracts.validate_tool_arguments`) the direct call
 runs. Therefore:

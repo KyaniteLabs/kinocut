@@ -14,9 +14,8 @@ uvx --from kinocut==2.5.0 kino doctor
 ```
 
 `uv tool` keeps Kinocut, and the `mcp` package it needs, in an environment of its
-own. That matters on Arch: the system's `python-mcp` is 2.x, and Kinocut's MCP
-server still needs `mcp<2`, so a system-Python install would give the `kino` CLI
-without `kino --mcp`. There is no AUR package for the same reason.
+own, apart from the system packages. Arch users can also build the AUR recipe in
+`packaging/aur` once a release that runs on mcp 2.x is on PyPI.
 
 ## 2. Hook Kinocut into Omarchy
 

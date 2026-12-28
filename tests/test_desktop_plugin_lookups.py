@@ -29,7 +29,7 @@ def _plugin_lookups() -> set[str]:
 
 def _no_overwrite_tools() -> set[str]:
     tools = asyncio.run(mcp.list_tools())
-    return {t.name for t in tools if "overwrite" not in (t.inputSchema.get("properties") or {})}
+    return {t.name for t in tools if "overwrite" not in (t.input_schema.get("properties") or {})}
 
 
 @pytest.fixture

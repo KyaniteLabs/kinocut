@@ -11,7 +11,7 @@ from pydantic import Field
 import functools
 
 import anyio
-from mcp.server.fastmcp import Context
+from mcp.server.mcpserver import Context
 
 from .limits import MAX_RESOLUTION, MAX_SPEED_FACTOR, MIN_SPEED_FACTOR, MIN_CRF, MAX_CRF
 from .output_policy import read_only
@@ -100,7 +100,9 @@ OptionalOutputVideoPath = Annotated[
 
 
 @mcp.tool(
-    annotations=ToolAnnotations(readOnlyHint=True, destructiveHint=False, idempotentHint=True, openWorldHint=False)
+    annotations=ToolAnnotations(
+        read_only_hint=True, destructive_hint=False, idempotent_hint=True, open_world_hint=False
+    )
 )
 @_safe_tool
 @read_only
@@ -122,7 +124,9 @@ def video_info(input_path: str, exact: bool = False) -> dict[str, Any]:
 
 
 @mcp.tool(
-    annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=True, idempotentHint=False, openWorldHint=False)
+    annotations=ToolAnnotations(
+        read_only_hint=False, destructive_hint=True, idempotent_hint=False, open_world_hint=False
+    )
 )
 @_safe_tool
 async def video_trim(
@@ -171,10 +175,10 @@ async def video_trim(
     ),
     annotations=ToolAnnotations(
         title="Merge video clips",
-        readOnlyHint=False,
-        destructiveHint=True,
-        idempotentHint=False,
-        openWorldHint=False,
+        read_only_hint=False,
+        destructive_hint=True,
+        idempotent_hint=False,
+        open_world_hint=False,
     ),
 )
 @_safe_tool
@@ -248,7 +252,9 @@ async def video_merge(
 
 
 @mcp.tool(
-    annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=True, idempotentHint=False, openWorldHint=False)
+    annotations=ToolAnnotations(
+        read_only_hint=False, destructive_hint=True, idempotent_hint=False, open_world_hint=False
+    )
 )
 @_safe_tool
 def video_add_text(
@@ -372,10 +378,10 @@ def video_add_texts(
     ),
     annotations=ToolAnnotations(
         title="Add or mix video audio",
-        readOnlyHint=False,
-        destructiveHint=True,
-        idempotentHint=False,
-        openWorldHint=False,
+        read_only_hint=False,
+        destructive_hint=True,
+        idempotent_hint=False,
+        open_world_hint=False,
     ),
 )
 @_safe_tool
@@ -514,10 +520,10 @@ def video_resize(
     ),
     annotations=ToolAnnotations(
         title="Convert video format",
-        readOnlyHint=False,
-        destructiveHint=True,
-        idempotentHint=False,
-        openWorldHint=False,
+        read_only_hint=False,
+        destructive_hint=True,
+        idempotent_hint=False,
+        open_world_hint=False,
     ),
 )
 @_safe_tool
@@ -609,10 +615,10 @@ async def video_convert(
     ),
     annotations=ToolAnnotations(
         title="Change video speed",
-        readOnlyHint=False,
-        destructiveHint=True,
-        idempotentHint=False,
-        openWorldHint=False,
+        read_only_hint=False,
+        destructive_hint=True,
+        idempotent_hint=False,
+        open_world_hint=False,
     ),
 )
 @_safe_tool

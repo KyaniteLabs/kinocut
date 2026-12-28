@@ -38,7 +38,7 @@ def policy_route(request, monkeypatch):
 def test_actual_call_preserves_explicit_boolean_policy(policy_route, value):
     mcp, name, field, forwarded, arguments, engine, _ = policy_route
     result = asyncio.run(mcp.call_tool(name, {**arguments, field: value}))
-    payload = result[1] if isinstance(result, tuple) else result.structuredContent
+    payload = result[1] if isinstance(result, tuple) else result.structured_content
     assert payload["success"] is True
     engine.assert_called_once()
     assert engine.call_args.kwargs[forwarded] is value
@@ -47,7 +47,7 @@ def test_actual_call_preserves_explicit_boolean_policy(policy_route, value):
 def test_actual_call_preserves_default_enabled_policy(policy_route):
     mcp, name, _, forwarded, arguments, engine, _ = policy_route
     result = asyncio.run(mcp.call_tool(name, arguments))
-    payload = result[1] if isinstance(result, tuple) else result.structuredContent
+    payload = result[1] if isinstance(result, tuple) else result.structured_content
     assert payload["success"] is True
     engine.assert_called_once()
     assert engine.call_args.kwargs[forwarded] is True
@@ -57,9 +57,9 @@ def test_actual_call_preserves_default_enabled_policy(policy_route):
 def test_actual_call_rejects_coercible_policy_before_engine_or_job(policy_route, value):
     mcp, name, field, _, arguments, engine, validate = policy_route
     result = asyncio.run(mcp.call_tool(name, {**arguments, field: value}))
-    assert result.isError is True
-    assert result.structuredContent["success"] is False
-    error = result.structuredContent["error"]
+    assert result.is_error is True
+    assert result.structured_content["success"] is False
+    error = result.structured_content["error"]
     assert error["type"] == "validation_error"
     assert error["code"] == "invalid_parameter"
     engine.assert_not_called()
@@ -70,7 +70,7 @@ def test_actual_call_redacts_invalid_policy_value(policy_route):
     mcp, name, field, _, arguments, engine, _ = policy_route
     secret = "private-policy-token-" + "x" * 20_000
     result = asyncio.run(mcp.call_tool(name, {**arguments, field: secret}))
-    assert result.isError is True
+    assert result.is_error is True
     assert "private-policy-token" not in json.dumps(result.model_dump())
     assert len(result.content[0].text) < 1000
     engine.assert_not_called()
@@ -94,7 +94,7 @@ def test_actual_repurpose_keeps_existing_numeric_string_compatibility(monkeypatc
             },
         )
     )
-    payload = result[1] if isinstance(result, tuple) else result.structuredContent
+    payload = result[1] if isinstance(result, tuple) else result.structured_content
     assert payload["success"] is True
     assert engine.call_args.kwargs["min_score"] == 80.5
     assert engine.call_args.kwargs["include_release_checkpoint"] is False

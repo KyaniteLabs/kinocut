@@ -44,13 +44,13 @@ def test_no_tool_advertises_auto_generated_schema_titles():
     offenders = {
         tool.name: titles
         for tool in _tools()
-        if (titles := [*_schema_titles(tool.inputSchema), *_schema_titles(tool.outputSchema or {})])
+        if (titles := [*_schema_titles(tool.input_schema), *_schema_titles(tool.output_schema or {})])
     }
     assert offenders == {}
 
 
 def test_a_parameter_named_title_is_still_advertised():
-    with_title = [tool.name for tool in _tools() if "title" in tool.inputSchema.get("properties", {})]
+    with_title = [tool.name for tool in _tools() if "title" in tool.input_schema.get("properties", {})]
     assert with_title, "a tool with a `title` parameter must keep it after compaction"
 
 

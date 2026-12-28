@@ -11,8 +11,8 @@ from typing import Any, get_args
 
 import anyio
 
-from mcp.server.fastmcp import FastMCP
-from mcp.server.fastmcp.exceptions import ToolError
+from mcp.server.mcpserver import Context, MCPServer
+from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import CallToolResult, TextContent
 from pydantic import create_model, model_validator
 from pydantic.json_schema import GenerateJsonSchema
@@ -180,7 +180,7 @@ def _compact_tool_metadata(tool: Any) -> None:
 def _failed_payload(structured: Any) -> bool:
     if not isinstance(structured, dict):
         return False
-    # FastMCP wraps non-object returns as {"result": ...}; look through it.
+    # The SDK's server wraps non-object returns as {"result": ...}; look through it.
     if set(structured) == {"result"} and isinstance(structured["result"], dict):
         structured = structured["result"]
     return structured.get("success") is False
@@ -193,15 +193,10 @@ def _flag_failure(result: Any) -> Any:
     ``isError`` the host treats that as a successful call and shows a check
     mark for a render that failed.
     """
-    if isinstance(result, tuple) and len(result) == 2:
-        unstructured, structured = result
-    elif isinstance(result, dict):
-        unstructured, structured = [TextContent(type="text", text=json.dumps(result, indent=2))], result
-    else:
+    structured = getattr(result, "structured_content", None)
+    if not _failed_payload(structured) or result.is_error:
         return result
-    if not _failed_payload(structured):
-        return result
-    return CallToolResult(isError=True, content=list(unstructured), structuredContent=structured)
+    return result.model_copy(update={"is_error": True})
 
 
 def _log_request_pair(name: str, arguments: dict[str, Any]) -> None:
@@ -226,7 +221,7 @@ def _log_request_pair(name: str, arguments: dict[str, Any]) -> None:
 
 
 def _offload_sync_tool(fn: Callable[..., Any]) -> Callable[..., Any]:
-    """Run synchronous MCP tool handlers on a worker thread so FastMCP's event loop stays responsive."""
+    """Run synchronous MCP tool handlers on a worker thread so the server's event loop stays responsive."""
 
     @functools.wraps(fn, assigned=(*functools.WRAPPER_ASSIGNMENTS, "__annotations__"))
     async def _async_offload(*args: Any, **kwargs: Any) -> Any:
@@ -241,7 +236,7 @@ def _offload_sync_tool(fn: Callable[..., Any]) -> Callable[..., Any]:
     return _async_offload
 
 
-class _ContractFastMCP(FastMCP):
+class _ContractMCPServer(MCPServer):
     """Reject undeclared top-level arguments before a handler executes."""
 
     def add_tool(self, fn: Callable[..., Any], *args: Any, **kwargs: Any) -> None:
@@ -258,7 +253,7 @@ class _ContractFastMCP(FastMCP):
         if tool is None:
             raise MCPVideoError("MCP tool registration failed", code="tool_registration_failed")
         annotations = tool.annotations
-        if annotations is not None and annotations.readOnlyHint and "overwrite" in tool.parameters["properties"]:
+        if annotations is not None and annotations.read_only_hint and "overwrite" in tool.parameters["properties"]:
             raise MCPVideoError("A readOnlyHint tool must not offer overwrite consent", code="tool_registration_failed")
         model = tool.fn_metadata.arg_model
         model.model_config = {**model.model_config, "extra": "forbid"}
@@ -275,11 +270,11 @@ class _ContractFastMCP(FastMCP):
         tool.description = fold_args(tool.description, tool.parameters)
         _compact_tool_metadata(tool)
 
-    async def call_tool(self, name: str, arguments: dict[str, Any]) -> Any:
+    async def call_tool(self, name: str, arguments: dict[str, Any], context: Context[Any, Any] | None = None) -> Any:
         tool = self._tool_manager.get_tool(name)
         if tool is None:
             self._raise_if_unlisted_operation(name)
-            return await super().call_tool(name, arguments)
+            return await super().call_tool(name, arguments, context)
         arguments = _fold_family_arguments(name, forgive_argument_aliases(tool, arguments))
         _log_request_pair(name, arguments)
         try:
@@ -287,11 +282,11 @@ class _ContractFastMCP(FastMCP):
         except MCPVideoError as error:
             payload = {"success": False, "error": error.to_dict()}
             return CallToolResult(
-                isError=True,
+                is_error=True,
                 content=[TextContent(type="text", text=json.dumps(payload))],
-                structuredContent=payload,
+                structured_content=payload,
             )
-        return _flag_failure(await super().call_tool(name, arguments))
+        return _flag_failure(await super().call_tool(name, arguments, context))
 
     def _raise_if_unlisted_operation(self, name: str) -> None:
         """Point a by-name call of a family-served operation at its family.

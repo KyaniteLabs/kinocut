@@ -3,7 +3,7 @@
 Registers one dispatcher per family from ``kinocut.tool_families`` plus the
 ``list_operations`` discovery tool and the ``describe_operation`` contract
 tool.  Each dispatcher validates ``operation`` against a closed enum of its
-family's registry operations, then runs the exact FastMCP tool object that the
+family's registry operations, then runs the exact registered tool object that the
 direct registration created — the same wrapped handler, the same contract
 argument model, the same error payloads — without registering one schema per
 operation.
@@ -21,7 +21,7 @@ These tools are registered in default and profile modes only; the legacy
 
 from typing import Annotated, Any, Literal
 
-from mcp.server.fastmcp import Context
+from mcp.server.mcpserver import Context
 from mcp.types import ToolAnnotations
 from pydantic import Field
 
@@ -50,10 +50,10 @@ from .tool_registry import SURFACE, TOOL_MODULE_BY_NAME, TOOL_REGISTRY, discover
 # supported member or configuration can interact outside a closed domain).
 def _family_annotations(name: str) -> ToolAnnotations:
     return ToolAnnotations(
-        readOnlyHint=False,
-        destructiveHint=True,
-        idempotentHint=False,
-        openWorldHint=FAMILY_OPEN_WORLD[name],
+        read_only_hint=False,
+        destructive_hint=True,
+        idempotent_hint=False,
+        open_world_hint=FAMILY_OPEN_WORLD[name],
     )
 
 
@@ -175,7 +175,9 @@ def _declared_annotations() -> dict[str, Any]:
         annotations = getattr(tool, "annotations", None)
         if annotations is None:
             continue
-        hints = annotations.model_dump(exclude_none=True, exclude={"title"})
+        hints = annotations.model_dump(
+            by_alias=True, exclude_none=True, exclude={"title"}
+        )  # the wire spelling, as clients read it
         if hints:
             declared[name] = hints
     return declared
@@ -247,10 +249,10 @@ mcp.tool(
         "required parameters and side-effect annotations."
     ),
     annotations=ToolAnnotations(
-        readOnlyHint=True,
-        destructiveHint=False,
-        idempotentHint=True,
-        openWorldHint=False,
+        read_only_hint=True,
+        destructive_hint=False,
+        idempotent_hint=True,
+        open_world_hint=False,
     ),
 )(list_operations)
 
@@ -311,10 +313,10 @@ mcp.tool(
         "and its kino CLI route when one exists."
     ),
     annotations=ToolAnnotations(
-        readOnlyHint=True,
-        destructiveHint=False,
-        idempotentHint=True,
-        openWorldHint=False,
+        read_only_hint=True,
+        destructive_hint=False,
+        idempotent_hint=True,
+        open_world_hint=False,
     ),
 )(describe_operation)
 

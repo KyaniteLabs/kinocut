@@ -371,8 +371,8 @@ def extract(args: argparse.Namespace) -> int:
 
 
 def _payload(result: Any) -> dict[str, Any]:
-    if result.structuredContent:
-        payload = result.structuredContent
+    if result.structured_content:
+        payload = result.structured_content
     elif result.content:
         payload = json.loads(result.content[0].text)
     else:

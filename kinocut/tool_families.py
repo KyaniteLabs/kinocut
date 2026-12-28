@@ -12,7 +12,7 @@ Design rules:
   ``search_tools`` belongs to exactly one family (guarded by tests).
 * The dispatch tools are typed wrappers, not a lossy escape hatch: the
   ``operation`` argument is a closed enum of family members and ``params`` is
-  validated against the target operation's own FastMCP argument contract
+  validated against the target operation's own argument contract
   before the operation runs — identical validation, identical results,
   identical error payloads to the direct tool call.
 * Side-effect semantics are never weakened: family tools carry conservative

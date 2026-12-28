@@ -2,7 +2,10 @@
   description = "Kinocut — guardrailed local video editing MCP server and kino CLI with ffmpeg bundled";
 
   inputs = {
-    nixpkgs.url = "github:NixOS/nixpkgs/nixos-24.11";
+    # Kinocut's MCP server needs mcp 2.x. nixpkgs carries it in nixos-unstable; the stable
+    # channels still shipped 1.x when this was written, and the 24.11 channel named before
+    # never had the package.
+    nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
   };
 
   outputs = { self, nixpkgs }:
@@ -30,15 +33,21 @@
 
             nativeBuildInputs = [ pkgs.makeWrapper ];
 
+            # Every runtime dependency pyproject.toml names, by the name nixpkgs gives it.
             dependencies = with py; [
               anyio
+              click
+              cryptography
               httpx
               mcp
               numpy
               pillow
               pydantic
+              pyjwt
+              python-multipart
               pyyaml
               rich
+              starlette
             ];
 
             makeWrapperArgs = [

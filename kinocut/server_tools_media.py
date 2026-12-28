@@ -7,7 +7,7 @@ import math
 import os
 from typing import Annotated, Any
 
-from mcp.server.fastmcp import Context
+from mcp.server.mcpserver import Context
 from mcp.types import ToolAnnotations
 from pydantic import Field
 
@@ -191,10 +191,10 @@ def video_subtitles(
     ),
     annotations=ToolAnnotations(
         title="Add video watermark",
-        readOnlyHint=False,
-        destructiveHint=True,
-        idempotentHint=False,
-        openWorldHint=False,
+        read_only_hint=False,
+        destructive_hint=True,
+        idempotent_hint=False,
+        open_world_hint=False,
     ),
 )
 @_safe_tool
@@ -275,10 +275,10 @@ def video_watermark(
     ),
     annotations=ToolAnnotations(
         title="Export video for delivery",
-        readOnlyHint=False,
-        destructiveHint=True,
-        idempotentHint=False,
-        openWorldHint=False,
+        read_only_hint=False,
+        destructive_hint=True,
+        idempotent_hint=False,
+        open_world_hint=False,
     ),
 )
 @_safe_tool
@@ -339,10 +339,10 @@ def video_export(
     ),
     annotations=ToolAnnotations(
         title="Crop video frame",
-        readOnlyHint=False,
-        destructiveHint=True,
-        idempotentHint=False,
-        openWorldHint=False,
+        read_only_hint=False,
+        destructive_hint=True,
+        idempotent_hint=False,
+        open_world_hint=False,
     ),
 )
 @_safe_tool
@@ -409,10 +409,10 @@ def video_crop(
     ),
     annotations=ToolAnnotations(
         title="Rotate or flip video",
-        readOnlyHint=False,
-        destructiveHint=True,
-        idempotentHint=False,
-        openWorldHint=False,
+        read_only_hint=False,
+        destructive_hint=True,
+        idempotent_hint=False,
+        open_world_hint=False,
     ),
 )
 @_safe_tool
@@ -464,10 +464,10 @@ def video_rotate(
     ),
     annotations=ToolAnnotations(
         title="Add video fade",
-        readOnlyHint=False,
-        destructiveHint=True,
-        idempotentHint=False,
-        openWorldHint=False,
+        read_only_hint=False,
+        destructive_hint=True,
+        idempotent_hint=False,
+        open_world_hint=False,
     ),
 )
 @_safe_tool

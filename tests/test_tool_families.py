@@ -44,7 +44,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from mcp.server.fastmcp.exceptions import ToolError
+from mcp.server.mcpserver.exceptions import ToolError
 
 from kinocut.server import mcp
 from kinocut.tool_families import (
@@ -126,7 +126,7 @@ def _subprocess_surface(env_mode: str | None) -> dict[str, Any]:
 def test_default_surface_is_within_the_design_budget():
     configure_tool_surface()
     tools = _surface()
-    total = sum(len(canonical_schema_bytes(tool.inputSchema)) for tool in tools.values())
+    total = sum(len(canonical_schema_bytes(tool.input_schema)) for tool in tools.values())
     assert len(tools) <= MAX_SURFACE_TOOLS, len(tools)
     assert total <= MAX_SURFACE_SCHEMA_BYTES, total
 
@@ -135,7 +135,7 @@ def test_default_surface_is_within_the_design_budget():
 def test_family_schema_is_a_closed_operation_enum_plus_params(family):
     configure_tool_surface()
     tool = _surface()[family]
-    properties = tool.inputSchema["properties"]
+    properties = tool.input_schema["properties"]
     assert set(properties) == {"operation", "params", "overwrite"}, family
     assert properties["operation"]["enum"] == list(FAMILY_OPERATIONS[family]), family
     params_property = properties["params"]
@@ -145,7 +145,7 @@ def test_family_schema_is_a_closed_operation_enum_plus_params(family):
     # The injected strict-boolean overwrite consent every MCP handler exposes;
     # it scopes the ContextVar the dispatched operation inherits.
     assert properties["overwrite"]["type"] == "boolean", family
-    assert sorted(tool.inputSchema["required"]) == ["operation"], family
+    assert sorted(tool.input_schema["required"]) == ["operation"], family
 
 
 # --- family partition integrity -----------------------------------------------------
@@ -177,7 +177,7 @@ def _payload(result: Any) -> dict[str, Any]:
         return result
     if isinstance(result, tuple) and len(result) == 2 and isinstance(result[1], dict):
         return result[1]
-    structured = getattr(result, "structuredContent", None)
+    structured = getattr(result, "structured_content", None)
     assert structured is not None, f"unexpected result shape: {result!r}"
     return structured
 
@@ -323,8 +323,8 @@ def test_family_dispatch_rejects_bad_arguments_like_the_direct_wire():
     )
     # Both paths flag the rejection with isError=True, so hosts that key on the
     # transport flag never record a refused call as a success.
-    assert getattr(direct, "isError", None) is True
-    assert getattr(family, "isError", None) is True
+    assert getattr(direct, "is_error", None) is True
+    assert getattr(family, "is_error", None) is True
 
 
 def test_unknown_and_cross_family_operations_fail_closed_at_the_wire():
@@ -526,11 +526,11 @@ def test_family_annotations_are_conservative_worst_case(family):
     configure_tool_surface()
     annotations = _surface()[family].annotations
     assert annotations is not None, family
-    assert annotations.readOnlyHint is False, family
-    assert annotations.destructiveHint is True, family
-    assert annotations.idempotentHint is False, family
+    assert annotations.read_only_hint is False, family
+    assert annotations.destructive_hint is True, family
+    assert annotations.idempotent_hint is False, family
     # R1: open-world follows the audited table, not a blanket claim.
-    assert annotations.openWorldHint is FAMILY_OPEN_WORLD[family], family
+    assert annotations.open_world_hint is FAMILY_OPEN_WORLD[family], family
 
 
 def test_network_capable_members_are_reachable_through_open_families(monkeypatch, tmp_path):
@@ -539,7 +539,7 @@ def test_network_capable_members_are_reachable_through_open_families(monkeypatch
     Each probe drives a network-capable member through its family dispatcher
     far enough to observe the capability engage (the engine entry point is
     monkeypatched to capture its arguments), while the family tool advertises
-    openWorldHint=true on tools/list.
+    open_world_hint=true on tools/list.
     """
 
     configure_tool_surface()
@@ -574,7 +574,7 @@ def test_network_capable_members_are_reachable_through_open_families(monkeypatch
     monkeypatch.setattr(image_engine, "analyze_product", fake_analyze_product, raising=False)
 
     surface = _surface()
-    assert surface["video_ai_ops"].annotations.openWorldHint is True
+    assert surface["video_ai_ops"].annotations.open_world_hint is True
     result = asyncio.run(
         _call(
             "video_ai_ops",
@@ -584,14 +584,14 @@ def test_network_capable_members_are_reachable_through_open_families(monkeypatch
     assert _payload(result)["success"] is True
     assert captured["video_analyze"] == "https://example.invalid/probe.mp4"
 
-    assert surface["platform_ops"].annotations.openWorldHint is True
+    assert surface["platform_ops"].annotations.open_world_hint is True
     result = asyncio.run(
         _call("platform_ops", {"operation": "hyperframes_capture", "params": {"url": "https://example.invalid/page"}})
     )
     assert _payload(result)["success"] is True
     assert captured["hyperframes_capture"] == "https://example.invalid/page"
 
-    assert surface["image_ops"].annotations.openWorldHint is True
+    assert surface["image_ops"].annotations.open_world_hint is True
     result = asyncio.run(
         _call(
             "image_ops",
@@ -622,7 +622,7 @@ def test_closed_families_reject_url_inputs_before_any_network(family, operation)
     test for the family that does carry one)."""
 
     configure_tool_surface()
-    assert _surface()[family].annotations.openWorldHint is False
+    assert _surface()[family].annotations.open_world_hint is False
     result = asyncio.run(
         _call(family, {"operation": operation, "params": {"input_path": "https://example.invalid/x.mp4"}})
     )
@@ -646,7 +646,7 @@ def test_vision_provider_boundary_off_vs_remote_through_video_plan_ops(monkeypat
     over a real local video makes ZERO provider attempts; under the supported
     explicit remote configuration it makes EXACTLY ONE, carrying the really
     extracted keyframe files, while the family advertises
-    ``openWorldHint=true``.
+    ``open_world_hint=true``.
     """
 
     configure_tool_surface()
@@ -662,7 +662,7 @@ def test_vision_provider_boundary_off_vs_remote_through_video_plan_ops(monkeypat
     monkeypatch.setattr(vision_provider, "assess_keyframes", fake_assess)
 
     surface = _surface()
-    assert surface["video_plan_ops"].annotations.openWorldHint is True
+    assert surface["video_plan_ops"].annotations.open_world_hint is True
 
     def _dispatch() -> dict[str, Any]:
         result = asyncio.run(
@@ -713,7 +713,7 @@ def test_doctor_package_launcher_boundary_through_video_qc_ops(monkeypatch):
 
     configure_tool_surface()
     surface = _surface()
-    assert surface["video_qc_ops"].annotations.openWorldHint is False
+    assert surface["video_qc_ops"].annotations.open_world_hint is False
 
     original_diagnostics = doctor.run_diagnostics
     seen: list[list[str]] = []
@@ -785,7 +785,7 @@ def test_family_annotation_never_weakens_a_declared_member_hint():
         if not row["annotations"]:
             continue
         family = _surface()[row["family"]]
-        assert family.annotations.destructiveHint or not row["annotations"].get("destructiveHint"), row["name"]
+        assert family.annotations.destructive_hint or not row["annotations"].get("destructiveHint"), row["name"]
 
 
 # --- discovery ------------------------------------------------------------------------
