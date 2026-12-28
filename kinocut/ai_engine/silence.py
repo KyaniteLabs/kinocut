@@ -24,6 +24,7 @@ from ..defaults import (
     DEFAULT_SILENCE_MOV_PIXEL_FORMAT,
     DEFAULT_SILENCE_MOV_VIDEO_CODEC,
 )
+from ..engine_media_timeline import _picture_extent
 from ..errors import InputFileError, MCPVideoError, ProcessingError
 from ..ffmpeg_helpers import (
     _atomic_output,
@@ -327,23 +328,16 @@ def ai_remove_silence(
     _validate_output_path(output)
     reject_output_alias(output, (validated_video,))
 
-    # Step 1: Get video duration
+    # Step 1: Measure the picture. Times are counted from the first video frame, and the timeline
+    # runs as long as the picture: sound that outlasts the last frame is not part of the cut.
     info = _run_ffprobe_json(str(video_path))
-    try:
-        video_duration = _sanitize_ffmpeg_number(info.get("format", {}).get("duration"), "video_duration")
-    except MCPVideoError:
-        raise MCPVideoError(
-            "Could not determine video duration", error_type="processing_error", code="probe_failed"
-        ) from None
+    _, video_duration = _picture_extent(str(video_path), info)
 
     if video_duration <= 0:
         raise MCPVideoError("Could not determine video duration", error_type="processing_error", code="probe_failed")
 
-    # Times are counted from the first video frame. The file's duration runs from the file's start,
-    # which is earlier when the audio starts first.
-    origin, lead_us, rate = _audio_clock(info)
+    _, lead_us, rate = _audio_clock(info)
     lead = lead_us / 1_000_000
-    video_duration = max(video_duration - origin / 1_000_000, 0.0)
 
     # Step 2: Detect silent sections, on the track's own clock, then count them from the first frame
     silence_regions = _detect_silence_regions(
