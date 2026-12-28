@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import os
+import stat
 import sys
 from collections.abc import Iterator
 from contextlib import contextmanager, suppress
@@ -44,6 +45,12 @@ class VerifiedSource:
     long as the render runs. It is removed when this handle closes; a process killed outright
     mid-render leaves it behind.
     """
+    named_identity: os.stat_result | None = None
+    """The directory-entry identity the private copy had when this run created it.
+
+    Named cleanup removes only the object carrying it; anything else that stands at the name is
+    somebody else's and is left alone.
+    """
 
     @property
     def path(self) -> str:
@@ -72,8 +79,12 @@ class VerifiedSource:
             raise _identity_error("verified source descriptor cleanup failed") from None
         if self.named_path is not None:
             path, self.named_path = self.named_path, None
-            with suppress(OSError):
-                os.unlink(path)
+            created, self.named_identity = self.named_identity, None
+            # The handle is closed, so the name is free again; only the object this copy created goes.
+            standing = _entry_at(path)
+            if created is not None and standing is not None and _is_the_created_object(standing, created):
+                with suppress(OSError):
+                    os.unlink(path)
 
     def verify(self) -> SourceIdentity:
         """Re-hash the held descriptor and require its bound identity."""
@@ -89,6 +100,23 @@ def _identity_error(message: str) -> MCPVideoError:
         message,
         error_type="validation_error",
         code="source_identity_changed",
+    )
+
+
+def _entry_at(path: str | Path) -> os.stat_result | None:
+    """The directory entry at ``path``, or ``None`` when nothing stands there."""
+    try:
+        return os.lstat(path)
+    except OSError:
+        return None
+
+
+def _is_the_created_object(observed: os.stat_result, created: os.stat_result) -> bool:
+    """Whether an observed entry is the very object a copy created: device, inode and file type."""
+    return (observed.st_dev, observed.st_ino, stat.S_IFMT(observed.st_mode)) == (
+        created.st_dev,
+        created.st_ino,
+        stat.S_IFMT(created.st_mode),
     )
 
 
@@ -281,9 +309,16 @@ def _held_snapshot_fd(snapshot_fd: int, destination: Path, mechanism: str | None
             # a file that stole the name meanwhile is somebody else's.
             at_path = destination.lstat()
             at_fd = os.fstat(snapshot_fd)
-            ours = (at_path.st_dev, at_path.st_ino, at_fd.st_dev, at_fd.st_ino) == (
+            ours = (
+                at_path.st_dev,
+                at_path.st_ino,
+                stat.S_IFMT(at_path.st_mode),
+                at_fd.st_dev,
+                at_fd.st_ino,
+            ) == (
                 created.st_dev,
                 created.st_ino,
+                stat.S_IFMT(created.st_mode),
                 created.st_dev,
                 created.st_ino,
             )
@@ -305,6 +340,33 @@ def _held_snapshot_fd(snapshot_fd: int, destination: Path, mechanism: str | None
     finally:
         with suppress(OSError):
             os.close(snapshot_fd)
+
+
+def _hand_over_held_snapshot(
+    held_fd: int, destination: Path, mechanism: str | None, completed: SourceIdentity, created: os.stat_result
+) -> VerifiedSource:
+    """Finish the handover: nothing of this run's stays named, and the copy is held the strong way.
+
+    The held descriptor has just been hashed, so anything now standing at the destination appeared
+    during the handover. Only the object this run created may be removed by name; a replacement is
+    left alone and fails the copy.
+    """
+    standing = _entry_at(destination)
+    if mechanism == "unshared":
+        # Windows keeps the private copy named, so the name must still hold the object we created.
+        if standing is None or not _is_the_created_object(standing, created):
+            raise _identity_error("source changed while creating verified snapshot")
+        return VerifiedSource(fd=held_fd, identity=completed, named_path=str(destination), named_identity=created)
+    if standing is not None:
+        if mechanism == "sealed" and _is_the_created_object(standing, created):
+            destination.unlink()
+        else:
+            # Unlinked: this run's copy was already unlinked, so anything here appeared during the
+            # handover. Sealed: the disk copy was replaced. Either way it is somebody else's and stays.
+            raise _identity_error("source changed while creating verified snapshot")
+    os.fchmod(held_fd, 0o400)
+    _HELD_SOURCES.add(held_fd)
+    return VerifiedSource(fd=held_fd, identity=completed)
 
 
 def copy_verified_snapshot(source_path: str, destination: Path, expected: SourceIdentity) -> VerifiedSource:
@@ -350,13 +412,7 @@ def copy_verified_snapshot(source_path: str, destination: Path, expected: Source
         completed = _stream_fd_identity(held_fd)
         if not stable or copied != expected or completed != expected:
             raise _identity_error("source changed while creating verified snapshot")
-        if mechanism == "unshared":
-            handle = VerifiedSource(fd=held_fd, identity=completed, named_path=str(destination))
-        else:
-            os.fchmod(held_fd, 0o400)
-            destination.unlink(missing_ok=True)
-            _HELD_SOURCES.add(held_fd)
-            handle = VerifiedSource(fd=held_fd, identity=completed)
+        handle = _hand_over_held_snapshot(held_fd, destination, mechanism, completed, created)
         _ = handle.path
         held_fd = -1
         handed_over = True
@@ -375,10 +431,7 @@ def copy_verified_snapshot(source_path: str, destination: Path, expected: Source
         if not handed_over and created is not None:
             # Only a file this invocation created goes; one that was there before, or that replaced
             # ours meanwhile, is somebody else's.
-            try:
-                survivor = destination.lstat()
-            except OSError:
-                survivor = None
-            if survivor is not None and (survivor.st_dev, survivor.st_ino) == (created.st_dev, created.st_ino):
+            survivor = _entry_at(destination)
+            if survivor is not None and _is_the_created_object(survivor, created):
                 with suppress(OSError):
                     destination.unlink()

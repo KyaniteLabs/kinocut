@@ -16,6 +16,7 @@ _CHILD_READS = "import sys; sys.stdout.buffer.write(open(sys.argv[1], 'rb').read
 _ACCESS_MODE = getattr(
     os, "O_ACCMODE", 0o3
 )  # Windows names no O_ACCMODE; the low two bits are the access mode everywhere
+_RIVAL = b"a-rival-wrote-itself-here"
 
 
 def _identity_of(payload: bytes):
@@ -367,8 +368,11 @@ def test_a_foreign_file_that_stole_the_path_before_the_handover_survives(monkeyp
 
     def steal_the_path_before_the_read(path, flags, *args):
         if os.fspath(path) == os.fspath(destination) and flags & _ACCESS_MODE == os.O_RDONLY:
-            destination.unlink()
-            destination.write_bytes(b"sabotage")
+            # Made under another name while this run's copy still exists, then moved in by rename:
+            # unlinking and recreating at the same path can hand back the freed inode on Linux.
+            sabotage = destination.with_name("sabotage.bin")
+            sabotage.write_bytes(b"sabotage")
+            os.replace(sabotage, destination)
         return original_open(path, flags, *args)
 
     monkeypatch.setattr(identity.os, "open", steal_the_path_before_the_read)
@@ -449,3 +453,98 @@ def test_verified_snapshot_on_windows_holds_against_other_named_routes_to_the_sa
     finally:
         handle.close()
     assert not path.exists()
+
+
+def _stand_in_for_the_platform(monkeypatch, identity, mechanism):
+    """Pin the mechanism selector; where its platform calls do not exist, stand in with POSIX ones."""
+    monkeypatch.setattr(identity, "_snapshot_mechanism", lambda: mechanism)
+    if mechanism == "sealed" and not identity.kernel_seals_available():
+        # No memfd_create here: a duplicate keeps the held descriptor reading this run's copied
+        # bytes, which is all the handover's named-cleanup decisions need.
+        monkeypatch.setattr(identity, "_sealed_snapshot_fd", lambda source_fd: os.dup(source_fd))
+    if mechanism == "unshared" and os.name != "nt":
+        # No CreateFileW here: a plain read-only open stands in for the no-sharing handle.
+        monkeypatch.setattr(
+            identity,
+            "_unshared_read_fd",
+            lambda path: os.open(path, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)),
+        )
+
+
+def _finished_copy(identity, source, destination, expected):
+    """Run one snapshot copy to its end, close anything it returns, return its error (None on success)."""
+    try:
+        handle = identity.copy_verified_snapshot(source, destination, expected)
+    except MCPVideoError as error:
+        return error
+    handle.close()
+    return None
+
+
+@pytest.mark.parametrize("mechanism", ["unlinked", "sealed", "unshared"])
+def test_a_rival_that_appears_while_the_descriptor_is_hashed_survives_and_fails_the_copy(
+    monkeypatch, tmp_path, mechanism
+):
+    """The hash runs after the handover's named step, so a rival there is never Kinocut's to delete."""
+    import kinocut.source_identity as identity
+
+    if os.name == "nt":
+        pytest.skip(
+            "on Windows the handover holds the name open without delete sharing, so no rival can "
+            "appear there, and the POSIX simulations of the other branches need os.fchmod"
+        )
+    _stand_in_for_the_platform(monkeypatch, identity, mechanism)
+    source, expected = _payload_source(tmp_path, b"hash-race-source-bytes")
+    destination = tmp_path / "snapshot.mp4"
+    real_stream_identity = identity._stream_fd_identity
+
+    def rival_arrives_during_the_hash(fd):
+        if mechanism == "unlinked":
+            # The handover already unlinked this run's copy, so the name is free and the rival
+            # simply takes it; nothing standing is being replaced.
+            destination.write_bytes(_RIVAL)
+        else:
+            # This run's copy still owns the name: the rival is made under another name and moved
+            # in by rename, never created over the occupied path.
+            rival = tmp_path / "hash-race-rival.bin"
+            rival.write_bytes(_RIVAL)
+            os.replace(rival, destination)
+        return real_stream_identity(fd)
+
+    monkeypatch.setattr(identity, "_stream_fd_identity", rival_arrives_during_the_hash)
+    error = _finished_copy(identity, str(source), destination, expected)
+    assert error is not None and error.code == "source_identity_changed"
+    assert "changed" in str(error)
+    assert destination.read_bytes() == _RIVAL, "the rival is not Kinocut's to delete"
+    assert sorted(entry.name for entry in tmp_path.iterdir()) == ["snapshot.mp4", "source.mp4"], (
+        "nothing of Kinocut's remains"
+    )
+
+
+@pytest.mark.parametrize("mechanism", ["unlinked", "sealed", "unshared"])
+def test_a_rival_that_appears_midway_through_a_failing_copy_survives_the_cleanup(monkeypatch, tmp_path, mechanism):
+    """A failing copy removes the object it created and only that; a rival swapped in midway stays."""
+    import kinocut.source_identity as identity
+
+    if os.name == "nt":
+        pytest.skip("the partial file is held open without delete sharing, so Windows cannot rename over it")
+    _stand_in_for_the_platform(monkeypatch, identity, mechanism)
+    source, expected = _payload_source(tmp_path, b"midway-rival-source-bytes")
+    destination = tmp_path / "snapshot.mp4"
+
+    def rival_replaces_the_partial_then_the_sync_refuses(fd):
+        # The partial still owns the name, so the rival is made under another name and moved in by
+        # rename, never created over the occupied path.
+        rival = tmp_path / "midway-rival.bin"
+        rival.write_bytes(_RIVAL)
+        os.replace(rival, destination)
+        raise OSError(5, "sync refused")
+
+    monkeypatch.setattr(identity.os, "fsync", rival_replaces_the_partial_then_the_sync_refuses)
+    error = _finished_copy(identity, str(source), destination, expected)
+    assert error is not None and error.code == "source_identity_changed"
+    assert "operating system error 5" in str(error)
+    assert destination.read_bytes() == _RIVAL, "the rival is not Kinocut's to delete"
+    assert sorted(entry.name for entry in tmp_path.iterdir()) == ["snapshot.mp4", "source.mp4"], (
+        "nothing of Kinocut's remains"
+    )
