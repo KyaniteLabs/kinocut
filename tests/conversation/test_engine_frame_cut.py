@@ -6,7 +6,14 @@ import subprocess
 
 import pytest
 
-from kinocut.engine_edit import _frame_cut_filter, _frame_seconds, frame_cut
+from kinocut.engine_edit import (
+    _frame_cut_audio_cmd,
+    _frame_cut_audio_filter,
+    _frame_cut_video_cmd,
+    _frame_cut_video_filter,
+    _frame_seconds,
+    frame_cut,
+)
 from kinocut.engine_probe import probe, probe_exact
 from kinocut.errors import MCPVideoError
 from kinocut.ffmpeg_helpers import _run_ffmpeg
@@ -116,21 +123,58 @@ def test_frame_seconds_are_exact_microsecond_decimals() -> None:
 
 
 def test_filter_graph_selects_midpoints_for_video_and_frame_times_for_audio() -> None:
-    two_audio, mapping = _frame_cut_filter([(0, 53), (77, 384)], 24, 1, has_audio=True)
-    assert two_audio == (
-        "[0:v]split=2[vi0][vi1];[0:a]asplit=2[ai0][ai1];"
+    two_video = _frame_cut_video_filter([(0, 53), (77, 384)], 24, 1)
+    assert two_video == (
+        "[0:v]split=2[vi0][vi1];"
         "[vi0]trim=start=0:end=2.187500,setpts=PTS-STARTPTS[v0];"
-        "[ai0]atrim=start=0.000000:end=2.208333,asetpts=PTS-STARTPTS[a0];"
         "[vi1]trim=start=3.187500:end=15.979167,setpts=PTS-STARTPTS[v1];"
+        "[v0][v1]concat=n=2:v=1:a=0[vout]"
+    )
+    two_audio = _frame_cut_audio_filter([(0, 53), (77, 384)], 24, 1, input_index=1)
+    assert two_audio == (
+        "[1:a]asplit=2[ai0][ai1];"
+        "[ai0]atrim=start=0.000000:end=2.208333,asetpts=PTS-STARTPTS[a0];"
         "[ai1]atrim=start=3.208333:end=16.000000,asetpts=PTS-STARTPTS[a1];"
-        "[v0][a0][v1][a1]concat=n=2:v=1:a=1[vout][aout]"
+        "[a0][a1]concat=n=2:v=0:a=1[aout]"
     )
-    assert mapping == ["-map", "[vout]", "-map", "[aout]"]
-    one, mapping = _frame_cut_filter([(20, 96)], 24, 1, has_audio=True)
-    assert (
-        one
-        == "[0:v]trim=start=0.812500:end=3.979167,setpts=PTS-STARTPTS[vout];[0:a]atrim=start=0.833333:end=4.000000,asetpts=PTS-STARTPTS[aout]"
-    )
-    silent, mapping = _frame_cut_filter([(0, 53), (77, 384)], 24, 1, has_audio=False)
-    assert "asplit" not in silent and "atrim" not in silent and silent.endswith("concat=n=2:v=1:a=0[vout]")
-    assert mapping == ["-map", "[vout]", "-an"]
+    one = _frame_cut_video_filter([(20, 96)], 24, 1)
+    assert one == "[0:v]trim=start=0.812500:end=3.979167,setpts=PTS-STARTPTS[vout]"
+    one_audio = _frame_cut_audio_filter([(20, 96)], 24, 1, input_index=1)
+    assert one_audio == "[1:a]atrim=start=0.833333:end=4.000000,asetpts=PTS-STARTPTS[aout]"
+
+
+def test_frame_cut_renders_video_alone_and_remuxes_the_audio() -> None:
+    """The audio branches must never share the render graph with the video tail.
+
+    On FFmpeg 7.1 the CLI's filtergraph teardown could silently drop the final
+    video frame when an audio branch finished the shared graph, so the video is
+    encoded alone (`-an`) and the trimmed audio is muxed in beside stream-copied
+    video. Pinning the command shapes keeps a future edit from rejoining them.
+    """
+    video_cmd = _frame_cut_video_cmd("src.mp4", "out.mp4", "GRAPH")
+    assert video_cmd[:4] == ["-i", "src.mp4", "-c:v", "libx264"]
+    assert video_cmd[video_cmd.index("-filter_complex") : video_cmd.index("out.mp4")] == [
+        "-filter_complex",
+        "GRAPH",
+        "-map",
+        "[vout]",
+        "-an",
+        "-pix_fmt",
+        "yuv420p",
+        "-movflags",
+        "+faststart",
+    ]
+    assert "-c:a" not in video_cmd
+    audio_cmd = _frame_cut_audio_cmd("video.mp4", "src.mp4", "out.mp4", "AGRAPH")
+    assert audio_cmd[:4] == ["-i", "video.mp4", "-i", "src.mp4"]
+    assert audio_cmd[4:6] == ["-c:v", "copy"]
+    assert audio_cmd[audio_cmd.index("-filter_complex") : audio_cmd.index("out.mp4")] == [
+        "-filter_complex",
+        "AGRAPH",
+        "-map",
+        "0:v:0",
+        "-map",
+        "[aout]",
+        "-movflags",
+        "+faststart",
+    ]
