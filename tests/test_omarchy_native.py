@@ -235,13 +235,16 @@ def test_skill_links_every_harness_but_never_a_folder_of_the_users_own(omarchy: 
     assert (own / "SKILL.md").read_text(encoding="utf-8") == "mine\n"
 
 
-def test_stale_skill_link_to_a_removed_install_still_counts_as_ours(omarchy: SimpleNamespace) -> None:
-    gone = omarchy.home / "gone" / "site-packages" / "kinocut" / "skills" / "kinocut"
+def test_stale_skill_link_to_a_removed_install_still_counts_as_ours(omarchy: SimpleNamespace, tmp_path: Path) -> None:
+    install = tmp_path / "site-packages"
+    source = install / "kinocut" / "skills" / "kinocut"
+    source.mkdir(parents=True)
+    (source / "SKILL.md").write_text("an install since removed\n", encoding="utf-8")
     target = omarchy.home / ".agents" / "skills" / "kinocut"
-    target.parent.mkdir(parents=True)
-    os.symlink(gone, target)
-    assert on.skill_status(omarchy.home)["linked"] == [str(target)]
-    assert on.unlink_skill(omarchy.home) == [str(target)] and not target.is_symlink()
+    on.link_skill(omarchy.home, source)  # Kinocut made the link while that install was alive
+    shutil.rmtree(install)  # then the install went away, and the links it made were left dangling
+    assert str(target) in on.skill_status(omarchy.home)["linked"]
+    assert str(target) in on.unlink_skill(omarchy.home) and not target.is_symlink()
 
 
 # ---------------------------------------------------------------- install, remove
