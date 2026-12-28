@@ -76,6 +76,10 @@ def _sync(args: Any, as_json: bool) -> None:
     live = omarchy_native.write_live_theme(dry_run=dry)
     if _flag(args, "quiet"):
         return
+    conflicts = live.get("conflicts") or []
+    if dry and conflicts:  # the dry run prints exactly the refusal the real sync raises
+        _emit(live, "\n".join(f"Would refuse: {c['piece']} at {c['path']} ({c['reason']})" for c in conflicts), as_json)
+        return
     verb = "Would write live theme" if dry else "Live theme"
     _emit(
         live,
@@ -114,6 +118,8 @@ def _install(args: Any, as_json: bool) -> None:
         lines.append(
             "Would switch the theme to follow Omarchy" if done["dry_run"] else f"Theme: follows Omarchy (was {was})"
         )
+    if done.get("live"):  # every install ends with the live theme write; the dry run names it too
+        lines.append(f"{verb} live theme -> {done['live']['path']}")
     _emit(done, "\n".join(lines) or "Nothing to do.", as_json)
 
 

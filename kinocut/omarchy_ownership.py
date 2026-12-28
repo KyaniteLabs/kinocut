@@ -37,6 +37,7 @@ import time
 from pathlib import Path
 from typing import Any
 
+from . import data_dirs
 from . import film_chemistry_themes as fct
 from . import omarchy_theme
 from .errors import MCPVideoError
@@ -50,6 +51,7 @@ LIVE_THEME_PROOF = "window.__kinocutLiveTheme&&window.__kinocutLiveTheme("
 _ROOT_SVG_TAG = re.compile(r"\A<svg(?=[\s>])[^>]*>")  # the first tag, and only if it really is the root svg
 
 __all__ = [
+    "default_data_dir_conflicts",
     "escape_reason",
     "exists",
     "follow_plan",
@@ -68,6 +70,7 @@ __all__ = [
     "require_planned_identity",
     "restore_follow",
     "unlink_identity",
+    "write_planned",
 ]
 
 
@@ -118,6 +121,33 @@ def write_exclusive(path: Path, text: str, mode: int) -> None:
     os.unlink(tmp)
 
 
+def write_planned(
+    path: Path,
+    text: str,
+    mode: int,
+    planned: tuple[int, int, int] | None,
+    *,
+    piece: str,
+    code: str,
+) -> None:
+    """The one rule every planned write follows: create a free name exclusively, replace only our own.
+
+    A name the plan found free is linked into place without replacing anything, so a piece of
+    someone else's that appears at the name between the plan and the write is refused with *code*
+    and left standing. A name that held Kinocut's own piece is replaced only while
+    ``require_planned_identity`` still finds that very object there, immediately before the write —
+    a window that cannot be closed on POSIX and is therefore kept down to that one pair of calls.
+    """
+    if planned is None:
+        try:
+            write_exclusive(path, text, mode)  # the link into place fails while anything took the name
+        except FileExistsError:
+            raise name_taken_while_working(path, piece, code) from None
+        return
+    require_planned_identity(path, planned, piece=piece, code=code)
+    atomic_write(path, text, mode)
+
+
 def is_ours(path: Path, marker: str) -> bool:
     """True when the file carries Kinocut's marker as a whole line, exactly as its writer writes it."""
     if path.is_symlink():  # a link standing where Kinocut writes a regular file is someone else's
@@ -126,22 +156,69 @@ def is_ours(path: Path, marker: str) -> bool:
     return text is not None and marker in text.splitlines()
 
 
+_TAG_WHITESPACE = " \t\r\n\f"
+
+
+def _root_svg_attributes(text: str) -> list[str] | None:
+    """The root ``<svg>`` start tag's attributes, each recorded exactly as it was written; None when it is not one.
+
+    A small tokenizer over the start tag's interior: a name, then optionally ``=`` and one value,
+    single- or double-quoted or bare, kept as the literal slice so only the written form can match.
+    A quoted value that never closes inside the tag means this is not a start tag Kinocut's writer
+    could have made, so no attributes are reported at all.
+    """
+    root = _ROOT_SVG_TAG.match(text)
+    if root is None:
+        return None
+    inner = root.group(0)[4:-1]
+    written: list[str] = []
+    i, end = 0, len(inner)
+    while i < end:
+        while i < end and (inner[i] in _TAG_WHITESPACE or inner[i] == "/"):
+            i += 1
+        if i >= end:
+            break
+        start = i
+        while i < end and inner[i] not in _TAG_WHITESPACE and inner[i] not in "=/":
+            i += 1
+        name_end = i
+        j = i
+        while j < end and inner[j] in _TAG_WHITESPACE:
+            j += 1
+        if j >= end or inner[j] != "=":  # a boolean attribute carries no value
+            written.append(inner[start:name_end])
+            i = name_end
+            continue
+        i = j + 1
+        while i < end and inner[i] in _TAG_WHITESPACE:
+            i += 1
+        if i < end and inner[i] in "\"'":
+            close = inner.find(inner[i], i + 1)
+            if close == -1:  # the value runs past the start tag's end: not the tag Kinocut writes
+                return None
+            i = close + 1
+        else:
+            while i < end and inner[i] not in _TAG_WHITESPACE:
+                i += 1
+        written.append(inner[start:i])
+    return written
+
+
 def is_our_icon(path: Path, pair: str) -> bool:
     """True when the icon's root ``<svg>`` start tag carries the exact attribute pair Kinocut's writer puts there.
 
-    The pair must be a whole attribute of that start tag: a name that merely ends with Kinocut's
-    (``other-data-kinocut-installed="true"``) belongs to whoever wrote it, not to Kinocut.
+    The pair must stand as one whole attribute of that start tag, written exactly as Kinocut writes
+    it: a namespaced name, a mention inside another attribute's value, a comment, a value quoted
+    differently, or a name that merely ends with Kinocut's
+    (``other-data-kinocut-installed="true"``) belongs to whoever wrote it.
     """
     if path.is_symlink():  # as above: a regular file is what Kinocut writes here
         return False
     text = read_text(path)
     if text is None:
         return False
-    root = _ROOT_SVG_TAG.match(text)
-    if root is None:
-        return False
-    name, _, value = pair.partition("=")
-    return re.search(rf"(?<![-\w]){re.escape(name)}={re.escape(value)}", root.group(0)) is not None
+    written = _root_svg_attributes(text)
+    return written is not None and pair in written
 
 
 def is_our_live_theme(path: Path) -> bool:
@@ -301,6 +378,20 @@ def require_contained(path: Path, home: Path, *, leaf_is_directory: bool = False
 # ---------------------------------------------------------------- what Kinocut refuses at a name
 
 
+def default_data_dir_conflicts(home: Path) -> list[dict[str, str]]:
+    """The default data directory is Kinocut's own fixed place, so it is held inside the home like the rest.
+
+    Only the default (``~/.mcp-video``) is checked: a directory named by ``KINOCUT_DATA_DIR`` is the
+    user's own choice, and Kinocut follows it wherever it leads.
+    """
+    if data_dirs._override() is not None:
+        return []
+    default = home / ".mcp-video"
+    if (reason := escape_reason(default, home, leaf_is_directory=True)) is None:
+        return []
+    return [{"piece": "default data directory", "path": str(default), "code": "path_escapes_home", "reason": reason}]
+
+
 def _refuse_foreign(path: Path, marker: str, piece: str, code: str, where: str, *, inline: bool = False) -> None:
     """A piece of someone else's by this name is never replaced."""
     if exists(path) and not (is_our_icon(path, marker) if inline else is_ours(path, marker)):
@@ -344,9 +435,23 @@ def follow_was_path() -> Path:
 
 
 def record_follow_was(system: str) -> None:
-    """Remember the bay that preceded Omarchy, so ``--remove`` can put it back."""
+    """Remember the bay that preceded Omarchy, so ``--remove`` can put it back.
+
+    Bound like every writer: a record of someone else's is refused, a name the plan found free is
+    created exclusively, and Kinocut's own record is replaced only while it still is that file.
+    """
+    path = follow_was_path()
+    planned = identity(path)
+    if exists(path) and not is_our_record(path):
+        raise MCPVideoError(
+            "A previous-theme record of someone else's sits beside the theme configuration; nothing was changed",
+            error_type="validation_error",
+            code="follow_was_not_ours",
+        )
     payload = {FOLLOW_WAS_KEY: True, "system": system, "recorded": int(time.time())}
-    atomic_write(follow_was_path(), json.dumps(payload) + "\n", 0o600)
+    write_planned(
+        path, json.dumps(payload) + "\n", 0o600, planned, piece="previous-theme record", code="follow_was_not_ours"
+    )
 
 
 def follow_was_on_record() -> str | None:
