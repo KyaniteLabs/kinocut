@@ -3,15 +3,16 @@
 from __future__ import annotations
 
 import json
-import math
 import os
 import shutil
 import tempfile
-from bisect import bisect_left
 from itertools import pairwise
 from collections.abc import Callable
-from typing import Any, NamedTuple
+from typing import Any
 
+from .frame_slots import _FrameSlots as _FrameSlots  # re-exported: the slot measurement's type
+from .frame_slots import _packet_times as _packet_times  # re-exported: the packet listing the runtime reads
+from .frame_slots import _source_frame_slots as _source_frame_slots  # re-exported: patched in tests
 from .ffmpeg_helpers import _build_ffmpeg_cmd, _format_ffmpeg_number, _sanitize_ffmpeg_number
 from .ffmpeg_helpers import _run_command, _run_ffprobe_json, _validate_input_path, _validate_output_path
 from .engine_media_timeline import _parse_probe_duration
@@ -19,7 +20,7 @@ from .engine_runtime_utils import _build_edit_result, _get_audio_stream, _get_vi
 from .engine_runtime_utils import _movflags_args, _transactional_edit
 from .engine_runtime_utils import StagedProgress
 from .stream_clock import _audio_clock, _audio_range_filter, _micros_text
-from .limits import DEFAULT_CRF, DEFAULT_PRESET, FFPROBE_EXACT_TIMEOUT, FFPROBE_TIMEOUT
+from .limits import DEFAULT_CRF, DEFAULT_PRESET, FFPROBE_EXACT_TIMEOUT
 from .paths import _auto_output
 from .ffmpeg_helpers import _run_ffmpeg, _run_ffmpeg_with_progress
 from .errors import CodecError, MCPVideoError, ProcessingError
@@ -328,7 +329,10 @@ def _frame_cut_video_filter(keep: list[tuple[int, int]], fps_num: int, fps_den: 
     the last frame without one otherwise. The leading ``trim`` ends the stream at the first frame
     the keep does not name, a full frame past the last kept one, so ``fps`` has nothing to fill
     beyond it and a coarse source time base cannot round the endpoint below the last kept frame as
-    it can at the half-frame boundary; a source that ends earlier ends the cut there.
+    it can at the half-frame boundary; a source that ends earlier ends the cut there. A trailing
+    ``trim`` caps ``fps``'s output at the last kept slot boundary, rounded down: at EOF ``fps``
+    pushes one more frame one tick past the last input frame's slot, which a variable-rate source
+    with a hole inside the keep would otherwise answer with one frame more than the keep names.
     The graph carries no audio: frame_cut renders it alone.
     """
     last_end = _frame_seconds(keep[-1][1], fps_num, fps_den)
@@ -344,7 +348,8 @@ def _frame_cut_video_filter(keep: list[tuple[int, int]], fps_num: int, fps_den: 
     graph = f"[0:v]setpts=PTS-STARTPTS,trim=end={last_end},select={'+'.join(windows)},setpts=PTS-STARTPTS"
     if gaps:
         graph += f"-round(({'+'.join(gaps)})/{fps_num}*{fps_den}/TB)"
-    return f"{graph},fps={fps_num}/{fps_den}[vout]"
+    cap = _micros_text(keep[-1][1] * 1_000_000 * fps_den // fps_num)
+    return f"{graph},fps={fps_num}/{fps_den},trim=end={cap}[vout]"
 
 
 def _frame_cut_audio_filter(
@@ -415,142 +420,6 @@ def _frame_cut_audio_cmd(video_path: str, input_path: str, output_path: str, gra
         audio_codec="aac",
         extra=["-filter_complex", graph, "-map", "0:v:0", "-map", "[aout]"],
     )
-
-
-class _FrameSlots(NamedTuple):
-    """What the source's packet times say about a cut's frame slots (no decode).
-
-    ``slots`` is how many slots of the cut's rate the kept ranges fill. ``collision`` names the
-    first pair of frames the source holds in one slot, with the slot they share: a cut by frame
-    index cannot keep both. A source whose packet times cannot be read at all raises instead of
-    reporting either; one that cannot be measured (a non-discard packet with no time, a kept
-    listing past the command byte limit) reports neither, with ``slots`` ``None``.
-    """
-
-    slots: int | None
-    collision: tuple[int, int, int] | None
-
-
-def _packet_times(input_path: str, read_intervals: str) -> list[tuple[float | None, str]]:
-    """The video stream's packet times and flags inside ``read_intervals``, one ffprobe call.
-
-    The listing names ``pts_time``, ``pos`` and ``flags`` in CSV, so it grows with the packets
-    read and not with the file, and side data cannot join the lines. An interval whose seek
-    reaches back over an earlier window hands the same packet back again, so a line seen twice
-    is dropped, while two distinct packets at one time keep their own lines. A packet whose stamp
-    does not parse ("N/A", ffprobe's stamp for no time) yields ``None``: a missing time is a verdict.
-    """
-    cmd = [
-        "ffprobe",
-        "-v",
-        "quiet",
-        "-select_streams",
-        "v:0",
-        "-show_packets",
-        "-show_entries",
-        "packet=pts_time,flags,pos",
-        "-read_intervals",
-        read_intervals,
-        "-of",
-        "csv=p=0",
-        input_path,
-    ]
-    records: list[tuple[float | None, str]] = []
-    seen: set[str] = set()
-    for line in (_run_command(cmd, timeout=FFPROBE_TIMEOUT).stdout or "").splitlines():
-        if not line or line in seen:
-            continue
-        seen.add(line)
-        fields = line.split(",")
-        try:
-            time = float(fields[0])
-        except ValueError:
-            time = None
-        if time is not None and not math.isfinite(time):
-            time = None
-        records.append((time, fields[-1]))
-    return records
-
-
-def _read_interval_spec(keep: list[tuple[int, int]], fps_num: int, fps_den: int, origin: float) -> str:
-    """The kept ranges' windows as comma-joined ``start%end`` read intervals.
-
-    Each window runs half a frame before its first frame to half a frame before its last, from
-    the origin in integer microseconds, its end excluded as ``bisect_left`` excludes it.
-    """
-    origin_us = round(origin * 1_000_000)
-
-    def bound(frame: int) -> str:
-        return f"{(origin_us + (2 * frame - 1) * fps_den * 500_000 // fps_num) / 1_000_000:.6f}"
-
-    return ",".join(f"{bound(start)}%{bound(end)}" for start, end in keep)
-
-
-def _source_frame_slots(input_path: str, keep: list[tuple[int, int]], fps_num: int, fps_den: int) -> _FrameSlots:
-    """Count the frame slots the source fills inside the kept ranges, from its packet times (no decode).
-
-    The read is bounded: the origin — the first video packet's time, which the render's clock
-    starts at — comes from one small listing of the file's first packets, and one further call
-    reads the packets inside the kept ranges' ``-read_intervals`` windows, so the listing grows
-    with the kept frames and not with the file. A window listing past the command byte limit, or
-    a non-discard packet without a finite timestamp, reports the cut unmeasured (``slots``
-    ``None``, no collision verdict): an exact cut passes and a short one is refused with the
-    unmeasured wording; a listing with no readable time at all still refuses. The clock starts
-    at the origin; a range's frames fill the slots from its first frame's to its last's, each
-    time rounding to its nearest slot, so a coarse container clock (Matroska stamps milliseconds)
-    counts the slot a frame really sits in. Only the first video stream is read, the stream the
-    render maps. Two packets that round into one slot inside a kept range are reported as the
-    collision of the frame indices they claim, and a discard-marked packet (a MOV's preroll at
-    negative timestamps) is not picture, is not counted, and needs no time.
-    """
-    unmeasured = _FrameSlots(None, None)
-    try:
-        head = _packet_times(input_path, "%+#512")
-    except (MCPVideoError, ValueError):
-        head = []
-    readable = [time for time, flags in head if "D" not in flags and time is not None]
-    time_less = any(time is None for time, flags in head if "D" not in flags)
-    origin = readable[0] if readable else None
-    if origin is None and not time_less:
-        raise MCPVideoError(
-            "The source's video packet times could not be read, so its frame slots cannot be counted; "
-            "a cut by frame index refuses a source it cannot measure",
-            error_type="processing_error",
-            code="frame_cut_slots_unmeasured",
-        )
-    if time_less:
-        return unmeasured
-    try:
-        records = _packet_times(input_path, _read_interval_spec(keep, fps_num, fps_den, origin))
-    except (MCPVideoError, ValueError):
-        return unmeasured
-    if any(time is None and "D" not in flags for time, flags in records):
-        return unmeasured
-    times = sorted(time for time, flags in records if time is not None and "D" not in flags)
-    times = [time - origin for time in times]
-
-    def slot(time: float) -> int:
-        return math.floor(time * fps_num / fps_den + 0.5)
-
-    slots = 0
-    collision: tuple[int, int, int] | None = None
-    for start, end in keep:
-        low = (2 * start - 1) * fps_den / (2 * fps_num)
-        high = (2 * end - 1) * fps_den / (2 * fps_num)
-        first = bisect_left(times, low)
-        last = bisect_left(times, high)
-        if last <= first:
-            continue
-        slots += slot(times[last - 1]) - slot(times[first]) + 1
-        if collision is None:
-            previous = slot(times[first])
-            for index in range(first + 1, last):
-                current = slot(times[index])
-                if current == previous:
-                    collision = (start + index - first - 1, start + index - first, current)
-                    break
-                previous = current
-    return _FrameSlots(slots, collision)
 
 
 def _decoded_video_duration(path: str, frame_time: float) -> float | None:

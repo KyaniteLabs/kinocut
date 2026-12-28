@@ -215,8 +215,9 @@ def test_filter_graph_selects_midpoints_for_video_and_frame_times_for_audio() ->
         # chosen at the midpoints before and after each range, on one timeline
         "[0:v]setpts=PTS-STARTPTS,trim=end=16.000000,select=gte(t*48\\,-1)*lt(t*48\\,105)+gte(t*48\\,153)*lt(t*48\\,767),"
         # they lose the 24 frames between the two ranges (F-V01-2), and come out at the cut's
-        # rate with every duration stamped, which FFmpeg 7.1 needs to keep the last frame
-        "setpts=PTS-STARTPTS-round((24*gte(T*48\\,153))/24*1/TB),fps=24/1[vout]"
+        # rate with every duration stamped, which FFmpeg 7.1 needs to keep the last frame,
+        # capped at the last kept slot so a variable-rate hole cannot push one frame past it
+        "setpts=PTS-STARTPTS-round((24*gte(T*48\\,153))/24*1/TB),fps=24/1,trim=end=16.000000[vout]"
     )
     two_audio = _frame_cut_audio_filter([(0, 53), (77, 384)], 24, 1, input_index=1)
     assert two_audio == (
@@ -231,8 +232,8 @@ def test_filter_graph_selects_midpoints_for_video_and_frame_times_for_audio() ->
     )
     one = _frame_cut_video_filter([(20, 96)], 24, 1)
     assert (
-        one
-        == "[0:v]setpts=PTS-STARTPTS,trim=end=4.000000,select=gte(t*48\\,39)*lt(t*48\\,191),setpts=PTS-STARTPTS,fps=24/1[vout]"
+        one == "[0:v]setpts=PTS-STARTPTS,trim=end=4.000000,select=gte(t*48\\,39)*lt(t*48\\,191),setpts=PTS-STARTPTS,"
+        "fps=24/1,trim=end=4.000000[vout]"
     )
     one_audio = _frame_cut_audio_filter([(20, 96)], 24, 1, input_index=1)
     assert one_audio == (
