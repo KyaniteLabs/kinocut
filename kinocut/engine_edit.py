@@ -273,8 +273,10 @@ def _frame_seconds(numerator_units: int, fps_num: int, fps_den: int, *, scale: i
     """
     total = numerator_units * 1_000_000 * fps_den
     divisor = fps_num * scale
-    micros = (total + divisor // 2) // divisor
-    micros = max(micros, 0)
+    return _micros_text(max((total + divisor // 2) // divisor, 0))
+
+
+def _micros_text(micros: int) -> str:
     return f"{micros // 1_000_000}.{micros % 1_000_000:06d}"
 
 
@@ -315,8 +317,11 @@ def _validate_frame_keep(keep: Any, frame_count: int | None) -> list[tuple[int, 
 def _frame_cut_video_filter(keep: list[tuple[int, int]], fps_num: int, fps_den: int) -> str:
     """Video half of the frame-cut graph: the kept ranges selected on one timeline, the gaps removed.
 
-    ``select`` keeps frames whose pts lie in ``[(k-1/2)/fps, (m-1/2)/fps)``, i.e. source frames
-    ``k..m-1``. The ranges are not concatenated: ``concat`` advances its clock by a range's
+    The clock starts at the first frame, whatever its timestamp in a file whose video begins
+    after its audio or after the container's start: ``setpts`` takes the first frame's pts off
+    before anything reads a time. ``select`` then keeps frames whose pts lie in
+    ``[(k-1/2)/fps, (m-1/2)/fps)``, i.e. source frames ``k..m-1``. The ranges are not concatenated:
+    ``concat`` advances its clock by a range's
     first-to-last pts span, and a one-frame range has none, so its frame landed on the next range's
     first frame and the muxer dropped one of the two (F-V01-2). Every kept frame loses only the gaps
     before it, so the cut starts at pts 0 (F-V01-1) and runs for the time the named frames take.
@@ -336,35 +341,82 @@ def _frame_cut_video_filter(keep: list[tuple[int, int]], fps_num: int, fps_den: 
         for (_, end), (next_start, _) in pairwise(keep)
         if next_start > end
     ]
-    graph = f"[0:v]trim=end={last_end},select={'+'.join(windows)},setpts=PTS-STARTPTS"
+    graph = f"[0:v]setpts=PTS-STARTPTS,trim=end={last_end},select={'+'.join(windows)},setpts=PTS-STARTPTS"
     if gaps:
         graph += f"-round(({'+'.join(gaps)})/{fps_num}*{fps_den}/TB)"
     return f"{graph},fps={fps_num}/{fps_den}[vout]"
 
 
+def _probe_time(value: object) -> float | None:
+    """A start time from ffprobe, signed: an audio track may start before the first video frame."""
+    try:
+        time = float(value)
+    except (TypeError, ValueError, OverflowError):
+        return None
+    return time if math.isfinite(time) else None
+
+
+def _audio_clock(data: dict) -> tuple[int, int, int | None]:
+    """Where the audio of the source sits for the cut: the first video frame's time and the audio
+    track's start after it, both in microseconds on the clock the render reads, then the audio's rate.
+
+    The render starts a file's clock at the file's start, so its first video frame is at the video
+    stream's start less the file's. A time the probe does not report counts as zero.
+    """
+    audio = _get_audio_stream(data) or {}
+    video = _get_video_stream(data) or {}
+    file_start = _probe_time(data.get("format", {}).get("start_time")) or 0.0
+    audio_start, video_start = _probe_time(audio.get("start_time")), _probe_time(video.get("start_time"))
+    origin = round((video_start - file_start) * 1_000_000) if video_start is not None else 0
+    lead = round((audio_start - video_start) * 1_000_000) if audio_start is not None and video_start is not None else 0
+    rate = _parse_probe_duration(audio.get("sample_rate"))
+    return origin, lead, int(rate) if rate else None
+
+
+def _leading_silence(micros: int, rate: int | None) -> str:
+    """An ``adelay`` of ``micros``: in samples when the rate is known, else in whole milliseconds."""
+    if micros <= 0:
+        return ""
+    if rate:
+        return f"adelay={(micros * rate + 500_000) // 1_000_000}S:all=1,"
+    return f"adelay={(micros + 500) // 1_000}:all=1,"
+
+
 def _frame_cut_audio_filter(
-    keep: list[tuple[int, int]], fps_num: int, fps_den: int, input_index: int, video_seconds: float | None = None
+    keep: list[tuple[int, int]],
+    fps_num: int,
+    fps_den: int,
+    input_index: int,
+    video_seconds: float | None = None,
+    clock: tuple[int, int, int | None] = (0, 0, None),
 ) -> str:
     """Audio half of the frame-cut graph: each range cut at its exact frame times and made exactly as
     long as its frames, the ranges then joined and the result ended where the video ends.
 
-    A range's audio may start late or stop early in the source. Padded, every range occupies exactly
-    its frame times, so a later range starts where its frames start, as the one-pass graph kept them
-    (F-V01-3). The pad FFmpeg adds after an empty range carries wrong timestamps, so each range is
-    re-stamped from its sample count. A range reaching past the last frame is cut back to the video.
+    ``clock`` is what ``_audio_clock`` read from the source: the first video frame's time on the
+    render's clock and the audio track's start after it. A range is read from its first frame's
+    time on that clock, so a range that begins before the track does opens with silence as long
+    as the gap and every sound stays with its frame. A range's audio may also stop early in the
+    source. Padded, every range occupies exactly its frame times (F-V01-3). The pad FFmpeg adds
+    after an empty range carries wrong timestamps, so each range is re-stamped from its sample
+    count. A range reaching past the last frame is cut back to the video.
     """
+    origin, lead, rate = clock
     count = len(keep)
     parts: list[str] = []
+
+    def micros(frames: int) -> int:
+        return (frames * 1_000_000 * fps_den + fps_num // 2) // fps_num
+
     if count > 1:
         outs = "".join(f"[ai{i}]" for i in range(count))
         parts.append(f"[{input_index}:a]asplit={count}{outs}")
     for index, (start, end) in enumerate(keep):
         asrc = f"ai{index}" if count > 1 else f"{input_index}:a"
-        astart = _frame_seconds(start, fps_num, fps_den)
-        aend = _frame_seconds(end, fps_num, fps_den)
         length = _frame_seconds(end - start, fps_num, fps_den)
         parts.append(
-            f"[{asrc}]atrim=start={astart}:end={aend},asetpts=PTS-STARTPTS,"
+            f"[{asrc}]atrim=start={_micros_text(origin + micros(start))}:end={_micros_text(origin + micros(end))},"
+            f"asetpts=PTS-STARTPTS,{_leading_silence(lead - micros(start), rate)}"
             f"apad=whole_dur={length},atrim=end={length},asetpts=N/SR/TB[a{index}]"
         )
     if count > 1:
@@ -404,8 +456,9 @@ def _frame_cut_audio_cmd(video_path: str, input_path: str, output_path: str, gra
 def _source_frame_slots(input_path: str, keep: list[tuple[int, int]], fps_num: int, fps_den: int) -> int | None:
     """Count the frame slots the source fills inside the kept ranges, from its packet times (no decode).
 
-    A range's frames fill the slots from its first frame's to its last's, so a range reaching past the
-    last frame fills fewer slots than it names.
+    The clock starts at the first packet's time, as it does in the graph. A range's frames fill the
+    slots from its first frame's to its last's, so a range reaching past the last frame fills fewer
+    slots than it names.
     """
     cmd = [
         "ffprobe",
@@ -424,6 +477,9 @@ def _source_frame_slots(input_path: str, keep: list[tuple[int, int]], fps_num: i
         times = sorted(float(line) for line in _run_command(cmd, timeout=FFPROBE_TIMEOUT).stdout.split())
     except (ProcessingError, ValueError):
         return None
+    if not times:
+        return None
+    times = [time - times[0] for time in times]
 
     def slot(time: float) -> int:
         return math.floor(time * fps_num / fps_den + 1e-3)
@@ -517,6 +573,8 @@ def frame_cut(
     timeline at pts 0 (F-V01-1) and holds every frame of a one-frame range (F-V01-2).
     ``frame_count``, when given, is checked against the decoded source frame count so a
     descriptor compiled against other bytes fails closed instead of cutting the wrong frames.
+    The first video frame is frame 0 whatever its timestamp, and a track that starts later keeps
+    its silence in front of the ranges it precedes.
 
     With audio, the render is two passes: the cut video is encoded alone, then the audio, cut at
     the same frame times, is muxed in beside the stream-copied video. Encoding both from one
@@ -563,7 +621,9 @@ def frame_cut(
             )
             rendered = _get_video_stream(_run_ffprobe_json(video_only)) or {}
             video_seconds = _parse_probe_duration(rendered.get("duration"))
-            audio_graph = _frame_cut_audio_filter(keep_ranges, fps_num, fps_den, 1, video_seconds)
+            audio_graph = _frame_cut_audio_filter(
+                keep_ranges, fps_num, fps_den, 1, video_seconds, _audio_clock(_run_ffprobe_json(input_path))
+            )
             _run_ffmpeg_with_progress(
                 _frame_cut_audio_cmd(video_only, input_path, staged, audio_graph), seconds, progress.stage(1)
             )

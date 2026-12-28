@@ -79,9 +79,12 @@ This project follows a simple release-note style:
   range that starts past the first frame still starts at zero. The stream is bounded where the
   last range ends and made constant-rate at the cut's rate: that stamps every frame's duration,
   which FFmpeg 7.1 needs to keep the last frame, and repeats a frame where a sparse source holds
-  none. Each range's audio is made exactly as long as its frames, so a later range's audio starts
-  on its own first frame where the source's track starts late, and a track that ends early is
-  padded with silence to the video's end. The rendered cut is decoded back once and refused unless
+  none. Each range's audio is made exactly as long as its frames: a track that ends early is
+  padded with silence to the video's end, and one that starts after the first frame keeps its
+  silence in front of the ranges it precedes, where the cut used to begin their sound early by
+  the track's delay. Frame 0 is the first frame whatever its timestamp: a file whose video starts
+  after its audio was cut from the file's clock, keeping the wrong frames while reporting success.
+  The rendered cut is decoded back once and refused unless
   it holds every frame the source holds inside the ranges; a range reaching past the last frame
   and a shorter audio track are cut as they always were, and a sparse source whose compacted
   frames would overlap is refused instead of losing one without a word. The glitch effects'

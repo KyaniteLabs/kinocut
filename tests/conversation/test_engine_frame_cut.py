@@ -2,13 +2,17 @@
 
 from __future__ import annotations
 
+import array
 import json
 import subprocess
+import wave
+from pathlib import Path
 
 import pytest
 
 from kinocut.engine_edit import (
     _assert_frame_cut_output,
+    _audio_clock,
     _frame_cut_audio_cmd,
     _frame_cut_audio_filter,
     _frame_cut_video_cmd,
@@ -207,9 +211,9 @@ def test_frame_seconds_are_exact_microsecond_decimals() -> None:
 def test_filter_graph_selects_midpoints_for_video_and_frame_times_for_audio() -> None:
     two_video = _frame_cut_video_filter([(0, 53), (77, 384)], 24, 1)
     assert two_video == (
-        # frames are chosen at the midpoints before and after each range, on one timeline
-        # the stream ends where the last range ends, and frames are chosen at the midpoints
-        "[0:v]trim=end=15.979167,select=gte(t*48\\,-1)*lt(t*48\\,105)+gte(t*48\\,153)*lt(t*48\\,767),"
+        # the clock starts at the first frame, whatever its timestamp in the file, and frames are
+        # chosen at the midpoints before and after each range, on one timeline
+        "[0:v]setpts=PTS-STARTPTS,trim=end=15.979167,select=gte(t*48\\,-1)*lt(t*48\\,105)+gte(t*48\\,153)*lt(t*48\\,767),"
         # they lose the 24 frames between the two ranges (F-V01-2), and come out at the cut's
         # rate with every duration stamped, which FFmpeg 7.1 needs to keep the last frame
         "setpts=PTS-STARTPTS-round((24*gte(T*48\\,153))/24*1/TB),fps=24/1[vout]"
@@ -224,7 +228,10 @@ def test_filter_graph_selects_midpoints_for_video_and_frame_times_for_audio() ->
         "[a0][a1]concat=n=2:v=0:a=1[aout]"
     )
     one = _frame_cut_video_filter([(20, 96)], 24, 1)
-    assert one == "[0:v]trim=end=3.979167,select=gte(t*48\\,39)*lt(t*48\\,191),setpts=PTS-STARTPTS,fps=24/1[vout]"
+    assert (
+        one
+        == "[0:v]setpts=PTS-STARTPTS,trim=end=3.979167,select=gte(t*48\\,39)*lt(t*48\\,191),setpts=PTS-STARTPTS,fps=24/1[vout]"
+    )
     one_audio = _frame_cut_audio_filter([(20, 96)], 24, 1, input_index=1)
     assert one_audio == (
         "[1:a]atrim=start=0.833333:end=4.000000,asetpts=PTS-STARTPTS,"
@@ -232,6 +239,51 @@ def test_filter_graph_selects_midpoints_for_video_and_frame_times_for_audio() ->
     )
     cut_back = _frame_cut_audio_filter([(20, 96)], 24, 1, input_index=1, video_seconds=2.5)
     assert cut_back.endswith("asetpts=N/SR/TB[ajoined];[ajoined]atrim=end=2.500000[aout]")
+
+
+def test_filter_graph_reads_a_late_audio_track_from_where_the_render_finds_it() -> None:
+    """The track starts 278667 µs after the first video frame, which is at 0; 48 kHz.
+
+    The first range begins before the track does: it reads the track from its start and opens with
+    13376 samples of silence, the gap to the sample. The second range is read at its own frame
+    times, as always.
+    """
+    late = _frame_cut_audio_filter([(0, 10), (45, 60)], 30, 1, input_index=1, clock=(0, 278667, 48000))
+    assert late == (
+        "[1:a]asplit=2[ai0][ai1];"
+        "[ai0]atrim=start=0.000000:end=0.333333,asetpts=PTS-STARTPTS,adelay=13376S:all=1,"
+        "apad=whole_dur=0.333333,atrim=end=0.333333,asetpts=N/SR/TB[a0];"
+        "[ai1]atrim=start=1.500000:end=2.000000,asetpts=PTS-STARTPTS,"
+        "apad=whole_dur=0.500000,atrim=end=0.500000,asetpts=N/SR/TB[a1];"
+        "[a0][a1]concat=n=2:v=0:a=1[aout]"
+    )
+    untyped = _frame_cut_audio_filter([(0, 10)], 30, 1, input_index=1, clock=(0, 278667, None))
+    assert untyped.endswith(
+        "atrim=start=0.000000:end=0.333333,asetpts=PTS-STARTPTS,adelay=279:all=1,"
+        "apad=whole_dur=0.333333,atrim=end=0.333333,asetpts=N/SR/TB[aout]"
+    )
+    # the first video frame sits a second into the file's clock and the audio starts before it
+    video_late = _frame_cut_audio_filter([(15, 45)], 30, 1, input_index=1, clock=(1_000_000, -1_000_000, 48000))
+    assert "atrim=start=1.500000:end=2.500000,asetpts=PTS-STARTPTS,apad=whole_dur=1.000000" in video_late
+    # an MPEG-TS: the file's clock starts where the video does, 0.3 s before the audio
+    transport = _frame_cut_audio_filter([(0, 6)], 30, 1, input_index=1, clock=(0, 300000, 48000))
+    assert "atrim=start=0.000000:end=0.200000,asetpts=PTS-STARTPTS,adelay=14400S:all=1," in transport
+
+
+def test_the_audio_clock_is_read_from_one_probe_of_the_source() -> None:
+    def probe(video, audio, file="0.000000"):
+        streams = [{"codec_type": "video"}, {"codec_type": "audio", "sample_rate": "48000"}]
+        if video is not None:
+            streams[0]["start_time"] = video
+        if audio is not None:
+            streams[1]["start_time"] = audio
+        return {"format": {"start_time": file}, "streams": streams}
+
+    assert _audio_clock(probe("0.000000", "0.278667")) == (0, 278667, 48000)  # a late track in an MP4
+    assert _audio_clock(probe("1.000000", "0.000000")) == (1_000_000, -1_000_000, 48000)  # video after the audio
+    assert _audio_clock(probe("1.400000", "1.700000", file="1.400000")) == (0, 300000, 48000)  # both late, together
+    assert _audio_clock(probe(None, None)) == (0, 0, 48000)  # nothing reported: no offset
+    assert _audio_clock({"format": {}, "streams": []}) == (0, 0, None)
 
 
 def test_frame_cut_renders_video_alone_and_remuxes_the_audio() -> None:
@@ -336,6 +388,175 @@ def test_a_later_audio_track_starts_each_range_where_its_frames_start(tmp_path) 
     assert _frames(output) == 25
     video, audio = _stream_durations(output)
     assert abs(video - 25 / 30) <= ONE_FRAME and abs(audio - video) <= AUDIO_TOLERANCE
+
+
+SYNC_TOLERANCE = 0.005  # five milliseconds: a mishandled AAC frame would be twenty-one
+
+
+def _burst_position(path) -> float | None:
+    """Where the 1 kHz burst begins on a file's own clock: the first sample above -30 dBFS."""
+    pcm = Path(path).with_name(Path(path).name + ".burst.wav")
+    _run_ffmpeg(
+        [
+            "-i",
+            str(path),
+            "-vn",
+            "-af",
+            "aresample=async=1:first_pts=0",
+            "-ac",
+            "1",
+            "-ar",
+            "48000",
+            "-c:a",
+            "pcm_s16le",
+            str(pcm),
+        ]
+    )
+    with wave.open(str(pcm)) as handle:
+        samples = array.array("h")
+        samples.frombytes(handle.readframes(handle.getnframes()))
+    pcm.unlink()
+    return next((index / 48000 for index, value in enumerate(samples) if abs(value) > 983), None)
+
+
+def _assert_burst(path, expected: float | None, name) -> None:
+    found = _burst_position(path)
+    if expected is None:
+        assert found is None, (name, found)
+    else:
+        assert found is not None and abs(found - expected) <= SYNC_TOLERANCE, (name, found, expected)
+
+
+def _late_track_source(path, *, audio_start: float) -> str:
+    """A two-second 30 fps clip whose audio track starts late and carries a 1 kHz burst half a second in."""
+    burst = str(path) + ".burst.m4a"
+    _run_ffmpeg(
+        [
+            "-f",
+            "lavfi",
+            "-i",
+            "sine=frequency=1000:duration=2:sample_rate=48000",
+            "-af",
+            "volume=0:enable='not(between(t,0.5,0.6))'",
+            "-c:a",
+            "aac",
+            burst,
+        ]
+    )
+    _run_ffmpeg(
+        [
+            "-f",
+            "lavfi",
+            "-i",
+            "testsrc2=size=160x120:duration=2:rate=30",
+            "-itsoffset",
+            str(audio_start),
+            "-i",
+            burst,
+            "-map",
+            "0:v",
+            "-map",
+            "1:a",
+            "-c:v",
+            "libx264",
+            "-preset",
+            "ultrafast",
+            "-c:a",
+            "copy",
+            str(path),
+        ]
+    )
+    Path(burst).unlink()
+    return str(path)
+
+
+def test_a_track_that_starts_late_keeps_its_silence_in_front_of_the_frames_it_precedes(tmp_path) -> None:
+    """The audio track starts 0.3 s after the first frame and carries a burst.
+
+    2.5.0 started every range that began before the track at the track's first sample, so the whole
+    clip's sound came 0.28 s early, in every container and codec tried (MP4, MOV, MKV, WebM and
+    MPEG-TS; AAC, AC-3, MP2, PCM and Opus). The gap is silence now; a range that begins after the
+    track reads as it did.
+    """
+    source = _late_track_source(tmp_path / "late-burst.mp4", audio_start=0.3)
+    where = _burst_position(source)
+    assert where is not None and abs(where - 0.812) <= SYNC_TOLERANCE, where
+    for name, keep, frames, expected in (
+        ("whole", [[0, 60]], 60, where),
+        ("straddle", [[0, 30]], 30, where),
+        ("before", [[0, 6]], 6, None),
+        ("after", [[15, 45]], 30, where - 0.5),
+        ("join", [[0, 10], [15, 45]], 40, 10 / 30 + where - 0.5),
+    ):
+        output = tmp_path / f"late-burst-{name}.mp4"
+        frame_cut(source, keep, 30, 1, None, output_path=str(output))
+        assert _frames(output) == frames, name
+        _assert_burst(output, expected, name)
+
+
+def _frame_lumas(path) -> list[int]:
+    """The mean luma of every frame, from a decode to 8 by 8 gray."""
+    raw = Path(path).with_name(Path(path).name + ".gray")
+    _run_ffmpeg(["-i", str(path), "-an", "-vf", "scale=8:8", "-pix_fmt", "gray", "-f", "rawvideo", str(raw)])
+    data = raw.read_bytes()
+    raw.unlink()
+    return [sum(data[index : index + 64]) // 64 for index in range(0, len(data), 64)]
+
+
+def _late_video_source(path) -> str:
+    """Two seconds of 30 fps video whose first frame sits a second after the audio's first sample.
+
+    Frames 0 to 14 are black and the rest white; the audio carries a burst beside frame 22.
+    """
+    _run_ffmpeg(
+        [
+            "-itsoffset",
+            "1.0",
+            "-f",
+            "lavfi",
+            "-i",
+            "color=black:size=64x64:rate=30:duration=2,geq=lum='if(lt(N,15),0,255)':cb=128:cr=128",
+            "-f",
+            "lavfi",
+            "-i",
+            "sine=frequency=1000:duration=3:sample_rate=48000",
+            "-filter:a",
+            "volume=0:enable='not(between(t,1.75,1.85))'",
+            "-c:v",
+            "libx264",
+            "-preset",
+            "ultrafast",
+            "-pix_fmt",
+            "yuv420p",
+            "-c:a",
+            "aac",
+            str(path),
+        ]
+    )
+    return str(path)
+
+
+def test_a_source_whose_video_starts_after_its_audio_is_cut_by_its_own_frames(tmp_path) -> None:
+    """The first video frame sits a second after the audio starts.
+
+    2.5.0 read frame indices from the file's clock instead of the first frame's: for the ranges
+    below it kept 15 black frames and the frames 15 to 39, reported success, and failed outright
+    on the first range. Frame 0 is the first frame whatever its timestamp.
+    """
+    source = _late_video_source(tmp_path / "late-video.mp4")
+    where = _burst_position(source)
+    assert where is not None and abs(where - 1.770667) <= SYNC_TOLERANCE, where
+    for name, keep, frames, white, expected in (
+        ("middle", [[15, 45]], 30, True, where - 1.5),
+        ("past-end", [[45, 70]], 15, True, None),
+        ("head", [[0, 15]], 15, False, None),
+    ):
+        output = tmp_path / f"late-video-{name}.mp4"
+        frame_cut(source, keep, 30, 1, None, output_path=str(output))
+        lumas = _frame_lumas(output)
+        assert len(lumas) == frames, (name, len(lumas))
+        assert all(value > 200 for value in lumas) if white else all(value < 50 for value in lumas), (name, lumas[:3])
+        _assert_burst(output, expected, name)
 
 
 def test_a_range_past_the_last_frame_keeps_what_the_source_holds(tmp_path) -> None:
