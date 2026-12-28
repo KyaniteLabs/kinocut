@@ -146,7 +146,9 @@ jobs:
           - os: windows
             runner: windows-latest
             min_executed: 252
-            max_skipped: 81
+            # 79 before the snapshot handover tests, plus their six rival cases: there the private
+            # copy holds its name open without delete sharing, so nothing can be moved in over it.
+            max_skipped: 87
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
