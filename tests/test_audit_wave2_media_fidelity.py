@@ -17,7 +17,11 @@ from array import array
 from pathlib import Path
 
 import pytest
-from PIL import Image
+
+try:
+    from PIL import Image
+except ModuleNotFoundError:  # Pillow is an optional image extra; the core runtime lane installs none.
+    Image = None
 
 from kinocut.aivideo.subtitle_qa import subtitle_qa
 from kinocut.audio_sync.audition import build_ab_audition
@@ -540,6 +544,7 @@ def test_p0_16_d2_004_merge_rotation_odd_sar_xfade_and_vp9(tmp_path: Path) -> No
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.skipif(Image is None, reason="Pillow (optional image extra) is not installed in the core runtime venv")
 def test_p0_17_c3_008_luma_key_apply_mask_chroma_key_and_shape_mask(tmp_path: Path) -> None:
     # Split frame: left half black, right half white
     bw = tmp_path / "bw.mp4"
@@ -953,6 +958,7 @@ def test_d6_007_d3_016_c1_018_tv_preview_transcode_and_persistence(tmp_path: Pat
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.skipif(Image is None, reason="Pillow (optional image extra) is not installed in the core runtime venv")
 def test_c3_020_c3_021_c3_022_music_grid_and_audition(tmp_path: Path) -> None:
     # C3-020: 61s 120 BPM WAV does not exceed stdout_limit and estimates accurately
     wav_path = tmp_path / "click61.wav"
