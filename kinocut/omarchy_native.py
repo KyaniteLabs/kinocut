@@ -53,7 +53,7 @@ from .omarchy_ownership import (
     unlink_identity,
     write_exclusive,
 )
-from .publication._ledger import record_symlink_identity
+from .publication._ledger import record_symlink_identity, stage_and_publish_symlink
 
 LIVE_THEME_FILENAME = "omarchy-live-theme.js"
 HOOK_NAME = "kinocut"
@@ -417,23 +417,17 @@ def link_skill(home: Path | None = None, source: Path | None = None) -> dict[str
         if str(target) in plan["kept"]:
             continue
         directory.mkdir(parents=True, exist_ok=True)
-        if planned[str(target)] is None:
-            try:
-                os.symlink(source.resolve(), target)  # a call that fails if anything took the name after the plan
-            except FileExistsError:
-                raise name_taken_while_working(target, "skill link", "skill_link_taken") from None
-        else:
+        if planned[str(target)] is not None:
             require_planned_identity(target, planned[str(target)], piece="skill link", code="skill_link_taken")
             target.unlink()
-            os.symlink(source.resolve(), target)
         try:
-            made = os.lstat(target)  # the identity of the very link Kinocut made, taken first
-            target_now = os.readlink(target)  # the name read second: what stands there now must be that link
-        except OSError:  # gone, or a link of someone else's took the name between the creation and this look
+            # The link is made and inspected under a private staging name, then moved onto the
+            # skill's name exclusively, so a rival that takes the name before the publish is
+            # refused and can never be the link the receipt covers.
+            made = stage_and_publish_symlink(directory, target, os.fspath(source.resolve()))
+        except FileExistsError:  # a link of someone else's took the name after the plan: it stays, Kinocut refuses
             raise name_taken_while_working(target, "skill link", "skill_link_taken") from None
-        if target_now != os.fspath(source.resolve()):
-            raise name_taken_while_working(target, "skill link", "skill_link_taken")
-        record_symlink_identity(str(target), made)  # that stat, never a second look at the name
+        record_symlink_identity(str(target), made)  # that stat, taken at the staging name, never a second look
     return {"source": str(source), "linked": plan["linked"], "kept": plan["kept"]}
 
 

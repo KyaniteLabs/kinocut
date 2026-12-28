@@ -21,11 +21,15 @@ import secrets
 import stat
 import threading
 from collections.abc import Iterator
+from pathlib import Path
 
 try:
     import fcntl as _fcntl
 except ImportError:  # pragma: no cover - Windows
     _fcntl = None
+
+from ..errors import MCPVideoError
+from ._anchor import _rename_exclusive
 
 _LEDGER_NAME = "outputs.jsonl"
 # Past this size the ledger is compacted down to entries that still match a file.
@@ -154,16 +158,93 @@ def owns(path: str) -> bool:
 
 
 def record_symlink_identity(path: str, current: os.stat_result) -> None:
-    """Record the symlink object the caller already inspected at ``path``, by the identity in hand.
+    """Record the symlink object the caller already inspected, by the identity in hand.
 
-    The caller made the link and ``lstat``'d it at once, then read the link's target back from
-    the name to prove the object in hand is the link that was made; this records exactly that
-    stat instead of ``lstat``-ing the name again, so an object substituted at the name between
-    the inspection and the recording is never the one receipted here.
+    The caller created the link under a private staging name, ``lstat``'d it there and read its
+    target back from that name, then moved it onto ``path`` with the exclusive rename, so the
+    stat in hand is the identity of the very link now standing at ``path``. This records exactly
+    that stat instead of ``lstat``-ing the published name again, so an object substituted at the
+    name between the inspection and the recording is never the one receipted here.
     """
     with contextlib.suppress(OSError, ValueError):
         if stat.S_ISLNK(current.st_mode):
             _record_identity(os.path.abspath(path), current)
+
+
+class _StagingAnchor:
+    """The rename-facing surface of the publication anchor, without its no-follow ancestry walk.
+
+    Link staging publishes into directories that legitimately sit behind symlinked components (a
+    home or a profile directory symlinked into a dotfiles repo); the anchored walk refuses those,
+    so the descriptor here is opened the way ``os.symlink`` has always resolved them. Where the
+    platform gives no directory-relative rename, ``fd`` stays ``None`` and the exclusive rename
+    refuses, exactly as it does for publication.
+    """
+
+    def __init__(self, path: str):
+        self.path = path
+        self.fd = (
+            os.open(path, os.O_RDONLY | os.O_DIRECTORY | getattr(os, "O_CLOEXEC", 0))
+            if os.name == "posix" and os.open in os.supports_dir_fd
+            else None
+        )
+
+    def name(self, basename: str) -> str:
+        return basename if self.fd is not None else os.path.join(self.path, basename)
+
+
+def rename_into_place(directory: Path, staged: str, final: str) -> None:
+    """Move the staged link onto *final* and never replace what the name has come to hold.
+
+    The publication layer's exclusive rename (``RENAME_NOREPLACE`` on Linux, ``RENAME_EXCL`` on
+    macOS) runs against this directory, so a name taken between the plan and the move makes the
+    rename fail with ``FileExistsError`` and whatever took the name stays. Windows ``os.rename``
+    refuses an existing destination by itself, so the same call shape serves it.
+    """
+    anchor = _StagingAnchor(os.fspath(directory))
+    try:
+        _rename_exclusive(anchor, staged, final)
+    finally:
+        if anchor.fd is not None:
+            os.close(anchor.fd)
+
+
+def _staged_link_mismatch() -> MCPVideoError:
+    """The typed refusal when the staged link does not read back as the link Kinocut made."""
+    return MCPVideoError(
+        "The link Kinocut staged did not read back as the link it made; nothing was published",
+        error_type="processing_error",
+        code="staged_link_mismatch",
+    )
+
+
+def stage_and_publish_symlink(directory: Path, final: Path, link_target: str) -> os.stat_result:
+    """Link *link_target* under a private staged name in *directory*, then move it onto *final*.
+
+    The link is created and inspected at a name nothing else reaches (a random staging name in
+    the same directory), so the stat taken there is the identity of the link Kinocut made: a
+    rival that substitutes itself at *final* between the plan and the move can never be the
+    object the caller receipts. The move itself refuses a taken *final* with ``FileExistsError``
+    while leaving whatever took the name standing. The staged link is removed again on every
+    failure, and the returned ``lstat`` is the stat to receipt for *final* with
+    :func:`record_symlink_identity`.
+    """
+    staged = directory / f".kinocut-link.{secrets.token_hex(8)}.staging"
+    made: os.stat_result | None = None
+    try:
+        os.symlink(link_target, staged)
+        made = os.lstat(staged)  # the identity of the very link Kinocut made, taken at the private name
+        if os.readlink(staged) != link_target:  # read THERE: what stands at the staged name must be that link
+            raise _staged_link_mismatch()
+        rename_into_place(directory, staged.name, final.name)
+        return made  # the stat taken at the staging name: the very link now standing at *final*
+    except BaseException:
+        with contextlib.suppress(OSError):
+            if made is not None:
+                unlink_identity(str(staged), made)
+            else:
+                os.unlink(staged)  # never inspected: the name was drawn and held by this call alone
+        raise
 
 
 def owns_symlink(path: str) -> bool:
