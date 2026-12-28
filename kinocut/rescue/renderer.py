@@ -87,13 +87,15 @@ def _atomic_json(path: Path, payload: dict[str, Any], *, durable: bool = False) 
         stream.write(encoded)
 
 
-def _entry(result: OperationResult, input_path: Path, workspace_root: Path, executor: str) -> OperationEntry:
+def _entry(
+    result: OperationResult, input_path: Path, workspace_root: Path, executor: str, input_sha256: str
+) -> OperationEntry:
     return OperationEntry(
         id=f"{result.operation}:{result.repair_id or 'package'}",
         repair_id=result.repair_id,
         status="completed",
         input_path=_relative(input_path, workspace_root),
-        input_sha256=_sha(input_path),
+        input_sha256=input_sha256,
         output_path=_relative(result.output_path, workspace_root),
         output_sha256=result.sha256,
         executor=executor,
@@ -158,6 +160,7 @@ def _run_local_transcript(
 
     captions = package_dir / "captions.srt"
     transcript = package_dir / "transcript.txt"
+    master_sha256 = _sha(master)
     started = time.monotonic()
     import inspect
 
@@ -181,7 +184,7 @@ def _run_local_transcript(
         id="captions_transcript:package",
         status="completed",
         input_path=_relative(master, workspace),
-        input_sha256=_sha(master),
+        input_sha256=master_sha256,
         output_path=_relative(captions, workspace),
         output_sha256=_sha(captions),
         parameters=parameters,
@@ -441,8 +444,9 @@ def _execute_repair_sequence(
             continue
         _check_cancel(prep.cancel)
         target = prep.intermediates / f"{index:03d}-{repair.type.value}{prep.source.suffix or '.mp4'}"
+        input_sha256 = _sha(current)
         result = execute_repair(repair, str(current), str(target))
-        prep.operations.append(_entry(result, current, prep.workspace, repair.executor or "unknown"))
+        prep.operations.append(_entry(result, current, prep.workspace, repair.executor or "unknown", input_sha256))
         approved_outputs.append(str(target))
         current = target
         persist_fn()
@@ -458,8 +462,9 @@ def _create_master_and_sharing(
 ) -> tuple[Path, Path]:
     """Create the master from approved outputs and a universal sharing copy."""
     master = prep.package_dir / f"{prep.stem}-master{prep.source.suffix or '.mp4'}"
+    current_sha256 = _sha(current)
     result = make_master(str(prep.source), approved_outputs, str(master))
-    prep.operations.append(_entry(result, current, prep.workspace, "python.copy2"))
+    prep.operations.append(_entry(result, current, prep.workspace, "python.copy2", current_sha256))
     persist_fn()
     _check_cancel(prep.cancel)
     sharing = prep.package_dir / f"{prep.stem}-sharing.mp4"
@@ -467,8 +472,9 @@ def _create_master_and_sharing(
     def progress_cancel(_: float) -> None:
         _check_cancel(prep.cancel)
 
+    master_sha256 = _sha(master)
     result = make_universal_copy(str(master), str(sharing), progress_cancel)
-    prep.operations.append(_entry(result, master, prep.workspace, "ffmpeg.convert"))
+    prep.operations.append(_entry(result, master, prep.workspace, "ffmpeg.convert", master_sha256))
     persist_fn()
     _check_cancel(prep.cancel)
     return master, sharing

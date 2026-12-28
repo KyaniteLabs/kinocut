@@ -69,6 +69,7 @@ This project follows a simple release-note style:
 
 ### Fixed
 
+- Rescue receipts record an operation's `input_sha256` from the bytes read before the repair ran; an adapter that rewrote its input while repairing was receipted against the rewritten file.
 - A release is published only from a commit whose newest completed CI runs passed. The required test
   jobs no longer report success for checks they skipped: when the change classifier does not
   succeed, or the run is started by hand, every check runs. A shared media fixture that an installed
