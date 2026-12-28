@@ -98,6 +98,26 @@ def atomic_write(path: Path, text: str, mode: int) -> None:
         raise
 
 
+def write_exclusive(path: Path, text: str, mode: int) -> None:
+    """Create *path* with *text* only while the name is free, and refuse instead of ever replacing.
+
+    The body is written to a temporary file beside the target and linked into place, so a name that
+    something else took after the caller planned it fails the link instead of replacing that object.
+    """
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp = tempfile.mkstemp(prefix=f".{path.name}.", suffix=".tmp", dir=str(path.parent))
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            os.fchmod(handle.fileno(), mode)
+            handle.write(text)
+        os.link(tmp, path)  # fails with FileExistsError when anything at all took the name
+    except Exception:
+        with contextlib.suppress(OSError):
+            os.unlink(tmp)
+        raise
+    os.unlink(tmp)
+
+
 def is_ours(path: Path, marker: str) -> bool:
     """True when the file carries Kinocut's marker as a whole line, exactly as its writer writes it."""
     if path.is_symlink():  # a link standing where Kinocut writes a regular file is someone else's
@@ -107,14 +127,21 @@ def is_ours(path: Path, marker: str) -> bool:
 
 
 def is_our_icon(path: Path, pair: str) -> bool:
-    """True when the icon's root ``<svg>`` start tag carries the exact attribute pair Kinocut's writer puts there."""
+    """True when the icon's root ``<svg>`` start tag carries the exact attribute pair Kinocut's writer puts there.
+
+    The pair must be a whole attribute of that start tag: a name that merely ends with Kinocut's
+    (``other-data-kinocut-installed="true"``) belongs to whoever wrote it, not to Kinocut.
+    """
     if path.is_symlink():  # as above: a regular file is what Kinocut writes here
         return False
     text = read_text(path)
     if text is None:
         return False
     root = _ROOT_SVG_TAG.match(text)
-    return root is not None and pair in root.group(0)
+    if root is None:
+        return False
+    name, _, value = pair.partition("=")
+    return re.search(rf"(?<![-\w]){re.escape(name)}={re.escape(value)}", root.group(0)) is not None
 
 
 def is_our_live_theme(path: Path) -> bool:
