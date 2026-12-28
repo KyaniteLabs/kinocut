@@ -10,6 +10,7 @@ import hashlib
 import itertools
 import json
 import math
+import os
 import struct
 import subprocess
 import wave
@@ -317,6 +318,11 @@ def test_c3_003_ducking_uses_unbiased_rounding() -> None:
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.skipif(
+    os.name == "nt",
+    reason="the mix renderer publishes through descriptor-relative POSIX directory operations; "
+    "Windows Python lacks them and the product fails closed with mix_platform_unavailable",
+)
 def test_c3_023_c2_012_master_rate_conversion_and_protocol_whitelist(tmp_path: Path, monkeypatch) -> None:
     # Protocol whitelist helper inserts before every -i
     cmd = insert_protocol_whitelist(["-i", "in.wav", "-f", "null", "-"])
@@ -914,6 +920,11 @@ def test_d4_007_c3_018_reframe_150_samples_and_speaker_safe_regions(tmp_path: Pa
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.skipif(
+    os.name == "nt",
+    reason="TV review proxy encoding is descriptor-backed and POSIX-only; "
+    "Windows raises the typed unsafe_path error instead of writing a proxy",
+)
 def test_d6_007_d3_016_c1_018_tv_preview_transcode_and_persistence(tmp_path: Path, monkeypatch) -> None:
     monkeypatch.setenv("KINOCUT_DATA_DIR", str(tmp_path / "state"))
 
