@@ -19,7 +19,6 @@ from kinocut import engine_glitch, engine_glitch_shader, transitions_engine
 from kinocut.effects_engine import core, layout, mograph, text
 from kinocut.errors import MCPVideoError, ProcessingError
 from kinocut.ffmpeg_helpers import _run_ffmpeg, _run_ffprobe_json
-from kinocut.object_matte import encode
 
 pytestmark = pytest.mark.skipif(not shutil.which("ffmpeg") or not shutil.which("ffprobe"), reason="needs FFmpeg")
 
@@ -152,6 +151,7 @@ def test_shader_assemble_failure_leaves_no_output(frame_dir, tmp_path, monkeypat
 
 
 def test_matte_failure_leaves_no_output(frame_dir, tmp_path, monkeypatch):
+    encode = _matte_encode()
     _patch_runner(monkeypatch, encode)
     output = tmp_path / "out.webm"
     with pytest.raises(ProcessingError):
@@ -231,6 +231,7 @@ def test_shader_assemble_publishes_playable_output(frame_dir, tmp_path):
 
 
 def test_matte_publishes_playable_output(frame_dir, tmp_path):
+    encode = _matte_encode()
     output = tmp_path / "out.webm"
     result = encode.write_alpha_video(frame_dir, str(output), 10.0, "frame_%06d.png")
     assert result == str(output)
@@ -245,12 +246,15 @@ def test_transition_publishes_playable_output(source, tmp_path):
 
 
 # ---------------------------------------------------------------------------
-# PIL writers: the same contract for the still-image outputs
+# PIL writers: the same contract for the still-image outputs.
+# The object-matte module imports Pillow at import time and the core runtime
+# lane installs no image extras, so every matte test skips gracefully there.
 # ---------------------------------------------------------------------------
 
 
 def broken_image_save(monkeypatch):
     """Fail Image.save mid-write: partial bytes land, then the save dies."""
+    pytest.importorskip("PIL.Image", reason="the object-matte writer needs the image extra")
     from PIL import Image
 
     def save(self, fp, *args, **kwargs):
@@ -260,7 +264,15 @@ def broken_image_save(monkeypatch):
     monkeypatch.setattr(Image.Image, "save", save)
 
 
+def _matte_encode():
+    pytest.importorskip("PIL", reason="the object-matte writer needs the image extra")
+    from kinocut.object_matte import encode
+
+    return encode
+
+
 def test_matte_png_failure_leaves_no_output(tmp_path, monkeypatch):
+    encode = _matte_encode()
     broken_image_save(monkeypatch)
     from PIL import Image
 
@@ -271,6 +283,7 @@ def test_matte_png_failure_leaves_no_output(tmp_path, monkeypatch):
 
 
 def test_matte_png_failure_preserves_preexisting_output(tmp_path, monkeypatch, overwrite_consent):
+    encode = _matte_encode()
     broken_image_save(monkeypatch)
     from PIL import Image
 
@@ -283,6 +296,7 @@ def test_matte_png_failure_preserves_preexisting_output(tmp_path, monkeypatch, o
 
 
 def test_matte_png_publishes_rgba_output(tmp_path):
+    encode = _matte_encode()
     from PIL import Image
 
     output = tmp_path / "cutout.png"
