@@ -216,12 +216,11 @@ def _window_specs(
     Returns ``(read_intervals, window_start)`` pairs, one per window, times in microseconds
     times the clock's denominator, so every comparison with a stamp stays a whole number. A
     window runs from half a frame before its first range's first frame -- clamped to the origin,
-    and written without a start when that clamps to the origin itself or to a negative time, so
-    the read starts at the file's beginning: a seek at the origin is exactly what a MOV's preroll
-    rebase lands past the window's end, an empty listing reports nothing, and ffprobe answers a
-    negative start with no packets at all -- to half a frame past its last range's end plus
-    ``WINDOW_TAIL_MICROS``, so a B-frame presented inside the window but decoded after the first
-    packet at or past its end is still listed. The judged half-open ``[low, high)`` comparisons
+    and written without a start when that clamps to the origin itself, so the read starts at the
+    file's beginning: a seek at the origin is exactly what a MOV's preroll rebase lands past the
+    window's end, and an empty listing reports nothing -- to half a frame past its last range's
+    end plus ``WINDOW_TAIL_MICROS``, so a B-frame presented inside the window but decoded after
+    the first packet at or past its end is still listed. The judged half-open ``[low, high)`` comparisons
     drop everything the tail added. Ranges whose extended windows would overlap are read as one
     window: a touching range pair listed as two intervals shares its boundary packet, and the
     second interval's seek could land anywhere.
@@ -245,8 +244,8 @@ def _window_specs(
 
 
 def _interval(window_start: int, window_end: int, origin: int, den: int) -> str:
-    """One ``-read_intervals`` specification for a window; a window that begins at or before the origin names no start."""
-    start_text = "" if window_start <= origin or window_start < 0 else _seconds_text(window_start, den)
+    """One ``-read_intervals`` specification for a window; a window that begins at the origin names no start."""
+    start_text = "" if window_start <= origin else _seconds_text(window_start, den)
     return f"{start_text}%{_seconds_text(window_end, den)}"
 
 
