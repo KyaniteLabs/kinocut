@@ -242,3 +242,62 @@ def test_transition_publishes_playable_output(source, tmp_path):
     result = transitions_engine.transition_pixelate(str(source), str(source), str(output))
     assert result == str(output)
     assert _run_ffprobe_json(str(output))["streams"][0]["codec_name"] == "h264"
+
+
+# ---------------------------------------------------------------------------
+# PIL writers: the same contract for the still-image outputs
+# ---------------------------------------------------------------------------
+
+
+def broken_image_save(monkeypatch):
+    """Fail Image.save mid-write: partial bytes land, then the save dies."""
+    from PIL import Image
+
+    def save(self, fp, *args, **kwargs):
+        Path(fp).write_bytes(b"partial still bytes")
+        raise OSError(28, "simulated interrupted still save")
+
+    monkeypatch.setattr(Image.Image, "save", save)
+
+
+def test_matte_png_failure_leaves_no_output(tmp_path, monkeypatch):
+    broken_image_save(monkeypatch)
+    from PIL import Image
+
+    output = tmp_path / "cutout.png"
+    with pytest.raises(MCPVideoError):
+        encode.write_png(Image.new("RGBA", (8, 8)), str(output))
+    _assert_nothing_published(output, tmp_path)
+
+
+def test_matte_png_failure_preserves_preexisting_output(tmp_path, monkeypatch, overwrite_consent):
+    broken_image_save(monkeypatch)
+    from PIL import Image
+
+    output = tmp_path / "cutout.png"
+    output.write_bytes(b"original sentinel bytes")
+    with pytest.raises(MCPVideoError):
+        encode.write_png(Image.new("RGBA", (8, 8)), str(output))
+    assert output.read_bytes() == b"original sentinel bytes"
+    assert set(p.name for p in tmp_path.iterdir()) == {"cutout.png"}
+
+
+def test_matte_png_publishes_rgba_output(tmp_path):
+    from PIL import Image
+
+    output = tmp_path / "cutout.png"
+    result = encode.write_png(Image.new("RGBA", (8, 8), color=(255, 0, 0, 255)), str(output))
+    assert result == str(output)
+    with Image.open(output) as published:
+        assert published.mode == "RGBA"
+
+
+def test_still_save_failure_leaves_no_output(tmp_path, monkeypatch):
+    broken_image_save(monkeypatch)
+    numpy = pytest.importorskip("numpy")
+    from kinocut.still_plates.io import save_rgb_array
+
+    output = tmp_path / "graded.png"
+    with pytest.raises(MCPVideoError):
+        save_rgb_array(numpy.zeros((8, 8, 3), dtype=numpy.float32), output)
+    _assert_nothing_published(output, tmp_path)

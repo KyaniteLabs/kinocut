@@ -98,9 +98,9 @@ This project follows a simple release-note style:
   (`effect_vignette`, `effect_chromatic_aberration`, `effect_scanlines`, `effect_noise`, `effect_glow`),
   the grid and picture-in-picture layouts, burned-in subtitles and animated text, the counting and
   progress animations, the eight glitch effects, the glitch-shader frame assembly, the glitch and
-  pixelate and morph transitions, and the object-matte cutout video and still. Every one of them now
-  renders or saves into a staging file next to the output and replaces the output only after the write
-  succeeds, the
+  pixelate and morph transitions, and the object-matte cutout video and cutout still. Every one of them
+  now renders or saves into a staging file next to the output and replaces the output only after the
+  write succeeds, the
   same way the conversion and editing tools already did, so nothing is left at the output path when a
   render fails and an existing file survives untouched.
 - On FFmpeg 9, `video_inspect_temporal` under-reported corrupt video: FFmpeg 9 words the corrupt-frame

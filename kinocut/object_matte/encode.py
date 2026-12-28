@@ -27,7 +27,8 @@ def assert_alpha_output(path: str) -> str:
 def write_png(image: Image.Image, output_path: str) -> str:
     dest = assert_alpha_output(output_path)
     Path(dest).parent.mkdir(parents=True, exist_ok=True)
-    image.convert("RGBA").save(dest)
+    with _atomic_output(dest) as staged:
+        image.convert("RGBA").save(staged)
     return dest
 
 
