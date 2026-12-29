@@ -36,7 +36,7 @@ work is described in `docs/PLATFORM_PARITY.md`.
 
 ## Default path (do this first)
 
-1. Call the MCP `video_doctor` tool, then `video_info` on the file. (The bundle launches through uvx, so there is no `kino` on PATH; to use the CLI, run `uvx --from kinocut==2.5.1 kino <command>`.)
+1. Call the MCP `video_doctor` tool, then `video_info` on the file. (The bundle launches through uvx, so there is no `kino` on PATH; to use the CLI, run `uvx --from kinocut==2.5.2 kino <command>`.)
 2. For an unfamiliar task, call `list_operations` with a short query from the user's task (for example, "silence" or "face"), then `describe_operation` for the required inputs. Plan with `video_intent` for supported intents (optional `goal=` compiles a cutfile; a 360/desk/table/`x4` goal also proposes a `360_assembly_plan`). Check that the proposal actually satisfies the request before rendering.
 3. Render (`video_cutfile_render`, `video_edit`, workflow, or a single engine tool). For 360: `video_review_decide` approve/reject on that plan, then render — never render a `proposed` plan. `.insv` is rejected; need a stitched 360 MP4. Guide: `docs/360_ASSEMBLY.md`.
 4. `video-quality-check` / `assert_quality`. Sync `repurpose` and `shorts-package` fail-closed at score 80 unless skipped/`allow_fail`. Sync `repurpose` also refuses the package when its burned captions fail caption QA (`caption_qa_failed`: safe area, reading speed, timing); no flag skips that gate. When needed (`2.3.0+`), `kino repurpose --legacy-captions` keeps the old caption placement on 16:9 and 1:1 variants, and their verdict then reports the captions as outside the safe area.
@@ -65,7 +65,7 @@ Require `ui.show_media` on the paired TV. Run `kinocut.tv_preview.prepare_tv_rev
 ## Edit-Bay cinema-glass review GUI & `kino theme`
 
 - Use `video_review_card` (compact QC card), `write_review_surface` / `write_blinded_review_surface` (`review.html` with shared `kinocut-fonts.css` with `B` switching bays and `Shift+B` opening the Bay Inspector), or `build_ab_audition` (`kinocut.audio_sync`) for zero-network human review across every MCP host.
-- Theme selection is shared via `kino theme` (`list`, `status`, `set`, `mode`, `solid`, `css`, `omarchy`), supporting `silver-halide`, `ecn2-bath`, `safelight-fixer`, and `omarchy` (live Arch/Hyprland follow with `ecn2-bath`/`dark` fallback). On uvx-only hosts, run `uvx --from kinocut==2.5.1 kino theme status`.
+- Theme selection is shared via `kino theme` (`list`, `status`, `set`, `mode`, `solid`, `css`, `omarchy`), supporting `silver-halide`, `ecn2-bath`, `safelight-fixer`, and `omarchy` (live Arch/Hyprland follow with `ecn2-bath`/`dark` fallback). On uvx-only hosts, run `uvx --from kinocut==2.5.2 kino theme status`.
 - On Omarchy, `kino theme omarchy --install` hooks the theme switch so open pages follow the desktop theme, adds the `Kinocut Studio` launcher entry and links this skill into every agent skill directory (`kino theme omarchy --remove` undoes it). `kino review-ui --open --media <clip>` opens the Edit Bay on a clip; `--latest-recording` takes the newest screen recording.
 
 ## When the user just says what they want
@@ -117,7 +117,7 @@ and `video_release_checkpoint`, then require human visual review.
 ## Start Here
 
 - Read `../../README.md` for runtime requirements, network disclosures, and the safety contract.
-- Call `video_doctor` (CLI: `uvx --from kinocut==2.5.1 kino doctor`) before FFmpeg / Hyperframes / AI extras.
+- Call `video_doctor` (CLI: `uvx --from kinocut==2.5.2 kino doctor`) before FFmpeg / Hyperframes / AI extras.
 
 ## Choose A Surface
 
@@ -290,7 +290,7 @@ Receipts store workspace-relative paths only — keep specs and example receipts
 
 ## Workflow
 
-1. Inspect the input first: the MCP `video_info` tool (CLI: `uvx --from kinocut==2.5.1 kino info <file>`).
+1. Inspect the input first: the MCP `video_info` tool (CLI: `uvx --from kinocut==2.5.2 kino info <file>`).
 2. Make a low-risk plan: trim, resize, normalize audio, subtitles, overlays, effects, or Hyperframes render.
 3. Prefer previews or dry-run manifests before expensive or destructive exports:
    - `preview` for quick visual review.
@@ -318,7 +318,7 @@ Receipts store workspace-relative paths only — keep specs and example receipts
 
 ## CLI Examples
 
-These need the CLI on PATH (for example `pip install kinocut==2.5.1`); under the uvx bundle prefix each with `uvx --from kinocut==2.5.1`.
+These need the CLI on PATH (for example `pip install kinocut==2.5.2`); under the uvx bundle prefix each with `uvx --from kinocut==2.5.2`.
 
 ```bash
 kino doctor

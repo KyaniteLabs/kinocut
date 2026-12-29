@@ -9,7 +9,7 @@ This project follows a simple release-note style:
 - `Fixed` for bug fixes.
 - `Security` for vulnerability fixes.
 
-## 2.5.2 - 2026-12-29 (release candidate; not published)
+## 2.5.2 - 2026-12-29
 
 Kinocut 2.5.2 closes the post-2.5.1 regressions and release-pipeline gaps surfaced during the 2.5.1 audit.
 Frame cuts now survive rotated MP4 Display Matrix side data, coarse time-base upsampling, and non-zero stream
@@ -41,7 +41,7 @@ Full release notes: [2.5.2 release notes](docs/status/2026-12-29-2.5.2-release-n
 - **Compat note:** MCP tool count stays **210** (`all`) / **18** (default) and CLI command count stays
   **180**. `EditResult` adds optional `fps` and `codec` fields (`None` when unset). `kino --mcp` prints the
   `mcp>=2.3,<3` upgrade hint only when an installed `mcp` version falls outside that range. Compatibility
-  shim `mcp-video` advances to `1.6.30` pinning `kinocut==2.5.2` (not yet published).
+  shim `mcp-video` advances to `1.6.30` pinning `kinocut==2.5.2`.
 
 ### Changed
 

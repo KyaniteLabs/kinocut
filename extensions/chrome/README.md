@@ -9,7 +9,7 @@ A local-first Chrome Manifest V3 extension that talks exclusively to your local 
 Ensure Python 3.11+, FFmpeg, and Kinocut are installed in the Python environment you want Chrome to launch:
 
 ```bash
-pip install kinocut==2.5.1
+pip install kinocut==2.5.2
 ```
 
 (When testing from a local checkout, use that checkout's virtual environment Python executable in step 4.)

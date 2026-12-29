@@ -265,6 +265,7 @@ def post_publish_phase(args: argparse.Namespace, ver: str, prev: str) -> int:
 
     claims_path = ROOT / "docs" / "public_claims.json"
     claims = json.loads(claims_path.read_text(encoding="utf-8"))
+    old_shim = claims.get("published_mcp_video_version")
     claims["published_version"] = ver
     if args.mcp_video_version:
         claims["published_mcp_video_version"] = args.mcp_video_version
@@ -290,6 +291,7 @@ def post_publish_phase(args: argparse.Namespace, ver: str, prev: str) -> int:
 
     action = ROOT / VIDEO_CI_ACTION
     _sub_file(action, rf'(?m)^(\s+default: "){re.escape(prev)}("\s*)$', rf"\g<1>{ver}\g<2>", apply=apply)
+    _pin_everywhere(action, prev, ver, apply=apply)
 
     # The packaging lock pins the published runtime for the plain Claude plugin.
     claude_pyproject = ROOT / "packaging" / "claude-plugin" / "pyproject.toml"
@@ -345,11 +347,15 @@ def post_publish_phase(args: argparse.Namespace, ver: str, prev: str) -> int:
     command = [
         sys.executable,
         str(ROOT / "scripts" / "sweep_install_pins.py"),
+        "--previous-kinocut",
+        prev,
         "--kinocut",
         ver,
         "--mcp-video",
         args.mcp_video_version,
     ]
+    if old_shim:
+        command[4:4] = ["--previous-mcp-video", old_shim]
     if apply:
         command.append("--apply")
     print("== post-publish: " + " ".join(command))

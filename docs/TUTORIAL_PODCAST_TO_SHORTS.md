@@ -13,7 +13,7 @@
 
 ```bash
 brew install ffmpeg   # or apt
-pip install kinocut==2.5.1
+pip install kinocut==2.5.2
 kino doctor
 # optional captions:
 # pip install "kinocut[transcribe]==2.5.1"

@@ -304,7 +304,7 @@ wheels = [
 
 [[package]]
 name = "kinocut"
-version = "2.5.1"
+version = "2.5.2"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "anyio" },
@@ -317,21 +317,21 @@ dependencies = [
     { name = "rich" },
     { name = "starlette" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/d9/cf/46fa575ef74f6569bbc46f65ddd0e1b9b031cbc90f6ef7f1cab4813c5469/kinocut-2.5.1.tar.gz", hash = "sha256:890030bc914b6727195c41f1a8323950c5540e8e95e3c7d60c84a045a93e9eee", size = 4910634, upload-time = "2026-12-29T16:09:33.11Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/70/cf/7a986ac6c8dcbd3126cf88e5a892ed77d2ad13d958c2b1ff72ed8cba8687/kinocut-2.5.2.tar.gz", hash = "sha256:5db00e681d201b5949f2d65a01c462fe681ccc07068e11e4ddd847d3d452f92d", size = 4912932, upload-time = "2026-12-29T20:59:23.091Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/df/dc/38c6b84feba2c8e682ae3ed8d4da7be5a903b105c0fb599a6030bc9ff873/kinocut-2.5.1-py3-none-any.whl", hash = "sha256:72e4d963066a2cbef8d54b6523a1cefd910ac0925d6028579276795e3d9018cc", size = 1985054, upload-time = "2026-12-29T16:09:29.885Z" },
+    { url = "https://files.pythonhosted.org/packages/c6/4d/40f228db29f00893d0b8b4fc36ecca1648179b4092ed8310feea0e4c681f/kinocut-2.5.2-py3-none-any.whl", hash = "sha256:f1c6c75728cf51d3add8287e623b3e73ab565ff62cb8f5ad8e0c8b8e777aaf77", size = 1984808, upload-time = "2026-12-29T20:59:20.04Z" },
 ]
 
 [[package]]
 name = "kinocut-claude-plugin"
-version = "2.5.1"
+version = "2.5.2"
 source = { virtual = "." }
 dependencies = [
     { name = "kinocut" },
 ]
 
 [package.metadata]
-requires-dist = [{ name = "kinocut", specifier = "==2.5.1" }]
+requires-dist = [{ name = "kinocut", specifier = "==2.5.2" }]
 
 [[package]]
 name = "markdown-it-py"
@@ -838,8 +838,8 @@ name = "uvicorn"
 version = "0.54.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
-    { name = "click" },
-    { name = "h11" },
+    { name = "click", marker = "python_full_version < '3.12' or python_full_version >= '3.14' or sys_platform != 'emscripten'" },
+    { name = "h11", marker = "python_full_version < '3.12' or python_full_version >= '3.14' or sys_platform != 'emscripten'" },
 ]
 sdist = { url = "https://files.pythonhosted.org/packages/da/34/30e9280707135d2cfc589dfff3cb796bd07a3aeb1a3e415ba09dd89d7bb4/uvicorn-0.54.0.tar.gz", hash = "sha256:a2e33cbfaa0306f8e6b0c13e0cb89d7d7a2da3e62b90c66e18c33d9807b28620", size = 112283, upload-time = "2026-09-25T06:52:37.601Z" }
 wheels = [
