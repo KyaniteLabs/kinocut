@@ -433,8 +433,9 @@ def resolve_active_theme(
     presence: object = None,
     halation: object = None,
     config_path: Path | None = None,
+    config: dict[str, Any] | None = None,  # a configuration already loaded: what a dry run resolves against
 ) -> dict[str, Any]:
-    cfg = load_theme_config(config_path)
+    cfg = load_theme_config(config_path) if config is None else config
     rs, req_sys, om = _omarchy.resolve_system_request(
         system, os.environ.get("KINOCUT_THEME"), cfg["system"], normalize_theme_system, DEFAULT_FILM_CHEMISTRY_SYSTEM
     )

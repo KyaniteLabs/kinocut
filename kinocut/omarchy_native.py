@@ -15,7 +15,6 @@ import os
 import re
 import shlex
 import shutil
-import tempfile
 import time
 from collections.abc import Callable
 from pathlib import Path
@@ -110,16 +109,16 @@ def live_theme_source() -> str:
     return path.as_uri() if is_our_live_theme(path) else ""
 
 
-def write_live_theme(*, dry_run: bool = False, config_path: Path | None = None) -> dict[str, Any]:
+def write_live_theme(*, dry_run: bool = False, config: dict[str, Any] | None = None) -> dict[str, Any]:
     """Record the theme Kinocut resolves right now, for pages that are already open.
 
     A dry run writes nothing: it reports what the write would record and every refusal it would hit.
     The real run refuses on any of them, then writes under the one rule: a name the preflight found
     free is created exclusively, Kinocut's own file is replaced only while it still is that file.
-    ``config_path`` resolves the record against another configuration — the way the install's dry
-    run resolves it against the one the install is about to save.
+    ``config`` resolves the record against a configuration already loaded — the way the install's
+    dry run resolves it against the one the install is about to save.
     """
-    resolved = fct.resolve_active_theme(config_path=config_path)
+    resolved = fct.resolve_active_theme(config=config)
     payload = {
         "v": 1,
         "system": resolved["system"],
@@ -603,18 +602,11 @@ def _planned_live_preview() -> dict[str, Any]:
     """The live entry the dry run reports: resolved as the real run resolves it, after its follow switch.
 
     An install that follows Omarchy saves ``system: omarchy`` before it writes the live theme file,
-    so the preview resolves against that planned configuration, staged in a temporary file, instead
-    of against the bay standing now.
+    so the preview resolves against that planned configuration, in memory, instead of against the
+    bay standing now: the dry run still writes nothing, not even a copy of the configuration in a
+    temporary directory.
     """
-    planned = {key: value for key, value in fct.load_theme_config().items() if key != "path"}
-    planned["system"] = omarchy_theme.OMARCHY_SYSTEM_ID
-    fd, tmp = tempfile.mkstemp(suffix=".json", prefix=".kinocut-live-preview.")
-    try:
-        with os.fdopen(fd, "w", encoding="utf-8") as handle:
-            json.dump(planned, handle)
-        return write_live_theme(dry_run=True, config_path=Path(tmp))
-    finally:
-        os.unlink(tmp)
+    return write_live_theme(dry_run=True, config={**fct.load_theme_config(), "system": omarchy_theme.OMARCHY_SYSTEM_ID})
 
 
 def install(
