@@ -1,98 +1,57 @@
-# Release ritual (on-domain marketing)
+# Release ritual
 
-Minimum marketing steps when cutting a public Kinocut release. Engineering release process remains in CI/publish workflows.
-
-**For the completed 1.8.0 cutover**, use the record and published notes below for audit; for a future release, use this ritual with that release's version and fresh gates:
-
-- [`RELEASE_1.8_CHECKLIST.md`](RELEASE_1.8_CHECKLIST.md)
-- [`scripts/apply_public_release_cutover.py`](../scripts/apply_public_release_cutover.py)
-- Published notes: [`status/2026-07-14-1.8-release-notes.md`](status/2026-07-14-1.8-release-notes.md)
+Minimum steps to cut, publish, and close out a public Kinocut release. Engineering publish automation lives in `.github/workflows/publish.yml`.
 
 ## 0. Authority
 
-Land through a reviewed GitHub pull request with exact-head GitHub CI green.
-Create release tags and GitHub Releases from the canonical GitHub history. Forgejo
-is a downstream mirror and must receive release commits only through the verified
-GitHub-to-Forgejo downstream sync; normal release changes must not be independently merged
-there. The downstream sync is pending live-gate verification, so report any
-lag without claiming mirror completion. Do not set `published_version` until
-`scripts/verify_published_claims_live.py` is green for that version (PyPI already
-serves it).
+Land every change through a reviewed GitHub pull request with real exact-head CI checks green (not skipped or echo-green placeholders). Cut tags and GitHub Releases from canonical GitHub history (`github/master`). Never set `published_version` in `docs/public_claims.json` until `scripts/verify_published_claims_live.py` passes against the live registries.
 
-## 1. Freeze claims
+## 1. Prepare the candidate
 
-Update [`public_claims.json`](public_claims.json):
+1. Run `python scripts/apply_public_release_cutover.py --phase prepare --version <new> --previous-version <old> --date <YYYY-MM-DD> --mcp-tools <N> --cli-commands <M> --apply`.
+2. Update `compat/mcp-video-shim` version, `uv.lock`, `CHANGELOG.md`, and `docs/status/<YYYY-MM-DD>-<new>-release-notes.md`.
+3. Build real artifacts (`kinocut` wheel + sdist and `compat/mcp-video-shim` wheel + sdist) and verify:
+   - `python .github/scripts/check-built-artifacts.py <dist-dir>` reports clean (zero stale pins, `py.typed` present, no extraneous repo files in sdist).
+   - `python scripts/check_version_drift.py --expect-version <new>` passes.
+   - `python scripts/check_release_docs.py` passes (exact bullet parity, reachable commit SHAs, no stale RC status after publish).
+   - `ruff`, `pyright`, `node --test extensions/chrome/extension.test.mjs`, and full test suite pass.
 
-- `published_version`, `published_date`
-- `published_mcp_tools`, `published_cli_commands` (from public surface tests on the release tag)
-- Keep `development_*` equal to published at tag time, or leave tip higher only on post-release master
+## 2. Tag, publish, and verify live registries
 
-**Ultragoal claim freeze (active until L3):** only the ultragoal **claim owner**
-(ledger leader for `kinocut-full-build`, or product override) may bump
-`public_claims.json` during the residual portfolio. Non-owners must not opportunistically
-sync tip counts. See [`ROADMAP.md`](../ROADMAP.md) claim ledger and
-[`status/2026-08-12-l1-truth-pass.md`](status/2026-08-12-l1-truth-pass.md).
-## 2. Verify
+1. Merge the candidate PR to `master` (squash), wait for real CI verdict, then tag and publish via `.github/workflows/publish.yml`.
+2. Confirm PyPI (`kinocut` and `mcp-video`), npm (`kinocut@latest`), GitHub Release (`v<new>`), and the official MCP Registry (`tech.kyanitelabs/kinocut` and `io.github.KyaniteLabs/mcp-video`) all serve `<new>`.
+3. Confirm `Catalog pins` runs after publication (internal pins green; external third-party catalog lag tracked explicitly).
 
-```bash
-pytest tests/test_public_claims.py tests/test_public_surface.py -q
-python scripts/verify_published_claims_live.py
-python scripts/golden_path.py
-```
+## 3. Post-publish cutover (do not skip)
 
-`scripts/apply_public_release_cutover.py` defaults to `--require-live` (PyPI 200 for
-the new `published_version`).
-
-### Post-publish cutover (do not skip)
-
-Publication is the gate, not the finish line. Run the post-publish phase once
-PyPI serves the release:
+Publication is the gate, not the finish line. Once PyPI serves `<new>`:
 
 ```bash
 python scripts/apply_public_release_cutover.py --phase post-publish \
   --version <new> --previous-version <old> --date <YYYY-MM-DD> \
-  --mcp-tools 208 --cli-commands 178 --mcp-video-version <shim> --apply
-cd packaging/claude-plugin && uv lock   # real artifact hashes, PyPI only
+  --mcp-tools <N> --cli-commands <M> --mcp-video-version <shim> --apply
+cd packaging/claude-plugin && uv lock
 ```
 
-Two failures this ceremony prevents, both seen in the 2.2.0 cycle:
+Then update in the same PR:
 
-- **Skipping it entirely.** `v2.1.0` published without the post-publish phase, so
-  every plugin manifest and install pin still named `2.0.1` for two releases.
-  `tests/test_kinocut_distribution.py` and `tests/test_install_pin_sweep.py`
-  fail on the drift; run them before pushing.
-- **The lock and the OpenCode helper.** `packaging/claude-plugin/uv.lock` needs
-  real wheel hashes from PyPI, and `plugins/kinocut/opencode-plugin/index.js`
-  carries its own `RUNTIME_VERSION` because the host reads JavaScript. The
-  script now rewrites the helper; the lock stays manual and is printed as a
-  reminder.
-
-## 3. Ship package + registry
-
-Follow existing publish workflow (PyPI, MCP Registry recovery if needed).
+- `packaging/claude-plugin/pyproject.toml` (`version = "<new>"`)
+- `packaging/omarchy/install-omarchy.sh` (`RUNTIME_PIN="kinocut==<new>"`)
+- `packaging/aur/PKGBUILD` (`pkgver=<new>` and live PyPI sdist `sha256sums`)
+- `extensions/chrome/extension.test.mjs` and `tests/test_kinocut_distribution.py` (`PLUGIN_RUNTIME_VERSION`)
+- Release-notes status (`Published`) and `docs/status/NOW.md` / `ROADMAP.md` / `README.md` / `llms.txt` / `docs/MCP_TOOL_SURFACE_BASELINE.md` prose
+- Run `pytest tests/test_public_claims.py tests/test_install_pin_sweep.py tests/test_public_surface.py tests/test_kinocut_distribution.py -q`
 
 ## 4. Three agent-facing bullets
 
-Write exactly three bullets for:
+Keep these three bullets identical across the GitHub Release body, `CHANGELOG.md`, release notes, and `kinocut.dev/changelog.html`:
 
-- GitHub Release body  
-- kinocut.dev `/changelog.html` (or site changelog page)  
-- Social / directories  
+1. **What agents can do now**
+2. **What got safer** (guardrail, receipt, doctor)
+3. **Compatibility note** (if any)
 
-Format:
+## 5. Refresh live web surfaces and directories
 
-1. What agents can do now  
-2. What got safer (guardrail/receipt/doctor)  
-3. Compat note (if any)
-
-## 5. Proof link
-
-If golden path or a demo pack was re-run, link `docs/GOLDEN_PATH.md` or a dated proof under `docs/proofs/`.
-
-## 6. Directories
-
-Walk [DIRECTORY_STATUS.md](DIRECTORY_STATUS.md) board; open/refresh tickets.
-
-## 7. Site
-
-If version messaging on kinocut.dev is hardcoded, bump to match `published_version` (facts strip, JSON-LD, llms.txt).
+- **GitHub Pages:** trigger `.github/workflows/pages.yml` on `master` and verify `llms.txt` and `server.json` serve `<new>` and `tech.kyanitelabs/kinocut`.
+- **`kinocut.dev`:** open and merge the version-bump PR in the canonical `kinocut-site` repo, deploy to Cloudflare Pages (`kinocut-dev`), and verify live HTTP output.
+- **Directories:** review [DIRECTORY_STATUS.md](DIRECTORY_STATUS.md) and file follow-ups for lagging external listings.

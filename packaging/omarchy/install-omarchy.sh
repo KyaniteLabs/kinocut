@@ -8,7 +8,7 @@ DRY_RUN=0
 SKIP_THEME=0
 EXT_ID=""
 BROWSER="chromium"
-RUNTIME_PIN="kinocut==2.5.0"
+RUNTIME_PIN="kinocut==2.5.1"
 # The first Kinocut that knows `kino theme omarchy --install` (the pinned runtime may not yet).
 OMARCHY_INSTALL_FIRST_VERSION="2.5.1"
 
@@ -95,7 +95,29 @@ else
 fi
 
 if [[ -n "$EXT_ID" ]]; then
-  PYTHON_BIN="$(command -v python3 || command -v python || true)"
+  PYTHON_BIN=""
+  if command -v kino >/dev/null 2>&1; then
+    KINO_PATH="$(command -v kino)"
+    KINO_SHEBANG="$(head -n 1 "$KINO_PATH" 2>/dev/null || true)"
+    if [[ "$KINO_SHEBANG" == '#!'* ]]; then
+      CAND_PY="${KINO_SHEBANG#\#!}"
+      CAND_PY="${CAND_PY#"${CAND_PY%%[![:space:]]*}"}"
+      if [[ "$CAND_PY" != *"/env "* && -x "$CAND_PY" ]] && "$CAND_PY" -c 'import kinocut.native_messaging' >/dev/null 2>&1; then
+        PYTHON_BIN="$CAND_PY"
+      fi
+    fi
+  fi
+  if [[ -z "$PYTHON_BIN" ]]; then
+    for cand in python3 python; do
+      if command -v "$cand" >/dev/null 2>&1 && "$cand" -c 'import kinocut.native_messaging' >/dev/null 2>&1; then
+        PYTHON_BIN="$(command -v "$cand")"
+        break
+      fi
+    done
+  fi
+  if [[ -z "$PYTHON_BIN" ]]; then
+    PYTHON_BIN="$(command -v python3 || command -v python || true)"
+  fi
   if [[ -z "$PYTHON_BIN" ]]; then
     echo "error: python3 is required to register the Native Messaging host" >&2
     exit 1
@@ -109,10 +131,11 @@ fi
 if ((SKIP_THEME)); then
   echo "[info] Skipping Omarchy integration (--skip-theme)"
 elif command -v kino >/dev/null 2>&1; then
-  # Feature-detect instead of passing a flag the pinned kino may reject: its own help is read-only.
-  if ! kino theme omarchy --help 2>&1 | grep -q -- '--install'; then
+  # Feature-detect without triggering SIGPIPE under `set -o pipefail`.
+  OMARCHY_HELP="$(kino theme omarchy --help 2>&1 || true)"
+  if ! printf '%s\n' "$OMARCHY_HELP" | grep -q -- '--install'; then
     echo "error: the kino on PATH (the pinned ${RUNTIME_PIN}) does not know 'kino theme omarchy --install'" >&2
-    echo "error: that flag first ships in Kinocut ${OMARCHY_INSTALL_FIRST_VERSION}; upgrade the kino on PATH (uv tool upgrade kinocut) and rerun, or pass --skip-theme" >&2
+    echo "error: that flag first ships in Kinocut ${OMARCHY_INSTALL_FIRST_VERSION}; upgrade the kino on PATH (uv tool install --force ${RUNTIME_PIN}) and rerun, or pass --skip-theme" >&2
     exit 1
   fi
   echo "== Hooking Kinocut into Omarchy: theme follow, launcher entry, agent skill =="

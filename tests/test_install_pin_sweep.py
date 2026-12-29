@@ -64,7 +64,7 @@ PROSE_SUFFIXES = (".md", ".txt")
 ROOT_MANIFESTS = ("server.json", "smithery.yaml", "gemini-extension.json", "mcpb/manifest.json", "package.json")
 
 # The release every current surface must name.
-EXPECTED_PINS = {"kinocut": "2.5.0", "mcp-video": "1.6.28"}
+EXPECTED_PINS = {"kinocut": "2.5.1", "mcp-video": "1.6.29"}
 
 # README-PYPI.md is the long description baked into the package it ships in, so it
 # names that package's own version, not the previous release. Otherwise the 2.0.0
@@ -656,28 +656,28 @@ def test_a_wrong_or_missing_release_is_an_offender(tmp_path, line):
 @pytest.mark.parametrize(
     "line",
     [
-        "pip install kinocut==2.5.0",
-        'pip install "kinocut[image]==2.5.0"',
-        "uvx kinocut==2.5.0",
-        "uvx --from kinocut==2.5.0 kino",
-        '"args": ["--from", "kinocut==2.5.0", "kino"]',
-        "npm install kinocut@2.5.0",
-        "pip install -U mcp-video==1.6.28",
+        f"pip install kinocut=={EXPECTED_PINS['kinocut']}",
+        f'pip install "kinocut[image]=={EXPECTED_PINS["kinocut"]}"',
+        f"uvx kinocut=={EXPECTED_PINS['kinocut']}",
+        f"uvx --from kinocut=={EXPECTED_PINS['kinocut']} kino",
+        f'"args": ["--from", "kinocut=={EXPECTED_PINS["kinocut"]}", "kino"]',
+        f"npm install kinocut@{EXPECTED_PINS['kinocut']}",
+        f"pip install -U mcp-video=={EXPECTED_PINS['mcp-video']}",
         # The shim's launch forms, pinned to the release it ships.
-        "pipx run mcp-video==1.6.28",
-        "uvx mcp-video==1.6.28",
-        "uvx --from mcp-video==1.6.28 mcp-video doctor --json",
-        "uv run --no-project --with mcp-video==1.6.28 python workflow.py",
-        '"args": ["--from", "mcp-video==1.6.28", "mcp-video"]',
-        '"args": ["--with", "mcp-video==1.6.28"]',
+        f"pipx run mcp-video=={EXPECTED_PINS['mcp-video']}",
+        f"uvx mcp-video=={EXPECTED_PINS['mcp-video']}",
+        f"uvx --from mcp-video=={EXPECTED_PINS['mcp-video']} mcp-video doctor --json",
+        f"uv run --no-project --with mcp-video=={EXPECTED_PINS['mcp-video']} python workflow.py",
+        f'"args": ["--from", "mcp-video=={EXPECTED_PINS["mcp-video"]}", "mcp-video"]',
+        f'"args": ["--with", "mcp-video=={EXPECTED_PINS["mcp-video"]}"]',
         # The same statements, naming the release.
-        '/path/to/environment/bin/python -c \'import importlib.metadata as m, kinocut, mcp_video; assert m.version("kinocut") == kinocut.__version__ == "2.5.0"\'',
-        'import importlib.metadata as m; assert m.version("mcp-video") == "1.6.28"',
-        "(PyPI: kinocut 2.5.0) is the registry entry this page describes.",
-        "2.5.0 is published (published 2026-12-26).",
-        "All configurations below launch the published **2.5.0** local stdio MCP server.",
-        "Install from PyPI: the published `2.5.0` package includes the optional object-matte extra.",
-        "# Fleet upgrade to Kinocut 2.5.0",
+        f'/path/to/environment/bin/python -c \'import importlib.metadata as m, kinocut, mcp_video; assert m.version("kinocut") == kinocut.__version__ == "{EXPECTED_PINS["kinocut"]}"\'',
+        f'import importlib.metadata as m; assert m.version("mcp-video") == "{EXPECTED_PINS["mcp-video"]}"',
+        f"(PyPI: kinocut {EXPECTED_PINS['kinocut']}) is the registry entry this page describes.",
+        f"{EXPECTED_PINS['kinocut']} is published (published 2026-12-29).",
+        f"All configurations below launch the published **{EXPECTED_PINS['kinocut']}** local stdio MCP server.",
+        f"Install from PyPI: the published `{EXPECTED_PINS['kinocut']}` package includes the optional object-matte extra.",
+        f"# Fleet upgrade to Kinocut {EXPECTED_PINS['kinocut']}",
     ],
 )
 def test_the_current_release_is_not_an_offender(tmp_path, line):

@@ -14,9 +14,9 @@ stdio, MCP initialize + tools/list):
 
 | Mode (`KINOCUT_TOOLS`) | Tools | Input-schema bytes (pinned) | Full `tools/list` JSON |
 | --- | --- | --- | --- |
-| default / `core` (unset) | 18 | 15,915 | 22,928 |
-| `all` | 210 | 123,307 | 185,233 |
-| `profile:editor` | 117 | 84,939 | 126,057 |
+| default / `core` (unset) | 18 | 15,915 | 22,918 |
+| `all` | 210 | 123,350 | 165,949 |
+| `profile:editor` | 117 | 84,982 | 112,057 |
 
 The fixture pins input-schema bytes. The last column is the whole `tools/list`
 payload (names, descriptions, annotations and schemas) in the same compact
@@ -76,7 +76,7 @@ compares each against the fixture:
 3. the declarative tables in `kinocut/tool_registry.py` (210 names across 27
    modules, one module per tool, core tags matching the default surface).
 
-The headline numbers (18/15,915, 210/123,307, 117/84,939) are also asserted
+The headline numbers (18/15,915, 210/123,350, 117/84,982) are also asserted
 literally so a fixture edit cannot pass unnoticed.
 
 `tests/test_tool_surface_compat.py` protects the behaviors around the
@@ -159,7 +159,7 @@ Compare two releases side by side by naming each server:
 ```bash
 python scripts/task_benchmark.py \
   --server "old=<older venv>/bin/kinocut --mcp" \
-  --server "new=uvx --from kinocut==2.5.0 kinocut --mcp" \
+  --server "new=uvx --from kinocut==2.5.1 kinocut --mcp" \
   --model anthropic:<model id> --model openai:<model id> \
   --out bench.json
 ```

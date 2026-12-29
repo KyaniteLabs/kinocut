@@ -37,7 +37,7 @@ versions and commands they actually verified.
 - [Video rescue](RESCUE.md) - review-first repair.
 - [AI-video review and salvage](AI_VIDEO_REVIEW_AND_SALVAGE.md), [inspection](AI_VIDEO_INSPECTION.md) and [contracts](AI_VIDEO_CONTRACTS.md).
 - [360 dual-cam assembly](360_ASSEMBLY.md) - stitched equirectangular MP4 to propose, approve and render.
-- [Product / object matte](PRODUCT_MATTE.md) - product and catalog cutouts with `hyperframes-remove-background --model birefnet-general`, available in published 2.5.0 as the optional `kinocut[object-matte]==2.5.0` extra (first shipped in 1.15.1). No new MCP tool. Example: [examples/product-matte/](../examples/product-matte/).
+- [Product / object matte](PRODUCT_MATTE.md) - product and catalog cutouts with `hyperframes-remove-background --model birefnet-general`, available in published 2.5.1 as the optional `kinocut[object-matte]==2.5.1` extra (first shipped in 1.15.1). No new MCP tool. Example: [examples/product-matte/](../examples/product-matte/).
 - [Still plates](STILL_PLATES.md) - match and grade a set of stills to a hero image.
 - [Audio mixing](AUDIO_MIXING.md) and the sound request guides ([mix](SOUND_MIX_REQUESTS.md), [loudness](SOUND_LOUDNESS_REQUESTS.md), [master](SOUND_MASTER_REQUESTS.md), [caption speech](SOUND_DUB_REQUESTS.md)).
 - [Quality evidence](QUALITY_EVIDENCE.md) - what is measured, what is unavailable, what is not evaluated.
@@ -51,7 +51,7 @@ versions and commands they actually verified.
 **Project**
 
 - [Kinocut now](status/NOW.md) - published release versus development tip, open human gates.
-- [2.5.0 release notes](status/2026-12-26-2.5.0-release-notes.md) - Edit-Bay Cinema-Glass GUI, 186.76x streaming heap reduction, 45.20x vectorized DSP, and multi-host parity.
+- [2.5.1 release notes](status/2026-12-27-2.5.1-release-notes.md) - One-command Omarchy integration, `mcp>=2.3,<3`, and frame-cut, merge, body-swap, and ownership fixes.
 - [Human gates](HUMAN_GATES.md) - what only a person can approve.
 - [Roadmap](../ROADMAP.md)
 - [Changelog](../CHANGELOG.md)
