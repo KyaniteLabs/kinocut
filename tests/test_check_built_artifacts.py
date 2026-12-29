@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import importlib.util
+import io
+import tarfile
 import zipfile
 from pathlib import Path
 
@@ -71,3 +73,26 @@ def test_mcp_video_shim_stale_metadata_pin_fails(tmp_path: Path) -> None:
     stale = MOD.find_stale_pins(whl)
     assert any("kinocut==2.5.0" in item for item in stale)
     assert any("mcp-video==1.6.28" in item for item in stale)
+
+
+def test_kinocut_sdist_allows_published_only_on_live_repo_surfaces(tmp_path: Path) -> None:
+    sdist = tmp_path / "kinocut-2.5.2.tar.gz"
+    members = {
+        "kinocut-2.5.2/README.md": "pip install kinocut==2.5.1\npip install kinocut==2.5.0\n",
+        "kinocut-2.5.2/plugins/kinocut/README.md": "pip install kinocut==2.5.1\n",
+        "kinocut-2.5.2/skills/kinocut/SKILL.md": "pip install kinocut==2.5.1\n",
+        "kinocut-2.5.2/PKG-INFO": "Name: kinocut\nVersion: 2.5.2\n\npip install kinocut==2.5.1\n",
+        "kinocut-2.5.2/LICENSE": "Apache-2.0\n",
+    }
+    with tarfile.open(sdist, "w:gz") as tf:
+        for name, content in members.items():
+            raw = content.encode("utf-8")
+            info = tarfile.TarInfo(name=name)
+            info.size = len(raw)
+            tf.addfile(info, io.BytesIO(raw))
+    stale = MOD.find_stale_pins(sdist, published_version="2.5.1")
+    assert any("README.md:2: pins kinocut==2.5.0" in item for item in stale)
+    assert not any("README.md:1:" in item for item in stale)
+    assert not any("plugins/kinocut/README.md" in item for item in stale)
+    assert any("skills/kinocut/SKILL.md:1: pins kinocut==2.5.1" in item for item in stale)
+    assert any("PKG-INFO:4: pins kinocut==2.5.1" in item for item in stale)

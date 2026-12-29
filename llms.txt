@@ -19,6 +19,7 @@ The same engine is available as a Python client (`from kinocut import Client`) a
 - **Published surface (2.5.1):** 210 MCP tools / 180 CLI commands (18 MCP tools listed by default)
 - **Published in 2.5.1:** 210 MCP tools / 180 CLI commands. Adds one-command Omarchy integration (`kino theme omarchy --install`), `mcp>=2.3,<3` compatibility, frame-cut/merge/body-swap/ownership fixes, Edit-Bay Cinema-Glass UI (`01 Calcite` / `02 Edit Bay` / `03 Safelight` + live `omarchy` follow), streaming FFmpeg sinks, vectorized DSP, warm Revideo cache, and `KINOCUT_COMPACT_SCHEMAS=1` (`-39.3%` schema bytes: 74,917 / 123,350; `-29.2%` full listing bytes: 117,516 / 165,949 on mcp 2.4.1). Spoken direction: pass the user's words verbatim to `video_direct`; review assumptions and any question, then call `video_direct_apply` with `confirm=true` after user approval.
 - **Compatibility package:** 1.6.29 shim → kinocut 2.5.1 (`mcp-video==1.6.29`)
+- **Prepared candidate:** 1.6.30 shim → kinocut 2.5.2 (not yet published; post-2.5.1 clock, zero-extra, snapshot, and release-guardrail fixes)
 - **Shipped in 2.5.1:** 1.6.29 shim → kinocut 2.5.1 (one-command Omarchy integration, `mcp>=2.3,<3`, frame-cut/merge/body-swap/ownership fixes, plus the 2.5.0 Edit-Bay Cinema-Glass UI and streaming/vectorized engine)
 - **Runtime:** Python 3.11+, FFmpeg and ffprobe on PATH; optional extras for transcription, upscaling, object matte and more
 - **MCP transport:** stdio

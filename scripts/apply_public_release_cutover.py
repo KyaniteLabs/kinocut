@@ -203,8 +203,19 @@ def prepare_phase(args: argparse.Namespace, ver: str, prev: str) -> None:
     _replace_file(ROOT / "npm" / "bin" / "kinocut.js", f"kinocut=={prev}", f"kinocut=={ver}", apply=apply)
 
     shim = ROOT / "compat" / "mcp-video-shim" / "pyproject.toml"
-    _replace_file(shim, f"kinocut=={prev}", f"kinocut=={ver}", apply=apply)
+    _pin_everywhere(shim, prev, ver, apply=apply)
     if args.mcp_video_version:
+        _sub_file(shim, r'(?m)^version = "[^"]+"', f'version = "{args.mcp_video_version}"', apply=apply)
+        shim_readme = ROOT / "compat" / "mcp-video-shim" / "README.md"
+        if shim_readme.is_file():
+            shim_old = json.loads((ROOT / "docs" / "public_claims.json").read_text(encoding="utf-8")).get(
+                "published_mcp_video_version"
+            )
+            _pin_everywhere(shim_readme, prev, ver, apply=apply)
+            if shim_old and shim_old != args.mcp_video_version:
+                _replace_file(
+                    shim_readme, f"mcp-video=={shim_old}", f"mcp-video=={args.mcp_video_version}", apply=apply
+                )
         shim_server = ROOT / "compat" / "mcp-video-shim" / "server.json"
         if shim_server.is_file():
             shim_payload = json.loads(shim_server.read_text(encoding="utf-8"))
@@ -215,6 +226,22 @@ def prepare_phase(args: argparse.Namespace, ver: str, prev: str) -> None:
                 _write_json(shim_server, shim_payload, apply=apply)
         else:
             print(f"  SKIP (absent): {shim_server.relative_to(ROOT)}")
+
+    for rel in ("README-PYPI.md", "skills/kinocut/SKILL.md"):
+        doc = ROOT / rel
+        if doc.is_file():
+            _pin_everywhere(doc, prev, ver, apply=apply)
+    chrome_manifest = ROOT / "extensions" / "chrome" / "manifest.json"
+    if chrome_manifest.is_file():
+        _sub_file(chrome_manifest, r'"version":\s*"[^"]+"', f'"version": "{ver}"', apply=apply)
+    chrome_test = ROOT / "extensions" / "chrome" / "extension.test.mjs"
+    if chrome_test.is_file():
+        _sub_file(
+            chrome_test,
+            r'assert\.equal\(manifest\.version,\s*"[^"]+"\)',
+            f'assert.equal(manifest.version, "{ver}")',
+            apply=apply,
+        )
 
     mcpb_manifest = ROOT / "mcpb" / "manifest.json"
     _sub_file(mcpb_manifest, r'"version":\s*"[^"]+"', f'"version": "{ver}"', apply=apply)
@@ -239,6 +266,8 @@ def post_publish_phase(args: argparse.Namespace, ver: str, prev: str) -> int:
     claims_path = ROOT / "docs" / "public_claims.json"
     claims = json.loads(claims_path.read_text(encoding="utf-8"))
     claims["published_version"] = ver
+    if args.mcp_video_version:
+        claims["published_mcp_video_version"] = args.mcp_video_version
     claims["published_date"] = args.date
     claims["published_mcp_tools"] = args.mcp_tools
     claims["published_cli_commands"] = args.cli_commands

@@ -69,7 +69,10 @@ ROOT_MANIFESTS = ("server.json", "smithery.yaml", "gemini-extension.json", "mcpb
 def _expected_pins() -> dict[str, str]:
     claims = json.loads((ROOT / "docs" / "public_claims.json").read_text(encoding="utf-8"))
     shim = tomllib.loads((ROOT / "compat" / "mcp-video-shim" / "pyproject.toml").read_text(encoding="utf-8"))
-    return {"kinocut": claims["published_version"], "mcp-video": shim["project"]["version"]}
+    return {
+        "kinocut": claims["published_version"],
+        "mcp-video": claims.get("published_mcp_video_version", shim["project"]["version"]),
+    }
 
 
 # The release every current surface must name (derived from single sources of truth).
@@ -82,9 +85,13 @@ PACKAGE_DESCRIPTION = "README-PYPI.md"
 
 
 def _package_version() -> str:
-    import tomllib
-
     return tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))["project"]["version"]
+
+
+def _shim_version() -> str:
+    return tomllib.loads((ROOT / "compat" / "mcp-video-shim" / "pyproject.toml").read_text(encoding="utf-8"))[
+        "project"
+    ]["version"]
 
 
 # Every grammar that names the distribution, with the distribution it names.
@@ -277,10 +284,11 @@ def _current_files() -> list[Path]:
 
 #: Source roots that ship inside the wheel; their pins follow pyproject.toml.
 PACKAGED_SOURCE_ROOTS = ("kinocut", "kinocut_sound")
+CANDIDATE_DOC_FILES = (PACKAGE_DESCRIPTION, "skills/kinocut/SKILL.md", "compat/mcp-video-shim/README.md")
 
 
 def _follows_the_release_being_cut(relative: Path) -> bool:
-    return relative.as_posix() == PACKAGE_DESCRIPTION or relative.parts[:1] in tuple(
+    return relative.as_posix() in CANDIDATE_DOC_FILES or relative.parts[:1] in tuple(
         (root,) for root in PACKAGED_SOURCE_ROOTS
     )
 
@@ -292,6 +300,7 @@ def _offenders(path: Path, relative: Path) -> list[str]:
     expected = dict(EXPECTED_PINS)
     if _follows_the_release_being_cut(relative):
         expected["kinocut"] = _package_version()
+        expected["mcp-video"] = _shim_version()
     section_version: str | None = None
     prose = relative.suffix in PROSE_SUFFIXES
     for number, line in enumerate(text.splitlines(), 1):

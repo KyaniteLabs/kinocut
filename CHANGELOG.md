@@ -9,6 +9,88 @@ This project follows a simple release-note style:
 - `Fixed` for bug fixes.
 - `Security` for vulnerability fixes.
 
+## 2.5.2 - 2026-12-29 (release candidate; not published)
+
+Kinocut 2.5.2 closes the post-2.5.1 regressions and release-pipeline gaps surfaced during the 2.5.1 audit.
+Frame cuts now survive rotated MP4 Display Matrix side data, coarse time-base upsampling, and non-zero stream
+origins; core installs stay free of `numpy`, `Pillow`, and `PyYAML` import crashes; release builds ship
+`py.typed` markers and fail closed on stale version pins inside built wheels and sdists; and CI/publish gates
+verify real shard verdicts, both lockfiles, and clean linked-worktree pushes.
+
+Full release notes: [2.5.2 release notes](docs/status/2026-12-29-2.5.2-release-notes.md).
+
+### Agent-facing release summary
+
+- **What agents can do now:** Run Kinocut from a zero-extra core install without `numpy`, `Pillow`, or
+  `PyYAML` import failures (optional mask/YAML paths return typed `missing_dependency` errors with pinned
+  install hints), read `fps` and `codec` directly on `convert` `EditResult` payloads, rely on
+  `final_export_path` not doubling `-final` into `-final-final.mp4`, and invoke `video_init_project` safely
+  even after `mcp_video.te.init_project` has been imported.
+- **What got safer:** `frame_slots` reads decoded frames as JSON with `FFPROBE_EXACT_TIMEOUT`, propagates
+  missing-`ffprobe` and process-ownership/cleanup errors, fixes dual-unit origin math in both
+  `_window_listing` and `_decoded_window`, and caches `_decoded_clock_origin` across windows. `frame_cut`
+  prevents coarse-time-base `trim=end` rounding loss (`24->60 [[0,1]]`, `10->30 [[0,4]]`, `25->60 [[0,5]]`),
+  reduces `fps_num/fps_den` by GCD, guards `"N/A"` `nb_read_frames`, and requires `frames == measured.slots`.
+  Merge rejects non-finite stream floats, applies `_GAP_REPAIR` without duplicate `aresample`, and widens
+  bounded audio-end probing to `max(2 * tolerance, 1.0)`. Body swap scopes `pass_fds` to `/dev/fd/` and
+  `/proc/self/fd/` paths and preserves primary render errors over workspace cleanup `OSError`. Snapshot
+  copies close descriptors on `BaseException` and stay writable under denying Windows `umask`. Built
+  artifacts include `py.typed` and fail CI on stale version pins; `merged_tree_tested.py` and
+  `require_ci_verdict.py` require real test shards; and `security.yml` audits both `uv.lock` and
+  `packaging/claude-plugin/uv.lock`.
+- **Compat note:** MCP tool count stays **210** (`all`) / **18** (default) and CLI command count stays
+  **180**. `EditResult` adds optional `fps` and `codec` fields (`None` when unset). `kino --mcp` prints the
+  `mcp>=2.3,<3` upgrade hint only when an installed `mcp` version falls outside that range. Compatibility
+  shim `mcp-video` advances to `1.6.30` pinning `kinocut==2.5.2` (not yet published).
+
+### Changed
+
+- **Post-2.5.1 cutover, steering docs, and release guardrails.** Finished the `2.5.1` post-publish pin sweep
+  (#1038, #1040), added `AGENTS.md` and `CODING_STANDARDS.md`, streamlined `docs/RELEASE_RITUAL.md`, shipped
+  `kinocut/py.typed` and `kinocut_sound/py.typed`, hardened `.github/scripts/check-built-artifacts.py`,
+  `merged_tree_tested.py`, `require_ci_verdict.py`, `check_release_docs.py`, `verify_red_green.py`,
+  `ci.yml` (`ruff==0.15.13`), `publish.yml`, `catalog-pins.yml`, `claims-live.yml`, `pages.yml`, and
+  `security.yml` (auditing both lockfiles), and updated `docs/status` competitive landscape notes (#1037,
+  #1039).
+
+### Fixed
+
+- **Frame-slot JSON frame reads, fatal-error propagation, and dual-unit origin fix.** Switched
+  `frame_slots._frame_stamps` from CSV to JSON with `FFPROBE_EXACT_TIMEOUT` for Display-Matrix rotated MP4s,
+  re-raised `FFprobeNotFoundError` and process-ownership/cleanup errors, scaled `origin` consistently in
+  `_window_listing` and `_decoded_window`, and cached `_decoded_clock_origin` across windows. (#1041)
+- **Coarse-time-base `frame_cut` upsampling and exactness check.** Computed `trim=end` from the smallest
+  stream tick strictly past the last kept slot, reduced `fps_num/fps_den` by GCD in `_restamp_clock`, caught
+  `MCPVideoError` in decoded-duration probes, handled `"N/A"` `nb_read_frames`, and tightened
+  `_assert_frame_cut_output` to require `frames == measured.slots`. (#1041)
+- **Merge clock filtering, timeline fallback, negative silence, and corrupt-frame parsing.** Rejected
+  non-finite floats in `_stream_float`, used `_GAP_REPAIR` once instead of duplicating `aresample`, widened
+  `_first_audio_leaves_the_picture_end` probe span to `max(2 * tolerance, 1.0)`, fell back to container
+  duration in `_picture_extent` on `invalid_media_duration`, matched negative `silence_start`/`silence_end`,
+  and stripped nested `[component @ 0x...]` prefixes before corrupt-frame checks. (#1041)
+- **Zero-extra dependency safety and PCM16 overlay type guard.** Made `numpy` lazy in
+  `kinocut_sound/post/_fixtures.py`, raised typed `missing_dependency` errors (with pinned install hint for
+  Pillow) in `engine_advanced_mask._generate_shape_mask` and `Cutfile.to_yaml`, and raised `TypeError` for
+  float clips overlaid onto PCM16 arrays. (#1041)
+- **MCP 2.x startup honesty and result metadata preservation.** Failed closed when
+  `mcp._lowlevel_server.middleware` is missing, preserved `annotations` and `_meta` in `_ResultText`, and
+  emitted the `mcp>=2.3,<3` upgrade hint only when an installed `mcp` version is incompatible. (#1041)
+- **Convert metadata, review-card export naming, body-swap cleanup, and snapshot safety.** Populated
+  optional `fps`/`codec` on `EditResult` in `_convert_result`, avoided doubling `-final` into `-final-final.mp4`,
+  scoped `pass_fds` to `/dev/fd/` and `/proc/self/fd/` paths, preserved primary render errors when
+  `TemporaryDirectory` cleanup fails, closed Linux sealed snapshots on `BaseException`, and bypassed Windows
+  `umask` readonly bits via `_set_snapshot_mode`. (#1041, folding #1022)
+- **Omarchy portability, wording polish, and Companion theme refresh.** Guarded `os.fchmod`, caught
+  `(OSError, RuntimeError)` on `Path.resolve()`, called `refresh_live_theme()` after Companion `theme`
+  updates, and named the exact unwritten piece in mid-install Omarchy refusals. (#1041, folding #1021)
+- **Package shadowing and linked-worktree pre-push safety.** Imported `init_project` directly from
+  `kinocut.te.init_project` in `server_tools_intent.py` and `cli/handlers_intent.py`, and stripped `GIT_*`
+  environment variables in `tests/test_changelog_collision.py` and `.githooks/pre-push` step 4 so pushes
+  from linked worktrees cannot re-initialize `.git/config`. (#1041)
+- **Release-workflow shift-left and preflight tooling.** Fixed `tests/test_merge_probe_failure_keeps_audio.py`
+  to avoid `sys._getframe(1)`, updated `install-omarchy.sh` for SIGPIPE-safe `--help` and `kino` shebang
+  Python selection, and added `tests/test_omarchy_install_preflight.py` coverage. (#1033, #1038, #1039, #1041)
+
 ## 2.5.1 - 2026-12-29
 
 Kinocut hooks into Omarchy with one command, `kino theme omarchy --install`: a theme hook, a launcher

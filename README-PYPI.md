@@ -62,7 +62,7 @@ without dropping pure-Python fallbacks (measured on Apple Silicon, Python 3.14.6
 Requires Python 3.11 or newer, plus FFmpeg and ffprobe on `PATH`.
 
 ```bash
-pip install kinocut==2.5.1
+pip install kinocut==2.5.2
 kino doctor
 kino info input.mp4
 ```
