@@ -54,18 +54,17 @@ def _render(args: list[str], seconds: float, on_progress: Progress | None) -> No
         _run_ffmpeg_with_progress(args, seconds, on_progress)
 
 
-def _stage(on_progress: Progress | None, done: float, span: float, total: float) -> Progress | None:
-    """Map one render's 0-100 onto its slice of the whole merge.
-
-    A merge runs several renders (one per clip to normalize, then the
-    transition render). Each reports its own 0-100; the caller wants one
-    percentage for the whole job, weighted by seconds of video rendered.
-    """
+def _stage(
+    on_progress: Progress | None, done: float, span: float, total: float, stage: str | None = None
+) -> Progress | None:
+    """Map one render's 0-100 onto its weighted slice of the whole merge."""
     if on_progress is None or total <= 0:
         return None
+    send_stage = bool(stage and getattr(on_progress, "_kinocut_accepts_message", False))
 
     def report(percent: float) -> None:
-        on_progress(min(100.0, (done + span * percent / 100.0) / total * 100.0))
+        mapped = min(100.0, (done + span * percent / 100.0) / total * 100.0)
+        on_progress(mapped, stage) if send_stage else on_progress(mapped)  # type: ignore[call-arg]
 
     return report
 
@@ -150,7 +149,7 @@ def _normalize_clips(
                 movflags=False,
             ),
             seconds,
-            _stage(on_progress, done, seconds, total),
+            _stage(on_progress, done, seconds, total, "normalize"),
         )
         done += seconds
         working.append(norm_path)
@@ -575,7 +574,7 @@ def merge(
                         staged,
                         transition_types,
                         transition_duration,
-                        _stage(on_progress, normalize_seconds, transition_seconds, total_seconds),
+                        _stage(on_progress, normalize_seconds, transition_seconds, total_seconds, "filtergraph"),
                         transition_seconds,
                     )
                 else:

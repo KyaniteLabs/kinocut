@@ -37,21 +37,27 @@ class _StagedProgress:
         self._total = sum(weights)
         self._done = 0.0
 
-    def stage(self, span: float) -> Progress | None:
+    def stage(self, span: float, name: str | None = None) -> Progress | None:
         if self._on_progress is None or self._total <= 0 or span <= 0:
             return None
         start, report = self._done, self._on_progress
         total = self._total
+        send_stage = bool(name and getattr(report, "_kinocut_accepts_message", False))
 
         def stage_progress(percent: float) -> None:
-            report(min(100.0, (start + span * min(max(percent, 0.0), 100.0) / 100.0) / total * 100.0))
+            mapped = min(100.0, (start + span * min(max(percent, 0.0), 100.0) / 100.0) / total * 100.0)
+            report(mapped, name) if send_stage else report(mapped)  # type: ignore[call-arg]
 
         return stage_progress
 
-    def finish(self, span: float) -> None:
+    def finish(self, span: float, name: str | None = None) -> None:
         self._done += max(span, 0.0)
         if self._on_progress is not None and self._total > 0:
-            self._on_progress(min(100.0, self._done / self._total * 100.0))
+            mapped = min(100.0, self._done / self._total * 100.0)
+            if name and getattr(self._on_progress, "_kinocut_accepts_message", False):
+                self._on_progress(mapped, name)  # type: ignore[call-arg]
+            else:
+                self._on_progress(mapped)
 
 
 __all__ = ["video_shorts"]
@@ -488,11 +494,11 @@ def video_shorts(
                 caption_style,
                 quality,
                 seconds,
-                progress.stage(seconds),
+                progress.stage(seconds, "render"),
                 fit_mode=fit_mode,
                 caption_profile=caption_profile,
             )
             if caption_qa is not None:
                 caption_step["subtitle_qa"] = caption_qa
-            progress.finish(seconds)
+            progress.finish(seconds, "complete")
             return _shorts_result(len(trimmed_paths), merge_step, caption_step, final_output, fit_mode)
