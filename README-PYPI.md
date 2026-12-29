@@ -26,7 +26,7 @@ and Approve, Dig in and Try another range buttons for Hermes Desktop chat.
 
 Six offline, zero-network review surfaces share one optical theme engine (`kino theme`):
 projection-gate `review.html`, blinded A/B split-wipe comparator, procedural stem-waveform and
-LUFS audio audition deck (`build_ab_audition`), `< 4 KB`-CSS inline review cards
+LUFS audio audition deck (`build_ab_audition`), inline review cards carrying `13 KB` of CSS
 (`video_review_card`), Hermes Desktop Studio (`9:16` safe-zone + `78% / 90% / 92%` caption
 guides and live ETA render pane), and the Chrome/Chromium/Brave MV3 Companion (`Bay Inspector`
 with live bidirectional Native Messaging sync).
@@ -49,18 +49,20 @@ without dropping pure-Python fallbacks (measured on Apple Silicon, Python 3.14.6
 - **Caches & startup:** warm Revideo dependency reuse **`300.20x`**, MP4 faststart table
   **`284.2x`**, POSIX C `process_guardian` **`3.43x`**, cold `Client.trim` encoder probes
   **`2.57x`**, cold `import kinocut.client` **`2.07x`**.
-- **Lean agent context:** 18-tool default listing is `~23 KB` of JSON;
-  `KINOCUT_COMPACT_SCHEMAS=1` trims full 210-tool schemas **`35.2%`** (`~17.3k` fewer tokens/turn).
-- **Media fidelity:** zero-lag AAC concat joins (`start_time=0.000000`), automatic 10-bit
-  HLG/PQ HDR → `bt709` SDR tone-mapping (`KINOCUT_PRESERVE_10BIT=1` keeps 10-bit HEVC), and
-  `-aac_tns 0` FFmpeg 9.1 true-peak compliance.
+- **Lean agent context:** 18-tool default listing is `22,928 B` of JSON;
+  `KINOCUT_COMPACT_SCHEMAS=1` trims the full 210-tool `tools/list` from `165,959 B` to
+  `117,526 B` (**`-29.2%`**, about `12k` fewer tokens a turn; measured on 2.5.1 with mcp 2.4.1).
+- **Media fidelity:** stream-copy AAC concat joins that open at `start_time=0.000000`, automatic
+  10-bit HLG/PQ HDR → `bt709` SDR tone-mapping where FFmpeg has the `zscale` and `tonemap` filters
+  (`KINOCUT_PRESERVE_10BIT=1` keeps 10-bit HEVC; a file FFmpeg cannot tone-map keeps its HDR tags),
+  and `-aac_tns 0` FFmpeg 9.1 true-peak compliance.
 
 ## Install and inspect
 
 Requires Python 3.11 or newer, plus FFmpeg and ffprobe on `PATH`.
 
 ```bash
-pip install kinocut==2.5.0
+pip install kinocut==2.5.1
 kino doctor
 kino info input.mp4
 ```

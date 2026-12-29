@@ -118,7 +118,7 @@ synchronized surfaces carry the same zero-network OFL WOFF2 typography (`kinocut
 `03 Safelight`, or live `omarchy` Hyprland theme tracking), `.kc-solid` opaque mode, and
 verified `6×11` optical contrast floors over `#000000` and `#ffffff` frames: projection-gate
 `review.html`, blinded A/B split-wipe comparator, procedural stem-waveform/LUFS audio audition
-deck, `< 4 KB`-CSS inline `video_review_card`, Hermes Desktop Studio (`9:16` safe-zone +
+deck, inline `video_review_card` (`13 KB` of CSS), Hermes Desktop Studio (`9:16` safe-zone +
 `78% / 90% / 92%` caption guides and live ETA pane), and Chrome/Chromium/Brave MV3 Companion
 (`Bay Inspector` + bidirectional `theme` Native Messaging sync).
 
