@@ -52,11 +52,38 @@ def test_marker_in_passthrough_is_rejected():
 
 def test_empty_selection_in_every_phase_fails(monkeypatch):
     runner = _runner()
+    monkeypatch.setattr(runner, "_environment_check", lambda: 0)
     monkeypatch.setattr(runner.subprocess, "call", lambda cmd: 5)
     assert runner.main([]) == 5
     calls = iter([5, 0])
     monkeypatch.setattr(runner.subprocess, "call", lambda cmd: next(calls))
     assert runner.main([]) == 0
+
+
+def test_a_mismatched_environment_stops_the_run_before_any_pytest_starts(monkeypatch):
+    runner = _runner()
+    seen: list[str] = []
+    monkeypatch.delenv("GITHUB_ACTIONS", raising=False)
+    monkeypatch.setattr(runner, "_environment_check", lambda: seen.append("checked") or 1)
+    monkeypatch.setattr(runner.subprocess, "call", lambda cmd: seen.append("pytest") or 0)
+    assert runner.main([]) == 1
+    assert seen == ["checked"], "nothing ran on an environment that does not match CI"
+    assert runner.main(["--skip-env-check"]) == 0
+    assert seen == ["checked", "pytest", "pytest"]  # both phases ran
+    monkeypatch.setenv("GITHUB_ACTIONS", "true")  # the workflow built the environment it wants
+    assert runner.main([]) == 0
+    assert seen == ["checked"] + ["pytest"] * 4
+
+
+def test_the_environment_check_turns_the_checkers_exit_into_a_return_code(monkeypatch):
+    runner = _runner()
+    for code, expected in ((1, 1), (3, 3), (0, 0), (None, 0), ("a message", 1)):
+
+        def checker(_path, run_name, code=code):
+            raise SystemExit(code)
+
+        monkeypatch.setattr(runner.runpy, "run_path", checker)
+        assert runner._environment_check() == expected, code
 
 
 def test_two_phase_ci_reports_and_selection(tmp_path):
@@ -79,6 +106,7 @@ def test_two_phase_ci_reports_and_selection(tmp_path):
         [
             sys.executable,
             str(ROOT / "scripts/run_full_suite.py"),
+            "--skip-env-check",  # the fixture's package is a stand-in, not this checkout
             "-m",
             "not slow",
             "--workers",

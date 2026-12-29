@@ -1,0 +1,68 @@
+name: Setup pinned static FFmpeg
+description: Fetch, cache, and verify a pinned BtbN static FFmpeg build on Linux
+inputs:
+  major:
+    description: Expected FFmpeg major version (6, 7, 8, or 9)
+    required: true
+  ffmpeg_tag:
+    description: Immutable BtbN FFmpeg-Builds release tag
+    required: true
+  ffmpeg_asset:
+    description: Tarball filename in the BtbN release
+    required: true
+
+runs:
+  using: composite
+  steps:
+    - name: Cache static FFmpeg ${{ inputs.major }}
+      id: ffmpeg-cache
+      uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+      with:
+        path: ~/.cache/kinocut-ffmpeg-static/${{ inputs.ffmpeg_tag }}/${{ inputs.ffmpeg_asset }}
+        key: static-ffmpeg-${{ runner.os }}-${{ runner.arch }}-${{ inputs.ffmpeg_tag }}-${{ inputs.ffmpeg_asset }}
+
+    - name: Fetch static FFmpeg ${{ inputs.major }} on cache miss
+      if: steps.ffmpeg-cache.outputs.cache-hit != 'true'
+      shell: bash
+      env:
+        FFMPEG_TAG: ${{ inputs.ffmpeg_tag }}
+        FFMPEG_ASSET: ${{ inputs.ffmpeg_asset }}
+      run: |
+        set -euo pipefail
+        cache_dir="$HOME/.cache/kinocut-ffmpeg-static/${FFMPEG_TAG}/${FFMPEG_ASSET}"
+        mkdir -p "$cache_dir"
+        url="https://github.com/BtbN/FFmpeg-Builds/releases/download/${FFMPEG_TAG}/${FFMPEG_ASSET}"
+        echo "Downloading $url"
+        archive="${RUNNER_TEMP:-/tmp}/ffmpeg-${FFMPEG_TAG}.tar.xz"
+        trap 'rm -f -- "$archive"' EXIT
+        curl -fsSL --retry 3 --retry-delay 5 "$url" -o "$archive"
+        tar -xf "$archive" -C "$cache_dir"
+
+    - name: Put static FFmpeg ${{ inputs.major }} on PATH and verify major version
+      shell: bash
+      env:
+        FFMPEG_TAG: ${{ inputs.ffmpeg_tag }}
+        FFMPEG_ASSET: ${{ inputs.ffmpeg_asset }}
+        FFMPEG_MAJOR: ${{ inputs.major }}
+      run: |
+        set -euo pipefail
+        cache_dir="$HOME/.cache/kinocut-ffmpeg-static/${FFMPEG_TAG}/${FFMPEG_ASSET}"
+        ffmpeg_bin="$(find "$cache_dir" -type f -name ffmpeg | head -1)"
+        if [[ -z "$ffmpeg_bin" ]]; then
+          echo "::error::static FFmpeg binary missing in $cache_dir" >&2
+          exit 1
+        fi
+        bindir="$(dirname "$ffmpeg_bin")"
+        echo "Resolved static FFmpeg bin dir: $bindir"
+        echo "$bindir" >> "$GITHUB_PATH"
+        export PATH="$bindir:$PATH"
+        ver="$(ffmpeg -version | head -1)"
+        echo "$ver"
+        ffprobe -version | head -1
+        case "$ver" in
+          *"version n${FFMPEG_MAJOR}."* | *"version ${FFMPEG_MAJOR}."*)
+            echo "FFmpeg major ${FFMPEG_MAJOR} confirmed." ;;
+          *)
+            echo "::error::expected FFmpeg major ${FFMPEG_MAJOR}, got: $ver" >&2
+            exit 1 ;;
+        esac
