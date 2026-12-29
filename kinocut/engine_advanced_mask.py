@@ -208,10 +208,11 @@ def _generate_shape_mask(width: int, height: int, shape: str, output_path: str, 
     try:
         from PIL import Image, ImageDraw, ImageFilter
     except ImportError as exc:
+        from ._install_hints import pip_install_hint
         from .errors import MCPVideoError
 
         raise MCPVideoError(
-            "Pillow is required for shape masks; install with: pip install 'kinocut[client]'",
+            f"Pillow is required for shape masks; install with: {pip_install_hint('client')}",
             error_type="dependency_error",
             code="missing_dependency",
         ) from exc

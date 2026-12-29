@@ -689,6 +689,7 @@ def test_an_interrupt_while_the_held_snapshot_is_opened_leaks_no_handle(tmp_path
     work.mkdir()
     mechanism = identity._snapshot_mechanism()
     if mechanism == "sealed":
+        before = _open_descriptor_count()
         source_fd = os.open(source, os.O_RDONLY)
         real_read = os.read
 
@@ -697,7 +698,6 @@ def test_an_interrupt_while_the_held_snapshot_is_opened_leaks_no_handle(tmp_path
                 raise KeyboardInterrupt
             return real_read(fd, size)
 
-        before = _open_descriptor_count()
         monkeypatch.setattr(identity.os, "read", interrupt)
         try:
             with pytest.raises(KeyboardInterrupt):
