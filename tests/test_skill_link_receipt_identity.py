@@ -209,3 +209,70 @@ def test_a_staging_draw_that_lands_on_a_held_name_refuses_and_its_occupant_survi
     assert refused.value.code == "skill_link_taken", "the caller hears the typed refusal, not a bare FileExistsError"
     assert occupant.read_bytes() == b"mine", "the occupant of the staging name is not Kinocut's to delete"
     assert not os.path.lexists(target), "the skill's name is untouched"
+
+
+def test_a_file_substituted_at_the_staged_name_survives_the_typed_refusal(
+    home: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A regular file put over the private staging name is never removed and never published.
+
+    The staged name is drawn, made, and only then inspected, so a substitution there before the
+    read-back is caught before any identity is taken: the install refuses as typed and the
+    stranger's file is left standing exactly where it was put.
+    """
+    source = a_skill_source(home)
+    real_symlink = os.symlink
+    fired: list[Path] = []
+
+    def someone_takes_the_staged_name(link_target: str, link_path: Path | str) -> None:
+        real_symlink(link_target, link_path)  # Kinocut's link is made at the private staging name, and
+        staged = Path(link_path)
+        if staged.name.startswith(".kinocut-link."):
+            fired.append(staged)  # the substitution lands on the name Kinocut really drew
+            staged.unlink()
+            staged.write_bytes(b"someone else's file")  # a stranger's file now stands there
+
+    monkeypatch.setattr(os, "symlink", someone_takes_the_staged_name)
+    with pytest.raises(MCPVideoError) as refused:
+        on.link_skill(home, source)
+
+    assert fired, "the hook stood where Kinocut really draws its staging name"
+    assert refused.value.code == "staged_link_mismatch", "the refusal is the typed staged-link mismatch"
+    assert fired[0].read_bytes() == b"someone else's file", "the substituted file still stands"
+    assert not owns_symlink(str(fired[0])), "the ledger never made the substituted file Kinocut's"
+
+
+def test_a_replacement_taking_the_name_before_the_recording_is_refused_and_nothing_is_receipted(
+    home: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A swap between the move onto the skill's name and the receipt refuses as typed.
+
+    By the time the receipt runs, the link Kinocut moved there is gone and a stranger's link
+    stands in its place, so the receipt refuses: nothing is written to the ledger, the install
+    stops, and no cleanup of this call touches the name again — what stands there is somebody
+    else's, and a later removal leaves it standing too.
+    """
+    source = a_skill_source(home)
+    target = home / on.SKILL_DIRECTORIES[0] / on.SKILL_NAME
+    replacement = home / "someone-elses-link"
+    replacement.symlink_to("other")  # the replacement exists beside, under its own name, before any of this
+    real_record = _ledger.record_symlink_identity
+    fired: list[str] = []
+
+    def a_replacement_slips_in_before_the_recording(path: str, current: os.stat_result) -> None:
+        fired.append(path)  # the link Kinocut moved here is gone by the time the receipt runs
+        os.unlink(path)
+        os.replace(replacement, path)
+        real_record(path, current)  # the receipt judges the name against the stat in hand
+
+    monkeypatch.setattr(on, "record_symlink_identity", a_replacement_slips_in_before_the_recording)
+    with pytest.raises(MCPVideoError) as refused:
+        on.link_skill(home, source)
+
+    assert fired, "the hook stood where Kinocut really records its receipt"
+    assert refused.value.code == "staged_link_mismatch", "the refusal is the typed staged-link mismatch"
+    assert os.readlink(target) == "other", "the replacement still stands at the skill's name"
+    assert not owns_symlink(str(target)), "nothing was receipted for it"
+    assert [p.name for p in target.parent.iterdir()] == [on.SKILL_NAME], "no staging lingers"
+    assert str(target) not in on.unlink_skill(home), "a later removal does not take the replacement down"
+    assert os.readlink(target) == "other", "the unreceipted replacement survives the removal"

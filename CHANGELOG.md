@@ -265,6 +265,14 @@ This project follows a simple release-note style:
   proof runs. The approved audio is read before the render under every duration policy, a refused or
   failed render leaves no file at the output path, and a render that changes only the content of the
   codec's private data is refused, where only its size was compared before.
+- A link Kinocut publishes (the review pages' media link, the `kinocut` skill link) is read back
+  under its staging name before it is moved into place and once more right before the move. A file
+  or a link of someone else's that appears at that name is refused and left standing, and a failure
+  removes the staged name only while it still holds the link Kinocut made.
+- A link replaced at its public name before its receipt is written is not receipted. The refusal
+  says the published link was replaced, not that nothing was published.
+- A snapshot copy that fails while wrapping its descriptors closes each descriptor once, so a
+  file opened on a reused descriptor number stays open.
 
 ## 2.5.0 - 2026-12-26
 

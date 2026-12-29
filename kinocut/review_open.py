@@ -91,7 +91,7 @@ def link_media(page_dir: Path, media: str) -> dict[str, Any]:
         made = stage_and_publish_symlink(page_dir, link, os.fspath(resolved))
     except FileExistsError:  # a file of the user's took the name after the check: it stays, Kinocut refuses
         raise _media_name_taken(link.name) from None
-    record_symlink_identity(str(link), made)  # that stat, taken at the staging name, never a second look
+    record_symlink_identity(str(link), made)  # receipted only while that very link still stands there
     return {"path": str(resolved), "link": str(link), "name": link.name}
 
 
