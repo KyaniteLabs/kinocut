@@ -12,11 +12,14 @@ wrote before that key existed. Markers travel with the file, so
 ownership survives a moved or wiped data directory. A piece Kinocut did not create is never replaced
 or removed; callers refuse with a typed error naming the path.
 
-A write is also bound to what was planned: every planned path's identity (its device, inode and
-file type, or "absent") is recorded first, and the write replaces only the object that was planned —
-a name that came to hold someone else's piece between the plan and the write is refused and left in
-place. A removal is bound the same way: the object at the name is judged once, and unlinked only
-while a final lstat still shows that very object; anything else standing there is left alone.
+A write is also bound to what was planned: every planned path's identity (its device, inode,
+file type and change time, or "absent") is recorded first, and the write replaces only the object that
+was planned — a name that came to hold someone else's piece between the plan and the write is refused
+and left in place. The change time matters because an inode number is used again: on a Linux
+filesystem a file made again at once at the same name takes the number the old one freed, and the
+number alone would read it as the old one. A removal is bound the same way: the object at the name is
+judged once, and unlinked only while a final lstat still shows that very object; anything else
+standing there is left alone.
 
 Writes and removals also refuse to follow a symlinked parent that leaves the home directory. A
 symlinked parent that stays inside the home is a normal user arrangement and is followed. Before an
@@ -135,7 +138,7 @@ def write_planned(
     path: Path,
     text: str,
     mode: int,
-    planned: tuple[int, int, int] | None,
+    planned: tuple[int, int, int, int] | None,
     *,
     piece: str,
     code: str,
@@ -146,7 +149,8 @@ def write_planned(
     someone else's that appears at the name between the plan and the write is refused with *code*
     and left standing. A name that held Kinocut's own piece is replaced only after the replacement
     is fully staged, when ``require_planned_identity`` still finds that very object standing there,
-    immediately before the rename — a file planted during the staging is refused and left in place.
+    immediately before the rename — a file planted during the staging is refused and left in place,
+    one made again at the name and given the freed inode number included (``identity``).
     Between that check and the rename there is no atomic compare-and-rename, so the window is kept
     down to that one pair of calls, and no further.
     """
@@ -299,13 +303,21 @@ def is_our_link(target: Path, source: Path | None) -> bool:
     return owns_symlink(target)  # Kinocut's own receipt of the very link object it made
 
 
-def identity(path: Path) -> tuple[int, int, int] | None:
-    """What lstat says about *path* right now: its device, inode and file type, or None while the name is free."""
+def identity(path: Path) -> tuple[int, int, int, int] | None:
+    """What lstat says about *path* right now: device, inode, file type and change time, or None while the name is free.
+
+    The change time is part of it because an inode number is used again. On a Linux filesystem a file
+    that is unlinked and made again at once, in the same folder, regularly takes the number the old
+    one freed, and device, inode and file type alone then read the new file as the old one: a hook of
+    someone else's planted while Kinocut wrote its replacement passed for Kinocut's own and was
+    overwritten. A file made after the plan carries a later change time. On a filesystem that stamps
+    to the second, one made in the same second as the last change to Kinocut's own still passes.
+    """
     try:
         st = path.lstat()
     except OSError:
         return None
-    return (st.st_dev, st.st_ino, stat.S_IFMT(st.st_mode))
+    return (st.st_dev, st.st_ino, stat.S_IFMT(st.st_mode), st.st_ctime_ns)
 
 
 def name_taken_while_working(path: Path, piece: str, code: str) -> MCPVideoError:
@@ -317,18 +329,19 @@ def name_taken_while_working(path: Path, piece: str, code: str) -> MCPVideoError
     )
 
 
-def require_planned_identity(path: Path, planned: tuple[int, int, int] | None, *, piece: str, code: str) -> None:
+def require_planned_identity(path: Path, planned: tuple[int, int, int, int] | None, *, piece: str, code: str) -> None:
     """Refuse unless the name still holds exactly the object the plan recorded, or is still free."""
     if identity(path) == planned:
         return
     raise name_taken_while_working(path, piece, code)
 
 
-def unlink_identity(path: Path, judged: tuple[int, int, int] | None) -> bool:
+def unlink_identity(path: Path, judged: tuple[int, int, int, int] | None) -> bool:
     """Unlink *path* only while it still is the very object *judged* was taken from.
 
-    A final lstat must show that object again, by device, inode and file type, before anything is
-    removed; anything else standing there is left alone. Between that final lstat and the unlink
+    A final lstat must show that object again, by device, inode, file type and change time, before
+    anything is removed; anything else standing there is left alone, a file made again at the name
+    and given the freed inode number included. Between that final lstat and the unlink
     there is no atomic compare-and-unlink, so the window is shrunk to that one pair of calls, and
     no further.
     """

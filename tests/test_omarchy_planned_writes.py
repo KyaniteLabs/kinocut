@@ -13,13 +13,14 @@ from __future__ import annotations
 
 import json
 import os
+import stat
 import tempfile
 from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
 
-from kinocut import film_chemistry_themes as fct, omarchy_native as on
+from kinocut import film_chemistry_themes as fct, omarchy_native as on, omarchy_ownership as own
 from kinocut.cli.handlers_omarchy import handle_omarchy_action
 from kinocut.data_dirs import _resolve_override
 from kinocut.errors import MCPVideoError
@@ -193,6 +194,27 @@ def test_a_foreign_hook_planted_while_the_replacing_write_stages_is_refused_and_
     on.install_hook(omarchy.home, omarchy.which)  # Kinocut's own hook stands again
     on.install_hook(omarchy.home, omarchy.which)  # and the honest reinstall replaces it
     assert on.hook_status(omarchy.home, omarchy.which)["installed"] is True
+
+
+def test_a_file_made_again_at_the_name_is_not_the_object_the_plan_recorded(omarchy: SimpleNamespace) -> None:
+    """The judgement reads the change time as well as the inode.
+
+    A Linux filesystem hands a file made again at once the inode number the old one freed, so device,
+    inode and file type alone read it as Kinocut's own, and the replacing write overwrote it. The
+    change time tells it apart wherever the filesystem stamps finer than the gap between the two.
+    """
+    hook = on.hook_path(omarchy.home)
+    on.install_hook(omarchy.home, omarchy.which)
+    st = hook.lstat()
+    planned = (st.st_dev, st.st_ino, stat.S_IFMT(st.st_mode), st.st_ctime_ns)
+    assert own.identity(hook) == planned, "the plan records the change time with the rest"
+    own.require_planned_identity(hook, planned, piece="theme hook", code="hook_name_taken")  # the very object passes
+    made_again = (*planned[:3], planned[3] + 1)  # the same number again, changed later: a file made again at the name
+    with pytest.raises(MCPVideoError) as refused:
+        own.require_planned_identity(hook, made_again, piece="theme hook", code="hook_name_taken")
+    assert refused.value.code == "hook_name_taken", "the same inode with another change time is someone else's"
+    assert not own.unlink_identity(hook, made_again), "and it is not removed as Kinocut's"
+    assert hook.exists(), "Kinocut's own hook still stands"
 
 
 # ---------------------------------------------------------------- the icon's proof is the exact attribute

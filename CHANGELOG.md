@@ -133,7 +133,9 @@ This project follows a simple release-note style:
 - An Omarchy install can no longer overwrite a piece of someone else's that appears at a name
   Kinocut is replacing: the replacing write stages its temporary file fully, then judges the name
   immediately before the rename, so a file planted during the staging is refused with the typed
-  conflict and left standing, with no temporary file left behind.
+  conflict and left standing, with no temporary file left behind. The judgement reads the file's
+  change time beside its device, inode and type, because on a Linux filesystem a file made again
+  at once takes the inode number the old one freed.
 - An install whose directories are unusable — a skills folder that is a symlink whose target is
   gone (`~/.claude/skills` pointing at a removed path), or a chain member that is not a directory —
   is refused as a whole, dry run and real run alike, before any piece is written, instead of the
