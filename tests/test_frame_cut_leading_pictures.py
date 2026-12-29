@@ -12,14 +12,26 @@ time of the first picture the render shows.
 - A stream-copied trim of an open-GOP MPEG-2 program or transport stream opens on two B-pictures
   that present before its first keyframe, carry no discard mark, and cannot decode: the decoder
   drops them and the render's clock starts at the keyframe. The listing counted them, so the
-  origin came two pictures early: a one-frame keep at the start refused ``frame_cut_nothing_kept``,
-  a keep reaching past the file's end refused ``frame_cut_output_mismatch``, and a half-rate keep
-  let a real collision by. 2.5.0 cut each of those right.
+  origin came two pictures early: a keep reaching past the file's end refused
+  ``frame_cut_output_mismatch``, in the program stream a one-frame keep at the start refused
+  ``frame_cut_nothing_kept``, and the program stream's second slot at half the rate let a real
+  collision by. 2.5.0 cut the first two of those right on FFmpeg 9.1 and 6.1.1, and lost frames on
+  7.1.6.
+- A file read by its decode clock, with B-pictures (H.264 in ASF), measures a keep whose packets
+  are read from a seek by decoding, because the second packet of a seeked ASF read carries no
+  time. The decoder's times begin a reorder after the decode clock does; read against the decode
+  clock's origin, every picture of the window landed two slots late: the second slot at half the
+  rate was written with one of its two pictures, a single frame inside the file kept nothing, and
+  a keep reaching past the end was refused as a mismatch. 2.5.0 wrote wrong pictures there. The
+  twelfth re-check (agy neon) found it.
 
 Where the head listing shows either shape, the origin is read from the decoder now: the time of
 the first picture it outputs from the file's start, the frame whose ``pts`` the render's ``setpts``
-takes off. A window whose listing holds a picture that presents before a keyframe decoded ahead
-of it is measured by decoding it, as a window holding an unstamped picture already was.
+takes off, and a listed packet that presents before it is a picture the decoder dropped and is
+counted nowhere. A window holding an unstamped picture is measured by decoding it, as before; a
+window whose pictures are all stamped stays on the packets. On a file read by its decode clock
+such a window is read against the time of the first picture the decoder outputs, the clock the
+render starts on.
 
 Every cut here is checked by decoded picture identities, against the source's own decoded
 pictures.
@@ -395,7 +407,9 @@ def test_a_head_that_opens_on_pictures_no_keyframe_proves_is_cut_from_its_first_
 ) -> None:
     """A stream copied from the middle of a group of pictures lists forty pictures no keyframe proves,
     then its keyframe: the decoder outputs nothing of the forty. The head is decoded through the
-    keyframe and thirty-two pictures past it, and the origin is the keyframe's time."""
+    keyframe and thirty-one packets after it, and the origin is the keyframe's time. A keep of eighty
+    slots is answered with the forty pictures the file holds; master counted the forty undecodable
+    packets as pictures and answered eighty."""
     tick = 512
     decoded = _answer(
         monkeypatch,
@@ -405,7 +419,7 @@ def test_a_head_that_opens_on_pictures_no_keyframe_proves_is_cut_from_its_first_
         first_picture=40 * tick,
         undecodable=[index * tick for index in range(40)],
     )
-    assert _source_frame_slots("mid-group.ts", [(0, 40)], 30, 1) == _FrameSlots(40, None)
+    assert _source_frame_slots("mid-group.ts", [(0, 80)], 30, 1) == _FrameSlots(40, None)
     assert decoded[0] == "%+#72", decoded
 
 
@@ -487,8 +501,9 @@ def test_a_dropped_picture_one_picture_before_the_first_decoded_one_is_not_count
 ) -> None:
     """A stream-copied trim opens on one B-picture that presents a picture before its keyframe and is
     dropped. At half the rate the first slot's window reaches exactly that far back, and the packet
-    read as a second picture in slot 0 beside the first picture. Red on master, and on the second
-    draft of the fix, which took the right origin and still counted the packet."""
+    read as a second picture in slot 0 beside the first picture. Master does not decode the head at
+    all; the second draft of this change took the right origin from the decoder and still counted
+    the packet, and refused the collision here."""
     tick = 512
     decoded = _answer(
         monkeypatch,
@@ -500,3 +515,61 @@ def test_a_dropped_picture_one_picture_before_the_first_decoded_one_is_not_count
     )
     assert _source_frame_slots("open-gop-trim.ts", [(0, 1)], 30, 2) == _FrameSlots(1, None)
     assert decoded[0] == "%+#32", decoded
+
+
+# ------------------------------------------------- a window read by decoding on a file read by its decode clock
+
+
+@pytest.fixture(scope="module")
+def asf_b_frames(tmp_path_factory: pytest.TempPathFactory) -> tuple[str, list[int]]:
+    """H.264 with two B-pictures in ASF: every packet carries a decode time and no presentation time."""
+    source = _encode_numbered_video(
+        tmp_path_factory.mktemp("asf") / "b-pictures.asf",
+        rate=25,
+        frames=100,
+        options=["-c:v", "libx264", "-preset", "ultrafast", "-g", "50", "-bf", "2", "-pix_fmt", "yuv420p", "-f", "asf"],
+    )
+    packets = _packet_rows(source)
+    assert packets and all(pts is None for pts, _ in packets), packets[:4]
+    truth = _pictures(source)
+    assert len(truth) == 100, len(truth)
+    return source, truth
+
+
+def test_a_whole_decode_clock_file_with_b_pictures_is_cut_whole_and_its_last_pictures_kept(
+    asf_b_frames: tuple[str, list[int]], tmp_path: Path
+) -> None:
+    """Read from the file's start, its packets place every slot. Coverage of the path the next three leave."""
+    source, truth = asf_b_frames
+    assert _cut(source, [[0, 100]], 25, 1, tmp_path / "asf-whole.mp4") == truth
+    assert _cut(source, [[97, 100]], 25, 1, tmp_path / "asf-last-three.mp4") == truth[97:]
+
+
+def test_a_single_picture_inside_a_decode_clock_file_with_b_pictures_is_kept(
+    asf_b_frames: tuple[str, list[int]], tmp_path: Path
+) -> None:
+    """The keep's packets are read from a seek, and the second packet of a seeked ASF read carries no time, so
+    the window is measured by decoding. Red on master, which read the decoded pictures' presentation times
+    against the decode clock's origin, two slots early, and refused ``frame_cut_nothing_kept``."""
+    source, truth = asf_b_frames
+    assert _cut(source, [[1, 2]], 25, 1, tmp_path / "asf-second.mp4") == truth[1:2]
+
+
+def test_a_keep_reaching_past_the_end_of_a_decode_clock_file_with_b_pictures_keeps_the_pictures_left(
+    asf_b_frames: tuple[str, list[int]], tmp_path: Path
+) -> None:
+    """Red on master, which counted the window's pictures two slots late, measured four where the render keeps
+    two, and refused ``frame_cut_output_mismatch``."""
+    source, truth = asf_b_frames
+    assert _cut(source, [[98, 105]], 25, 1, tmp_path / "asf-past-the-end.mp4") == truth[98:]
+
+
+def test_the_second_slot_at_half_the_rate_of_a_decode_clock_file_with_b_pictures_refuses_its_collision(
+    asf_b_frames: tuple[str, list[int]], tmp_path: Path
+) -> None:
+    """Slot 1 at half the rate holds the second and third pictures, and the cut refuses the collision. Red on
+    master, which wrote the slot with one of them."""
+    source, _ = asf_b_frames
+    with pytest.raises(MCPVideoError) as raised:
+        _cut(source, [[1, 2]], 25, 2, tmp_path / "asf-half-rate-second.mp4")
+    assert raised.value.code == "frame_cut_slot_collision"
