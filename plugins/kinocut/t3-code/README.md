@@ -34,7 +34,7 @@ active Edit-Bay cinema-glass theme (`silver-halide`, `ecn2-bath`,
 host with `kino theme set <system>`. Hosts running `2.5.0+` also gain `186.76x`
 aggregate streaming FFmpeg heap reduction, `45.20x` 9-kernel vectorized DSP
 speedup, and optional `KINOCUT_COMPACT_SCHEMAS=1` (`-39.3%` full schema bytes / `-29.2%` listing bytes on mcp 2.4.1);
-see the [2.5.1 release notes](../../../docs/status/2026-12-27-2.5.1-release-notes.md).
+see the [2.5.2 release notes](../../../docs/status/2026-12-29-2.5.2-release-notes.md).
 
 ## Status
 

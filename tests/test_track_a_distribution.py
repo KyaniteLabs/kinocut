@@ -146,8 +146,8 @@ def test_nix_flake_and_aur_pkgbuild_present_and_excluded_from_python_artifacts(t
     published = json.loads((ROOT / "docs" / "public_claims.json").read_text(encoding="utf-8"))["published_version"]
     assert f"pkgver={published}" in pkgbuild
     assert re.search(r"(?m)^sha256sums=\('[0-9a-f]{64}'\)$", pkgbuild) is not None
-    if published == "2.5.1":
-        assert "sha256sums=('890030bc914b6727195c41f1a8323950c5540e8e95e3c7d60c84a045a93e9eee')" in pkgbuild
+    if published == "2.5.2":
+        assert "sha256sums=('5db00e681d201b5949f2d65a01c462fe681ccc07068e11e4ddd847d3d452f92d')" in pkgbuild
 
     import importlib.util
     import subprocess

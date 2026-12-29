@@ -1,6 +1,6 @@
 # Improvement Roadmap
 
-Kinocut 2.5.1 is published with 210 MCP tools (18-tool curated default; `KINOCUT_TOOLS=all`) and 180 CLI commands (`mcp-video` 1.6.29 shim).
+Kinocut 2.5.2 is published with 210 MCP tools (18-tool curated default; `KINOCUT_TOOLS=all`) and 180 CLI commands (`mcp-video` 1.6.29 shim).
 
 **Published product:** Kinocut **2.5.1** (2026-12-29) · **18 default / 210 full MCP / 180 CLI** · living snapshot [`docs/status/NOW.md`](docs/status/NOW.md)
 **Canonical claims:** [`docs/public_claims.json`](docs/public_claims.json)  

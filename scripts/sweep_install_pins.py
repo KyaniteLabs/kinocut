@@ -104,11 +104,17 @@ def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--kinocut", required=True, help="the kinocut release to pin, e.g. 2.0.0")
     ap.add_argument("--mcp-video", required=True, help="the mcp-video shim release to pin, e.g. 1.6.21")
+    ap.add_argument("--previous-kinocut", help="override outgoing kinocut version instead of reading EXPECTED_PINS")
+    ap.add_argument("--previous-mcp-video", help="override outgoing mcp-video version instead of reading EXPECTED_PINS")
     ap.add_argument("--apply", action="store_true", help="write the files (default: dry run)")
     args = ap.parse_args()
 
     sweep = _load_sweep()
     old = dict(sweep.EXPECTED_PINS)
+    if args.previous_kinocut:
+        old["kinocut"] = args.previous_kinocut
+    if args.previous_mcp_video:
+        old["mcp-video"] = args.previous_mcp_video
     new = {"kinocut": args.kinocut, "mcp-video": args.mcp_video}
     if old == new:
         print(f"already pinned to {new}")

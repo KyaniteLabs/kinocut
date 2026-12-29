@@ -3,14 +3,14 @@
 Run Kinocut's guarded local video editing, Edit-Bay cinema-glass review UIs, and
 live Omarchy theme follow on Arch / Hyprland with zero cloud account or API key.
 
-All published launch pins below stay on **`kinocut==2.5.1`**.
+All published launch pins below stay on **`kinocut==2.5.2`**.
 
 ## 1. Install
 
 ```bash
 sudo pacman -S ffmpeg uv
-uv tool install kinocut==2.5.1
-uvx --from kinocut==2.5.1 kino doctor
+uv tool install kinocut==2.5.2
+uvx --from kinocut==2.5.2 kino doctor
 ```
 
 `uv tool` keeps Kinocut, and the `mcp` package it needs, in an environment of its
@@ -93,9 +93,9 @@ resolution. When disconnected, it continues offline using `chrome.storage.local`
 
 Use the same published stdio launcher across hosts on Omarchy:
 
-- **Claude Code:** `claude mcp add kinocut -- uvx --from kinocut==2.5.1 kino --mcp`
-- **Codex CLI (`~/.codex/config.toml`):** `command = "uvx"`, `args = ["--from", "kinocut==2.5.1", "kino", "--mcp"]`
-- **OpenCode (`~/.config/opencode/opencode.json`):** `command: ["uvx", "kinocut==2.5.1"]`
+- **Claude Code:** `claude mcp add kinocut -- uvx --from kinocut==2.5.2 kino --mcp`
+- **Codex CLI (`~/.codex/config.toml`):** `command = "uvx"`, `args = ["--from", "kinocut==2.5.2", "kino", "--mcp"]`
+- **OpenCode (`~/.config/opencode/opencode.json`):** `command: ["uvx", "kinocut==2.5.2"]`
 - **T3 Code:** copy `plugins/kinocut/t3-code/.mcp.json` into the environment's MCP settings
 - **Hermes Agent & Desktop:** `hermes plugins install kinocut`
 

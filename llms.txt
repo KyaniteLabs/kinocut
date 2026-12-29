@@ -15,11 +15,10 @@ The same engine is available as a Python client (`from kinocut import Client`) a
 - **What it is:** MCP server + Python client + CLI for agentic video editing
 - **Publisher:** KyaniteLabs — https://kyanitelabs.tech/
 - **License:** Apache-2.0
-- **Latest published release:** 2.5.1 (2026-12-29)
-- **Published surface (2.5.1):** 210 MCP tools / 180 CLI commands (18 MCP tools listed by default)
-- **Published in 2.5.1:** 210 MCP tools / 180 CLI commands. Adds one-command Omarchy integration (`kino theme omarchy --install`), `mcp>=2.3,<3` compatibility, frame-cut/merge/body-swap/ownership fixes, Edit-Bay Cinema-Glass UI (`01 Calcite` / `02 Edit Bay` / `03 Safelight` + live `omarchy` follow), streaming FFmpeg sinks, vectorized DSP, warm Revideo cache, and `KINOCUT_COMPACT_SCHEMAS=1` (`-39.3%` schema bytes: 74,917 / 123,350; `-29.2%` full listing bytes: 117,516 / 165,949 on mcp 2.4.1). Spoken direction: pass the user's words verbatim to `video_direct`; review assumptions and any question, then call `video_direct_apply` with `confirm=true` after user approval.
-- **Compatibility package:** 1.6.29 shim → kinocut 2.5.1 (`mcp-video==1.6.29`)
-- **Prepared candidate:** 1.6.30 shim → kinocut 2.5.2 (not yet published; post-2.5.1 clock, zero-extra, snapshot, and release-guardrail fixes)
+- **Latest published release:** 2.5.2 (2026-12-29)
+- **Published surface (2.5.2):** 210 MCP tools / 180 CLI commands (18 MCP tools listed by default)
+- **Published in 2.5.2:** 210 MCP tools / 180 CLI commands. Closes post-2.5.1 clock, Display-Matrix JSON frame-read, coarse-time-base `frame_cut`, zero-extra optional dependency (`numpy`/`Pillow`/`PyYAML`), `mcp_video.te.init_project` shadowing, snapshot/body-swap handle safety, `py.typed`, built-artifact pin check, and CI/security lockfile guardrail gaps (on top of 2.5.1's one-command Omarchy integration and `mcp>=2.3,<3`, and 2.5.0's Edit-Bay Cinema-Glass UI and streaming/vectorized engine). Spoken direction: pass the user's words verbatim to `video_direct`; review assumptions and any question, then call `video_direct_apply` with `confirm=true` after user approval.
+- **Compatibility package:** 1.6.30 shim → kinocut 2.5.2 (`mcp-video==1.6.30`)
 - **Shipped in 2.5.1:** 1.6.29 shim → kinocut 2.5.1 (one-command Omarchy integration, `mcp>=2.3,<3`, frame-cut/merge/body-swap/ownership fixes, plus the 2.5.0 Edit-Bay Cinema-Glass UI and streaming/vectorized engine)
 - **Runtime:** Python 3.11+, FFmpeg and ffprobe on PATH; optional extras for transcription, upscaling, object matte and more
 - **MCP transport:** stdio
@@ -35,9 +34,9 @@ Registry for the live version.
 
 ```bash
 brew install ffmpeg   # or: sudo apt install ffmpeg
-pip install kinocut==2.5.1
+pip install kinocut==2.5.2
 kino doctor
-claude mcp add kinocut -- uvx --from kinocut==2.5.1 kino --mcp
+claude mcp add kinocut -- uvx --from kinocut==2.5.2 kino --mcp
 ```
 
 Core FFmpeg edits process local media. An AI host or an explicitly configured external
@@ -47,7 +46,7 @@ transfer. Optional vision calls are off by default (`KINOCUT_VISION_MODE=off`).
 Coming from mcp-video:
 
 ```bash
-pip install --upgrade 'mcp-video==1.6.29'   # installs kinocut 2.5.1
+pip install --upgrade 'mcp-video==1.6.30'   # installs kinocut 2.5.2
 ```
 
 ## Tool surface
@@ -122,6 +121,7 @@ Errors end with the exact MCP and CLI retry call.
 - Python client: https://github.com/KyaniteLabs/kinocut/blob/master/docs/PYTHON_CLIENT.md
 - CLI reference: https://github.com/KyaniteLabs/kinocut/blob/master/docs/CLI_REFERENCE.md
 - Design system: https://github.com/KyaniteLabs/kinocut/blob/master/docs/DESIGN-SYSTEM.md
+- 2.5.2 release notes: https://github.com/KyaniteLabs/kinocut/blob/master/docs/status/2026-12-29-2.5.2-release-notes.md
 - 2.5.1 release notes: https://github.com/KyaniteLabs/kinocut/blob/master/docs/status/2026-12-27-2.5.1-release-notes.md
 - Install matrix: https://github.com/KyaniteLabs/kinocut/blob/master/docs/INSTALL.md
 - Workflows: https://github.com/KyaniteLabs/kinocut/blob/master/docs/WORKFLOWS.md
