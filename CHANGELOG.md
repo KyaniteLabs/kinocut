@@ -71,19 +71,6 @@ This project follows a simple release-note style:
 
 ### Fixed
 
-- An Omarchy install can no longer overwrite a piece of someone else's that appears at a name
-  Kinocut is replacing: the replacing write stages its temporary file fully, then judges the name
-  immediately before the rename, so a file planted during the staging is refused with the typed
-  conflict and left standing, with no temporary file left behind.
-- An install whose directories are unusable — a skills folder that is a symlink whose target is
-  gone (`~/.claude/skills` pointing at a removed path), or a chain member that is not a directory —
-  is refused as a whole, dry run and real run alike, before any piece is written, instead of the
-  dry run promising an install that then failed halfway through with the hook and the first skill
-  link already standing. Every planned write (hook, launcher entry and icon, skill folders, live
-  theme file, previous-theme record) is preflighted the same way.
-- `kino theme omarchy --install --dry-run` now reports the `live` entry the real install writes:
-  it resolves the preview against the follow setting the run saves first, not against the bay
-  standing now.
 - A failed change classifier could turn CI's required lanes green without running them. Eleven jobs
   in `ci.yml` that depend on the classifier carried no status function in their condition, so
   GitHub skipped them when the classifier's own job failed, and a skipped job counts as success.
@@ -143,6 +130,19 @@ This project follows a simple release-note style:
   `kino theme omarchy --install` before running it (its own `--help` mentions the flag), and when it
   does not, fails naming the first Kinocut that has the flag (2.5.1) instead of passing an argument
   the pinned release rejects ("unrecognized arguments").
+- An Omarchy install can no longer overwrite a piece of someone else's that appears at a name
+  Kinocut is replacing: the replacing write stages its temporary file fully, then judges the name
+  immediately before the rename, so a file planted during the staging is refused with the typed
+  conflict and left standing, with no temporary file left behind.
+- An install whose directories are unusable — a skills folder that is a symlink whose target is
+  gone (`~/.claude/skills` pointing at a removed path), or a chain member that is not a directory —
+  is refused as a whole, dry run and real run alike, before any piece is written, instead of the
+  dry run promising an install that then failed halfway through with the hook and the first skill
+  link already standing. Every planned write (hook, launcher entry and icon, skill folders, live
+  theme file, previous-theme record) is preflighted the same way.
+- `kino theme omarchy --install --dry-run` now reports the `live` entry the real install writes:
+  it resolves the preview against the follow setting the run saves first, not against the bay
+  standing now.
 - A release can no longer escape the revision the release audit checked. The CI-verdict check took its
   answer from the newest *completed* CI run of a commit, so an older pass published while a newer run of
   the same commit was still queued or running; that newer run's failure would land only after the
