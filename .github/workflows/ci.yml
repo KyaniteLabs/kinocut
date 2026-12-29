@@ -161,6 +161,8 @@ jobs:
       # --expect-version, so a tag cannot ship the previous release's pins.
       - name: Every shipped surface names its release
         run: python scripts/check_version_drift.py
+      - name: Release docs and llms.txt counts match tables
+        run: python scripts/check_release_docs.py
   package-surface:
     name: Package surface
     needs: changes
