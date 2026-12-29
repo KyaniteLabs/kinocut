@@ -173,6 +173,15 @@ This project follows a simple release-note style:
   dry run promising an install that then failed halfway through with the hook and the first skill
   link already standing. Every planned write (hook, launcher entry and icon, skill folders, live
   theme file, previous-theme record) is preflighted the same way.
+- `kino theme omarchy --sync` and `kino theme set`, `mode` and `solid` refuse a data directory no
+  write can go through — one that is a file, one with a chain member that is not a directory, or a
+  default `~/.mcp-video` that is a symlink whose target is gone — as `unusable_directory`, on the dry
+  run and on the real run alike, and leave what stands there as they found it. Before, the dry runs
+  promised the write, a real `--sync` reported `live_theme_name_taken`, as if a live theme file of
+  someone else's had appeared, and a real `theme set` failed with a raw `File exists` error. A
+  directory that stops carrying the write between that check and the write itself is refused the
+  same way, never as a name taken. The browser Companion's theme set answers the same refusal over
+  native messaging, where it answered `unexpected_error` (`FileExistsError`) and saved nothing.
 - `kino theme omarchy --install --dry-run` now reports the `live` entry the real install writes:
   it resolves the preview against the follow setting the run saves first, not against the bay
   standing now.

@@ -288,6 +288,106 @@ def test_a_theme_set_refuses_an_escaping_default_data_directory_before_it_persis
     assert list(outside.iterdir()) == []
 
 
+# ---------------------------------------------------------------- a data directory no write can go through
+
+
+def test_a_data_directory_that_is_a_file_is_named_by_the_dry_runs_and_refused_by_the_real_runs(
+    omarchy: SimpleNamespace, monkeypatch: pytest.MonkeyPatch, capsys
+) -> None:
+    from kinocut.cli.handlers_theme import handle_theme_command
+
+    omarchy.data.rmdir()
+    omarchy.data.write_text(FOREIGN, encoding="utf-8")  # a file standing where the data directory should be
+    live = on.live_theme_path()
+    dry = on.write_live_theme(dry_run=True)
+    assert [(c["piece"], c["code"], c["path"]) for c in dry["conflicts"]] == [
+        ("live theme file", "unusable_directory", str(live))
+    ], "the dry run names the directory instead of promising the write"
+    with pytest.raises(MCPVideoError) as real:
+        on.write_live_theme()
+    assert real.value.code == "unusable_directory", "the refusal is the directory's own"
+    assert "someone else's" not in str(real.value), "no file of anyone's appeared anywhere"
+    assert "not written" in str(real.value)
+
+    handle_omarchy_action(_args(sync=True, dry_run=True), as_json=False)
+    assert "Would refuse: live theme file" in capsys.readouterr().out
+    with pytest.raises(MCPVideoError) as sync:
+        handle_omarchy_action(_args(sync=True), as_json=False)
+    assert sync.value.code == "unusable_directory"
+
+    for action, value in (("set", "ecn2-bath"), ("mode", "light"), ("solid", "on")):
+        for dry_run in (True, False):
+            with pytest.raises(MCPVideoError) as refused:
+                handle_theme_command(_args(action=action, value=value, dry_run=dry_run), use_json=False)
+            assert refused.value.code == "unusable_directory", "the dry run refuses exactly what the real run refuses"
+            assert "not written" in str(refused.value)
+    assert omarchy.data.read_text(encoding="utf-8") == FOREIGN, "the file is left exactly as it was found"
+
+
+def test_a_chain_member_that_is_a_file_refuses_the_sync_like_the_install(
+    omarchy: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    (omarchy.home / "a").mkdir()
+    # the chain dies one level above the data directory
+    (omarchy.home / "a" / "b").write_text(FOREIGN, encoding="utf-8")
+    monkeypatch.setenv("KINOCUT_DATA_DIR", str(omarchy.home / "a" / "b" / "c"))
+    _resolve_override.cache_clear()
+    assert [(c["piece"], c["code"]) for c in on.live_theme_write_conflicts()] == [
+        ("live theme file", "unusable_directory")
+    ]
+    with pytest.raises(MCPVideoError) as sync:
+        handle_omarchy_action(_args(sync=True), as_json=False)
+    assert sync.value.code == "unusable_directory", "the sync refuses by type instead of failing on the chain"
+    assert (omarchy.home / "a" / "b").read_text(encoding="utf-8") == FOREIGN
+
+
+def test_a_dangling_default_data_directory_is_refused_before_a_theme_set_fails_on_it(
+    omarchy: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from kinocut.cli.handlers_theme import handle_theme_command
+
+    monkeypatch.setattr("kinocut.data_dirs._override", lambda: None)  # pretend no KINOCUT_DATA_DIR
+    default = omarchy.home / ".mcp-video"
+    default.symlink_to(omarchy.home / "vanished" / "data")  # the broken dotfiles layout: the target is gone
+    with pytest.raises(MCPVideoError) as dry:
+        handle_theme_command(_args(action="set", value="ecn2-bath", dry_run=True), use_json=False)
+    assert dry.value.code == "unusable_directory", "the dry run says what the real run would hit"
+    with pytest.raises(MCPVideoError) as real:
+        handle_theme_command(_args(action="set", value="ecn2-bath"), use_json=False)
+    assert real.value.code == "unusable_directory"
+    assert default.is_symlink() and not default.exists(), "the alias is left dangling exactly as it was found"
+
+
+def test_a_planned_write_whose_directory_cannot_carry_it_is_never_reported_as_a_name_taken(tmp_path: Path) -> None:
+    blocker = tmp_path / "blocker"
+    blocker.write_text(FOREIGN, encoding="utf-8")
+    target = blocker / "omarchy-live-theme.js"
+    for planned in (None, (1, 2, 3, 4)):  # a name the plan found free, and a name the plan found Kinocut's own
+        with pytest.raises(MCPVideoError) as refused:
+            own.write_planned(
+                target, "Kinocut's own\n", 0o600, planned, piece="live theme file", code="live_theme_name_taken"
+            )
+        assert refused.value.code == "unusable_directory", "a file where the directory should be is no name taken"
+        assert "someone else's" not in str(refused.value) and "not written" in str(refused.value)
+    assert blocker.read_text(encoding="utf-8") == FOREIGN
+    assert list(tmp_path.iterdir()) == [blocker], "nothing was staged beside a directory that is not one"
+
+
+def test_the_browser_companions_theme_set_refuses_an_unusable_data_directory_by_type(omarchy: SimpleNamespace) -> None:
+    from kinocut.native_messaging import dispatch_message
+
+    omarchy.data.rmdir()
+    omarchy.data.write_text(FOREIGN, encoding="utf-8")
+    got = dispatch_message({"action": "theme", "params": {"op": "get"}})
+    assert got["theme"]["system"], "a read still answers"
+    for change in ({"system": "ecn2-bath"}, {"polarity": "light"}, {"solid": True}):
+        response = dispatch_message({"action": "theme", "params": {"op": "set", **change}, "id": "t9"})
+        assert response["success"] is False and response["id"] == "t9"
+        assert response["error"]["code"] == "unusable_directory", "the directory's own refusal, typed"
+        assert "FileExistsError" not in response["error"]["message"]
+    assert omarchy.data.read_text(encoding="utf-8") == FOREIGN, "the file is left exactly as it was found"
+
+
 # ---------------------------------------------------------------- the dry runs tell the truth
 
 
