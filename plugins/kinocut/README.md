@@ -5,13 +5,13 @@
 Guarded local video editing for AI agents. The plugin adds the Kinocut MCP
 server and two skills (`kinocut`, `kinocut-repurpose`) to your agent.
 
-Plugin bundle **2.5.1** pins the separately versioned Kinocut runtime
-**2.5.1** (210 MCP tools / 180 CLI; 18-tool default registration). The legacy
-`mcp-video` compatibility package **1.6.28** installs that same runtime.
+Plugin bundle **2.5.2** pins the separately versioned Kinocut runtime
+**2.5.2** (210 MCP tools / 180 CLI; 18-tool default registration). The legacy
+`mcp-video` compatibility package **1.6.30** installs that same runtime.
 Catalog entries use the bundle version; launchers use the runtime version.
 
 The Hermes catalog listing is a separate pin: `scripts/repin_marketplaces.sh`
-updates it to launch `kinocut==2.5.1` through uvx (210 MCP tools / 180 CLI).
+updates it to launch `kinocut==2.5.2` through uvx (210 MCP tools / 180 CLI).
 Check the live catalog entry before quoting its currently served version.
 
 Local FFmpeg editing and color grading need no account or API key. Network use
@@ -61,7 +61,7 @@ fallback; there, semantic QC uses a loopback OpenAI-compatible endpoint and neve
 the Anthropic cloud worker.
 Missing model support must be reported as unavailable; host observations do not
 turn an unevaluated Kinocut assessment into a scored pass. See the
-[vision and network policy](https://github.com/KyaniteLabs/kinocut/blob/v2.5.1/docs/VISION_PRIVACY.md) for configuration and limits.
+[vision and network policy](https://github.com/KyaniteLabs/kinocut/blob/v2.5.2/docs/VISION_PRIVACY.md) for configuration and limits.
 
 Prefer new output paths, and give them as absolute paths: Hermes runs the server
 inside the plugin's install folder, so relative paths are refused. Never target
@@ -186,7 +186,7 @@ On `2.5.0+`, every plugin host also picks up the streaming/vectorized engine
 9-kernel DSP speedup, `300.20x` warm Revideo cache, `2.07x` faster lazy
 `Client` import) and optional `KINOCUT_COMPACT_SCHEMAS=1` (`-35.2%` full
 `tools/list` bytes, `~17.3k` fewer tokens per turn). See the
-[2.5.1 release notes](../../docs/status/2026-12-27-2.5.1-release-notes.md).
+[2.5.2 release notes](../../docs/status/2026-12-29-2.5.2-release-notes.md).
 
 ## Manual setup for any MCP client
 

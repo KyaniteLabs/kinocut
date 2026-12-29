@@ -7,7 +7,7 @@ description: Use when agents edit local video safely with Kinocut. MCP, Python, 
 
 Use Kinocut when an agent needs a structured video-editing surface instead of hand-writing FFmpeg commands. It exposes MCP tools, a Python client, and a CLI for editing, analysis, subtitles, audio, Hyperframes, layered compositing, and local repurposing workflows.
 
-Published 2.5.1 serves 210 MCP tools / 180 CLI commands with `KINOCUT_TOOLS=all`; the default registration is an 18-tool default (an 8-tool hot path, eight operation families, and `list_operations` / `describe_operation`, which reach every operation). Inspect the installed schemas before using additions.
+Published 2.5.2 serves 210 MCP tools / 180 CLI commands with `KINOCUT_TOOLS=all`; the default registration is an 18-tool default (an 8-tool hot path, eight operation families, and `list_operations` / `describe_operation`, which reach every operation). Inspect the installed schemas before using additions.
 
 **Tool surface.** This plugin's own launch (`mcp.json`) registers the
 18-tool default, and the `kino` CLI exposes its 180 commands independently.
@@ -92,7 +92,7 @@ The optional legacy product adapter requires explicit operator `local` or
 `remote` mode and speaks the Anthropic-compatible Messages protocol. Local mode
 requires a loopback endpoint and never enables the separate fixed cloud QC
 worker. Credentials and tool arguments cannot override `off`. See
-[the vision and network policy](https://github.com/KyaniteLabs/kinocut/blob/v2.5.1/docs/VISION_PRIVACY.md) before enabling either adapter.
+[the vision and network policy](https://github.com/KyaniteLabs/kinocut/blob/v2.5.2/docs/VISION_PRIVACY.md) before enabling either adapter.
 
 Hyperframes telemetry and passive update checks default off. Kinocut removes known
 provider credentials from its child environment and disables implicit capture/snapshot
@@ -162,12 +162,12 @@ directors never write pixels.
   `Client.estimate_operation` return local heuristics, dimensionless cost units,
   and no billing currency. Do not present them as measured cloud latency/cost.
 
-## Product / object matte (published in 1.15.1; current in 2.5.1)
+## Product / object matte (published in 1.15.1; current in 2.5.2)
 
-The optional object-matte extra is available in published 2.5.1. Use the **existing** `hyperframes-remove-background` / `hyperframes_remove_background` command. Default model is people. For catalog SKUs, jewelry, bottles, shoes, packaging, or anything that is not a person:
+The optional object-matte extra is available in published 2.5.2. Use the **existing** `hyperframes-remove-background` / `hyperframes_remove_background` command. Default model is people. For catalog SKUs, jewelry, bottles, shoes, packaging, or anything that is not a person:
 
 1. `hyperframes_remove_background(info=true)` — lists models, no download.
-2. The optional extra belongs in the server's uvx arguments, pinned to the same version as `mcp.json`: replace its `kinocut==2.5.1` argument with `kinocut[object-matte]==2.5.1`. Installing the extra in a separate Python environment does not affect the uvx server. Have the operator configure this extra before using `model="birefnet-general"`.
+2. The optional extra belongs in the server's uvx arguments, pinned to the same version as `mcp.json`: replace its `kinocut==2.5.2` argument with `kinocut[object-matte]==2.5.2`. Installing the extra in a separate Python environment does not affect the uvx server. Have the operator configure this extra before using `model="birefnet-general"`.
 3. Optional `--mask-interval 3` on product video. Optional equipment overlay for leftover turntable/stand/tripod/sweep.
 4. Composite onto a shop plate with `composite-layers`. Keep every `src` inside the spec directory.
 
