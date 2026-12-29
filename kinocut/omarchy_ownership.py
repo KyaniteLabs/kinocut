@@ -19,7 +19,10 @@ place. A removal is bound the same way: the object at the name is judged once, a
 while a final lstat still shows that very object; anything else standing there is left alone.
 
 Writes and removals also refuse to follow a symlinked parent that leaves the home directory. A
-symlinked parent that stays inside the home is a normal user arrangement and is followed.
+symlinked parent that stays inside the home is a normal user arrangement and is followed. Before an
+install writes any piece, every directory its writes go through is resolved too: a dangling alias,
+or a chain member that is not a directory at all, is named in the plan as a conflict instead of
+failing halfway through with the earlier pieces already standing.
 
 This module also keeps the one record of what following Omarchy changed: the bay that preceded it, so
 ``--remove`` can put it back.
@@ -44,6 +47,7 @@ from .errors import MCPVideoError
 from .output_ledger import owns_symlink
 
 FOLLOW_WAS_FILENAME = "omarchy-follow-was.json"
+LIVE_THEME_FILENAME = "omarchy-live-theme.js"  # the one-line script write_live_theme keeps beside theme.json
 FOLLOW_WAS_KEY = "kinocut"  # the key record_follow_was puts in: a JSON state file without it is not Kinocut's
 LEGACY_RECORD_KEYS = frozenset({"system", "recorded"})  # the earlier writer's whole payload, before the key existed
 # The exact call write_live_theme wraps its payload in: the proof a live theme file carries.
@@ -51,6 +55,7 @@ LIVE_THEME_PROOF = "window.__kinocutLiveTheme&&window.__kinocutLiveTheme("
 _ROOT_SVG_TAG = re.compile(r"\A<svg(?=[\s>])[^>]*>")  # the first tag, and only if it really is the root svg
 
 __all__ = [
+    "LIVE_THEME_FILENAME",
     "default_data_dir_conflicts",
     "escape_reason",
     "exists",
@@ -63,6 +68,10 @@ __all__ = [
     "is_our_live_theme",
     "is_our_record",
     "is_ours",
+    "live_theme_conflict",
+    "live_theme_path",
+    "live_theme_write_conflicts",
+    "live_theme_write_refusal",
     "name_taken_while_working",
     "read_text",
     "record_follow_was",
@@ -70,6 +79,7 @@ __all__ = [
     "require_planned_identity",
     "restore_follow",
     "unlink_identity",
+    "unusable_directory",
     "write_planned",
 ]
 
@@ -86,19 +96,19 @@ def exists(path: Path) -> bool:
     return path.exists() or path.is_symlink()
 
 
-def atomic_write(path: Path, text: str, mode: int) -> None:
-    """Write through a temporary file in the same directory, so a reader never sees half a file."""
+def _staged(path: Path, text: str, mode: int) -> Path:
+    """A temporary file beside *path*, fully written and closed, waiting to be moved into place."""
     path.parent.mkdir(parents=True, exist_ok=True)
     fd, tmp = tempfile.mkstemp(prefix=f".{path.name}.", suffix=".tmp", dir=str(path.parent))
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as handle:
             os.fchmod(handle.fileno(), mode)
             handle.write(text)
-        os.replace(tmp, path)
     except Exception:
         with contextlib.suppress(OSError):
             os.unlink(tmp)
         raise
+    return Path(tmp)
 
 
 def write_exclusive(path: Path, text: str, mode: int) -> None:
@@ -134,9 +144,11 @@ def write_planned(
 
     A name the plan found free is linked into place without replacing anything, so a piece of
     someone else's that appears at the name between the plan and the write is refused with *code*
-    and left standing. A name that held Kinocut's own piece is replaced only while
-    ``require_planned_identity`` still finds that very object there, immediately before the write —
-    a window that cannot be closed on POSIX and is therefore kept down to that one pair of calls.
+    and left standing. A name that held Kinocut's own piece is replaced only after the replacement
+    is fully staged, when ``require_planned_identity`` still finds that very object standing there,
+    immediately before the rename — a file planted during the staging is refused and left in place.
+    Between that check and the rename there is no atomic compare-and-rename, so the window is kept
+    down to that one pair of calls, and no further.
     """
     if planned is None:
         try:
@@ -144,8 +156,14 @@ def write_planned(
         except FileExistsError:
             raise name_taken_while_working(path, piece, code) from None
         return
-    require_planned_identity(path, planned, piece=piece, code=code)
-    atomic_write(path, text, mode)
+    tmp = _staged(path, text, mode)
+    try:
+        require_planned_identity(path, planned, piece=piece, code=code)  # judged after the staging, before the move
+        os.replace(tmp, path)
+    except Exception:
+        with contextlib.suppress(OSError):
+            os.unlink(tmp)
+        raise
 
 
 def is_ours(path: Path, marker: str) -> bool:
@@ -375,6 +393,44 @@ def require_contained(path: Path, home: Path, *, leaf_is_directory: bool = False
     )
 
 
+def _directory_chain_refusal(through: Path) -> str | None:
+    """Why no directory can be written through *through*'s chain, or None while every member allows it.
+
+    A member that is simply not there yet is created by the write itself and is no conflict; a
+    member that is a symlink has to lead to a real directory, and every other member has to be one.
+    """
+    for member in (through, *through.parents):
+        try:
+            standing = member.lstat()
+        except OSError:
+            continue  # the deepest missing members are created by the write; a nearer member is judged too
+        if stat.S_ISLNK(standing.st_mode):
+            try:
+                leads_to = member.resolve()
+            except OSError:
+                return (
+                    "the directory Kinocut would write through cannot be resolved, so Kinocut will not write through it"
+                )
+            if not leads_to.is_dir():
+                return "the directory Kinocut would write through is a symlink that does not lead to a directory"
+        elif not stat.S_ISDIR(standing.st_mode):
+            return "the directory Kinocut would write through is not a directory"
+    return None
+
+
+def unusable_directory(path: Path, *, piece: str, leaf_is_directory: bool = False) -> dict[str, str] | None:
+    """The conflict for a planned write whose directory chain cannot carry it, or None.
+
+    Judged before any piece is written: a dangling alias — a symlink that does not lead to a
+    directory — or a chain member that is not a directory at all would fail the write halfway
+    through an install, with the earlier pieces already standing, so the chain is named in the plan
+    instead. The path is one of Kinocut's own fixed places, never a name the caller supplied.
+    """
+    if (reason := _directory_chain_refusal(path if leaf_is_directory else path.parent)) is None:
+        return None
+    return {"piece": piece, "path": str(path), "code": "unusable_directory", "reason": reason}
+
+
 # ---------------------------------------------------------------- what Kinocut refuses at a name
 
 
@@ -390,6 +446,57 @@ def default_data_dir_conflicts(home: Path) -> list[dict[str, str]]:
     if (reason := escape_reason(default, home, leaf_is_directory=True)) is None:
         return []
     return [{"piece": "default data directory", "path": str(default), "code": "path_escapes_home", "reason": reason}]
+
+
+# ---------------------------------------------------------------- the live theme file's name
+
+
+def live_theme_path() -> Path:
+    """Beside ``theme.json``, so it moves with ``KINOCUT_DATA_DIR`` like every other Kinocut state file."""
+    return fct.theme_config_path().parent / LIVE_THEME_FILENAME
+
+
+def live_theme_conflict() -> dict[str, str] | None:
+    """The refusal the live theme writer would hit right now, or None when the write would go through."""
+    live = live_theme_path()
+    if exists(live) and not is_our_live_theme(live):
+        return {
+            "piece": "live theme file",
+            "path": str(live),
+            "code": "live_theme_name_taken",
+            "reason": "a live theme file of someone else's sits there",
+        }
+    return None
+
+
+def live_theme_write_conflicts() -> list[dict[str, str]]:
+    """Containment first, then ownership: every refusal the live theme writer would hit right now.
+
+    The default data directory is held inside the home exactly as the install holds it; a directory
+    named by ``KINOCUT_DATA_DIR`` stays the user's own choice and is followed wherever it leads.
+    """
+    conflicts = default_data_dir_conflicts(Path.home())
+    ownership = live_theme_conflict()
+    if ownership is not None:
+        conflicts.append(ownership)
+    return conflicts
+
+
+def live_theme_write_refusal(conflicts: list[dict[str, str]]) -> MCPVideoError:
+    """The typed refusal for the first of those conflicts, containment before ownership."""
+    first = conflicts[0]
+    if first["code"] == "path_escapes_home":
+        return MCPVideoError(
+            "Kinocut's default data directory is a symlink that leaves the home directory, so the live "
+            "theme file was not written",
+            error_type="validation_error",
+            code="path_escapes_home",
+        )
+    return MCPVideoError(
+        f"A live theme file of someone else's already sits at {first['path']}, so the live theme file was not written",
+        error_type="validation_error",
+        code=first["code"],
+    )
 
 
 def _refuse_foreign(path: Path, marker: str, piece: str, code: str, where: str, *, inline: bool = False) -> None:

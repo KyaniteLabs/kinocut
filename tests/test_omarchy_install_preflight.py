@@ -208,6 +208,53 @@ def test_a_fresh_install_and_a_reinstall_stand_when_the_alias_symlinks_the_first
     )
 
 
+# ---------------------------------------------------------------- a dangling directory alias
+
+
+def _dangling_skills_alias(home: Path) -> Path:
+    """The broken dotfiles layout: a skills folder that is a link whose target is gone."""
+    alias = home / ".claude" / "skills"
+    alias.parent.mkdir(exist_ok=True)
+    alias.symlink_to(home / "vanished" / "skills", target_is_directory=True)
+    return alias
+
+
+def test_a_dangling_skills_alias_is_reported_by_the_dry_run_and_refused_before_anything_is_written(
+    omarchy: SimpleNamespace,
+) -> None:
+    alias = _dangling_skills_alias(omarchy.home)
+    dry = on.install(omarchy.home, omarchy.which, dry_run=True, env=omarchy.env)
+    assert [(c["piece"], c["code"], c["path"]) for c in dry["conflicts"]] == [
+        ("skill directory", "unusable_directory", str(alias))
+    ], "the dry run names the dangling alias instead of promising the install"
+    assert _pieces(omarchy.home) == dict.fromkeys(("hook", "entry", "icon", "live"), False), "a dry run writes nothing"
+
+    with pytest.raises(MCPVideoError) as real:
+        on.install(omarchy.home, omarchy.which, env=omarchy.env)
+    assert real.value.code == "install_conflict"
+    assert [c["code"] for c in real.value.details or []] == ["unusable_directory"]
+    assert _pieces(omarchy.home) == dict.fromkeys(("hook", "entry", "icon", "live"), False), (
+        "the refusal lands before the hook, the launcher or its icon are written"
+    )
+    assert not any((d / on.SKILL_NAME).is_symlink() for d in on.skill_directories(omarchy.home)), (
+        "no skill link was made either"
+    )
+
+
+def test_a_chain_member_that_is_not_a_directory_refuses_the_install_before_anything_is_written(
+    omarchy: SimpleNamespace,
+) -> None:
+    (omarchy.home / ".config").write_text(FOREIGN, encoding="utf-8")  # the hook's directory chain dies here
+    dry = on.install(omarchy.home, omarchy.which, dry_run=True, env=omarchy.env)
+    assert [(c["piece"], c["code"]) for c in dry["conflicts"]] == [("theme hook", "unusable_directory")]
+    with pytest.raises(MCPVideoError) as real:
+        on.install(omarchy.home, omarchy.which, env=omarchy.env)
+    assert real.value.code == "install_conflict"
+    assert not on.hook_path(omarchy.home).exists() and not on.launcher_paths(omarchy.home)["entry"].exists(), (
+        "nothing was written through the chain that cannot carry it"
+    )
+
+
 # ---------------------------------------------------------------- the live theme refusal tells the truth
 
 

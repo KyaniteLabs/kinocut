@@ -166,6 +166,35 @@ def test_the_record_writer_itself_refuses_a_record_it_cannot_prove_is_its_own(om
     assert record.read_text(encoding="utf-8") == FOREIGN
 
 
+# ---------------------------------------------------------------- a plant inside the staging of a replacing write
+
+
+def test_a_foreign_hook_planted_while_the_replacing_write_stages_is_refused_and_left_standing(
+    omarchy: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    hook = on.hook_path(omarchy.home)
+    on.install_hook(omarchy.home, omarchy.which)  # Kinocut's own hook stands, so this write replaces it
+    original = tempfile.mkstemp
+
+    def plant_while_staging(**kw: object):
+        if Path(str(kw.get("dir") or "/")) == hook.parent:  # only inside the hook's own staging window
+            hook.unlink()
+            hook.write_text(FOREIGN, encoding="utf-8")
+        return original(**kw)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(tempfile, "mkstemp", plant_while_staging)
+    with pytest.raises(MCPVideoError) as refused:
+        on.install_hook(omarchy.home, omarchy.which)
+    assert refused.value.code == "hook_name_taken", "the replacing write judges the name after staging, not before"
+    assert hook.read_text(encoding="utf-8") == FOREIGN, "the piece of someone else's planted mid-staging survives"
+    assert [p.name for p in hook.parent.glob(".*")] == [], "no temporary file is left behind"
+    monkeypatch.setattr(tempfile, "mkstemp", original)  # the honest window: nothing planted
+    hook.unlink()
+    on.install_hook(omarchy.home, omarchy.which)  # Kinocut's own hook stands again
+    on.install_hook(omarchy.home, omarchy.which)  # and the honest reinstall replaces it
+    assert on.hook_status(omarchy.home, omarchy.which)["installed"] is True
+
+
 # ---------------------------------------------------------------- the icon's proof is the exact attribute
 
 
