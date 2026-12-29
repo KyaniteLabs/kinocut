@@ -48,7 +48,7 @@ Kinocut needs [FFmpeg](https://ffmpeg.org/) on your `PATH` (`brew install ffmpeg
 Add it to Claude Code:
 
 ```bash
-claude mcp add kinocut -- uvx --from kinocut==2.5.2 kino --mcp
+claude mcp add kinocut -- uvx --from kinocut==2.6.0 kino --mcp
 ```
 
 Or to any MCP client that reads a JSON config (Claude Desktop, Cursor, Windsurf, Zed):
@@ -58,7 +58,7 @@ Or to any MCP client that reads a JSON config (Claude Desktop, Cursor, Windsurf,
   "mcpServers": {
     "kinocut": {
       "command": "uvx",
-      "args": ["--from", "kinocut==2.5.2", "kino", "--mcp"]
+      "args": ["--from", "kinocut==2.6.0", "kino", "--mcp"]
     }
   }
 }
@@ -67,14 +67,14 @@ Or to any MCP client that reads a JSON config (Claude Desktop, Cursor, Windsurf,
 Or install the package and check your machine:
 
 ```bash
-pip install kinocut==2.5.2
+pip install kinocut==2.6.0
 kino doctor
 ```
 
 `kino doctor` lists which features are ready and what each missing one needs. Optional
 features install as extras; the [install matrix](docs/INSTALL.md) lists them all.
 
-- **One-click & multi-platform setup:** <a href="vscode:mcp/install?%7B%22name%22%3A%22kinocut%22%2C%22command%22%3A%22uvx%22%2C%22args%22%3A%5B%22--from%22%2C%22kinocut%3D%3D2.5.2%22%2C%22kino%22%2C%22--mcp%22%5D%7D">Install in VS Code</a> · <a href="cursor://anysphere.cursor-deeplink/mcp/install?name=kinocut&config=eyJjb21tYW5kIjoidXZ4IiwiYXJncyI6WyItLWZyb20iLCJraW5vY3V0PT0yLjUuMiIsImtpbm8iLCItLW1jcCJdfQ%3D%3D">Install in Cursor</a> · [All platforms](docs/INSTALL_PLATFORMS.md) (Codex CLI, Windsurf, Zed, Cline/Roo Code, OpenCode, Hermes, Gemini CLI, Chrome Companion).
+- **One-click & multi-platform setup:** <a href="vscode:mcp/install?%7B%22name%22%3A%22kinocut%22%2C%22command%22%3A%22uvx%22%2C%22args%22%3A%5B%22--from%22%2C%22kinocut%3D%3D2.6.0%22%2C%22kino%22%2C%22--mcp%22%5D%7D">Install in VS Code</a> · <a href="cursor://anysphere.cursor-deeplink/mcp/install?name=kinocut&config=eyJjb21tYW5kIjoidXZ4IiwiYXJncyI6WyItLWZyb20iLCJraW5vY3V0PT0yLjYuMCIsImtpbm8iLCItLW1jcCJdfQ%3D%3D">Install in Cursor</a> · [All platforms](docs/INSTALL_PLATFORMS.md) (Codex CLI, Windsurf, Zed, Cline/Roo Code, OpenCode, Hermes, Gemini CLI, Chrome Companion).
 
 For Claude Desktop extension installs, `python3 scripts/build-mcpb.py` builds a local `.mcpb`
 from `mcpb/`. It is unsigned and labeled **user-configured-local-access**: it launches your
@@ -251,19 +251,19 @@ benchmark is 64 synthetic clips, not a full episode and not human listening appr
 
 | | Version | Surface |
 | --- | --- | --- |
-| **Published** on PyPI, npm and the MCP Registry | **2.5.2** (2026-12-29) | 210 MCP tools with `KINOCUT_TOOLS=all`, 18 by default, 180 CLI commands (post-2.5.1 clock, zero-extra, snapshot, and release-guardrail fixes; [2.5.2 notes](docs/status/2026-12-29-2.5.2-release-notes.md)), plus Chrome Companion extension and T3 Code plugin |
-| **Candidate** (`release/v2.6.0`, not yet published) | **2.6.0** (2026-12-29) | 210 MCP tools / 18 default / 180 CLI (native MCP 2.x elicitation, stage-named progress, async tasks, cache hints, metadata, plus #1042/#1046/#1048; [2.6.0 notes](docs/status/2026-12-29-2.6.0-release-notes.md)) |
-| **Previous release** | **2.5.1** (2026-12-29) | 210 MCP tools / 18 default / 180 CLI (`kino theme omarchy --install`, `mcp>=2.3,<3`, frame-cut/merge/body-swap/ownership fixes, Edit-Bay Cinema-Glass UI) |
-| **Compatibility package** | `mcp-video==1.6.30` (published) / `mcp-video==1.6.31` (candidate) | Published shim installs `kinocut==2.5.2`; candidate shim installs `kinocut==2.6.0` |
+| **Published** on PyPI, npm and the MCP Registry | **2.6.0** (2026-12-29) | 210 MCP tools with `KINOCUT_TOOLS=all`, 18 by default, 180 CLI commands (native MCP 2.x elicitation, stage-named progress, async tasks, cache hints, metadata, plus #1042/#1046/#1048; [2.6.0 notes](docs/status/2026-12-29-2.6.0-release-notes.md)), plus Chrome Companion extension and T3 Code plugin |
+| **Previous release** | **2.5.2** (2026-12-29) | 210 MCP tools / 18 default / 180 CLI (post-2.5.1 clock, zero-extra, snapshot, and release-guardrail fixes; [2.5.2 notes](docs/status/2026-12-29-2.5.2-release-notes.md)) |
+| **Prior release** | **2.5.1** (2026-12-29) | 210 MCP tools / 18 default / 180 CLI (`kino theme omarchy --install`, `mcp>=2.3,<3`, frame-cut/merge/body-swap/ownership fixes, Edit-Bay Cinema-Glass UI) |
+| **Compatibility package** | `mcp-video==1.6.31` | Published compatibility release installs `kinocut==2.6.0` for anyone still on the old name |
 
-Install from PyPI: the published 2.5.2 package includes the optional object-matte extra
-(`kinocut[object-matte]==2.5.2`), which adds no new MCP tool.
+Install from PyPI: the published 2.6.0 package includes the optional object-matte extra
+(`kinocut[object-matte]==2.6.0`), which adds no new MCP tool.
 
 **Releases up to 1.11.1 need `mcp<2`.** They do not cap the `mcp` package, so installed today they
 pull mcp 2.x, which removed the module they import, and they cannot start. Pin `mcp<2` beside them.
 1.12.0 and later cap it themselves, and 2.5.1+ run on mcp 2.x.
 
-Full notes: [CHANGELOG.md](CHANGELOG.md) · [2.5.2 release notes](docs/status/2026-12-29-2.5.2-release-notes.md) · published [2.5.2 on PyPI](https://pypi.org/project/kinocut/2.5.2/)
+Full notes: [CHANGELOG.md](CHANGELOG.md) · [2.6.0 release notes](docs/status/2026-12-29-2.6.0-release-notes.md) · published [2.6.0 on PyPI](https://pypi.org/project/kinocut/2.6.0/)
 
 | | |
 | --- | --- |
@@ -285,7 +285,7 @@ setups should use `kinocut`, `from kinocut import Client` and `kino`. See
 Kinocut es un servidor MCP local para que tu agente de IA edite video con barreras de
 seguridad: recorta, une, subtitula, mezcla audio, crea Shorts y revisa la calidad antes de
 entregarte el corte. Nunca sobrescribe tus archivos sin permiso y no sube nada a la nube.
-La versión publicada es **2.5.2**, con cortes precisos bajo rotación y bases de tiempo gruesas,
+La versión publicada es **2.6.0**, con soporte nativo de MCP 2.x, cortes precisos bajo rotación y bases de tiempo gruesas,
 seguridad sin extras opcionales (`numpy`/`Pillow`/`PyYAML`), integración nativa para Omarchy,
 soporte para `mcp>=2.3,<3` y la interfaz offline **Edit-Bay Cinema-Glass**
 (`kino theme`: `01 Calcite`, `02 Edit Bay`, `03 Safelight` y sincronización `omarchy`), reducción de
@@ -295,9 +295,9 @@ instalación en Omarchy con un comando (`kino theme omarchy --install`) y ejecut
 sobre mcp 2.x.
 
 ```bash
-pip install kinocut==2.5.2
+pip install kinocut==2.6.0
 kino doctor
-claude mcp add kinocut -- uvx --from kinocut==2.5.2 kino --mcp
+claude mcp add kinocut -- uvx --from kinocut==2.6.0 kino --mcp
 ```
 
 `kino doctor` te dice qué funciones están listas y qué falta instalar. La documentación

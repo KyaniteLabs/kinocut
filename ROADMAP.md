@@ -1,8 +1,8 @@
 # Improvement Roadmap
 
-Kinocut 2.5.2 is published with 210 MCP tools (18-tool curated default; `KINOCUT_TOOLS=all`) and 180 CLI commands (`mcp-video` 1.6.29 shim).
+Kinocut 2.6.0 is published with 210 MCP tools (18-tool curated default; `KINOCUT_TOOLS=all`) and 180 CLI commands (`mcp-video` 1.6.31 shim).
 
-**Published product:** Kinocut **2.5.1** (2026-12-29) · **18 default / 210 full MCP / 180 CLI** · living snapshot [`docs/status/NOW.md`](docs/status/NOW.md)
+**Published product:** Kinocut **2.6.0** (2026-12-29) · **18 default / 210 full MCP / 180 CLI** · living snapshot [`docs/status/NOW.md`](docs/status/NOW.md)
 **Canonical claims:** [`docs/public_claims.json`](docs/public_claims.json)  
 **Human-only residuals:** [`docs/HUMAN_GATES.md`](docs/HUMAN_GATES.md)  
 **Residual portfolio (living truth):** [`docs/status/2026-08-12-residual-maturity-matrix.md`](docs/status/2026-08-12-residual-maturity-matrix.md) · [sound residual DAG](docs/status/2026-08-12-sound-residual-stage-dag.md) · [fixture freeze](docs/status/2026-08-12-sound-fixture-freeze.md) · [L1 truth pass](docs/status/2026-08-12-l1-truth-pass.md) · [phase checkpoints](docs/status/PHASE_CHECKPOINTS.md)  
@@ -26,7 +26,9 @@ Release ritual still documents *how* to freeze claims at cut time; this freeze *
 
 ---
 
-## Current (published 2.5.2)
+## Current (published 2.6.0)
+
+- **Native MCP 2.x capabilities (2.6.0)** — capability-gated form elicitation (`video_direct_apply`, `output_exists`), stage-named progress notifications, async task lifecycle (`tasks/get`, `tasks/list`, `tasks/result`, `tasks/cancel`), `cache_hints`, and `serverInfo` `websiteUrl`/`icons` (#1050, #1051), plus post-2.5.2 hardening (#1042, #1046, #1048).
 
 - **Compact MCP surface, spoken direction, and compiled repurpose (2.0–2.4)** — 18-tool default family surface (reaching all 210 tools), `video_direct` / `video_direct_apply`, single-pass compiled `repurpose` / `video_shorts` with subject-tracked `9:16` framing and word-timed ASS caption QA, closed `video_qc_ops`, `doctor --for`, Chrome MV3 Companion, Gadget TV review, and Hermes Desktop Studio inline QC cards.
 - **Shipped in 2.5.0** — Edit-Bay Basalt × Resonant Thin-Membrane Cinema-Glass UI across all six review/companion/desktop surfaces + `kino theme` (180th CLI command), `O(1)`-buffer FFmpeg streaming sinks, vectorized audio/mix/BPM DSP, content-addressed Revideo `node_modules` cache, durable reversible frame-indexed voice sessions, Claude/Codex repo marketplaces, `kino doctor` update check, and grouped `kino --help`.

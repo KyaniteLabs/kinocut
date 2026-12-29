@@ -27,7 +27,7 @@ mcp-video --version
 Preserve configured extras during the first upgrade. The new shim owns no console
 scripts; after this repair, removing it preserves all three canonical aliases.
 
-Compatibility identifiers remain supported on the published Kinocut 2.5.x line
+Compatibility identifiers remain supported on the published Kinocut 2.6.x line
 and the prior 1.16.x line. Project home:
 [kinocut.dev](https://kinocut.dev/).
 
