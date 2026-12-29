@@ -1,94 +1,21 @@
-"""Packet-slot measurement for frame cuts: a bounded packet read that is complete for what it judges.
+"""Bounded packet-slot measurement for frame cuts.
 
-Split out of ``engine_edit`` when the fifth audit found the bounded windows blind (findings 1
-and 9): ffprobe stops a window's read at the first packet, in decode order, whose presentation
-time reaches the window's end, so B-frames presented inside the window but decoded after that
-packet were never listed; a seek that lands past the window's end returns an empty listing (a
-MOV's preroll rebases its seek targets); side data can follow the flags in a CSV line; and a
-file none of whose picture packets carries a timestamp was read as unmeasured where the
-contract says it refuses.
-
-The sixth audit (agy neon) found what that left. A second window's seek lands back at the
-earlier keyframe when two kept ranges lie inside one group of pictures, so the first window's
-packets came back a second time and fabricated a collision. ``pts_time`` prints six decimals:
-a 30 fps frame at 1/30 s read as 33,333 microseconds and fell on the wrong side of the 15 fps
-slot boundary the render's ``select`` put it on, so the collision went unseen and the cut
-dropped a frame. An AVI stamps its packets with ``dts`` only and refused as unreadable. And a
-stream-copied trim of a long-GOP recording keeps the frames before its cut point as
-discard-marked preroll, more than 512 of them, so the first shown frame was never found.
-
-Closing that audit's last two points found what all of it shared with the fifth: a listing was
-trusted by where its first packet presented, and a transport stream's first packet presents
-anywhere. An MP4, a MOV or a Matroska seeks to a keyframe; a transport stream seeks by decode
-time to the last packet that decodes no later than its target, whatever its picture, so its
-listing began one to three frames short of the window and the frames it never listed were the
-ones it judges. A cut at half the source's rate of an H.264 or HEVC transport stream passed
-every slot that holds two frames, with one dropped in silence, on a file an MP4 refused. A
-listing is trusted by what it can prove now: it holds a keyframe that presents no later than the
-window's start -- nothing presented after a keyframe decodes before it -- or it was read from
-the file's beginning; one that proves neither is read again from twice as far back.
-
-The seventh audits (astra 6.3 and agy neon) read that proof against its two ends and found the
-measurement answering for pictures the render does not keep. A keyframe proves where a listing
-begins and nothing about where it ends, so the read was given a tail. The origin was the first
-packet listed, and a stream-copied trim opens on a reorder whose first packet presents after
-its second, so every slot boundary sat half a frame off the render's. And a packet with no
-``pts`` took its ``dts`` beside packets that have both: a program stream's picture then read as
-a second picture at the time of the one before it, and the whole container family refused a
-collision it does not have, where 2.5.0 cut it.
-
-The eighth audit (astra 6.3) read that tail against a file that outran it. Ten seconds covers
-sixteen B-frames down to 2 fps and nothing slower: at 1 fps the reference frame that presents
-seventeen seconds after it decodes was the only packet a window's read listed, its keyframe
-proved the listing whole, and two pictures in one slot were cut with one of them dropped in
-silence -- to an exact frame count, because the render fills the slot of a dropped picture. A
-tail is a guess at a file's reorder. A window is read by packet count from its seek now, and
-its listing is whole when the file ends inside the read or when it holds thirty-two shown
-pictures past the window's end: no decoder holds more than sixteen pictures awaiting output,
-so no picture presenting inside the window decodes after those. A listing that proves neither is
-read as two windows of half the span, so a keep of any length is measured; 555,000 packets of a
-two-and-a-half-hour recording fit the command's output limit under the two-second tail and
-exceeded it under the ten-second one, and the cut then passed unmeasured. What cannot be
-measured refuses. And a picture with no presentation time beside pictures that have one is
-measured as its decoder places it: a program stream stamps the first picture that starts in
-each packet and none that starts inside a packet written for another, the decoder gives every
-such picture its right time, and a window that holds one is read by decoding it. Read by the
-packets alone, such a window passed unmeasured, and two pictures in one slot were cut as slow
-motion. The last picture of such a file is one the decoder still holds when the file ends and
-hands over with no time at all; the render gives it the time of the picture before plus that
-picture's duration, and a cut that reaches the file's end refused it until the measurement
-gave it the same time.
-
-The ninth audit (agy neon) and the tenth (agy neon and agy opus, whose tests a stand-in model
-wrote) read the origin's listing against a stream-copied trim of a long-GOP recording, which
-opens on discard-marked preroll and then a reorder. A read of 512 packets stopped inside that
-reorder, so the origin came two pictures late and every slot boundary with it: a cut of 29
-frames answered 27. The read grows now until the file ends inside it or it holds thirty-two
-shown pictures, and a source whose first picture is still not in hand at the largest read
-refuses. And a window that pulled its seek back to find a keyframe, then split, began its left
-part at its own beginning again: the keyframe was no longer in that read, and with it the
-pictures the parent had proved were its own. The part now begins from the parent's seek, on the
-parent's listing, and says the file ended inside it only where its own decode reached the end.
-
-The eleventh audit (agy neon) found the origin itself read from the wrong place, on two files the
-earlier audits never wrote. An AVI with B-pictures stamps its reference pictures with ``dts`` only,
-so the earliest ``pts`` among its shown packets is a B-picture's, one picture after the first one
-the decoder outputs. And a stream-copied trim of an open-GOP MPEG-2 stream opens on B-pictures
-that present before its first keyframe and carry no discard mark: they reference pictures the cut
-left out, the decoder drops them, and the render's clock starts at the keyframe, while the listing
-counted them as pictures. In both the origin was a picture the render never shows first, and every
-slot boundary sat on the wrong side of a frame: a whole AVI was cut one frame short, and a
-one-frame keep at the start of such a trim refused as holding nothing. The origin is the time of
-the first picture the decoder outputs, which is the frame the render's ``setpts`` takes off, and
-it is read from the decoder wherever the head listing shows either shape, and a listed packet
-presenting before that picture is counted nowhere: the decoder drops it, and at half the rate it
-sat on the first slot's edge beside the real first picture. The slot arithmetic
-moved to ``frame_count`` when this took the module past the project's line limit.
-
-The twelfth audit (agy neon) found the same question inside a file: a file read by its decode
-clock, whose packets are read from a seek, has a window measured by decoding, and the decoder's
-times begin a reorder after the decode clock does. Such a window is moved onto the clock's
-origin first (``_decoded_clock_origin``).
+Reads the first video stream in whole stream ticks without loading whole recordings:
+- A listing is trusted only when it starts at file origin or contains a keyframe presenting at or
+  before the window start (doubling pullback when mid-GOP, e.g. MPEG-TS decode-time seeks).
+- Reads are bounded by packet count and must either reach EOF or include ``WINDOW_TAIL_PICTURES``
+  shown pictures past the window end (covering any decoder reorder buffer); oversized windows
+  split while carrying the parent's listing, pulled-back seek, and EOF state.
+- Files without any ``pts`` (e.g. AVI) use ``dts`` as decode clock and shift decoded windows onto
+  the decode clock origin via ``_decoded_clock_origin`` (cached per source).
+- Streams with unstamped pictures beside stamped ones (e.g. MPEG-PS) decode the proven window via
+  JSON frame listings (immune to Display Matrix side data); flushed frames without timestamps take
+  the render's duration-extended time via ``_render_times``.
+- Head listings grow up to ``WINDOW_PACKETS`` past discard-marked preroll; heads opening unstamped
+  or before their first keyframe (open-GOP trims) use ``_decoded_origin`` and ignore dropped
+  packets presenting before it.
+- Unmeasurable sources refuse with ``frame_cut_slots_unmeasured``; missing ``ffprobe`` and process
+  ownership/cleanup errors always propagate. Slot math lives in ``frame_count``.
 """
 
 from __future__ import annotations
@@ -752,35 +679,13 @@ def _source_frame_slots(
     fps_den: int,
     time_base: tuple[int, int] | None = None,
 ) -> _FrameSlots:
-    """Count the frame slots the source fills inside the kept ranges, from its packet times.
+    """Count the frame slots the first video stream fills inside ``keep`` from bounded packet reads.
 
-    The read is bounded. The origin -- the time of the first picture the render shows -- is the
-    earliest time a shown packet presents in a listing of the file's first packets
-    (``_head_listing``), which in a stream-copied trim that opens on a reorder is not its first
-    packet. Where that listing opens on a shown picture with no time beside stamped ones
-    (``_opens_unstamped``), or on a picture presenting before the keyframe that proves it
-    (``_opens_before_its_keyframe``), the origin is the time of the
-    first picture the decoder outputs instead (``_decoded_origin``): the frame the render's clock
-    starts at, and a listed packet presenting before it is a picture the decoder dropped, counted
-    nowhere. The head listing grows only while the first picture is not in hand, and one further
-    call per window reads packets by count inside the kept ranges' windows, so the listing grows
-    with the kept frames and not with the file. A window is read from wherever proves its
-    beginning (``_window_listing``): a transport stream's seek lands mid-group of pictures, and
-    the listing it answered was judged on the frames it happened to leave in. A window that
-    holds a picture with no presentation time is measured by decoding it
-    (``_decoded_window``), as its decoder places each picture and as the render places the one
-    the decoder hands over with no time; every other window is read from
-    its packets alone. A source that cannot be measured refuses with ``frame_cut_slots_unmeasured``:
-    one whose time base or stamps cannot be read, one whose kept packets cannot be read whole,
-    one whose read decodes to nothing, and one whose head, decoded for its origin, decodes to
-    nothing or to a first picture with no time. Only the first video
-    stream is read, the stream the render maps. Stamps are whole stream ticks: a frame lands in
-    the same slot whatever the file's start offset, a coarse container clock (Matroska stamps
-    milliseconds) counts the slot a frame really sits in, and a 30 fps frame on a 15 fps
-    boundary lands where the render's ``select`` puts it. Parts of one window never share a
-    stamp, and a discard-marked packet (a MOV's preroll at negative timestamps) is not
-    picture, is not counted, and needs no time. Two pictures that land in one slot inside a
-    kept range are reported as the collision of the slot and the two times.
+    Uses ``_head_listing`` for the render origin (or ``_decoded_origin`` for unstamped or
+    open-GOP heads), trusts each window only from a proving keyframe or file start, decodes
+    windows containing unstamped packets via ``_decoded_window``, ignores discard-marked packets
+    and frames dropped before a decoded origin, and refuses unmeasurable sources with
+    ``frame_cut_slots_unmeasured``.
     """
     time_base = time_base or _video_time_base(input_path)
     if time_base is None:

@@ -15,20 +15,17 @@ from typing import Any
 
 from .aivideo.protection import MutationIntent, assert_no_protected_collision
 from .contracts import PreservationProof
-from .defaults import (
-    DEFAULT_BODY_SWAP_DURATION_TOLERANCE_SECONDS,
-    DEFAULT_FFMPEG_TIMEOUT,
-)
+from .defaults import DEFAULT_BODY_SWAP_DURATION_TOLERANCE_SECONDS, DEFAULT_FFMPEG_TIMEOUT
 from .errors import InputFileError, MCPVideoError, ProcessingError
 from .ffmpeg_helpers import (
     _atomic_output,
-    _open_staged_writer,
     _escape_ffmpeg_filter_value,
     _get_video_duration,
+    _open_staged_writer,
     _parse_stream_hashes,
+    _run_command,
     _run_ffmpeg,
     _run_ffprobe_json,
-    _run_command,
     _sanitize_ffmpeg_number,
     _validate_input_path,
     _validate_output_path,
@@ -45,9 +42,7 @@ from .source_identity import (
 from .validation import BODY_SWAP_DURATION_POLICIES
 from .limits import FFPROBE_TIMEOUT
 
-# The audio of a stored file, as one hash. Projects keep this value in protection locks and in
-# human decisions, so its shape does not change. It names the audio where it sits, container
-# included; the preservation proof compares ``_preserved_audio`` instead.
+# Stored audio hash schema (container included); preservation proofs compare ``_preserved_audio``.
 _AUDIO_STREAM_FIELDS = (
     "codec_name",
     "codec_tag_string",
@@ -75,14 +70,15 @@ def _source_fingerprint(path: str) -> str:
 
 def _body_swap_parameters_fingerprint(duration_policy: str | None) -> str:
     """Bind authorization to the exact declared duration behavior."""
-
-    payload = {"duration_policy": duration_policy or "reject_mismatch"}
-    return _sha256(json.dumps(payload, sort_keys=True, separators=(",", ":")).encode())
+    return _sha256(
+        json.dumps(
+            {"duration_policy": duration_policy or "reject_mismatch"}, sort_keys=True, separators=(",", ":")
+        ).encode()
+    )
 
 
 def _assert_bound_identity(path: str, expected: SourceIdentity) -> None:
     """Fail privately if current bytes no longer equal a verified identity."""
-
     try:
         assert_source_identity(path, expected)
     except MCPVideoError as exc:
@@ -158,37 +154,11 @@ def _bounded_audio_pcm_hashes(
     *,
     pass_fds: tuple[int, ...] = (),
 ) -> list[str]:
-    """Hash the first ``bound_seconds`` of every audio stream as decoded PCM.
-
-    Re-decoding to ``pcm_s16le`` is independent of muxer packet layout, so this
-    catches sample-level substitution or re-encode corruption even when the
-    container-level packet sequence and stream topology look plausible. The
-    bound is shared between the approved source and the rendered output so a
-    legitimate ``-c:a copy -t`` cut produces identical per-stream hashes.
-    """
+    """Hash the first ``bound_seconds`` of every audio stream as decoded ``pcm_s16le``."""
     bound = str(_sanitize_ffmpeg_number(bound_seconds, "audio bound"))
-    result = _run_command(
-        [
-            "ffmpeg",
-            "-v",
-            "error",
-            "-i",
-            path,
-            "-map",
-            "0:a",
-            "-t",
-            bound,
-            "-c:a",
-            "pcm_s16le",
-            "-f",
-            "streamhash",
-            "-hash",
-            "sha256",
-            "-",
-        ],
-        timeout=DEFAULT_FFMPEG_TIMEOUT,
-        pass_fds=pass_fds,
-    )
+    cmd = ["ffmpeg", "-v", "error", "-i", path, "-map", "0:a", "-t", bound]
+    cmd += ["-c:a", "pcm_s16le", "-f", "streamhash", "-hash", "sha256", "-"]
+    result = _run_command(cmd, timeout=DEFAULT_FFMPEG_TIMEOUT, pass_fds=pass_fds)
     hashes = _parse_stream_hashes(result.stdout)
     if len(hashes) != expected_streams:
         raise ProcessingError("ffmpeg bounded audio PCM hash", 0, "", reason="incomplete stream hashes")
@@ -685,46 +655,44 @@ def _guarded_render(
     identities: tuple[SourceIdentity, SourceIdentity],
 ) -> PreservationProof:
     """Publish only after anonymous inputs and private workspace are cleaned."""
-
     with _atomic_output(output_path) as staging:
         primary: BaseException | None = None
-        workspace: str | None = None
+        tmp = tempfile.TemporaryDirectory(dir=Path(output_path).parent, prefix=".body-swap.")
         try:
-            workspace = tempfile.mkdtemp(dir=Path(output_path).parent, prefix=".body-swap.")
-            root = Path(workspace)
-            with ExitStack() as source_stack:
-                video = copy_verified_snapshot(video_source, root / f"video{Path(video_source).suffix}", identities[0])
-                source_stack.callback(video.close)
-                audio = copy_verified_snapshot(audio_source, root / f"audio{Path(audio_source).suffix}", identities[1])
-                source_stack.callback(audio.close)
-                rendered = root / f"rendered{Path(output_path).suffix}"
-                proof = _render_from_descriptors(
-                    (video, audio),
-                    rendered,
-                    (video_source, audio_source),
-                    duration_policy,
-                    project,
-                    authorization_decision_ids,
-                )
-                with open(rendered, "rb") as source, _open_staged_writer(staging) as writer:
-                    shutil.copyfileobj(source, writer)
-        except BaseException as exc:
-            primary = exc
-            if isinstance(exc, OSError):
-                raise ProcessingError(
-                    "body-swap guarded transaction", 0, "", reason="private transaction failed"
-                ) from None
-            raise
-        finally:
-            if workspace is not None:
+            workspace = tmp.__enter__()
+            try:
+                root = Path(workspace)
+                with ExitStack() as source_stack:
+                    video = copy_verified_snapshot(
+                        video_source, root / f"video{Path(video_source).suffix}", identities[0]
+                    )
+                    source_stack.callback(video.close)
+                    audio = copy_verified_snapshot(
+                        audio_source, root / f"audio{Path(audio_source).suffix}", identities[1]
+                    )
+                    source_stack.callback(audio.close)
+                    rendered = root / f"rendered{Path(output_path).suffix}"
+                    proof = _render_from_descriptors(
+                        (video, audio),
+                        rendered,
+                        (video_source, audio_source),
+                        duration_policy,
+                        project,
+                        authorization_decision_ids,
+                    )
+                    with open(rendered, "rb") as source, _open_staged_writer(staging) as writer:
+                        shutil.copyfileobj(source, writer)
+            except BaseException as exc:
+                primary = exc
+                raise
+            finally:
                 try:
-                    shutil.rmtree(workspace)
+                    tmp.__exit__(type(primary), primary, primary.__traceback__ if primary else None)
                 except OSError:
-                    # Never let a cleanup failure mask the primary render error.
                     if primary is None:
-                        raise ProcessingError(
-                            "body-swap guarded transaction", 0, "", reason="private transaction failed"
-                        ) from None
+                        raise
+        except OSError:
+            raise ProcessingError("body-swap guarded transaction", 0, "", reason="private transaction failed") from None
     return proof
 
 
@@ -736,14 +704,7 @@ def _direct_render(
     video_duration: float,
     audio_duration: float,
 ) -> PreservationProof:
-    """Render the swap into a workspace beside the output and publish it once the proof passes.
-
-    The approved audio is read before the render, so the proof speaks about the bytes that were rendered.
-    The staged output goes through the guarded path's anchored publication, only after the proof passes:
-    a file that appears at the destination after the consent check refuses the swap, a render that fails
-    leaves nothing where there was nothing, and a cleanup that fails leaves the destination as it was,
-    unless the render had already failed, in which case that failure is the one reported.
-    """
+    """Render into a sibling workspace and publish atomically once the proof passes."""
     with _atomic_output(output_path) as staged:
         workspace = tempfile.mkdtemp(dir=Path(output_path).parent, prefix=".body-swap.")
         copied = False  # this render's own outcome, not what the caller happens to be handling
@@ -784,15 +745,11 @@ def body_swap(
     verified_source_identities: tuple[SourceIdentity, SourceIdentity] | None = None,
 ) -> dict[str, Any]:
     """Replace a clip's body while preserving every approved audio stream."""
-
     video_source = _validate_input_path(video_source)
     audio_source = _validate_input_path(audio_source)
     _validate_output_path(output_path)
     _reject_output_alias(output_path, (video_source, audio_source))
-    _assert_bound_identities(
-        (video_source, audio_source),
-        verified_source_identities,
-    )
+    _assert_bound_identities((video_source, audio_source), verified_source_identities)
     if duration_policy is not None and duration_policy not in BODY_SWAP_DURATION_POLICIES:
         raise _validation_error("unsupported body-swap duration policy")
     if verified_source_identities is not None:

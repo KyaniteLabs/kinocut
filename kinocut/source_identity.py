@@ -409,6 +409,14 @@ def _wrap_copy_fds(source_fd: int, target_fd: int) -> tuple[BinaryIO, BinaryIO]:
     return reader, writer
 
 
+def _set_snapshot_mode(target_fd: int, destination: Path) -> None:
+    """Bypass umask: read-only on POSIX, writable on Windows so cleanup unlink succeeds."""
+    if os.name != "nt":
+        os.fchmod(target_fd, 0o400)
+    else:
+        os.chmod(destination, 0o600)
+
+
 def copy_verified_snapshot(source_path: str, destination: Path, expected: SourceIdentity) -> VerifiedSource:
     """Copy, verify, and return the copy as a held descriptor that nothing else can rewrite."""
 
@@ -431,8 +439,7 @@ def copy_verified_snapshot(source_path: str, destination: Path, expected: Source
             target_fd = os.open(destination, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600 if os.name == "nt" else 0o400)
             try:
                 created = os.fstat(target_fd)
-                if os.name != "nt":
-                    os.fchmod(target_fd, 0o400)  # a create mode passes through the umask; this does not
+                _set_snapshot_mode(target_fd, destination)
                 if mechanism == "unlinked":
                     held_fd = _unnamed_read_fd(destination, created)
             except BaseException:

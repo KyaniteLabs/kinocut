@@ -237,14 +237,25 @@ def test_body_swap_probe_pass_fds_and_error_precedence(tmp_path: Path, monkeypat
     assert engine_body_swap._probe_pass_fds("/dev/fd/5", (5,)) == (5,)
     assert engine_body_swap._probe_pass_fds("/proc/self/fd/5", (5,)) == (5,)
     out = tmp_path / "out.mp4"
+    real_tmpdir = engine_body_swap.tempfile.TemporaryDirectory
+
+    class FailingCleanupDir:
+        def __init__(self, *args, **kwargs):
+            self._inner = real_tmpdir(*args, **kwargs)
+
+        def __enter__(self):
+            return self._inner.__enter__()
+
+        def __exit__(self, *args):
+            self._inner.__exit__(*args)
+            raise OSError("cleanup boom")
+
     monkeypatch.setattr(
         engine_body_swap,
         "copy_verified_snapshot",
         lambda *_a, **_k: (_ for _ in ()).throw(RuntimeError("primary render failure")),
     )
-    monkeypatch.setattr(
-        engine_body_swap.shutil, "rmtree", lambda *_a, **_k: (_ for _ in ()).throw(OSError("cleanup boom"))
-    )
+    monkeypatch.setattr(engine_body_swap.tempfile, "TemporaryDirectory", FailingCleanupDir)
     with pytest.raises(RuntimeError, match="primary render failure"):
         engine_body_swap._guarded_render("a", "b", str(out), None, None, (), (object(), object()))  # type: ignore[arg-type]
 
