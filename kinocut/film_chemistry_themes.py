@@ -16,7 +16,7 @@ from typing import Any
 
 from . import film_chemistry_palettes as _pal
 from . import omarchy_theme as _omarchy
-from .data_dirs import crush_home
+from .data_dirs import crush_home, make_directory
 from .film_chemistry_palettes import (
     DEFAULT_FILM_CHEMISTRY_SYSTEM,
     DEFAULT_HALATION,
@@ -405,7 +405,7 @@ def save_theme_config(
     cur = load_theme_config(path)
     vals = {"system": system, "polarity": polarity, "solid": solid, "presence": presence, "halation": halation}
     nxt = {k: cur[k] if v is None else v for k, v in vals.items()}
-    path.parent.mkdir(parents=True, exist_ok=True)
+    make_directory(path, "theme configuration")  # a directory that cannot carry the file is refused as that
     fd, tmp = tempfile.mkstemp(prefix=".theme.", suffix=".tmp", dir=str(path.parent))
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as fh:

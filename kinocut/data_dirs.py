@@ -13,6 +13,8 @@ import os
 from functools import cache
 from pathlib import Path
 
+from .errors import MCPVideoError
+
 
 @cache
 def _resolve_override(raw: str) -> Path:
@@ -33,3 +35,20 @@ def cache_home() -> Path:
     """Root for downloaded models and fonts (legacy: ~/.cache/mcp-video)."""
     override = _override()
     return override / "cache" if override else Path.home() / ".cache" / "mcp-video"
+
+
+def make_directory(path: Path, piece: str) -> None:
+    """Make the directory *path* is written through when it is missing; refuse one that cannot carry the write.
+
+    A file, or a link whose target is gone, standing where the directory should be fails the write; the
+    refusal is typed ``unusable_directory`` and says that, instead of an error number or a name taken.
+    """
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+    except OSError:
+        raise MCPVideoError(
+            f"Kinocut cannot write the {piece} at {path}: the directory it would write through cannot be used, "
+            f"so the {piece} was not written",
+            error_type="validation_error",
+            code="unusable_directory",
+        ) from None

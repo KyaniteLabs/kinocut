@@ -101,7 +101,6 @@ def exists(path: Path) -> bool:
 
 def _staged(path: Path, text: str, mode: int) -> Path:
     """A temporary file beside *path*, fully written and closed, waiting to be moved into place."""
-    path.parent.mkdir(parents=True, exist_ok=True)
     fd, tmp = tempfile.mkstemp(prefix=f".{path.name}.", suffix=".tmp", dir=str(path.parent))
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as handle:
@@ -120,7 +119,6 @@ def write_exclusive(path: Path, text: str, mode: int) -> None:
     The body is written to a temporary file beside the target and linked into place, so a name that
     something else took after the caller planned it fails the link instead of replacing that object.
     """
-    path.parent.mkdir(parents=True, exist_ok=True)
     fd, tmp = tempfile.mkstemp(prefix=f".{path.name}.", suffix=".tmp", dir=str(path.parent))
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as handle:
@@ -152,8 +150,12 @@ def write_planned(
     immediately before the rename — a file planted during the staging is refused and left in place,
     one made again at the name and given the freed inode number included (``identity``).
     Between that check and the rename there is no atomic compare-and-rename, so the window is kept
-    down to that one pair of calls, and no further.
+    down to that one pair of calls, and no further. The directory is made before anything is staged or
+    linked (``data_dirs.make_directory``): every caller names the chain before it plans
+    (``unusable_directory``), so a refusal here means the chain changed after that, and it is typed for
+    what it is, never for a piece of someone else's appearing at the name.
     """
+    data_dirs.make_directory(path, piece)
     if planned is None:
         try:
             write_exclusive(path, text, mode)  # the link into place fails while anything took the name
@@ -483,12 +485,17 @@ def live_theme_conflict() -> dict[str, str] | None:
 
 
 def live_theme_write_conflicts() -> list[dict[str, str]]:
-    """Containment first, then ownership: every refusal the live theme writer would hit right now.
+    """Containment first, then whether a write can go through, then ownership: every refusal the live
+    theme writer would hit right now.
 
     The default data directory is held inside the home exactly as the install holds it; a directory
-    named by ``KINOCUT_DATA_DIR`` stays the user's own choice and is followed wherever it leads.
+    named by ``KINOCUT_DATA_DIR`` stays the user's own choice and is followed wherever it leads. A
+    directory no write can go through — one that is a file, or a link whose target is gone — is
+    named as the install names it, so a dry run refuses what the real write would fail on.
     """
     conflicts = default_data_dir_conflicts(Path.home())
+    if (blocked := unusable_directory(live_theme_path(), piece="live theme file")) is not None:
+        conflicts.append(blocked)
     ownership = live_theme_conflict()
     if ownership is not None:
         conflicts.append(ownership)
@@ -504,6 +511,13 @@ def live_theme_write_refusal(conflicts: list[dict[str, str]]) -> MCPVideoError:
             "theme file was not written",
             error_type="validation_error",
             code="path_escapes_home",
+        )
+    if first["code"] == "unusable_directory":
+        return MCPVideoError(
+            f"Kinocut cannot write the live theme file at {first['path']}: {first['reason']}, so the live "
+            "theme file was not written",
+            error_type="validation_error",
+            code="unusable_directory",
         )
     return MCPVideoError(
         f"A live theme file of someone else's already sits at {first['path']}, so the live theme file was not written",
