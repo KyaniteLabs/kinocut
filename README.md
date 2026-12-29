@@ -124,7 +124,7 @@ pure-Python fallbacks intact (measured on Apple Silicon, Python 3.14.6, FFmpeg 9
 
 Plus stream-copy AAC concat joins that open at `start_time=0.000000`, automatic 10-bit HLG/PQ HDR → `bt709`
 SDR tone-mapping where FFmpeg has the `zscale` and `tonemap` filters (`KINOCUT_PRESERVE_10BIT=1` keeps 10-bit
-HEVC; since the 2.5.1 release candidate, a file FFmpeg cannot tone-map keeps its HDR tags), and `-aac_tns 0`
+HEVC; since the 2.5.1 release, a file FFmpeg cannot tone-map keeps its HDR tags), and `-aac_tns 0`
 FFmpeg 9.1 true-peak compliance. Full benchmarks: [2.5.0 release notes](docs/status/2026-12-26-2.5.0-release-notes.md).
 
 ## Review a cut where you already are
@@ -145,7 +145,7 @@ FFmpeg 9.1 true-peak compliance. Full benchmarks: [2.5.0 release notes](docs/sta
   zero-network optical theme system (`kino theme`):
   - **Projection-gate `review.html` & blinded A/B split-wipe** (`kino review-ui`) — live `<canvas>`
     video-bleed backlight, sprocket-rail gates (`1.85:1` / `16:9` / `9:16`), interactive wipe seam,
-    and `B` to switch bays (`Shift+B` opens the Bay Inspector; the 2.5.1 release candidate gave `B`
+    and `B` to switch bays (`Shift+B` opens the Bay Inspector; the 2.5.1 release gave `B`
     to bay switching, where 2.5.0 opened the Bay Inspector with it).
   - **Audio audition deck** (`kinocut.audio_sync.build_ab_audition`) — per-stem procedural waveforms
     and equal-step LUFS meters.
@@ -156,7 +156,7 @@ FFmpeg 9.1 true-peak compliance. Full benchmarks: [2.5.0 release notes](docs/sta
     `B` bay switching, Bay Inspector (`Shift+B`) and live bidirectional `theme` Native Messaging sync.
   Pick from three darkroom-calibrated bay grades (**`01 Calcite`**, **`02 Edit Bay`** default,
   **`03 Safelight`**), Light/Dark polarities, `.kc-solid` opaque mode, or live **`omarchy`**
-  follow on Omarchy (the 2.5.1 release candidate adds `kino theme omarchy --install`, which hooks
+  follow on Omarchy (the 2.5.1 release adds `kino theme omarchy --install`, which hooks
   the theme switch, adds the launcher entry and links the skill) — all with bundled OFL WOFF2 fonts (`-49.7 KB/page` shared stylesheet) and
   verified `6×11` optical contrast over `#000000` and `#ffffff` frames (`D1..D3 >= 11.75:1`,
   `D4` glass `>= 5.21:1`). See [design system](docs/DESIGN-SYSTEM.md).
@@ -252,15 +252,15 @@ benchmark is 64 synthetic clips, not a full episode and not human listening appr
 | | Version | Surface |
 | --- | --- | --- |
 | **Published** on PyPI, npm and the MCP Registry | **2.5.1** (2026-12-29) | 210 MCP tools with `KINOCUT_TOOLS=all`, 18 by default, 180 CLI commands (`kino theme omarchy --install`, `mcp>=2.3,<3`, frame-cut/merge/body-swap/ownership fixes, Edit-Bay Cinema-Glass UI, `-39.3%` compact schemas / `-29.2%` listing bytes), plus Chrome Companion extension and T3 Code plugin |
-| **Release candidate** (prepared; not published) | **2.5.1** | 210 MCP tools with `KINOCUT_TOOLS=all`, 18 by default, 180 CLI commands, plus Chrome Companion and T3 Code plugins; adds one-command Omarchy integration and runs the MCP server on mcp 2.x |
-| **Compatibility package** | `mcp-video==1.6.29` | Published compatibility release installs `kinocut==2.5.1` for anyone still on the old name; the prepared `mcp-video==1.6.29` installs `kinocut==2.5.1` |
+| **Development** (no further release candidate yet) | **2.5.1** | 210 MCP tools with `KINOCUT_TOOLS=all`, 18 by default, 180 CLI commands, plus Chrome Companion and T3 Code plugins |
+| **Compatibility package** | `mcp-video==1.6.29` | Published compatibility release installs `kinocut==2.5.1` for anyone still on the old name |
 
 Install from PyPI: the published 2.5.1 package includes the optional object-matte extra
 (`kinocut[object-matte]==2.5.1`), which adds no new MCP tool.
 
 **Releases up to 1.11.1 need `mcp<2`.** They do not cap the `mcp` package, so installed today they
 pull mcp 2.x, which removed the module they import, and they cannot start. Pin `mcp<2` beside them.
-1.12.0 and later cap it themselves, and the 2.5.1 release candidate runs on mcp 2.x.
+1.12.0 and later cap it themselves, and the 2.5.1 release runs on mcp 2.x.
 
 Full notes: [CHANGELOG.md](CHANGELOG.md) · [2.5.1 release notes](docs/status/2026-12-27-2.5.1-release-notes.md) · published [2.5.1 on PyPI](https://pypi.org/project/kinocut/2.5.1/)
 
@@ -287,7 +287,7 @@ entregarte el corte. Nunca sobrescribe tus archivos sin permiso y no sube nada a
 La versión publicada es **2.5.1**, con integración nativa para Omarchy, soporte para `mcp>=2.3,<3` y la interfaz offline **Edit-Bay Cinema-Glass**
 (`kino theme`: `01 Calcite`, `02 Edit Bay`, `03 Safelight` y sincronización `omarchy`), reducción de
 hasta `1,716.79x` en RAM con streaming FFmpeg y aceleración de `45.20x` en DSP vectorizado.
-Necesitas [FFmpeg](https://ffmpeg.org/) en el `PATH`. La versión **2.5.1** (en preparación) añade la
+Necesitas [FFmpeg](https://ffmpeg.org/) en el `PATH`. La versión **2.5.1** añade la
 instalación en Omarchy con un comando (`kino theme omarchy --install`) y ejecuta el servidor MCP
 sobre mcp 2.x.
 
