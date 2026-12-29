@@ -252,8 +252,8 @@ benchmark is 64 synthetic clips, not a full episode and not human listening appr
 | | Version | Surface |
 | --- | --- | --- |
 | **Published** on PyPI, npm and the MCP Registry | **2.5.1** (2026-12-29) | 210 MCP tools with `KINOCUT_TOOLS=all`, 18 by default, 180 CLI commands (`kino theme omarchy --install`, `mcp>=2.3,<3`, frame-cut/merge/body-swap/ownership fixes, Edit-Bay Cinema-Glass UI, `-39.3%` compact schemas / `-29.2%` listing bytes), plus Chrome Companion extension and T3 Code plugin |
-| **Release candidate** (prepared; not published) | **2.5.1** | 210 MCP tools with `KINOCUT_TOOLS=all`, 18 by default, 180 CLI commands, plus Chrome Companion and T3 Code plugins; adds one-command Omarchy integration and runs the MCP server on mcp 2.x |
-| **Compatibility package** | `mcp-video==1.6.29` | Published compatibility release installs `kinocut==2.5.1` for anyone still on the old name; the prepared `mcp-video==1.6.29` installs `kinocut==2.5.1` |
+| **Development** (no further release candidate yet) | **2.5.1** | 210 MCP tools with `KINOCUT_TOOLS=all`, 18 by default, 180 CLI commands, plus Chrome Companion and T3 Code plugins |
+| **Compatibility package** | `mcp-video==1.6.29` | Published compatibility release installs `kinocut==2.5.1` for anyone still on the old name |
 
 Install from PyPI: the published 2.5.1 package includes the optional object-matte extra
 (`kinocut[object-matte]==2.5.1`), which adds no new MCP tool.
@@ -287,7 +287,7 @@ entregarte el corte. Nunca sobrescribe tus archivos sin permiso y no sube nada a
 La versión publicada es **2.5.1**, con integración nativa para Omarchy, soporte para `mcp>=2.3,<3` y la interfaz offline **Edit-Bay Cinema-Glass**
 (`kino theme`: `01 Calcite`, `02 Edit Bay`, `03 Safelight` y sincronización `omarchy`), reducción de
 hasta `1,716.79x` en RAM con streaming FFmpeg y aceleración de `45.20x` en DSP vectorizado.
-Necesitas [FFmpeg](https://ffmpeg.org/) en el `PATH`. La versión **2.5.1** (en preparación) añade la
+Necesitas [FFmpeg](https://ffmpeg.org/) en el `PATH`. La versión **2.5.1** añade la
 instalación en Omarchy con un comando (`kino theme omarchy --install`) y ejecuta el servidor MCP
 sobre mcp 2.x.
 
