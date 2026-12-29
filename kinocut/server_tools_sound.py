@@ -48,6 +48,8 @@ async def sound_voice_batch(
     project_root: str | None = None,
 ) -> dict[str, Any]:
     """Retain local caption speech from a request, or run the synthetic plan demo."""
+    from pydantic import ValidationError
+
     from kinocut_sound._errors import SoundContractError
     from kinocut_sound.public.dub_job import render_dub_request_async
     from .errors import MCPVideoError
@@ -55,11 +57,23 @@ async def sound_voice_batch(
     try:
         if request is None and project_root is None:
             return _result(_invoke("sound-voice-batch", plan=plan))
+        if (request is None) != (project_root is None):
+            raise MCPVideoError(
+                "request and project_root must both be provided together",
+                error_type="validation_error",
+                code="invalid_parameter",
+            )
         if plan is not None:
             raise MCPVideoError("caption request and synthetic plan modes conflict", error_type="validation_error")
         return _result(await render_dub_request_async(request, project_root))
     except SoundContractError as exc:
         raise MCPVideoError(reason(exc), error_type=exc.error_type, code=exc.code) from exc
+    except (ValidationError, TypeError, ValueError, KeyError) as exc:
+        raise MCPVideoError(
+            f"invalid sound_voice_batch input ({type(exc).__name__})",
+            error_type="validation_error",
+            code="invalid_parameter",
+        ) from exc
 
 
 @mcp.tool()

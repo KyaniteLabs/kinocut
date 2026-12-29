@@ -37,10 +37,29 @@ def init_project(
     with_cutfile: bool = True,
 ) -> dict[str, Any]:
     """Create a minimal Kinocut project directory (idempotent on empty dirs)."""
-    expanded = str(Path(path).expanduser())
-    safe_path = _validate_output_path(expanded)
-    root = Path(safe_path).resolve()
-    root.mkdir(parents=True, exist_ok=True)
+    if not isinstance(path, str) or not path.strip() or "\x00" in path:
+        raise MCPVideoError(
+            "path must be a non-empty string without null bytes",
+            error_type="validation_error",
+            code="invalid_path",
+        )
+    try:
+        expanded = str(Path(path).expanduser())
+        safe_path = _validate_output_path(expanded)
+        root = Path(safe_path).resolve()
+        if root.exists() and not root.is_dir():
+            raise MCPVideoError(
+                "Project path exists and is not a directory",
+                error_type="validation_error",
+                code="invalid_path",
+            )
+        root.mkdir(parents=True, exist_ok=True)
+    except OSError as exc:
+        raise MCPVideoError(
+            f"Could not create project directory ({type(exc).__name__})",
+            error_type="validation_error",
+            code="invalid_path",
+        ) from exc
     slug = name or root.name
     media = root / "media"
     out = root / "out"
@@ -52,7 +71,20 @@ def init_project(
                 error_type="validation_error",
                 code="unsafe_path",
             )
-        d.mkdir(exist_ok=True)
+        if d.exists() and not d.is_dir():
+            raise MCPVideoError(
+                f"Project scaffold path {d.name!r} exists and is not a directory",
+                error_type="validation_error",
+                code="invalid_path",
+            )
+        try:
+            d.mkdir(exist_ok=True)
+        except OSError as exc:
+            raise MCPVideoError(
+                f"Could not create project subdirectory {d.name!r} ({type(exc).__name__})",
+                error_type="validation_error",
+                code="invalid_path",
+            ) from exc
     readme = root / "README.md"
     _write_scaffold_file(
         readme,

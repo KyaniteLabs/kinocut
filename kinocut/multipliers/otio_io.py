@@ -7,6 +7,8 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import unquote, urlparse
 
+from pydantic import ValidationError
+
 from kinocut.errors import MCPVideoError
 from kinocut.ffmpeg_helpers import _atomic_artifact, _open_staged_writer, _validate_input_path
 from kinocut.timeline_ir import compile_ir_to_dag, parse_timeline_ir
@@ -105,18 +107,27 @@ def _url_to_local_path(url: str) -> str | None:
 def _collect_track_children(doc: dict[str, Any]) -> list[dict[str, Any]]:
     children: list[dict[str, Any]] = []
     tracks = doc.get("tracks")
+    if tracks is None:
+        return children
     if isinstance(tracks, dict):
-        for track in tracks.get("children") or []:
-            if isinstance(track, dict):
-                for child in track.get("children") or []:
-                    if isinstance(child, dict):
-                        children.append(child)
+        track_list = tracks.get("children") or []
     elif isinstance(tracks, list):
-        for track in tracks:
-            if isinstance(track, dict):
-                for child in track.get("children") or []:
-                    if isinstance(child, dict):
-                        children.append(child)
+        track_list = tracks
+    else:
+        raise MCPVideoError("otio tracks must be an object or list", error_type="validation_error", code="invalid_otio")
+    if not isinstance(track_list, list):
+        raise MCPVideoError("otio track children must be a list", error_type="validation_error", code="invalid_otio")
+    for track in track_list:
+        if not isinstance(track, dict):
+            continue
+        track_children = track.get("children") or []
+        if not isinstance(track_children, list):
+            raise MCPVideoError(
+                "otio track children must be a list", error_type="validation_error", code="invalid_otio"
+            )
+        for child in track_children:
+            if isinstance(child, dict):
+                children.append(child)
     return children
 
 
@@ -233,7 +244,7 @@ def import_otio_json(path: str) -> dict[str, Any]:
     p = Path(_validate_input_path(path))
     try:
         doc = json.loads(p.read_text(encoding="utf-8"))
-    except json.JSONDecodeError as exc:
+    except (json.JSONDecodeError, UnicodeDecodeError, OSError) as exc:
         raise MCPVideoError(
             f"invalid otio json: {exception_kind(exc)}", error_type="validation_error", code="invalid_otio"
         ) from exc
@@ -241,7 +252,14 @@ def import_otio_json(path: str) -> dict[str, Any]:
         raise MCPVideoError("otio root must be an object", error_type="validation_error", code="invalid_otio")
     meta = doc.get("metadata") or {}
     if isinstance(meta, dict) and isinstance(meta.get("kinocut_ir"), dict):
-        ir = parse_timeline_ir(meta["kinocut_ir"])
+        try:
+            ir = parse_timeline_ir(meta["kinocut_ir"])
+        except (ValidationError, ValueError, TypeError) as exc:
+            raise MCPVideoError(
+                f"invalid embedded kinocut_ir: {exception_kind(exc)}",
+                error_type="validation_error",
+                code="invalid_otio",
+            ) from exc
         return {
             "artifact_kind": "timeline_ir",
             **ir.model_dump(mode="json"),
