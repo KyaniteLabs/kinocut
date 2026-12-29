@@ -6,10 +6,14 @@ markers, or ship stale ``kinocut==`` / ``mcp-video==`` pins."""
 from __future__ import annotations
 
 import argparse
+import json
 import re
 import tarfile
 import zipfile
 from pathlib import Path
+
+_LIVE_REPO_SDIST_PREFIXES = ("plugins/", ".cursor-plugin/")
+_LIVE_REPO_SDIST_FILES = ("README.md", "gemini-extension.json")
 
 FORBIDDEN_SUBSTRINGS = (
     "/.github/",
@@ -123,15 +127,30 @@ def find_missing_required(artifact: Path) -> list[str]:
     return [marker for marker in ("kinocut/py.typed", "kinocut_sound/py.typed") if marker not in names]
 
 
+def _published_kinocut_version() -> str | None:
+    """Return ``published_version`` from ``docs/public_claims.json`` when present."""
+    claims_path = Path(__file__).resolve().parents[2] / "docs" / "public_claims.json"
+    if not claims_path.is_file():
+        return None
+    try:
+        value = json.loads(claims_path.read_text(encoding="utf-8")).get("published_version")
+    except (OSError, ValueError):
+        return None
+    return value if isinstance(value, str) else None
+
+
 def find_stale_pins(
     artifact: Path,
     *,
     expected_version: dict[str, str] | None = None,
+    published_version: str | None = None,
 ) -> list[str]:
     """Detect shipped markdown/METADATA/text files pinning an outdated version."""
     expected = expected_version if expected_version is not None else _expected_versions(artifact)
     if not expected:
         return []
+    is_kinocut_sdist = artifact.name.startswith("kinocut-") and artifact.suffixes[-2:] == [".tar", ".gz"]
+    pub = published_version if published_version is not None else _published_kinocut_version()
     stale: list[str] = []
     for member in _archive_members(artifact):
         lower = member.lower()
@@ -140,6 +159,12 @@ def find_stale_pins(
             continue
         if not (base in ("METADATA", "PKG-INFO") or lower.endswith(_TEXT_SUFFIXES)):
             continue
+        rel = member.partition("/")[2] if is_kinocut_sdist else ""
+        allow_published = (
+            is_kinocut_sdist
+            and pub is not None
+            and (rel in _LIVE_REPO_SDIST_FILES or rel.startswith(_LIVE_REPO_SDIST_PREFIXES))
+        )
         text = _read_member(artifact, member)
         for lineno, line in enumerate(text.splitlines(), 1):
             if _HISTORICAL_LINE_RE.search(line):
@@ -147,7 +172,8 @@ def find_stale_pins(
             for match in _PIN_RE.finditer(line):
                 dist, found = match.group("dist"), match.group("ver")
                 want = expected.get(dist)
-                if want and found != want:
+                allowed = {want, pub} if (allow_published and dist == "kinocut") else {want}
+                if want and found not in allowed:
                     stale.append(f"{member}:{lineno}: pins {dist}=={found}, expected {want}")
     return stale
 
