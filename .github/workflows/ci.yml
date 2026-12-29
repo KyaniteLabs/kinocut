@@ -41,8 +41,8 @@ jobs:
       tested: ${{ steps.premerge.outputs.tested }}
       # A classification that did not succeed runs everything: a broken detector
       # must never read as "nothing changed".
-      code: ${{ steps.premerge.outputs.tested == 'true' && 'false' || (steps.classify.outcome != 'success' && 'true' || steps.classify.outputs.code) }}
-      docker: ${{ steps.premerge.outputs.tested == 'true' && 'false' || (steps.classify.outcome != 'success' && 'true' || steps.classify.outputs.docker) }}
+      code: ${{ (steps.premerge.outcome == 'success' && steps.premerge.outputs.tested == 'true') && 'false' || (steps.classify.outcome != 'success' && 'true' || steps.classify.outputs.code) }}
+      docker: ${{ (steps.premerge.outcome == 'success' && steps.premerge.outputs.tested == 'true') && 'false' || (steps.classify.outcome != 'success' && 'true' || steps.classify.outputs.docker) }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -53,7 +53,7 @@ jobs:
         timeout-minutes: 2
         env:
           GITHUB_TOKEN: ${{ github.token }}
-        run: python3 .github/scripts/merged_tree_tested.py --repository "$GITHUB_REPOSITORY" --sha "$GITHUB_SHA" --workflow ci.yml --job-name "Test (Python 3.14)" --step-name "Run full suite with coverage" >> "$GITHUB_OUTPUT"
+        run: python3 .github/scripts/merged_tree_tested.py --repository "$GITHUB_REPOSITORY" --sha "$GITHUB_SHA" --workflow ci.yml >> "$GITHUB_OUTPUT"
       - id: classify
         timeout-minutes: 1
         shell: bash
@@ -133,7 +133,7 @@ jobs:
         # Pinned (matches the pyproject dev floor) so an upstream ruff release
         # cannot reformat the repo under us and fail master mid-week; bump the
         # pin deliberately together with the pyproject floor.
-        run: .venv/bin/pip install "ruff==0.15.11"
+        run: .venv/bin/pip install "ruff==0.15.13"
       - name: Ruff check
         run: .venv/bin/ruff check kinocut/ kinocut_sound/ mcp_video.py tests/ scripts/ qa/ .github/scripts/check-hyperframes-results.py .github/scripts/merged_tree_tested.py .github/scripts/check_changelog_collision.py
       - name: Ruff format check
@@ -184,6 +184,8 @@ jobs:
         run: .venv/bin/python -m build --sdist --wheel
       - name: Check built artifact contents
         run: .venv/bin/python .github/scripts/check-built-artifacts.py dist
+      - name: Chrome Companion extension tests
+        run: node --test extensions/chrome/extension.test.mjs
 
   test-shard:
     name: Test shard ${{ matrix.shard }} (Python 3.14)
@@ -722,10 +724,10 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: DeterminateSystems/nix-installer-action@3138316df39ed29be04236d7ffc686fa525866aa # v23
-      - name: Generate flake.lock (manual runs only)
-        # The repository ships no lock file; a manual run resolves the flake's
-        # inputs once and uploads the result so maintainers can review and
-        # commit it. Push and pull_request runs keep building unlocked.
+      - name: Refresh flake.lock (manual runs only)
+        # The repository commits flake.lock; a manual run re-resolves and uploads
+        # it so maintainers can review an update. Push and pull_request runs
+        # build against the committed lock.
         if: github.event_name == 'workflow_dispatch'
         run: |
           set -euo pipefail
@@ -797,7 +799,7 @@ jobs:
           ffprobe -version
       - name: Install package and dev dependencies
         if: needs.changes.outputs.code == 'true'
-        run: python -m pip install -e ".[dev]" "ruff==0.15.11"
+        run: python -m pip install -e ".[dev]" "ruff==0.15.13"
       - name: Lint
         if: needs.changes.outputs.code == 'true'
         run: python -m ruff check kinocut/ kinocut_sound/ mcp_video.py tests/

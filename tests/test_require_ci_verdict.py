@@ -31,12 +31,37 @@ def _run(number, conclusion, sha=SHA, status="completed", attempt=1):
     }
 
 
-def _fetch(runs):
+def _ci_jobs(skip: set[str] | None = None):
+    skip = skip or set()
+    return [
+        {
+            "name": name,
+            "status": "completed",
+            "conclusion": "skipped" if name in skip else "success",
+        }
+        for name in MODULE.REQUIRED_CI_JOBS
+    ]
+
+
+def _fetch(runs, *, jobs=None, pulls=None, trees=None, pr_runs=None, pr_jobs=None):
     """One workflow's answer per workflow file name; every workflow not named has a passing run."""
     table = {"ci.yml": [_run(5, "success")], "mcpb.yml": [_run(9, "success")]} | runs
+    jobs_by_run = {5: _ci_jobs()} | (jobs or {})
+    if pr_jobs:
+        jobs_by_run.update(pr_jobs)
 
     def fetch(path):
+        if "/actions/runs/" in path and "/jobs?" in path:
+            run_id = int(path.split("/actions/runs/")[1].split("/jobs")[0])
+            return {"jobs": jobs_by_run.get(run_id, [])}
+        if path.endswith("/pulls"):
+            return pulls if pulls is not None else []
+        if "/git/commits/" in path:
+            sha_key = path.rsplit("/", 1)[1]
+            return {"tree": {"sha": (trees or {}).get(sha_key, "t1")}}
         workflow = path.split("/actions/workflows/")[1].split("/runs")[0]
+        if "event=pull_request" in path:
+            return {"workflow_runs": pr_runs if pr_runs is not None else []}
         assert f"head_sha={SHA}" in path, "the verdict must be about the exact commit"
         return {"workflow_runs": table[workflow]}
 
@@ -442,3 +467,49 @@ def test_a_tag_moved_on_the_remote_after_the_checkout_refuses(tmp_path):
     assert refused.returncode == 1
     assert "remote tag" in refused.stderr and moved in refused.stderr
     assert refused.stderr.strip().count("\n") == 0, "the failure must be one line"
+
+
+def test_ci_run_that_skipped_required_jobs_without_pr_trace_refuses(capsys):
+    rc = MODULE.main(
+        ["--repository", REPO, "--sha", SHA, "--workflow", "ci.yml"],
+        fetch=_fetch({}, jobs={5: _ci_jobs(skip={"Test shard 1/2 (Python 3.14)"})}),
+    )
+    assert rc == 1
+    assert "skipped required jobs" in capsys.readouterr().err
+
+
+def test_ci_push_run_skipped_shards_accepted_when_owning_pr_ran_all_jobs(capsys):
+    pr_head = "c" * 40
+    pulls = [
+        {
+            "number": 42,
+            "merged_at": "2026-12-29T00:00:00Z",
+            "merge_commit_sha": SHA,
+            "base": {"ref": "master"},
+            "head": {"sha": pr_head},
+        }
+    ]
+    pr_runs = [{**_run(99, "success", sha=pr_head), "event": "pull_request"}]
+    rc = MODULE.main(
+        ["--repository", REPO, "--sha", SHA, "--workflow", "ci.yml"],
+        fetch=_fetch(
+            {},
+            jobs={5: _ci_jobs(skip={"Test shard 1/2 (Python 3.14)", "Test shard 2/2 (Python 3.14)"})},
+            pulls=pulls,
+            trees={SHA: "same-tree", pr_head: "same-tree"},
+            pr_runs=pr_runs,
+            pr_jobs={99: _ci_jobs()},
+        ),
+    )
+    assert rc == 0
+    assert "traced to PR #42 run 99" in capsys.readouterr().err
+
+
+def test_publish_workflow_passes_github_token_to_post_publish_claims_and_fails_closed_on_ghcr():
+    jobs = _publish_jobs()
+    registry_job = jobs["publish-mcp-registry"]
+    assert "Verify prospective public claims after publication" in registry_job
+    verify_block = registry_job.split("Verify prospective public claims after publication", 1)[1]
+    assert "GITHUB_TOKEN: ${{ github.token }}" in verify_block
+    assert "refusing to publish MCP Registry entry without verified OCI image" in registry_job
+    assert "server-no-oci.json" not in registry_job

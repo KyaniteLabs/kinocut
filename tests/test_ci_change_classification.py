@@ -307,7 +307,7 @@ def test_a_classification_that_did_not_succeed_runs_everything():
         expression = re.search(rf"^\s+{name}: \$\{{\{{ (.*) \}}\}}$", text, re.MULTILINE).group(1)
         compact = re.sub(r"[\s()]", "", expression)
         assert compact == (
-            "steps.premerge.outputs.tested=='true'&&'false'"
+            "steps.premerge.outcome=='success'&&steps.premerge.outputs.tested=='true'&&'false'"
             f"||steps.classify.outcome!='success'&&'true'||steps.classify.outputs.{name}"
         )
 

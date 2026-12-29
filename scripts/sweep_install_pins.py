@@ -25,9 +25,11 @@ Usage:
 from __future__ import annotations
 
 import argparse
+import base64
 import importlib.util
 import re
 import sys
+import urllib.parse
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -73,6 +75,25 @@ def rewrite(text: str, old: dict[str, str], new: dict[str, str], sweep) -> tuple
         for distribution, pattern in pins.items():
             line, n = pattern.subn(rf"{distribution}\g<extras>\g<op>{new[distribution]}", line)
             count += n
+        # Also move base64-encoded Cursor MCP deeplinks (`config=<b64>`).
+        if "cursor-deeplink/mcp/install" in line and "config=" in line:
+
+            def _rewrite_deeplink(match: re.Match[str]) -> str:
+                raw_b64 = urllib.parse.unquote(match.group(1))
+                try:
+                    decoded = base64.b64decode(raw_b64).decode("utf-8")
+                except Exception:
+                    return match.group(0)
+                updated, n_sub = pins["kinocut"].subn(rf"kinocut\g<extras>\g<op>{new['kinocut']}", decoded)
+                if not n_sub:
+                    return match.group(0)
+                nonlocal count
+                count += n_sub
+                reencoded = urllib.parse.quote(base64.b64encode(updated.encode("utf-8")).decode("ascii"), safe="")
+                return f"config={reencoded}"
+
+            if "kinocut" in pins:
+                line = re.sub(r"config=([A-Za-z0-9+/=%_-]+)", _rewrite_deeplink, line)
         if bare.pattern != "(?<![0-9.])(?![0-9])" and bare.search(line):
             prose.append((number, line.strip()))
         out.append(line)
@@ -109,12 +130,9 @@ def main() -> int:
                 path.write_text(after, encoding="utf-8")
         leftovers += [f"  {relative}:{number}: {line[:160]}" for number, line in prose]
 
-    test_text = TEST.read_text(encoding="utf-8")
-    pins = re.compile(r"^EXPECTED_PINS = \{.*\}$", re.MULTILINE)
-    replacement = f'EXPECTED_PINS = {{"kinocut": "{new["kinocut"]}", "mcp-video": "{new["mcp-video"]}"}}'
-    print(f"  {'WRITE' if args.apply else 'WOULD'} {TEST.relative_to(ROOT)}: EXPECTED_PINS -> {new}")
-    if args.apply:
-        TEST.write_text(pins.sub(replacement, test_text, count=1), encoding="utf-8")
+    print(
+        f"  Note: EXPECTED_PINS in {TEST.relative_to(ROOT)} derives dynamically from docs/public_claims.json and compat/mcp-video-shim/pyproject.toml"
+    )
     print(f"{total} pin(s) {'moved' if args.apply else 'would move'} from {old} to {new}")
     if leftovers:
         print(f"{len(leftovers)} current line(s) still name an old version in prose; rewrite them by hand:")

@@ -273,3 +273,45 @@ def test_the_live_theme_refusal_says_the_file_was_not_written(omarchy: SimpleNam
         [{"piece": "default data directory", "path": str(omarchy.data), "code": "path_escapes_home", "reason": "x"}]
     )
     assert "nothing was changed" not in str(contained) and "not written" in str(contained)
+
+
+def test_install_omarchy_script_handles_missing_install_flag_without_sigpipe(tmp_path: Path) -> None:
+    import subprocess
+
+    script = Path(__file__).resolve().parents[1] / "packaging" / "omarchy" / "install-omarchy.sh"
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    kino = bin_dir / "kino"
+    # Print >128 KiB without `--install` so `grep -q` would trigger SIGPIPE under `set -o pipefail`.
+    kino.write_text("#!/bin/sh\nyes 'help line without install flag' | head -n 5000\n", encoding="utf-8")
+    kino.chmod(0o755)
+    env = {**os.environ, "PATH": f"{bin_dir}:/usr/bin:/bin", "HOME": str(tmp_path / "home")}
+    (tmp_path / "home").mkdir()
+    result = subprocess.run(["bash", str(script), "--dry-run"], env=env, capture_output=True, text=True, timeout=30)
+    assert result.returncode == 1
+    assert "does not know 'kino theme omarchy --install'" in result.stderr
+    assert "uv tool install --force" in result.stderr
+
+
+def test_install_omarchy_script_prefers_kino_shebang_python_and_runs_dry_run(tmp_path: Path) -> None:
+    import subprocess
+    import sys
+
+    script = Path(__file__).resolve().parents[1] / "packaging" / "omarchy" / "install-omarchy.sh"
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    kino = bin_dir / "kino"
+    kino.write_text(f"#!{sys.executable}\nprint('--install')\n", encoding="utf-8")
+    kino.chmod(0o755)
+    fake_ext_id = "abcdefghijklmnopabcdefghijklmnop"
+    env = {**os.environ, "PATH": f"{bin_dir}:/usr/bin:/bin", "HOME": str(tmp_path / "home")}
+    (tmp_path / "home").mkdir()
+    result = subprocess.run(
+        ["bash", str(script), "--dry-run", "--skip-theme", "--extension-id", fake_ext_id],
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+    assert result.returncode == 0, result.stderr
+    assert f"[dry-run] {sys.executable} -m kinocut.native_messaging --install" in result.stdout

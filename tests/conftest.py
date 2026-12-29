@@ -32,14 +32,20 @@ def overwrite_consent():
 
 @pytest.fixture(autouse=True, scope="session")
 def _isolated_output_ledger(tmp_path_factory):
-    """Keep the cleanup ownership ledger out of the real home during tests."""
-    previous = os.environ.get("KINOCUT_STATE_DIR")
+    """Keep the cleanup ownership ledger and user data dir out of the real home during tests."""
+    previous_state = os.environ.get("KINOCUT_STATE_DIR")
+    previous_data = os.environ.get("KINOCUT_DATA_DIR")
     os.environ["KINOCUT_STATE_DIR"] = str(tmp_path_factory.mktemp("kinocut-state"))
+    os.environ["KINOCUT_DATA_DIR"] = str(tmp_path_factory.mktemp("kinocut-data"))
     yield
-    if previous is None:
+    if previous_state is None:
         os.environ.pop("KINOCUT_STATE_DIR", None)
     else:
-        os.environ["KINOCUT_STATE_DIR"] = previous
+        os.environ["KINOCUT_STATE_DIR"] = previous_state
+    if previous_data is None:
+        os.environ.pop("KINOCUT_DATA_DIR", None)
+    else:
+        os.environ["KINOCUT_DATA_DIR"] = previous_data
 
 
 @pytest.fixture(autouse=True, scope="session")

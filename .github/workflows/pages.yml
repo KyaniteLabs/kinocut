@@ -1,6 +1,14 @@
 name: Deploy to GitHub Pages
 
 on:
+  push:
+    branches: [master]
+    paths:
+      - "llms.txt"
+      - "docs/public_claims.json"
+      - "server.json"
+      - "docs/llms-full.txt"
+      - ".github/workflows/pages.yml"
   workflow_dispatch:
 
 permissions:

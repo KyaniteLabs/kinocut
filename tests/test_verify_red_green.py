@@ -76,6 +76,7 @@ def _stands_in(monkeypatch: pytest.MonkeyPatch, on_base: str, on_head: str = "pa
         return subprocess.CompletedProcess(("pytest",), 0 if outcome == "passed" else 1, "", "")
 
     monkeypatch.setattr(verify_red_green, "changed_test_files", lambda base: ["tests/test_x.py"])
+    monkeypatch.setattr(verify_red_green, "changed_conftest_files", lambda base: [])
     monkeypatch.setattr(verify_red_green, "scan_for_frame_hooks", lambda rel_paths: [])
     monkeypatch.setattr(verify_red_green, "added_test_names", lambda base, rel_path: ["test_a"])
     monkeypatch.setattr(verify_red_green.shutil, "copy2", lambda src, dst: None)

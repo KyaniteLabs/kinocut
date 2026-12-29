@@ -48,9 +48,26 @@ def _git(*args: str, cwd: Path = ROOT) -> str:
     return subprocess.run(["git", *args], cwd=cwd, capture_output=True, text=True, check=True, timeout=30).stdout
 
 
+def _default_base_ref(cwd: Path = ROOT) -> str:
+    if env_ref := os.environ.get("KINOCUT_BASE_REF"):
+        return env_ref
+    probe = subprocess.run(
+        ["git", "show-ref", "--verify", "--quiet", "refs/remotes/github/master"],
+        cwd=cwd,
+        check=False,
+        timeout=10,
+    )
+    return "github/master" if probe.returncode == 0 else "origin/master"
+
+
 def changed_test_files(base: str, cwd: Path = ROOT) -> list[str]:
     out = _git("diff", "--name-only", "--diff-filter=AM", f"{base}...HEAD", "--", "tests/", cwd=cwd)
     return [line for line in out.splitlines() if line.endswith(".py") and Path(line).name.startswith("test_")]
+
+
+def changed_conftest_files(base: str, cwd: Path = ROOT) -> list[str]:
+    out = _git("diff", "--name-only", "--diff-filter=AM", f"{base}...HEAD", "--", "tests/", cwd=cwd)
+    return [line for line in out.splitlines() if line.endswith(".py") and Path(line).name.startswith("conftest")]
 
 
 def added_test_names(base: str, rel_path: str, cwd: Path = ROOT) -> list[str]:
@@ -168,8 +185,8 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=(__doc__ or "").splitlines()[0])
     parser.add_argument(
         "--base",
-        default=os.environ.get("KINOCUT_BASE_REF", "origin/master"),
-        help="Base git ref to prove RED against (default origin/master, or KINOCUT_BASE_REF)",
+        default=None,
+        help="Base git ref to prove RED against (auto-detects github/master or origin/master, or KINOCUT_BASE_REF)",
     )
     parser.add_argument(
         "--also-red-on",
@@ -187,8 +204,9 @@ def main(argv: list[str] | None = None) -> int:
         "behaviour the base already had, and nothing shows it can fail",
     )
     args = parser.parse_args(argv)
+    base = args.base or _default_base_ref()
 
-    files = args.tests or changed_test_files(args.base)
+    files = args.tests or changed_test_files(base)
     if not files:
         print("OK: no test files added or modified vs base.")
         return 0
@@ -202,13 +220,14 @@ def main(argv: list[str] | None = None) -> int:
 
     node_ids: list[str] = []
     for rel in files:
-        for fn in added_test_names(args.base, rel):
+        for fn in added_test_names(base, rel):
             node_ids.append(f"{rel}::{fn}")
     if not node_ids:
         print("OK: no new or modified test functions detected.")
         return 0
 
-    before = [args.base, *args.also_red_on]
+    conftest_files = [] if args.tests else changed_conftest_files(base)
+    before = [base, *args.also_red_on]
     with tempfile.TemporaryDirectory(prefix="kinocut-red-green-") as tmp:
         tmp_path = Path(tmp)
         iso_env = {"KINOCUT_DATA_DIR": str(tmp_path / "data"), "KINOCUT_STATE_DIR": str(tmp_path / "state")}
@@ -217,7 +236,7 @@ def main(argv: list[str] | None = None) -> int:
             for number, ref in enumerate(before):
                 tree = tmp_path / f"before-{number}"
                 _export_ref(ref, tree)
-                for rel in files:
+                for rel in [*conftest_files, *files]:
                     target = tree / rel
                     target.parent.mkdir(parents=True, exist_ok=True)
                     shutil.copy2(ROOT / rel, target)

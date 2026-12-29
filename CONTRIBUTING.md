@@ -97,7 +97,7 @@ the next person's check finds yours.
 ### Fixing a bug
 
 1. Write a failing test that reproduces the bug
-2. Prove it fails before the fix: `python3 scripts/verify_red_green.py --base origin/master` runs the tests you added or changed against the base and refuses any that already passes there. A test that pins an edge an earlier draft of your change got wrong passes on the base; name that draft with `--also-red-on <commit>` and the test must fail on it. A test that covers behaviour the base already had is reported as coverage-only and needs `--allow-coverage-only`
+2. Prove it fails before the fix: `python3 scripts/verify_red_green.py` auto-detects the GitHub base (`github/master`, falling back to `origin/master`; override with `--base`) and runs the tests you added or changed against the base, refusing any that already pass there. A test that pins an edge an earlier draft of your change got wrong passes on the base; name that draft with `--also-red-on <commit>` and the test must fail on it. A test that covers behaviour the base already had is reported as coverage-only and needs `--allow-coverage-only`
 3. Fix the code
 4. Verify the test passes and nothing else breaks
 5. If it changes behavior, update README if needed
