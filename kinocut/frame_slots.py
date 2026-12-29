@@ -590,7 +590,9 @@ def _head_decode_packets(head: list[tuple[int | None, str]]) -> int:
     ``WINDOW_TAIL_PICTURES`` past it: a head that opens on pictures no keyframe proves decodes
     to nothing before that keyframe, and the tail is past any reorder.
     """
-    first_shown = next(index for index, (_, flags) in enumerate(head) if _shown(flags))
+    first_shown = next((index for index, (_, flags) in enumerate(head) if _shown(flags)), None)
+    if first_shown is None:
+        raise _unmeasurable()
     first_key = next((index for index, (_, flags) in enumerate(head) if "K" in flags), first_shown)
     return max(first_shown, first_key) + WINDOW_TAIL_PICTURES
 

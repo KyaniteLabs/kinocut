@@ -26,10 +26,10 @@ Release ritual still documents *how* to freeze claims at cut time; this freeze *
 
 ---
 
-## Current (published 2.5.1; 2.5.2 backlog in #1036)
+## Current (published 2.5.2)
 
 - **Compact MCP surface, spoken direction, and compiled repurpose (2.0–2.4)** — 18-tool default family surface (reaching all 210 tools), `video_direct` / `video_direct_apply`, single-pass compiled `repurpose` / `video_shorts` with subject-tracked `9:16` framing and word-timed ASS caption QA, closed `video_qc_ops`, `doctor --for`, Chrome MV3 Companion, Gadget TV review, and Hermes Desktop Studio inline QC cards.
-- **Prepared 2.5.0 candidate** — Edit-Bay Basalt × Resonant Thin-Membrane Cinema-Glass UI across all six review/companion/desktop surfaces + `kino theme` (180th CLI command), `O(1)`-buffer FFmpeg streaming sinks, vectorized audio/mix/BPM DSP, content-addressed Revideo `node_modules` cache, durable reversible frame-indexed voice sessions, Claude/Codex repo marketplaces, `kino doctor` update check, and grouped `kino --help`.
+- **Shipped in 2.5.0** — Edit-Bay Basalt × Resonant Thin-Membrane Cinema-Glass UI across all six review/companion/desktop surfaces + `kino theme` (180th CLI command), `O(1)`-buffer FFmpeg streaming sinks, vectorized audio/mix/BPM DSP, content-addressed Revideo `node_modules` cache, durable reversible frame-indexed voice sessions, Claude/Codex repo marketplaces, `kino doctor` update check, and grouped `kino --help`.
 
 - **First-class Windows support** — portable projectstore file locking (`fcntl`/`msvcrt`), contention-only lock contract, UTF-8 stdio, `windows-latest` smoke job. `kino --mcp` is importable on Windows.
 - **Honest MCP diagnostics** — `kino --mcp` prints the real server-tree import cause; `kino doctor` required `mcp-server-import` check.

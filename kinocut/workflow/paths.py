@@ -138,6 +138,8 @@ def resolve_output(
     if output.startswith(WORK_PREFIX):
         name = output[len(WORK_PREFIX) :]
         filename = WORK_STEM_PREFIX + name.replace("/", "_").replace("\\", "_")
+        if not Path(filename).suffix or Path(filename).suffix == ".":
+            filename = f"{filename.rstrip('.')}.mp4"
         absolute = run_dir_abs / filename
         ensure_parent(absolute)
         work_paths[name] = absolute

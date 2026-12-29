@@ -7,7 +7,21 @@ from .ffmpeg_helpers import (
     _escape_ffmpeg_filter_value,
     _atomic_output,
 )
+from .engine_probe import probe
 from .errors import MCPVideoError
+
+
+def _assert_matching_dimensions(clip1: str, clip2: str) -> None:
+    """Fail fast before xfade when two transition clips differ in resolution."""
+    info1 = probe(clip1)
+    info2 = probe(clip2)
+    if (info1.width, info1.height) != (info2.width, info2.height):
+        raise MCPVideoError(
+            f"Transition clips must have matching dimensions; got {info1.width}x{info1.height} and "
+            f"{info2.width}x{info2.height}. Resize one clip first.",
+            error_type="validation_error",
+            code="resolution_mismatch",
+        )
 
 
 def transition_glitch(
@@ -36,6 +50,7 @@ def transition_glitch(
         raise MCPVideoError("duration must be positive", error_type="validation_error", code="invalid_parameter")
     if not (0.0 <= intensity <= 1.0):
         raise MCPVideoError("intensity must be 0-1", error_type="validation_error", code="invalid_parameter")
+    _assert_matching_dimensions(clip1, clip2)
 
     # Get duration of first clip to calculate offset
     clip1_duration = _get_video_duration(clip1)
@@ -159,6 +174,7 @@ def transition_pixelate(
         raise MCPVideoError("pixel_size must be at least 2", error_type="validation_error", code="invalid_parameter")
     if duration <= 0:
         raise MCPVideoError("duration must be positive", error_type="validation_error", code="invalid_parameter")
+    _assert_matching_dimensions(clip1, clip2)
 
     # Get duration of first clip to calculate offset
     clip1_duration = _get_video_duration(clip1)
@@ -227,6 +243,7 @@ def transition_morph(
         raise MCPVideoError("duration must be positive", error_type="validation_error", code="invalid_parameter")
     if mesh_size < 2:
         raise MCPVideoError("mesh_size must be at least 2", error_type="validation_error", code="invalid_parameter")
+    _assert_matching_dimensions(clip1, clip2)
 
     # Get duration of first clip to calculate offset
     clip1_duration = _get_video_duration(clip1)

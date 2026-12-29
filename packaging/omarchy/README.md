@@ -81,8 +81,8 @@ execution, falls back to `ecn2-bath` / `dark` when Omarchy is absent):
 
 ```bash
 ./packaging/omarchy/install-omarchy.sh --browser chromium --extension-id <EXTENSION_ID>
-# or directly:
-python3 -m kinocut.native_messaging --install --browser brave --extension-id <EXTENSION_ID>
+# or directly (using kino's own interpreter so uv tool installs resolve kinocut):
+"$(head -n1 "$(command -v kino)" | sed 's/^#!//')" -m kinocut.native_messaging --install --browser brave --extension-id <EXTENSION_ID>
 ```
 
 When connected, the popup syncs Edit-Bay theme state with the local host via the
