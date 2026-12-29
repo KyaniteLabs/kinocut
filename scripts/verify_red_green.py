@@ -11,15 +11,16 @@ How it works (read-only on the current worktree):
    a base without its conftest fails every test for the wrong reason).
 3. Copies ONLY the candidate's changed test files on top of that base tree.
 4. Runs pytest on the new/changed test functions against the base code:
-   - Every new regression test MUST FAIL on base, and fail as a test (pytest exit code 1):
-     a test that errors on import or collects nothing proves nothing.
+   - Every new regression test MUST FAIL on base, and fail as a test: its JUnit report says
+     ``failure``. A test that errors in its setup exits pytest the same way a failing one does and
+     proves nothing; one that is skipped exits 0 and proves nothing either.
    - A test that pins an edge an earlier draft of the same change got wrong passes on base.
      ``--also-red-on`` names such drafts: the test must then fail on one of them.
    - A test that passes on the base and on every draft named covers behaviour the base already
      had. It is reported as coverage-only, and fails the check unless ``--allow-coverage-only``
      says that was meant.
 5. Runs the exact same test selection against HEAD:
-   - Every test MUST PASS on HEAD (exit code == 0).
+   - Every test MUST PASS on HEAD, and be run: a skipped test is not a pass.
 6. Also scans changed tests for ``sys._getframe`` frame-hooking theater.
 
 Usage:
@@ -37,6 +38,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import xml.etree.ElementTree as ElementTree
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -116,7 +118,25 @@ def _drop_export(destination: Path, cwd: Path = ROOT) -> None:
         print(f"WARNING: could not unregister {destination}: {result.stderr.strip()}", file=sys.stderr)
 
 
-def _run_pytest(tree: Path, node_ids: list[str], extra_env: dict[str, str]) -> subprocess.CompletedProcess[str]:
+def report_outcome(report: Path) -> str:
+    """A pytest JUnit report's outcome: ``failed``, ``error``, ``skipped``, ``passed``, or ``none``.
+
+    pytest exits 1 for a test that fails and for one that errors in its setup, and 0 for one that
+    is skipped; the report tells them apart. The outcome is the worst case in the report, a
+    failure before an error before a skip before a pass, and ``none`` when nothing was collected.
+    """
+    rank = {"failure": 0, "error": 1, "skipped": 2}
+    outcome = "none"
+    for case in ElementTree.parse(report).getroot().iter("testcase"):  # noqa: S314 -- pytest wrote this private temp file
+        kind = next((child.tag for child in case if child.tag in rank), "passed")
+        if outcome == "none" or rank.get(kind, 3) < rank.get(outcome, 3):
+            outcome = kind
+    return "failed" if outcome == "failure" else outcome
+
+
+def _run_pytest(
+    tree: Path, node_ids: list[str], extra_env: dict[str, str], report: Path
+) -> subprocess.CompletedProcess[str]:
     env = {
         **os.environ,
         **extra_env,
@@ -124,7 +144,17 @@ def _run_pytest(tree: Path, node_ids: list[str], extra_env: dict[str, str]) -> s
         "PYTHONDONTWRITEBYTECODE": "1",
     }
     return subprocess.run(
-        [sys.executable, "-m", "pytest", "-p", "no:cacheprovider", "-q", "--tb=short", *node_ids],
+        [
+            sys.executable,
+            "-m",
+            "pytest",
+            "-p",
+            "no:cacheprovider",
+            "-q",
+            "--tb=short",
+            f"--junitxml={report}",
+            *node_ids,
+        ],
         cwd=tree,
         env=env,
         capture_output=True,
@@ -196,24 +226,32 @@ def main(argv: list[str] | None = None) -> int:
                 for node in node_ids:
                     if verdict.get(node, "").startswith("red on"):
                         continue
-                    res = _run_pytest(tree, [node], iso_env)
-                    if res.returncode == 1:
+                    res = _run_pytest(tree, [node], iso_env, tmp_path / "report.xml")
+                    outcome = report_outcome(tmp_path / "report.xml") if (tmp_path / "report.xml").exists() else "none"
+                    if outcome == "failed":
                         verdict[node] = f"red on {role} {ref}"
                         print(f"  RED on {role} {ref}: {node}")
-                    elif res.returncode == 0:
-                        verdict.setdefault(node, f"passes on {role} {ref}")
-                        print(f"  passes on {role} {ref}: {node}")
+                    elif outcome in ("passed", "skipped"):
+                        verdict.setdefault(node, f"{outcome} on {role} {ref}")
+                        print(f"  {outcome} on {role} {ref}: {node}")
                     else:
-                        verdict[node] = f"ERROR on {role} {ref} (pytest exit {res.returncode}: not a failing test)"
-                        print(f"  ERROR on {role} {ref} (pytest exit {res.returncode}): {node}", file=sys.stderr)
+                        verdict[node] = (
+                            f"ERROR on {role} {ref} (pytest exit {res.returncode}, report says {outcome}: not a failing test)"
+                        )
+                        print(
+                            f"  ERROR on {role} {ref} (pytest exit {res.returncode}, report says {outcome}): {node}",
+                            file=sys.stderr,
+                        )
         finally:
             for number in range(len(before)):
                 candidate = tmp_path / f"before-{number}"
                 if candidate.exists():
                     _drop_export(candidate)
 
+        # a test that passed or was skipped on every tree before the change proves nothing is red there;
+        # one that errored, or left no report, did not run as a test at all
         unproven = [node for node in node_ids if not verdict[node].startswith("red on")]
-        broken = [node for node in unproven if not verdict[node].startswith("passes on")]
+        broken = [node for node in unproven if not verdict[node].startswith(("passed on", "skipped on"))]
         if broken:
             print("\nFAIL: these did not run as tests before the change:", file=sys.stderr)
             for node in broken:
@@ -221,8 +259,9 @@ def main(argv: list[str] | None = None) -> int:
             return 1
         if unproven and not args.allow_coverage_only:
             print(
-                f"\nFAIL: {len(unproven)} test(s) pass on the base and on every draft named, so nothing shows they "
-                "can fail (name a draft with --also-red-on, or accept them with --allow-coverage-only):",
+                f"\nFAIL: {len(unproven)} test(s) pass or are skipped on the base and on every draft named, so "
+                "nothing shows they can fail (name a draft with --also-red-on, or accept them with "
+                "--allow-coverage-only):",
                 file=sys.stderr,
             )
             for node in unproven:
@@ -231,15 +270,20 @@ def main(argv: list[str] | None = None) -> int:
         proven = [node for node in node_ids if verdict[node].startswith("red on")]
         print(f"\n{len(proven)} test(s) proven red before the change.", file=sys.stderr)
         if unproven:
-            print(f"COVERAGE-ONLY: {len(unproven)} test(s) pass on the base and on every draft named:", file=sys.stderr)
+            print(
+                f"COVERAGE-ONLY: {len(unproven)} test(s) pass or are skipped on the base and on every draft named:",
+                file=sys.stderr,
+            )
             for node in unproven:
                 print(f"  {node}", file=sys.stderr)
         print(f"\nChecking GREEN on HEAD for {len(node_ids)} test(s)...")
-        green = _run_pytest(ROOT, node_ids, iso_env)
-    if green.returncode != 0:
+        green_report = tmp_path / "report.xml"
+        green = _run_pytest(ROOT, node_ids, iso_env, green_report)
+        green_outcome = report_outcome(green_report) if green_report.exists() else "none"
+    if green.returncode != 0 or green_outcome != "passed":
         print(green.stdout, file=sys.stderr)
         print(green.stderr, file=sys.stderr)
-        print("\nFAIL: tests did not pass on HEAD.", file=sys.stderr)
+        print(f"\nFAIL: tests did not all run and pass on HEAD (report says {green_outcome}).", file=sys.stderr)
         return 1
     print(
         f"{'PASS' if not unproven else 'PASS with coverage-only tests'}: {len(proven)} of {len(node_ids)} test(s) proven red "
