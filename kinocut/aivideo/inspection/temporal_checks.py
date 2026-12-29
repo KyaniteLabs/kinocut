@@ -607,11 +607,15 @@ def _probe_frames(
 
 
 def _decoder_diagnostic_message(line: str) -> str:
-    for pattern in (_DECODER_COMPONENT_RE, _CORRUPT_DECODED_FRAME_RE, _STREAM_DECODE_ERROR_RE):
-        match = pattern.search(line)
+    candidate = line
+    component = _DECODER_COMPONENT_RE.search(line)
+    if component is not None:
+        candidate = component.group("message").strip()
+    for pattern in (_CORRUPT_DECODED_FRAME_RE, _STREAM_DECODE_ERROR_RE):
+        match = pattern.search(candidate)
         if match is not None:
             return match.group("message").lower()
-    return ""
+    return candidate.lower() if component is not None else ""
 
 
 def _parse_showinfo_corrupt_intervals(

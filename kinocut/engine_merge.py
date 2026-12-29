@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import math
 import os
 import shutil
 import tempfile
@@ -19,7 +20,7 @@ from .defaults import (
     DEFAULT_SAMPLE_RATE,
 )
 from .engine_probe import get_duration, probe
-from .stream_clock import _audio_clock, _audio_range_filter
+from .stream_clock import _GAP_REPAIR, _audio_clock, _audio_range_filter
 from .engine_runtime_utils import (
     _build_edit_result,
     _get_audio_stream,
@@ -201,9 +202,10 @@ def _stream_float(value: object) -> float | None:
     if not isinstance(value, (int, float, str)) or isinstance(value, bool):
         return None
     try:
-        return float(value)
+        parsed = float(value)
     except ValueError:
         return None
+    return parsed if math.isfinite(parsed) else None
 
 
 def _base_frame_rate(stream: dict) -> Fraction | None:
@@ -328,7 +330,7 @@ def _concat_clips(clips: list[str], output: str, tmpdir: str, *, use_video_durat
             video_filter,
         ]
         if has_audio:
-            args.extend(["-af", "aresample=async=1:first_pts=0"])
+            args.extend(["-af", _GAP_REPAIR])
         args.extend(["-c:v", "libx264", "-preset", "veryfast", "-crf", str(DEFAULT_CRF), "-pix_fmt", "yuv420p"])
         if has_audio:
             args.extend(["-c:a", "aac", "-aac_tns", "0"])
@@ -367,7 +369,8 @@ def _first_audio_leaves_the_picture_end(clip: str, picture_end: float) -> bool:
     today's pass-through.
     """
     tolerance = DEFAULT_MERGE_CLOCK_TOLERANCE_SECONDS
-    window = f"{max(picture_end - 2 * tolerance, 0.0):.6f}%{picture_end + 2 * tolerance:.6f}"
+    probe_span = max(2 * tolerance, 1.0)
+    window = f"{max(picture_end - probe_span, 0.0):.6f}%{picture_end + probe_span:.6f}"
     try:
         result = _run_command(
             [

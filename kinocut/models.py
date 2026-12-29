@@ -163,6 +163,8 @@ class EditResult(BaseModel):
     output_path: str
     duration: float | None = None
     resolution: str | None = None
+    fps: float | None = None
+    codec: str | None = None
     size_mb: float | None = None
     format: str | None = None
     operation: str | None = None

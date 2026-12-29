@@ -205,7 +205,17 @@ def _shape_mask_command(input_path: str, mask_path: str, output: str) -> list[st
 
 def _generate_shape_mask(width: int, height: int, shape: str, output_path: str, feather: int) -> None:
     """Generate a grayscale mask image for the given shape."""
-    from PIL import Image, ImageDraw, ImageFilter
+    try:
+        from PIL import Image, ImageDraw, ImageFilter
+    except ImportError as exc:
+        from ._install_hints import pip_install_hint
+        from .errors import MCPVideoError
+
+        raise MCPVideoError(
+            f"Pillow is required for shape masks; install with: {pip_install_hint('client')}",
+            error_type="dependency_error",
+            code="missing_dependency",
+        ) from exc
 
     img = Image.new("L", (width, height), 0)
     draw = ImageDraw.Draw(img)

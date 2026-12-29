@@ -503,7 +503,10 @@ def _live_src_for_bay(output_dir: Path) -> str:
     from ..omarchy_native import live_theme_source
     from ..review_open import review_dir
 
-    if output_dir.resolve() != review_dir().resolve():
+    try:
+        if output_dir.resolve() != review_dir().resolve():
+            return ""
+    except (OSError, RuntimeError):
         return ""
     return live_theme_source()
 

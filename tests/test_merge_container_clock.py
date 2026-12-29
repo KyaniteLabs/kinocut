@@ -13,6 +13,7 @@ from pathlib import Path
 
 import pytest
 
+from kinocut.defaults import DEFAULT_MERGE_CLOCK_TOLERANCE_SECONDS
 from kinocut.engine_media_timeline import _picture_extent
 from kinocut.engine_merge import _first_audio_leaves_the_picture_end, _leaves_the_picture_clock, merge
 
@@ -310,4 +311,103 @@ def test_a_packet_that_ends_after_the_picture_is_judged_by_its_end(tmp_path: Pat
     )
     assert _first_audio_leaves_the_picture_end(str(clip), picture_start + picture_extent - 0.2), (
         "sound that keeps going past the picture's end still leaves the picture clock"
+    )
+
+
+class _PacketProbe:
+    """A stand-in for the packet probe: it answers with the CSV lines given, exactly as ffprobe prints them."""
+
+    def __init__(self, lines: list[str]) -> None:
+        self.lines = lines
+        self.command: list[str] | None = None
+
+    def __call__(self, command: list[str], timeout: int = 60, **_: object) -> subprocess.CompletedProcess[str]:
+        self.command = command
+        return subprocess.CompletedProcess(command, 0, stdout="".join(f"{line}\n" for line in self.lines), stderr="")
+
+
+def _stand_in_probe(monkeypatch: pytest.MonkeyPatch, lines: list[str]) -> _PacketProbe:
+    import kinocut.engine_merge as engine_merge
+
+    stand_in = _PacketProbe(lines)
+    monkeypatch.setattr(engine_merge, "_run_command", stand_in)
+    return stand_in
+
+
+def _assert_bounded_read(stand_in: _PacketProbe, picture_end: float, tolerance: float) -> None:
+    """The read stayed one bounded window around the picture's end, never the whole packet list."""
+    assert stand_in.command is not None and stand_in.command[0] == "ffprobe", "the packet probe is what ran"
+    window = stand_in.command[stand_in.command.index("-read_intervals") + 1]
+    probe_span = max(2 * tolerance, 1.0)
+    assert window == f"{max(picture_end - probe_span, 0.0):.6f}%{picture_end + probe_span:.6f}", (
+        "the read is bounded around the picture's end"
+    )
+
+
+@pytest.mark.parametrize(
+    ("offset_ms", "leaves"),
+    ((0.0, False), (1.0, False), (-1.0, True)),
+    ids=["exactly-at-the-edge", "one-millisecond-inside", "one-millisecond-outside"],
+)
+def test_the_last_packet_at_the_tolerance_edges_is_judged_by_its_end(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, offset_ms: float, leaves: bool
+) -> None:
+    """A packet closing exactly one tolerance before the picture's end stays; 1 ms further out leaves.
+
+    Real files cannot place a packet on the exact edge, so the packet probe stands in with the
+    line ffprobe would print, against a real clip whose picture end is the judge.
+    """
+    clip = _pcm_matroska_clip(tmp_path / "edge.mkv")
+    picture_start, picture_extent = _picture_extent(str(clip), _probe(clip))
+    picture_end = picture_start + picture_extent
+    tolerance = DEFAULT_MERGE_CLOCK_TOLERANCE_SECONDS
+    span = 0.03
+    stamp = picture_end - tolerance + offset_ms / 1000.0 - span
+    stand_in = _stand_in_probe(monkeypatch, [f"{stamp:.6f},{span:.6f},K"])
+    assert _first_audio_leaves_the_picture_end(str(clip), picture_end) is leaves, (
+        f"a packet closing {offset_ms:+.0f} ms from the tolerance edge must "
+        + ("leave" if leaves else "stay with")
+        + " the picture"
+    )
+    _assert_bounded_read(stand_in, picture_end, tolerance)
+
+
+def test_a_packet_with_no_reported_duration_is_judged_by_its_start(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """A duration ffprobe prints as ``N/A`` counts as none: the packet closes where it opens.
+
+    The real probe prints ``N/A`` for spans it cannot report; the judgement must treat that as no
+    duration, not as a parse failure, so a packet starting inside the tolerance stays and one
+    starting further out leaves.
+    """
+    clip = _pcm_matroska_clip(tmp_path / "no-span.mkv")
+    picture_start, picture_extent = _picture_extent(str(clip), _probe(clip))
+    picture_end = picture_start + picture_extent
+    _stand_in_probe(monkeypatch, [f"{picture_end - 0.02:.6f},N/A,K"])
+    assert _first_audio_leaves_the_picture_end(str(clip), picture_end) is False, (
+        "a durationless packet opening inside the tolerance stays with the picture"
+    )
+    _stand_in_probe(monkeypatch, [f"{picture_end - 0.10:.6f},N/A,K"])
+    assert _first_audio_leaves_the_picture_end(str(clip), picture_end) is True, (
+        "a durationless packet opening further out leaves the picture clock"
+    )
+
+
+def test_side_data_after_the_flags_never_dethrones_the_packet_times(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """Side data fields following the flags on the same CSV line are ignored, not misparsed.
+
+    The judgement reads the first three fields — timestamp, duration, flags — so a packet whose
+    line carries side data after the flags is still judged by where it closes.
+    """
+    clip = _pcm_matroska_clip(tmp_path / "side-data.mkv")
+    picture_start, picture_extent = _picture_extent(str(clip), _probe(clip))
+    picture_end = picture_start + picture_extent
+    span = 0.03
+    stamp = picture_end - span
+    _stand_in_probe(monkeypatch, [f"{stamp:.6f},{span:.6f},K,side_data_type=9,side_data_size=6"])
+    assert _first_audio_leaves_the_picture_end(str(clip), picture_end) is False, (
+        "a packet closing at the picture's end stays, whatever follows its flags on the line"
     )

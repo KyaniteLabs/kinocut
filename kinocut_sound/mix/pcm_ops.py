@@ -87,6 +87,8 @@ def _overlay(canvas: Any, clip: Any, start: int) -> None:
         if count <= 0:
             return
         clamped = _is_pcm16_array(canvas)
+        if clamped and not _np.issubdtype(s_view.dtype, _np.integer):
+            raise TypeError(f"PCM16 overlay requires integer samples, got {s_view.dtype}")
         for offset in range(0, count, _CHUNK_SAMPLES):
             span = min(_CHUNK_SAMPLES, count - offset)
             dst = c_view[dst_start + offset : dst_start + offset + span]

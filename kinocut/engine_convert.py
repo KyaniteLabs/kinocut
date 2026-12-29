@@ -656,6 +656,8 @@ def _convert_result(
                 output_path=output,
                 duration=info.duration,
                 resolution=info.resolution,
+                fps=info.fps,
+                codec=info.codec,
                 size_mb=round(size_mb, 2),
                 format=format,
                 operation="convert",
@@ -668,6 +670,8 @@ def _convert_result(
 
     return EditResult(
         output_path=output,
+        fps=info.fps,
+        codec=info.codec,
         size_mb=round(size_mb, 2) if size_mb else None,
         format=format,
         operation="convert",

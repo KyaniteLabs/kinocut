@@ -7,14 +7,15 @@ FFmpeg's default stream selection, the way the join worked before the explicit m
 
 from __future__ import annotations
 
+import contextvars
 import json
 import subprocess
-import sys
 from pathlib import Path
 from unittest.mock import patch
 
 import pytest
 
+from kinocut import engine_merge
 from kinocut import ffmpeg_helpers as fh
 from kinocut.engine_merge import _concat_needs_restamp, merge
 from kinocut.errors import ProcessingError
@@ -60,19 +61,10 @@ def _matched_clip(path: Path) -> Path:
     return path
 
 
-def _faulting_probe(real):
-    def fault(*args, **kwargs):
-        if sys._getframe(1).f_code.co_name == "_concat_needs_restamp":
-            raise ProcessingError("ffprobe", 1, "read failed")
-        return real(*args, **kwargs)
-
-    return fault
-
-
 def test_a_failed_concat_probe_reports_unknown_audio(tmp_path: Path) -> None:
     """The probe failure must come back as ``has_audio=None``, never as a confident False."""
     clip = _matched_clip(tmp_path / "match.mp4")
-    with patch.object(fh, "_run_ffprobe_json", _faulting_probe(fh._run_ffprobe_json)):
+    with patch.object(fh, "_run_ffprobe_json", side_effect=ProcessingError("ffprobe", 1, "read failed")):
         assert _concat_needs_restamp([str(clip)] * 2, use_video_duration=False) == (False, None, None)
 
 
@@ -80,7 +72,26 @@ def test_the_public_merge_still_writes_an_audio_stream(tmp_path: Path) -> None:
     """A ProcessingError at the concat probe alone must not silence the joined file."""
     clip = _matched_clip(tmp_path / "match.mp4")
     output = tmp_path / "joined.mp4"
-    with patch.object(fh, "_run_ffprobe_json", _faulting_probe(fh._run_ffprobe_json)):
+    in_concat_probe: contextvars.ContextVar[bool] = contextvars.ContextVar("in_concat_probe", default=False)
+    real_probe = fh._run_ffprobe_json
+    real_check = engine_merge._concat_needs_restamp
+
+    def faulting_probe(*args, **kwargs):
+        if in_concat_probe.get():
+            raise ProcessingError("ffprobe", 1, "read failed")
+        return real_probe(*args, **kwargs)
+
+    def wrapped_check(*args, **kwargs):
+        token = in_concat_probe.set(True)
+        try:
+            return real_check(*args, **kwargs)
+        finally:
+            in_concat_probe.reset(token)
+
+    with (
+        patch.object(fh, "_run_ffprobe_json", faulting_probe),
+        patch.object(engine_merge, "_concat_needs_restamp", wrapped_check),
+    ):
         merge([str(clip), str(clip)], output_path=str(output))
     streams = json.loads(
         subprocess.run(

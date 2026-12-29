@@ -309,7 +309,7 @@ def video_init_project(
 ) -> dict[str, Any]:
     """Scaffold a local Kinocut project directory (media/out/receipts + optional Cutfile)."""
 
-    from kinocut.te import init_project
+    from kinocut.te.init_project import init_project
 
     return _result(init_project(path, name=name, with_cutfile=with_cutfile))
 

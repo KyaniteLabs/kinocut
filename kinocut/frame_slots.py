@@ -1,104 +1,41 @@
-"""Packet-slot measurement for frame cuts: a bounded packet read that is complete for what it judges.
+"""Bounded packet-slot measurement for frame cuts.
 
-Split out of ``engine_edit`` when the fifth audit found the bounded windows blind (findings 1
-and 9): ffprobe stops a window's read at the first packet, in decode order, whose presentation
-time reaches the window's end, so B-frames presented inside the window but decoded after that
-packet were never listed; a seek that lands past the window's end returns an empty listing (a
-MOV's preroll rebases its seek targets); side data can follow the flags in a CSV line; and a
-file none of whose picture packets carries a timestamp was read as unmeasured where the
-contract says it refuses.
-
-The sixth audit (agy neon) found what that left. A second window's seek lands back at the
-earlier keyframe when two kept ranges lie inside one group of pictures, so the first window's
-packets came back a second time and fabricated a collision. ``pts_time`` prints six decimals:
-a 30 fps frame at 1/30 s read as 33,333 microseconds and fell on the wrong side of the 15 fps
-slot boundary the render's ``select`` put it on, so the collision went unseen and the cut
-dropped a frame. An AVI stamps its packets with ``dts`` only and refused as unreadable. And a
-stream-copied trim of a long-GOP recording keeps the frames before its cut point as
-discard-marked preroll, more than 512 of them, so the first shown frame was never found.
-
-Closing that audit's last two points found what all of it shared with the fifth: a listing was
-trusted by where its first packet presented, and a transport stream's first packet presents
-anywhere. An MP4, a MOV or a Matroska seeks to a keyframe; a transport stream seeks by decode
-time to the last packet that decodes no later than its target, whatever its picture, so its
-listing began one to three frames short of the window and the frames it never listed were the
-ones it judges. A cut at half the source's rate of an H.264 or HEVC transport stream passed
-every slot that holds two frames, with one dropped in silence, on a file an MP4 refused. A
-listing is trusted by what it can prove now: it holds a keyframe that presents no later than the
-window's start -- nothing presented after a keyframe decodes before it -- or it was read from
-the file's beginning; one that proves neither is read again from twice as far back.
-
-The seventh audits (astra 6.3 and agy neon) read that proof against its two ends and found the
-measurement answering for pictures the render does not keep. A keyframe proves where a listing
-begins and nothing about where it ends, so the read was given a tail. The origin was the first
-packet listed, and a stream-copied trim opens on a reorder whose first packet presents after
-its second, so every slot boundary sat half a frame off the render's. And a packet with no
-``pts`` took its ``dts`` beside packets that have both: a program stream's picture then read as
-a second picture at the time of the one before it, and the whole container family refused a
-collision it does not have, where 2.5.0 cut it.
-
-The eighth audit (astra 6.3) read that tail against a file that outran it. Ten seconds covers
-sixteen B-frames down to 2 fps and nothing slower: at 1 fps the reference frame that presents
-seventeen seconds after it decodes was the only packet a window's read listed, its keyframe
-proved the listing whole, and two pictures in one slot were cut with one of them dropped in
-silence -- to an exact frame count, because the render fills the slot of a dropped picture. A
-tail is a guess at a file's reorder. A window is read by packet count from its seek now, and
-its listing is whole when the file ends inside the read or when it holds thirty-two shown
-pictures past the window's end: no decoder holds more than sixteen pictures awaiting output,
-so no picture presenting inside the window decodes after those. A listing that proves neither is
-read as two windows of half the span, so a keep of any length is measured; 555,000 packets of a
-two-and-a-half-hour recording fit the command's output limit under the two-second tail and
-exceeded it under the ten-second one, and the cut then passed unmeasured. What cannot be
-measured refuses. And a picture with no presentation time beside pictures that have one is
-measured as its decoder places it: a program stream stamps the first picture that starts in
-each packet and none that starts inside a packet written for another, the decoder gives every
-such picture its right time, and a window that holds one is read by decoding it. Read by the
-packets alone, such a window passed unmeasured, and two pictures in one slot were cut as slow
-motion. The last picture of such a file is one the decoder still holds when the file ends and
-hands over with no time at all; the render gives it the time of the picture before plus that
-picture's duration, and a cut that reaches the file's end refused it until the measurement
-gave it the same time.
-
-The ninth audit (agy neon) and the tenth (agy neon and agy opus, whose tests a stand-in model
-wrote) read the origin's listing against a stream-copied trim of a long-GOP recording, which
-opens on discard-marked preroll and then a reorder. A read of 512 packets stopped inside that
-reorder, so the origin came two pictures late and every slot boundary with it: a cut of 29
-frames answered 27. The read grows now until the file ends inside it or it holds thirty-two
-shown pictures, and a source whose first picture is still not in hand at the largest read
-refuses. And a window that pulled its seek back to find a keyframe, then split, began its left
-part at its own beginning again: the keyframe was no longer in that read, and with it the
-pictures the parent had proved were its own. The part now begins from the parent's seek, on the
-parent's listing, and says the file ended inside it only where its own decode reached the end.
-
-The eleventh audit (agy neon) found the origin itself read from the wrong place, on two files the
-earlier audits never wrote. An AVI with B-pictures stamps its reference pictures with ``dts`` only,
-so the earliest ``pts`` among its shown packets is a B-picture's, one picture after the first one
-the decoder outputs. And a stream-copied trim of an open-GOP MPEG-2 stream opens on B-pictures
-that present before its first keyframe and carry no discard mark: they reference pictures the cut
-left out, the decoder drops them, and the render's clock starts at the keyframe, while the listing
-counted them as pictures. In both the origin was a picture the render never shows first, and every
-slot boundary sat on the wrong side of a frame: a whole AVI was cut one frame short, and a
-one-frame keep at the start of such a trim refused as holding nothing. The origin is the time of
-the first picture the decoder outputs, which is the frame the render's ``setpts`` takes off, and
-it is read from the decoder wherever the head listing shows either shape, and a listed packet
-presenting before that picture is counted nowhere: the decoder drops it, and at half the rate it
-sat on the first slot's edge beside the real first picture. The slot arithmetic
-moved to ``frame_count`` when this took the module past the project's line limit.
-
-The twelfth audit (agy neon) found the same question inside a file: a file read by its decode
-clock, whose packets are read from a seek, has a window measured by decoding, and the decoder's
-times begin a reorder after the decode clock does. Such a window is moved onto the clock's
-origin first (``_decoded_clock_origin``).
+Reads the first video stream in whole stream ticks without loading whole recordings:
+- A listing is trusted only when it starts at file origin or contains a keyframe presenting at or
+  before the window start (doubling pullback when mid-GOP, e.g. MPEG-TS decode-time seeks).
+- Reads are bounded by packet count and must either reach EOF or include ``WINDOW_TAIL_PICTURES``
+  shown pictures past the window end (covering any decoder reorder buffer); oversized windows
+  split while carrying the parent's listing, pulled-back seek, and EOF state.
+- Files without any ``pts`` (e.g. AVI) use ``dts`` as decode clock and shift decoded windows onto
+  the decode clock origin via ``_decoded_clock_origin`` (cached per source).
+- Streams with unstamped pictures beside stamped ones (e.g. MPEG-PS) decode the proven window via
+  JSON frame listings (immune to Display Matrix side data); flushed frames without timestamps take
+  the render's duration-extended time via ``_render_times``.
+- Head listings grow up to ``WINDOW_PACKETS`` past discard-marked preroll; heads opening unstamped
+  or before their first keyframe (open-GOP trims) use ``_decoded_origin`` and ignore dropped
+  packets presenting before it.
+- Unmeasurable sources refuse with ``frame_cut_slots_unmeasured``; missing ``ffprobe`` and process
+  ownership/cleanup errors always propagate. Slot math lives in ``frame_count``.
 """
 
 from __future__ import annotations
 
+import json
 from typing import NamedTuple
 
-from .errors import MCPVideoError
+from .errors import FFprobeNotFoundError, MCPVideoError
 from .frame_count import _FrameSlots, _count_slots, _render_times, _slot_of, _spans
 from .ffmpeg_helpers import _run_command
-from .limits import FFPROBE_TIMEOUT
+from .limits import FFPROBE_EXACT_TIMEOUT, FFPROBE_TIMEOUT
+
+
+def _reraise_if_fatal(exc: BaseException) -> None:
+    """Never swallow a missing ffprobe binary or a process-ownership/cleanup failure."""
+    if isinstance(exc, FFprobeNotFoundError) or (
+        isinstance(exc, MCPVideoError) and exc.code in {"process_ownership_unavailable", "process_cleanup_failed"}
+    ):
+        raise exc
+
 
 # Shown pictures a window's listing must hold past the window's end before it stands for the
 # window. ffprobe lists packets in decode order and a picture presenting inside the window can
@@ -174,7 +111,8 @@ def _video_time_base(input_path: str) -> tuple[int, int] | None:
             num, slash, den = field.strip().partition("/")
             if slash and num.strip().isdigit() and den.strip().isdigit() and int(num) > 0 and int(den) > 0:
                 return int(num), int(den)
-    except (MCPVideoError, IndexError):
+    except (MCPVideoError, IndexError) as exc:
+        _reraise_if_fatal(exc)
         return None
     return None
 
@@ -269,7 +207,8 @@ def _head_listing(input_path: str) -> tuple[list[tuple[int | None, str]], bool]:
             if count >= WINDOW_PACKETS:
                 return [], False  # the largest read holds fewer shown pictures than a reorder is long
             count = min(WINDOW_PACKETS, HEAD_PACKETS_PAST_PREROLL if count == HEAD_PACKETS else count * 8)
-    except (MCPVideoError, ValueError):
+    except (MCPVideoError, ValueError) as exc:
+        _reraise_if_fatal(exc)
         return [], False
 
 
@@ -409,6 +348,7 @@ def _window_listing(
     time_base: tuple[int, int],
     decode_clock: bool,
     known: _Reading | None = None,
+    origin_cache: dict[str, int] | None = None,
 ) -> tuple[list[tuple[int | None, str]], bool]:
     """One window's listing and whether the file ended inside its read: read by packet count from wherever proves its beginning.
 
@@ -430,14 +370,15 @@ def _window_listing(
     ``_decoded_window`` instead. On a file read by its decode clock that answer is moved onto the
     clock's origin first (``_decoded_clock_origin``): the decoder hands pictures over on their
     presentation times, which begin where the render's clock does, a reorder after the decode
-    clock does. ``origin`` is the origin's stamp in microseconds times the
-    clock's denominator, the unit the bounds speak. The second value says whether the file ended
-    inside the read:
+    clock does. ``origin`` is the origin's stamp in raw stream ticks; ``origin_scaled`` converts
+    it to microseconds times the clock's denominator, the unit seek bounds speak. The second value
+    says whether the file ended inside the read:
     then the listing holds the source's last picture; otherwise the source goes on past the
     window.
     """
     num, den = time_base
     scale = num * 1_000_000
+    origin_scaled = origin * scale
     rows, known_seek, ended = known if known is not None else (None, window.begin, False)
     seek = known_seek
     pullback = WINDOW_PULLBACK_MICROS * den
@@ -449,13 +390,14 @@ def _window_listing(
             listing: list[tuple[int | None, str]] = (
                 held
                 if held is not None
-                else _packet_times(input_path, _interval(seek, count, origin, den), decode_clock)
+                else _packet_times(input_path, _interval(seek, count, origin_scaled, den), decode_clock)
             )
-        except (MCPVideoError, ValueError):
+        except (MCPVideoError, ValueError) as exc:
+            _reraise_if_fatal(exc)
             raise _unmeasurable() from None
-        proof = 0 if seek <= origin else _keyframe_at_or_before(listing, window.begin, scale)
+        proof = 0 if seek <= origin_scaled else _keyframe_at_or_before(listing, window.begin, scale)
         if proof is None:
-            seek, pullback, ended = max(origin, seek - pullback), pullback * 2, False
+            seek, pullback, ended = max(origin_scaled, seek - pullback), pullback * 2, False
             continue
         ended = len(listing) < count or (held is not None and ended)  # the file ended inside the read
         if not ended and _pictures_past(listing, window, origin, scale, fps_num) < WINDOW_TAIL_PICTURES:
@@ -468,7 +410,13 @@ def _window_listing(
         decoded, ended = _decoded_window(input_path, listing, seek, ended, window, origin, fps_num, time_base)
         if not decode_clock:
             return decoded, ended
-        shift = _decoded_clock_origin(input_path) - origin  # the decode clock's origin is the first packet's time
+        if origin_cache is not None and input_path in origin_cache:
+            clock_origin = origin_cache[input_path]
+        else:
+            clock_origin = _decoded_clock_origin(input_path)
+            if origin_cache is not None:
+                origin_cache[input_path] = clock_origin
+        shift = clock_origin - origin  # the decode clock's origin is the first packet's time
         return [(stamp - shift if stamp is not None else None, flags) for stamp, flags in decoded], ended
 
 
@@ -533,12 +481,10 @@ def _frame_stamps(input_path: str, read_intervals: str) -> list[tuple[int | None
     """Every picture the decoder outputs inside ``read_intervals``: its presentation time and its duration, in output order.
 
     One ffprobe call that decodes: the same decoder, fed the same packets, that hands the
-    render its frames. ffprobe prints a frame's fields in its own order, and the two wanted
-    come first in each CSV row: ``best_effort_timestamp``, then ``duration``; a frame's type,
-    tags and side data follow and are not read. A picture the decoder still holds when the
-    read ends comes out at the flush with no time (``None``), its duration intact. A row with
-    fewer than the two requested fields is not a listing this reader can trust and raises;
-    callers report that as unmeasured.
+    render its frames. Frames are read as JSON so side data (for example a Display Matrix on a
+    rotated MP4) cannot shift or split fields the way CSV rows can. A picture the decoder still
+    holds when the read ends comes out at the flush with no time (``None``), its duration intact.
+    Malformed JSON or a missing frames array raises; callers report that as unmeasured.
     """
     cmd = [
         "ffprobe",
@@ -552,13 +498,23 @@ def _frame_stamps(input_path: str, read_intervals: str) -> list[tuple[int | None
         "-show_entries",
         "frame=best_effort_timestamp,duration",
         "-of",
-        "csv=p=0",
+        "json",
         input_path,
     ]
-    rows = [line.split(",") for line in (_run_command(cmd, timeout=FFPROBE_TIMEOUT).stdout or "").splitlines() if line]
-    if any(len(fields) < 2 for fields in rows):
-        raise ValueError("frame listing is missing a requested field")
-    return [(_stamp(fields[0]), _stamp(fields[1]) or 0) for fields in rows]
+    payload = json.loads(_run_command(cmd, timeout=FFPROBE_EXACT_TIMEOUT).stdout or "{}")
+    frames = payload.get("frames") if isinstance(payload, dict) else None
+    if not isinstance(frames, list):
+        raise ValueError("frame listing is missing frames array")
+    parsed: list[tuple[int | None, int]] = []
+    for frame in frames:
+        if not isinstance(frame, dict):
+            raise ValueError("frame listing entry is not an object")
+        raw_ts = frame.get("best_effort_timestamp")
+        raw_dur = frame.get("duration")
+        stamp = _stamp(str(raw_ts)) if raw_ts is not None else None
+        duration = (_stamp(str(raw_dur)) or 0) if raw_dur is not None else 0
+        parsed.append((stamp, duration))
+    return parsed
 
 
 def _decoded_window(
@@ -595,8 +551,9 @@ def _decoded_window(
     if need > WINDOW_DECODED_PACKETS:
         raise _WindowTooLong(packets, seek, ended)
     try:
-        frames = _frame_stamps(input_path, _interval(seek, need, origin, den))
-    except (MCPVideoError, ValueError):
+        frames = _frame_stamps(input_path, _interval(seek, need, origin * num * 1_000_000, den))
+    except (MCPVideoError, ValueError) as exc:
+        _reraise_if_fatal(exc)
         raise _unmeasurable() from None
     if not frames:
         raise _unmeasurable()  # nothing was decoded inside the read
@@ -667,7 +624,8 @@ def _decoded_origin(input_path: str, packets: int) -> int:
     """
     try:
         frames = _frame_stamps(input_path, f"%+#{packets}")
-    except (MCPVideoError, ValueError):
+    except (MCPVideoError, ValueError) as exc:
+        _reraise_if_fatal(exc)
         raise _unmeasurable() from None
     if not frames or frames[0][0] is None:
         raise _unmeasurable()
@@ -682,6 +640,7 @@ def _covered(
     fps_den: int,
     time_base: tuple[int, int],
     decode_clock: bool,
+    origin_cache: dict[str, int] | None = None,
 ) -> list[tuple[_Window, list[tuple[int | None, str]], bool]]:
     """The listings that stand for ``window`` and for every part it had to be split into, each with whether the file ended in it.
 
@@ -698,7 +657,9 @@ def _covered(
     while pending:
         part, known = pending.pop()
         try:
-            listing, ended = _window_listing(input_path, part, origin, fps_num, time_base, decode_clock, known)
+            listing, ended = _window_listing(
+                input_path, part, origin, fps_num, time_base, decode_clock, known, origin_cache=origin_cache
+            )
             covered.append((part, listing, ended))
         except _WindowTooLong as too_long:
             if part.last - part.first < 2:
@@ -718,35 +679,13 @@ def _source_frame_slots(
     fps_den: int,
     time_base: tuple[int, int] | None = None,
 ) -> _FrameSlots:
-    """Count the frame slots the source fills inside the kept ranges, from its packet times.
+    """Count the frame slots the first video stream fills inside ``keep`` from bounded packet reads.
 
-    The read is bounded. The origin -- the time of the first picture the render shows -- is the
-    earliest time a shown packet presents in a listing of the file's first packets
-    (``_head_listing``), which in a stream-copied trim that opens on a reorder is not its first
-    packet. Where that listing opens on a shown picture with no time beside stamped ones
-    (``_opens_unstamped``), or on a picture presenting before the keyframe that proves it
-    (``_opens_before_its_keyframe``), the origin is the time of the
-    first picture the decoder outputs instead (``_decoded_origin``): the frame the render's clock
-    starts at, and a listed packet presenting before it is a picture the decoder dropped, counted
-    nowhere. The head listing grows only while the first picture is not in hand, and one further
-    call per window reads packets by count inside the kept ranges' windows, so the listing grows
-    with the kept frames and not with the file. A window is read from wherever proves its
-    beginning (``_window_listing``): a transport stream's seek lands mid-group of pictures, and
-    the listing it answered was judged on the frames it happened to leave in. A window that
-    holds a picture with no presentation time is measured by decoding it
-    (``_decoded_window``), as its decoder places each picture and as the render places the one
-    the decoder hands over with no time; every other window is read from
-    its packets alone. A source that cannot be measured refuses with ``frame_cut_slots_unmeasured``:
-    one whose time base or stamps cannot be read, one whose kept packets cannot be read whole,
-    one whose read decodes to nothing, and one whose head, decoded for its origin, decodes to
-    nothing or to a first picture with no time. Only the first video
-    stream is read, the stream the render maps. Stamps are whole stream ticks: a frame lands in
-    the same slot whatever the file's start offset, a coarse container clock (Matroska stamps
-    milliseconds) counts the slot a frame really sits in, and a 30 fps frame on a 15 fps
-    boundary lands where the render's ``select`` puts it. Parts of one window never share a
-    stamp, and a discard-marked packet (a MOV's preroll at negative timestamps) is not
-    picture, is not counted, and needs no time. Two pictures that land in one slot inside a
-    kept range are reported as the collision of the slot and the two times.
+    Uses ``_head_listing`` for the render origin (or ``_decoded_origin`` for unstamped or
+    open-GOP heads), trusts each window only from a proving keyframe or file start, decodes
+    windows containing unstamped packets via ``_decoded_window``, ignores discard-marked packets
+    and frames dropped before a decoded origin, and refuses unmeasurable sources with
+    ``frame_cut_slots_unmeasured``.
     """
     time_base = time_base or _video_time_base(input_path)
     if time_base is None:
@@ -768,9 +707,12 @@ def _source_frame_slots(
         int | None
     ] = []  # per window: the slot of the source's last picture where the file ended inside its read
     windows = _window_specs(keep, fps_num, fps_den, origin, time_base)
+    origin_cache: dict[str, int] = {}
     for window in windows:
         last: int | None = None
-        for part, listing, ended in _covered(input_path, window, origin, fps_num, fps_den, time_base, decode_clock):
+        for part, listing, ended in _covered(
+            input_path, window, origin, fps_num, fps_den, time_base, decode_clock, origin_cache=origin_cache
+        ):
             times.extend(
                 stamp - origin
                 for stamp, flags in listing

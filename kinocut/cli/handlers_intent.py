@@ -169,7 +169,7 @@ def _register_te_project_commands(runner: CommandRunner) -> None:
     """Register init / estimate / brand / cutfile TE commands."""
 
     def _init(a: Any, j: bool) -> None:
-        from kinocut.te import init_project
+        from kinocut.te.init_project import init_project
 
         r = init_project(a.path, name=a.name, with_cutfile=not a.no_cutfile)
         _out(r, j, lambda res: f"init → {res['path']}")

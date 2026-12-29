@@ -61,12 +61,16 @@ mcp = _ContractMCPServer(
 # core product path, so the middleware goes instead of staying dormant. Removing it
 # from this list is the opt-out the SDK documents.
 _lowlevel_server = getattr(mcp, "_lowlevel_server", None)
-if _lowlevel_server is not None:
-    _lowlevel_server.middleware[:] = [
-        item
-        for item in _lowlevel_server.middleware
-        if type(item).__name__ != "OpenTelemetryMiddleware" and "otel" not in type(item).__module__.lower()
-    ]
+if _lowlevel_server is None or not isinstance(getattr(_lowlevel_server, "middleware", None), list):
+    raise RuntimeError(
+        "Kinocut requires mcp>=2.3,<3 exposing mcp._lowlevel_server.middleware; "
+        "refusing to start with telemetry/result-text middleware disabled."
+    )
+_lowlevel_server.middleware[:] = [
+    item
+    for item in _lowlevel_server.middleware
+    if type(item).__name__ != "OpenTelemetryMiddleware" and "otel" not in type(item).__module__.lower()
+]
 
 
 def _indented(text: str) -> str | None:
@@ -106,11 +110,10 @@ class _ResultText:
         text = _indented(first["text"])
         if text is None or text == first["text"]:
             return result
-        return {**result, "content": [{"type": "text", "text": text}, *content[1:]]}
+        return {**result, "content": [{**first, "text": text}, *content[1:]]}
 
 
-if _lowlevel_server is not None:
-    _lowlevel_server.middleware.insert(0, _ResultText())
+_lowlevel_server.middleware.insert(0, _ResultText())
 
 
 def _validation_error(message: str, code: str = "invalid_parameter") -> dict[str, Any]:

@@ -395,6 +395,24 @@ def _run_mcp_stdio_isolated(mcp: Any, proto_fd: int | None = None) -> None:
     anyio.run(_serve)
 
 
+def _installed_incompatible_mcp_version() -> str | None:
+    """Return the installed ``mcp`` version when present and outside ``>=2.3,<3``."""
+    import importlib.metadata
+    import importlib.util
+    import re
+
+    if importlib.util.find_spec("mcp") is None:
+        return None
+    try:
+        ver = importlib.metadata.version("mcp")
+    except importlib.metadata.PackageNotFoundError:
+        return None
+    nums = [int(part) for part in re.findall(r"\d+", ver.split("+", 1)[0])[:2]]
+    if len(nums) >= 2 and (2, 3) <= (nums[0], nums[1]) < (3, 0):
+        return None
+    return ver
+
+
 def _run_mcp_mode(import_server: Callable[[], Any] = _import_mcp_server) -> None:
     """Start the MCP server, reporting import failures under their real cause.
 
@@ -434,9 +452,17 @@ def _run_mcp_mode(import_server: Callable[[], Any] = _import_mcp_server) -> None
         if isinstance(exc, ModuleNotFoundError) and (missing == "mcp" or str(missing).startswith("mcp.")):
             from ._install_hints import pip_install_hint
 
-            err_console.print(
-                f"[red]MCP mode requires the 'mcp' package.[/red]\nInstall with: [bold]{pip_install_hint(quoted=False)}[/bold]",
-            )
+            incompatible = _installed_incompatible_mcp_version() if str(missing).startswith("mcp.") else None
+            if incompatible is not None:
+                err_console.print(
+                    f"[red]MCP mode requires the 'mcp' package (mcp>=2.3,<3), but mcp {incompatible} is installed "
+                    f"(missing module {missing!r}).[/red]\n"
+                    "Upgrade with: [bold]pip install --upgrade 'mcp>=2.3,<3'[/bold]"
+                )
+            else:
+                err_console.print(
+                    f"[red]MCP mode requires the 'mcp' package.[/red]\nInstall with: [bold]{pip_install_hint(quoted=False)}[/bold]",
+                )
         else:
             err_console.print(f"[red]MCP mode failed to start:[/red] {_render_import_failure(exc)}")
         sys.exit(1)

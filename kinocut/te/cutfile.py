@@ -28,7 +28,14 @@ class Cutfile:
 
     def to_yaml(self) -> str:
         """Serialize this Cutfile cleanly to YAML."""
-        import yaml
+        try:
+            import yaml
+        except ImportError as exc:
+            raise MCPVideoError(
+                "PyYAML is required to serialize YAML cutfiles; use JSON or install PyYAML",
+                error_type="dependency_error",
+                code="missing_dependency",
+            ) from exc
 
         payload = {
             "name": self.name,

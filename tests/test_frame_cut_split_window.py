@@ -20,6 +20,7 @@ constants that a split left part whose parent read reached EOF does not carry a 
 
 from __future__ import annotations
 
+import json
 import os
 import subprocess
 from collections.abc import Iterator
@@ -192,8 +193,11 @@ def test_a_split_decoded_window_whose_first_read_reached_eof_does_not_truncate_t
             # A decoder fed from mid-GOP outputs nothing until the next keyframe.
             first_decodable = ((start_index + 99) // 100) * 100
             stop_index = min(total, start_index + count)
-            frames = [f"{index * 1000},1000" for index in range(first_decodable, stop_index)]
-            return SimpleNamespace(stdout="\n".join(frames) + ("\n" if frames else ""))
+            frames = [
+                {"best_effort_timestamp": index * 1000, "duration": 1000}
+                for index in range(first_decodable, stop_index)
+            ]
+            return SimpleNamespace(stdout=json.dumps({"frames": frames}))
         if "-show_packets" not in cmd:
             return SimpleNamespace(stdout="1/25000\n")
         spec = cmd[cmd.index("-read_intervals") + 1]
