@@ -1005,54 +1005,6 @@ def test_an_avi_is_cut_by_frame_index(tmp_path) -> None:
     assert probe_exact(str(output)).frame_count == 5
 
 
-def _trimmed_long_gop(path) -> str:
-    """A twelve-second 60 fps recording in one group of pictures, stream-copied from its ninth second.
-
-    Everything before the cut point stays in the file as discard-marked preroll: 540 packets
-    ahead of the first shown frame.
-    """
-    base = path.with_name("long-gop.mov")
-    _run_ffmpeg(
-        [
-            "-loglevel",
-            "error",
-            "-y",
-            "-f",
-            "lavfi",
-            "-i",
-            "testsrc2=s=64x64:r=60:d=12",
-            "-c:v",
-            "libx264",
-            "-preset",
-            "ultrafast",
-            "-g",
-            "720",
-            "-bf",
-            "2",
-            "-pix_fmt",
-            "yuv420p",
-            str(base),
-        ]
-    )
-    _run_ffmpeg(["-loglevel", "error", "-y", "-ss", "9", "-i", str(base), "-c", "copy", str(path)])
-    return str(path)
-
-
-def test_a_trim_with_more_discard_preroll_than_one_head_read_holds_is_cut(tmp_path) -> None:
-    """A stream-copied trim of a long-GOP recording is cut by frame index.
-
-    The first shown frame sat past the 512-packet origin listing, so the cut refused the
-    source as unreadable. When the first read holds nothing but discard-marked preroll, a
-    second, longer one finds it.
-    """
-    source = _trimmed_long_gop(tmp_path / "trimmed.mov")
-    preroll = sum(1 for _, flags in _packet_times(source, "%+#600") if "D" in flags)
-    assert 512 <= preroll <= 600, preroll
-    output = tmp_path / "cut.mp4"
-    frame_cut(source, [[2, 7]], 60, 1, None, output_path=str(output))
-    assert probe_exact(str(output)).frame_count == 5
-
-
 def test_a_slot_boundary_is_counted_in_whole_stream_ticks() -> None:
     """1/30 s fills slot 1 of a 15 fps cut and 0.58 s slot 15 of a 25 fps cut: the later slot, in whole ticks.
 

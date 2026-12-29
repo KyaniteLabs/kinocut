@@ -58,6 +58,17 @@ motion. The last picture of such a file is one the decoder still holds when the 
 hands over with no time at all; the render gives it the time of the picture before plus that
 picture's duration, and a cut that reaches the file's end refused it until the measurement
 gave it the same time.
+
+The ninth audit (agy neon) and the tenth (agy neon and agy opus, whose tests a stand-in model
+wrote) read the origin's listing against a stream-copied trim of a long-GOP recording, which
+opens on discard-marked preroll and then a reorder. A read of 512 packets stopped inside that
+reorder, so the origin came two pictures late and every slot boundary with it: a cut of 29
+frames answered 27. The read grows now until the file ends inside it or it holds thirty-two
+shown pictures, and a source whose first picture is still not in hand at the largest read
+refuses. And a window that pulled its seek back to find a keyframe, then split, began its left
+part at its own beginning again: the keyframe was no longer in that read, and with it the
+pictures the parent had proved were its own. The part now begins from the parent's seek, on the
+parent's listing, and says the file ended inside it only where its own decode reached the end.
 """
 
 from __future__ import annotations
@@ -82,7 +93,8 @@ WINDOW_TAIL_PICTURES = 32
 
 # Packets of one bounded read: the first try for a window, and the most a read asks for before
 # the window is split in two. The listing names times, a position and flags, so a line is thirty
-# to eighty bytes; the most is a quarter of the command's output limit.
+# to eighty bytes; a transport stream's lines carry side data and run longer, so the largest
+# listing is under half the command's output limit.
 WINDOW_PACKETS_FIRST = 8192
 WINDOW_PACKETS = 131072
 
@@ -104,10 +116,11 @@ WINDOW_MERGE_MICROS = 10_000_000
 # grow with the file.
 WINDOW_PULLBACK_MICROS = 1_000_000
 
-# Packets of the origin listing, read from the file's start with no seek; and how many a second
-# read takes when every one of them is discard-marked. A stream-copied trim of a long-GOP
-# recording keeps the frames before its cut point as discard-marked preroll (540 in the file
-# that showed this), and the origin is the first packet that is not one of them.
+# Packets of the origin listing, read from the file's start with no seek: the first read, and
+# the second one a head cut by its bound with fewer than thirty-two shown pictures gets before
+# the read grows eightfold. A stream-copied trim of a long-GOP recording keeps the frames before
+# its cut point as discard-marked preroll (540 in the file that showed this), and the earliest
+# picture the render shows can sit behind them, inside a reorder.
 HEAD_PACKETS = 512
 HEAD_PACKETS_PAST_PREROLL = 8192
 
@@ -235,20 +248,40 @@ def _packet_times(input_path: str, read_intervals: str, decode_clock: bool = Fal
 def _head_listing(input_path: str) -> tuple[list[tuple[int | None, str]], bool]:
     """The file's first packets, read from its start with no seek, as far as the first shown frame.
 
-    Every listing is bounded. A first read of ``HEAD_PACKETS`` that holds nothing but
-    discard-marked packets is followed by one of ``HEAD_PACKETS_PAST_PREROLL``: a stream-copied
-    trim of a long-GOP recording keeps the frames before its cut point as preroll, and the
-    first shown frame sits behind them. The second value says whether the file is read by its
-    decode clock: no packet in the listing carries a ``pts``. A read that fails answers an
-    empty listing.
+    Every listing is bounded. A first read of ``HEAD_PACKETS`` that is cut by its bound and holds
+    fewer than ``WINDOW_TAIL_PICTURES`` shown pictures is read again, because the earliest time a
+    shown packet presents is not known yet: a stream-copied trim of a long-GOP recording keeps
+    the frames before its cut point as preroll, and the first shown frame sits behind them,
+    inside a reorder whose earlier-presenting pictures come later in the file. The read grows to
+    ``HEAD_PACKETS_PAST_PREROLL`` and then eightfold until the file ends inside it, which holds
+    the source's last pictures, or it holds that many shown pictures, which is past any reorder.
+    No read asks for more than ``WINDOW_PACKETS``; a head of that many packets with fewer shown
+    pictures answers an empty listing: the source is refused as unmeasured rather than measured
+    from an origin behind its first picture. The second value says whether the file is read by
+    its decode clock: no packet in the listing carries a ``pts``, and the read is made again for
+    decode times. Preroll that carries no time of any kind does not decide that for the pictures
+    behind it: only a shown picture without a clock does. A read that fails answers an empty
+    listing.
     """
     try:
-        head = _packet_times(input_path, f"%+#{HEAD_PACKETS}")
-        if head and not any(_shown(flags) for _, flags in head):
-            head = _packet_times(input_path, f"%+#{HEAD_PACKETS_PAST_PREROLL}")
-        if head and all(stamp is None for stamp, _ in head):
-            return _packet_times(input_path, f"%+#{len(head)}", decode_clock=True), True
-        return head, False
+        count = HEAD_PACKETS
+        while True:
+            head = _packet_times(input_path, f"%+#{count}")
+            decode_clock = bool(head) and all(stamp is None for stamp, _ in head)
+            if decode_clock:
+                by_clock = _packet_times(input_path, f"%+#{len(head)}", decode_clock=True)
+                if by_clock and any(stamp is not None for stamp, _ in by_clock):
+                    head = by_clock
+                elif not any(_shown(flags) for _, flags in head):
+                    decode_clock = False  # preroll with no clock of any kind: the pictures behind it may have one
+                else:
+                    return by_clock, True  # shown pictures with no time to read: the caller refuses the source
+            shown = sum(1 for stamp, flags in head if stamp is not None and _shown(flags))
+            if len(head) < count or shown >= WINDOW_TAIL_PICTURES:
+                return head, decode_clock
+            if count >= WINDOW_PACKETS:
+                return [], False  # the largest read holds fewer shown pictures than a reorder is long
+            count = min(WINDOW_PACKETS, HEAD_PACKETS_PAST_PREROLL if count == HEAD_PACKETS else count * 8)
     except (MCPVideoError, ValueError):
         return [], False
 
@@ -284,16 +317,23 @@ def _unreadable_window() -> MCPVideoError:
     )
 
 
+_Reading = tuple[list[tuple[int | None, str]], int, bool]
+
+
 class _WindowTooLong(Exception):
     """A window's listing, read to its packet bound, still proves nothing about the window's end.
 
-    It carries that listing: a window split in two begins its left half on the same seek, and
-    the listing already read there answers its first ``count`` packets.
+    It carries that listing, the seek it was read from and whether the file ended inside it: a
+    window split in two begins its left half on that same seek, pulled back or not, so the
+    listing already read there stands for the whole of the half's first read and a read that
+    decodes starts where the parent's would have.
     """
 
-    def __init__(self, listing: list[tuple[int | None, str]]):
+    def __init__(self, listing: list[tuple[int | None, str]], seek: int, ended: bool):
         super().__init__()
         self.listing = listing
+        self.seek = seek
+        self.ended = ended
 
 
 class _Window(NamedTuple):
@@ -441,12 +481,14 @@ def _window_listing(
     fps_num: int,
     time_base: tuple[int, int],
     decode_clock: bool,
-    known: list[tuple[int | None, str]] | None = None,
+    known: _Reading | None = None,
 ) -> tuple[list[tuple[int | None, str]], bool]:
     """One window's listing and whether the file ended inside its read: read by packet count from wherever proves its beginning.
 
     The first read seeks to the window's start for ``WINDOW_PACKETS_FIRST`` packets, or takes
-    the first packets of ``known``, a listing read from that same seek. A listing that holds
+    ``known``, a listing read from that same seek -- the listing a split window's parent read,
+    with the seek it was read from, pulled back or not, and whether the file ended inside it. A
+    listing that holds
     no keyframe presenting at or before it (``_keyframe_at_or_before``) is not trusted: the
     read is made again from ``WINDOW_PULLBACK_MICROS`` earlier, and from twice as far back
     again while that still holds none, until it begins at the file's start, where nothing can
@@ -455,40 +497,45 @@ def _window_listing(
     same way. The listing stands for the window when the file ended inside the read (fewer
     packets came than were asked for) or when it holds ``WINDOW_TAIL_PICTURES`` shown pictures
     presenting past the window's end. Otherwise the window holds more packets than the read
-    covered, the read is made again for eight times as many, and past ``WINDOW_PACKETS`` the
-    window is ``_WindowTooLong`` for the caller to split. A listing that stands and holds a
-    picture with no time from its proving keyframe on is answered by ``_decoded_window``
-    instead. ``origin`` is the origin's stamp in microseconds times the clock's denominator,
-    the unit the bounds speak. The second value says whether the file ended inside the read:
+    covered, the read is made again for eight times as many, and at ``WINDOW_PACKETS`` the
+    window is ``_WindowTooLong`` for the caller to split; no read asks for more. A listing that
+    stands and holds a picture with no time from its proving keyframe on is answered by
+    ``_decoded_window`` instead. ``origin`` is the origin's stamp in microseconds times the
+    clock's denominator, the unit the bounds speak. The second value says whether the file ended
+    inside the read:
     then the listing holds the source's last picture; otherwise the source goes on past the
     window.
     """
     num, den = time_base
     scale = num * 1_000_000
-    seek, pullback = window.begin, WINDOW_PULLBACK_MICROS * den
+    rows, known_seek, ended = known if known is not None else (None, window.begin, False)
+    seek = known_seek
+    pullback = WINDOW_PULLBACK_MICROS * den
     count = _first_count(window)
     while True:
+        # the parent's listing stands whole: cut to this window's first count it could lose the keyframe
+        held = rows if rows is not None and seek == known_seek and (ended or len(rows) >= count) else None
         try:
-            listing = (
-                known[:count]
-                if known is not None and len(known) >= count and seek == window.begin
+            listing: list[tuple[int | None, str]] = (
+                held
+                if held is not None
                 else _packet_times(input_path, _interval(seek, count, origin, den), decode_clock)
             )
         except (MCPVideoError, ValueError):
             raise _unmeasurable() from None
         proof = 0 if seek <= origin else _keyframe_at_or_before(listing, window.begin, scale)
         if proof is None:
-            seek, pullback = max(origin, seek - pullback), pullback * 2
+            seek, pullback, ended = max(origin, seek - pullback), pullback * 2, False
             continue
-        ended = len(listing) < count  # the file ended inside the read
+        ended = len(listing) < count or (held is not None and ended)  # the file ended inside the read
         if not ended and _pictures_past(listing, window, origin, scale, fps_num) < WINDOW_TAIL_PICTURES:
-            if count == WINDOW_PACKETS:
-                raise _WindowTooLong(listing)
+            if count >= WINDOW_PACKETS:
+                raise _WindowTooLong(listing, seek, False)
             count = min(WINDOW_PACKETS, count * 8)
             continue
         if not _unstamped_in(listing[proof:]):
             return listing, ended
-        return _decoded_window(input_path, listing, seek, ended, window, origin, fps_num, time_base), ended
+        return _decoded_window(input_path, listing, seek, ended, window, origin, fps_num, time_base)
 
 
 def _first_count(window: _Window) -> int:
@@ -574,7 +621,7 @@ def _decoded_window(
     origin: int,
     fps_num: int,
     time_base: tuple[int, int],
-) -> list[tuple[int | None, str]]:
+) -> tuple[list[tuple[int | None, str]], bool]:
     """A window with pictures that carry no presentation time, measured as its decoder places them.
 
     A program stream stamps the first picture that starts in a packet and none that starts
@@ -586,21 +633,25 @@ def _decoded_window(
     still holds at the read's end comes out with no time, and takes the time the render gives
     it (``_render_times``): while the read goes on it presents past the window, and at the
     file's end it is the last picture of the file, which the cut keeps where the render puts
-    it. More than ``WINDOW_DECODED_PACKETS`` packets to decode is ``_WindowTooLong``: the
-    window is split and measured in parts.
+    it. The packets decoded are those through the window's end and the thirty-two pictures past
+    it, or all of them where the file ends first. More than ``WINDOW_DECODED_PACKETS`` packets
+    to decode is ``_WindowTooLong``: the window is split and measured in parts, its left part
+    decoded from this same seek. The second value says whether the file ended inside what was
+    decoded: it did only where every packet of the listing was decoded, so a part that decoded
+    through its own tail and no further never passes for the end of the file.
     """
     den = time_base[1]
     num = time_base[0]
-    need = len(packets) if ended else _packets_through_tail(packets, window, origin, num * 1_000_000, fps_num)
+    need = _packets_through_tail(packets, window, origin, num * 1_000_000, fps_num)
     if need > WINDOW_DECODED_PACKETS:
-        raise _WindowTooLong(packets)
+        raise _WindowTooLong(packets, seek, ended)
     try:
         frames = _frame_stamps(input_path, _interval(seek, need, origin, den))
     except (MCPVideoError, ValueError):
         raise _unmeasurable() from None
     if not frames:
         raise _unmeasurable()  # nothing was decoded inside the read
-    return [(stamp, "__") for stamp in _render_times(frames)]
+    return [(stamp, "__") for stamp in _render_times(frames)], ended and need == len(packets)
 
 
 def _packets_through_tail(
@@ -641,9 +692,11 @@ def _covered(
     side, each read from its own seek, until each stands; a single slot that still cannot be
     read whole cannot be split and refuses. A packet falls in exactly one part, by its stamp.
     The left half begins where its parent began, so it takes the parent's listing for its first
-    read instead of reading the same packets again.
+    read instead of reading the same packets again, and from the parent's seek: one the parent
+    pulled back to find its keyframe is pulled back here too, and the pictures that decode only
+    after that keyframe are measured in this part and not lost between the parts.
     """
-    pending: list[tuple[_Window, list[tuple[int | None, str]] | None]] = [(window, None)]
+    pending: list[tuple[_Window, _Reading | None]] = [(window, None)]
     covered = []
     while pending:
         part, known = pending.pop()
@@ -656,7 +709,8 @@ def _covered(
             middle = (part.first + part.last) // 2
             for bound, bound_end in ((middle, part.last), (part.first, middle)):  # the left half is read next
                 child = _window(bound, bound_end, origin, fps_num, fps_den, time_base)
-                pending.append((child, too_long.listing if child.begin == part.begin else None))
+                carried = (too_long.listing, too_long.seek, too_long.ended) if child.begin == part.begin else None
+                pending.append((child, carried))
     return covered
 
 
@@ -671,10 +725,11 @@ def _source_frame_slots(
 
     The read is bounded: the origin -- the first picture the render shows, the earliest time a
     shown packet presents, which in a stream-copied trim that opens on a reorder is not its
-    first packet -- comes from one small listing of the file's first packets, and one further
-    call per window reads packets by count inside the kept ranges' windows, so the listing
-    grows with the kept frames and not with the file. A window is read from wherever proves its
-    beginning (``_window_listing``): a transport stream's seek lands mid-group of pictures, and
+    first packet -- comes from a listing of the file's first packets that grows only while its
+    first picture is not in hand (``_head_listing``), and one further call per window reads
+    packets by count inside the kept ranges' windows, so the listing grows with the kept frames
+    and not with the file. A window is read from wherever proves its beginning
+    (``_window_listing``): a transport stream's seek lands mid-group of pictures, and
     the listing it answered was judged on the frames it happened to leave in. A window that
     holds a picture with no presentation time is measured by decoding it
     (``_decoded_window``), as its decoder places each picture and as the render places the one
