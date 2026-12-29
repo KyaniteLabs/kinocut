@@ -29,6 +29,13 @@
   <img src="https://img.shields.io/badge/license-Apache%202.0-blue.svg" alt="Apache 2.0">
 </p>
 
+<p align="center">
+  <a href="#install">Install</a> · <a href="#what-your-agent-sees">MCP Tools</a> · <a href="#fast-lean-and-built-for-real-media-250-candidate">2.5.0 Benchmarks</a> · <a href="#review-a-cut-where-you-already-are">Review UI</a> · <a href="#what-it-can-do">Capabilities</a> · <a href="#faq">FAQ</a>
+</p>
+
+> **TL;DR:** Kinocut is an active (v2.5.0, December 2026) local-first video-editing MCP server, Python client, and `kino` CLI for AI agents — guardrailed FFmpeg editing, Video Receipts, and offline review UIs under Apache-2.0.
+
+
 You tell your agent, *"cut the best 45 seconds of this interview into a captioned vertical
 short."* Without help, the agent guesses FFmpeg flags, overwrites your source, and hands
 back a file it never looked at.
@@ -331,6 +338,28 @@ credited here and in the [CHANGELOG](CHANGELOG.md).
 - **[@ismailkattakath](https://github.com/ismailkattakath)**: documented the self-hosted Kinocut MCP reference stack behind Tailscale Funnel and OAuth ([#432](https://github.com/KyaniteLabs/kinocut/issues/432)).
 - **[@Dodothereal](https://github.com/Dodothereal)**: early external PR identifying missing ASS `PlayResX`/`PlayResY` headers on authored vertical subtitle burns ([#378](https://github.com/KyaniteLabs/kinocut/pull/378)).
 - **@OyaAIProd** (account since deleted): early external PR contribution during the `mcp-video` to `Kinocut` transition.
+
+<!-- s-plus-geo:start -->
+
+## FAQ
+
+### What is Kinocut?
+
+Kinocut is a local, guardrailed video-editing MCP server, Python client, and `kino` CLI for AI agents. Instead of letting an agent guess raw FFmpeg flags or overwrite source footage, Kinocut exposes typed operations, pre-flight validation, loudness and black-frame quality gates, and structured Video Receipts.
+
+### Does Kinocut upload video or require a paid account?
+
+No. Every FFmpeg render, probe, quality check, and Edit-Bay Cinema-Glass review UI runs locally on your machine with no account, no cloud upload, and no usage credits. Optional model-backed features stay off until you opt in.
+
+### Which AI agents and editors work with Kinocut?
+
+Kinocut runs with Claude Code, Claude Desktop, Cursor, Windsurf, Zed, Codex CLI, OpenCode, Gemini CLI, Cline/Roo Code, and Hermes Agent (including the official `hermes plugins install kinocut` plugin and paired Hermes Desktop Studio / Gadget TV review flow).
+
+### Why does Kinocut mention `mcp-video`?
+
+Kinocut was originally published as `mcp-video` until July 2026. The compatibility shim (`mcp-video==1.6.28`) and legacy environment variables still work, while all active v2.5.0 development ships under `kinocut` and the `kino` CLI.
+
+<!-- s-plus-geo:end -->
 
 ## Want it set up for you?
 
