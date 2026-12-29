@@ -345,13 +345,6 @@ def _validate_output(step: Any, adapter: OpAdapter, output_ids: set[str], work_p
                 f"step {rejected_value(step.id)!r} reuses the @work output name {rejected_value(name)!r}",
                 INVALID_WORKFLOW_SPEC,
             )
-        suffix = Path(name).suffix
-        if not suffix or suffix == ".":
-            raise workflow_error(
-                f"step {rejected_value(step.id)!r} @work output {rejected_value(step.output)!r} "
-                f"must include a file extension (e.g. @work/{name}.mp4)",
-                INVALID_WORKFLOW_SPEC,
-            )
     elif step.output.startswith(_OUTPUT_PREFIX):
         output_id = step.output[len(_OUTPUT_PREFIX) :]
         if output_id not in output_ids:

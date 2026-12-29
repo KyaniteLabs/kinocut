@@ -21,6 +21,7 @@ from kinocut.server_tools_media import video_edit
 from kinocut.server_tools_sound import sound_voice_batch
 from kinocut.te.init_project import init_project
 from kinocut.transitions_engine import transition_glitch, transition_morph, transition_pixelate
+from kinocut.workflow.executor import render_workflow
 from kinocut.workflow.validator import validate_workflow_spec
 
 
@@ -99,23 +100,38 @@ def test_transitions_preflight_mismatched_dimensions(tmp_path: Path, fn) -> None
     assert not out.exists()
 
 
-def test_workflow_validator_rejects_work_output_without_extension(tmp_path: Path) -> None:
-    src = tmp_path / "src.mp4"
-    src.write_bytes(b"0")
+@pytest.mark.skipif(shutil.which("ffmpeg") is None, reason="FFmpeg not installed")
+def test_workflow_renders_extensionless_work_output(tmp_path: Path) -> None:
+    src = _make_clip(tmp_path / "src.mp4", size="64x64", duration=0.8)
     spec = {
         "schema_version": 1,
-        "name": "missing-ext",
-        "sources": {"s": {"path": str(src.name)}},
+        "name": "extensionless-work",
+        "sources": {"s": {"path": src.name}},
         "steps": [
-            {"id": "step1", "op": "trim", "inputs": {"src": "@sources.s"}, "output": "@work/trimmed"},
+            {
+                "id": "step1",
+                "op": "trim",
+                "inputs": {"src": "@sources.s"},
+                "params": {"start": 0.0, "duration": 0.5},
+                "output": "@work/trimmed",
+            },
+            {
+                "id": "step2",
+                "op": "resize",
+                "inputs": {"src": "@work/trimmed"},
+                "params": {"width": 64, "height": 64},
+                "output": "@outputs.final",
+            },
         ],
         "outputs": {"final": {"path": "out.mp4"}},
     }
     spec_path = tmp_path / "spec.json"
     spec_path.write_text(json.dumps(spec), encoding="utf-8")
-    with pytest.raises(MCPVideoError) as exc_info:
-        validate_workflow_spec(str(spec_path))
-    assert "extension" in str(exc_info.value).lower()
+    verdict = validate_workflow_spec(str(spec_path))
+    assert verdict["valid"] is True
+    render_workflow(str(spec_path))
+    final_out = tmp_path / "out.mp4"
+    assert final_out.is_file() and final_out.stat().st_size > 0
 
 
 def test_malformed_inputs_return_typed_validation_errors(tmp_path: Path) -> None:
