@@ -71,6 +71,37 @@ This project follows a simple release-note style:
 
 ### Fixed
 
+- A frame-indexed cut of a source whose clock is coarser than the cut's frame period kept the wrong
+  picture: a 25 fps AVI cut at 29.97 fps repeated the picture before an empty slot over the picture
+  after it and dropped the last kept frame. The cut now stamps its frames in a clock that holds its
+  frame period exactly; the same pictures in a Matroska were already cut right, and so did 2.5.0 the AVI.
+- A keep that opens on slots where a variable-rate source holds no picture (a screen recording where
+  nothing changed) showed its first picture while the sound of those slots was still to come, as many
+  frames late as the hole is long, on FFmpeg 7.1 and 9.1. The render's clock now starts at the keep's
+  first slot: the first picture fills the hole and its sound meets it, and a keep is cut to its
+  own length wherever the source covers it, empty slots included.
+- A frame-indexed cut could not check for two pictures in one slot wherever a window's read was outrun
+  by the file's reorder or by the keep's length. At 1 fps with sixteen B-frames two pictures sharing a
+  slot were cut with one of them dropped, to an exact frame count; a keep of 555,000 packets exceeded
+  the command's output limit and passed unmeasured, with nothing left to look for a collision. A
+  window is read by packet count now and stands for the window once the file ends inside the read or
+  thirty-two pictures past the window's end are listed; a window too long for one read is read as two.
+  A source that still cannot be measured refuses the cut, an exact frame count included.
+- An MPEG-2 program stream stamps the first picture that starts in each packet and none that starts
+  inside a packet written for another, so at DVD sizes a few pictures in a hundred carry no
+  presentation time. A window holding one passed unmeasured: at 12 fps of a stream that stamps one
+  picture in three, every slot held two and the cut came back the right length as slow motion. Such a
+  window is measured by decoding it now, as its decoder places each picture, and the collision is refused.
+  The last picture of such a file is one the decoder still holds when the file ends and hands over
+  with no time; the render gives it the time of the picture before plus that picture's duration, and
+  the cut measures it the same way, so a keep that reaches the file's end keeps it.
+- A keep that ran past the end of a file whose frames carry no duration (a Matroska file written
+  without frame durations, where the last gap is a screen recording's last still stretch) answered
+  with a frame or more past the source's last picture and was refused as an exactness mismatch. The
+  output now ends at the last picture the source holds inside the keep.
+- Two pictures in one slot, and a keep the source holds no picture in, refuse before anything is
+  rendered. The empty keep answered "FFmpeg processing failed" with nothing about why; it now says
+  the source holds no picture in the kept ranges (`frame_cut_nothing_kept`).
 - A failed change classifier could turn CI's required lanes green without running them. Eleven jobs
   in `ci.yml` that depend on the classifier carried no status function in their condition, so
   GitHub skipped them when the classifier's own job failed, and a skipped job counts as success.

@@ -3,16 +3,17 @@
 from __future__ import annotations
 
 import json
+import math
 import os
 import shutil
 import tempfile
 from itertools import pairwise
 from collections.abc import Callable
-from typing import Any
+from typing import Any, NamedTuple
 
 from .frame_slots import _FrameSlots as _FrameSlots  # re-exported: the slot measurement's type
 from .frame_slots import _packet_times as _packet_times  # re-exported: the packet listing the runtime reads
-from .frame_slots import _slots_count_in_doubles, _unmeasurable, _video_time_base
+from .frame_slots import _EXACT_DOUBLE, _unmeasurable, _video_time_base
 from .frame_slots import _source_frame_slots as _source_frame_slots  # re-exported: patched in tests
 from .ffmpeg_helpers import _build_ffmpeg_cmd, _format_ffmpeg_number, _sanitize_ffmpeg_number
 from .ffmpeg_helpers import _run_command, _run_ffprobe_json, _validate_input_path, _validate_output_path
@@ -314,85 +315,108 @@ def _validate_frame_keep(keep: Any, frame_count: int | None) -> list[tuple[int, 
     return ranges
 
 
-def _frame_cut_video_filter(keep: list[tuple[int, int]], fps_num: int, fps_den: int, time_base: tuple[int, int]) -> str:
-    """Video half of the frame-cut graph: the kept ranges selected on one timeline, the gaps removed.
+class _RestampClock(NamedTuple):
+    """The clock the frame cut's restamp writes its frame times in."""
 
-    The clock starts at the first frame, whatever its timestamp in a file whose video begins
-    after its audio or after the container's start: ``setpts`` takes the first frame's pts off
-    before anything reads a time. ``select`` then keeps the frames whose slot -- ``floor(t * fps
-    + 1/2)``, source frame ``k..m-1`` for a range ``[k, m)`` -- lies in the kept ranges. The slot
-    is counted in whole stream ticks inside the expression, the same whole numbers
-    ``frame_slots._slot_of`` counts the source's packets with, so a frame exactly on a
-    half-frame boundary fills the later slot in both: in floats ``t * fps`` fell a hair under
-    such a boundary at some rates and put the frame in the earlier slot, where the measurement
-    never looked for the collision it was part of. The tick products stay inside a double's
-    exact range as far as the leading ``trim`` reaches, or the cut refuses; and ``select`` keeps
-    nothing when the graph's clock is not the stream's own, so a clock this expression was not
-    written for cannot choose the wrong frames. The ranges are not concatenated:
-    ``concat`` advances its clock by a range's
-    first-to-last pts span, and a one-frame range has none, so its frame landed on the next range's
-    first frame and the muxer dropped one of the two (F-V01-2). After ``select`` each kept frame
-    is stamped at its own slot -- the slot it was chosen for, less the keep's first slot and the
-    slots of the gaps before it, over the cut's rate -- so the cut starts at pts 0 (F-V01-1) and
-    runs for the time the named frames take. Nothing is taken off a frame's own stamp: a source
-    whose stamps sit off the frame grid (a millisecond clock at 30 fps, where two frames are
-    66.67 ms) lands a hair off a slot boundary the moment a time is subtracted, and ``fps``
-    rounded such a frame into the slot before, over that slot's picture. A frame at 150 ms,
-    exactly on slot 5, landed in slot 2 once its 67 ms gap came off; a range starting at 20 ms
-    folded its frames onto one another. The last ``setpts`` moves no frame: ``fps`` writes a
-    frame once a later frame or the stream's end arrives past it, and ``setpts`` maps the end
-    through the same expression as the frames, so a source whose frames carry no duration (a
-    Matroska file written without a frame duration) ended on its last kept frame and lost it.
-    The end is put one frame past whatever came last. ``fps`` then makes the output
-    constant-rate at the cut's rate, repeating a frame where a variable-rate source holds none
-    in a slot, and stamps every frame's duration: FFmpeg 7.1 writes the last frame without one
-    otherwise. The leading
-    ``trim`` ends the stream at the first frame the keep does not name, a full frame past the
-    last kept one, so ``fps`` has nothing to fill beyond it and a coarse source time base cannot
-    round the endpoint below the last kept frame as it can at the half-frame boundary; a source
-    that ends earlier ends the cut there. A trailing
-    ``trim`` caps ``fps``'s output at the keep's own length, the slots it names over the cut's
-    rate: every kept frame is re-based to zero once the gaps before it are removed, so the output
-    ends at that length and not at the last frame index's time, which for a range that starts
-    later, or a second range, lies past the whole output and trims nothing. At EOF ``fps`` pushes
-    one more frame past the last input frame, which a variable-rate source with a hole inside the
-    keep would otherwise answer with one frame more than the keep names.
-    The graph carries no audio: frame_cut renders it alone.
+    tick: int  # one stream tick, in half-frames of the cut's rate
+    whole: int  # the stream's tick count of the expression's denominator
+    finer: int  # how many ticks of the restamp's clock one stream tick is; one when the stream's clock is kept
+    period: int  # one frame of the cut's rate, whole ticks of the restamp's clock
+
+
+def _restamp_clock(last_tick: int, fps_num: int, fps_den: int, time_base: tuple[int, int]) -> _RestampClock:
+    """The clock each kept frame is stamped in: one where a frame of the cut's rate is a whole number of ticks.
+
+    The stream's own clock serves when it divides the cut's frame period; otherwise the clock
+    is divided by ``finer`` -- one stream tick is ``finer`` ticks of it, so every stamp passes
+    into it exactly -- and the period is whole ticks there. In a 25 fps AVI, one tick is a
+    frame of the source and a frame of a 29.97 fps cut is 0.83 of one; rounded to the stream's
+    ticks, a kept frame three output slots in landed on the fourth, and the cap took the last
+    kept frame for it. The slot expressions multiply the tick count by the rate and the clock
+    before they divide; past a double's exact range that product rounds, so a clock this fine
+    that the leading ``trim`` reaches too far makes the cut refuse.
     """
-    last_end = _frame_seconds(keep[-1][1], fps_num, fps_den)
     tb_num, tb_den = time_base
-    last_tick = int(last_end.replace(".", "")) * tb_den // (tb_num * 1_000_000) + 2
-    if not _slots_count_in_doubles(last_tick, fps_num, fps_den, time_base):
+    common = math.gcd(fps_num * tb_num, fps_den * tb_den)
+    finer, period = fps_num * tb_num // common, fps_den * tb_den // common
+    if not (2 * last_tick * fps_num * tb_num + fps_den * tb_den) * finer < _EXACT_DOUBLE or tb_den * finer > 2**31 - 1:
         raise MCPVideoError(
             "The source's clock is too fine for the cut's frame slots to be counted exactly; "
             "a cut by frame index refuses a source it cannot measure",
             error_type="processing_error",
             code="frame_cut_slots_unmeasured",
         )
-    tick = fps_num * tb_num  # one stream tick in half-frames of the cut's rate, over 2 * fps_den * tb_den
-    whole = fps_den * tb_den
+    return _RestampClock(fps_num * tb_num, fps_den * tb_den, finer, period)
 
-    def slot(stamps: str) -> str:  # ``select`` names a frame's stamp ``pts``; ``setpts`` names it ``PTS``
-        return f"floor((2*{stamps}*{tick}+{whole})/{2 * whole})"
 
-    windows = [f"gte({slot('pts')}\\,{start})*lt({slot('pts')}\\,{end})" for start, end in keep]
+def _frame_cut_video_filter(
+    keep: list[tuple[int, int]], fps_num: int, fps_den: int, time_base: tuple[int, int], frames: int | None = None
+) -> str:
+    """Video half of the frame-cut graph: the kept ranges selected on one timeline, the gaps removed.
+
+    The clock starts at the first frame, whatever its timestamp: ``setpts`` takes the first
+    frame's pts off before anything reads a time. ``select`` keeps the frames whose slot --
+    ``floor(t * fps + 1/2)``, source frame ``k..m-1`` for a range ``[k, m)`` -- lies in the
+    kept ranges, counted in whole stream ticks inside the expression, the same whole numbers
+    ``frame_slots._slot_of`` counts the source's packets with: in floats ``t * fps`` fell a hair
+    under a half-frame boundary at some rates and put the frame in the earlier slot, where the
+    measurement never looked for the collision it was part of. The tick products stay inside a
+    double's exact range as far as the leading ``trim`` reaches, or the cut refuses, and
+    ``select`` keeps nothing when the graph's clock is not the stream's own. The ranges are not
+    concatenated: ``concat`` advances its clock by a range's first-to-last pts span, a one-frame
+    range has none, and its frame landed on the next range's first frame (F-V01-2). After
+    ``select`` each kept frame is stamped at its own slot, less the keep's first slot and the
+    slots of the gaps before it, so the cut starts at pts 0 (F-V01-1) and runs for the time the
+    named frames take. Nothing is taken off a frame's own stamp: a millisecond clock at 30 fps
+    lands a hair off a slot boundary the moment a time is subtracted, and ``fps`` rounded such
+    a frame into the slot before, over that slot's picture. The stamps are whole ticks of the
+    clock ``_restamp_clock`` picks, and ``settb`` moves the stream into it first when it is not
+    the stream's own. The last ``setpts`` moves no frame: ``fps`` writes a frame once a later
+    frame or the stream's end arrives past it, so the end is put one frame past whatever came
+    last -- a source whose frames carry no duration otherwise ended on its last kept frame and
+    lost it. ``fps`` then makes the output constant-rate at the cut's rate, repeating a frame
+    where a variable-rate source holds none in a slot, and stamps every frame's duration, which
+    FFmpeg 7.1 leaves off the last one. Its clock starts at zero, the keep's first slot: left to
+    start at the first frame that comes, a source with no picture in the keep's first slots
+    showed that picture while the sound of the empty slots was still to come. The leading
+    ``trim`` ends the stream a full frame past the last kept one, so ``fps`` has nothing to fill
+    beyond it and a coarse source time base cannot round the endpoint below the last kept frame.
+    A trailing ``trim`` caps ``fps`` at the keep's own length -- every kept frame is re-based to
+    zero, so the output ends there and not at the last frame index's time -- because at EOF
+    ``fps`` pushes one more frame past the last input frame. Where the source ends inside the
+    keep, the cap is ``frames``, the pictures it holds there: a file whose frames carry no
+    duration ends, as far as ``fps`` is told, one last gap after its last picture, and the cut
+    answered a frame past it. The graph carries no audio: frame_cut renders it alone.
+    """
+    last_end = _frame_seconds(keep[-1][1], fps_num, fps_den)
+    tb_num, tb_den = time_base
+    last_tick = int(last_end.replace(".", "")) * tb_den // (tb_num * 1_000_000) + 2
+    clock = _restamp_clock(last_tick, fps_num, fps_den, time_base)
+
+    def slot(stamps: str, ticks: int) -> str:  # ``select`` names a frame's stamp ``pts``; ``setpts`` names it ``PTS``
+        return f"floor((2*{stamps}*{clock.tick}+{ticks})/{2 * ticks})"
+
+    windows = [
+        f"gte({slot('pts', clock.whole)}\\,{start})*lt({slot('pts', clock.whole)}\\,{end})" for start, end in keep
+    ]
     gaps = [
-        f"{next_start - end}*gte({slot('PTS')}\\,{next_start})"
+        f"{next_start - end}*gte({slot('PTS', clock.whole * clock.finer)}\\,{next_start})"
         for (_, end), (next_start, _) in pairwise(keep)
         if next_start > end
     ]
     # the output slot of a kept frame: its own, less the keep's first and the slots of the gaps before it
-    compact = f"{slot('PTS')}-{keep[0][0]}" + "".join(f"-{gap}" for gap in gaps)
-    frame = f"{fps_den}/({fps_num}*TB)"  # one frame of the cut's rate, in stream ticks
+    compact = f"{slot('PTS', clock.whole * clock.finer)}-{keep[0][0]}" + "".join(f"-{gap}" for gap in gaps)
+    retune = f"settb=expr={tb_num}/{tb_den * clock.finer}," if clock.finer > 1 else ""
     graph = (
         f"[0:v]setpts=PTS-STARTPTS,trim=end={last_end},select=eq(TB\\,{tb_num}/{tb_den})*({'+'.join(windows)}),"
-        f"setpts=round(({compact})*{frame}),"
+        f"{retune}setpts=({compact})*{clock.period},"
         # the stream's end never sits on the last kept frame: the end is evaluated with PTS equal to or past
         # the frame before it, where a frame's PTS is past the frame before it
-        f"setpts=if(lte(PTS\\,PREV_OUTPTS)\\,PREV_OUTPTS+{frame}\\,PTS)"
+        f"setpts=if(lte(PTS\\,PREV_OUTPTS)\\,PREV_OUTPTS+{clock.period}\\,PTS)"
     )
-    cap = _micros_text(sum(end - start for start, end in keep) * 1_000_000 * fps_den // fps_num)
-    return f"{graph},fps={fps_num}/{fps_den},trim=end={cap}[vout]"
+    named = sum(end - start for start, end in keep)
+    cap = _micros_text((frames if frames is not None else named) * 1_000_000 * fps_den // fps_num)
+    return f"{graph},fps={fps_num}/{fps_den}:start_time=0,trim=end={cap}[vout]"
 
 
 def _frame_cut_audio_filter(
@@ -564,6 +588,25 @@ def _slot_collision_error(collision: tuple[int, int, int], fps_num: int, fps_den
     )
 
 
+def _measure_frame_cut(input_path: str, keep: list[tuple[int, int]], fps_num: int, fps_den: int) -> _FrameSlots:
+    """Measure the source before anything is rendered, and refuse what cannot be cut.
+
+    The count is how many frames the cut may output. Two pictures in one slot refuse here,
+    before the render spends its pass, and so does a keep the source holds no picture in:
+    rendered, such a keep answered "FFmpeg processing failed" and nothing about why.
+    """
+    measured = _source_frame_slots(input_path, keep, fps_num, fps_den)  # refuses a source it cannot measure
+    if measured.collision is not None:
+        raise _slot_collision_error(measured.collision, fps_num, fps_den)
+    if not measured.slots:
+        raise MCPVideoError(
+            "The source holds no picture in the kept ranges, so a cut by frame index has nothing to keep",
+            error_type="validation_error",
+            code="frame_cut_nothing_kept",
+        )
+    return measured
+
+
 def _assert_frame_cut_output(
     staged: str,
     input_path: str,
@@ -572,6 +615,7 @@ def _assert_frame_cut_output(
     fps_num: int,
     fps_den: int,
     has_audio: bool,
+    measured: _FrameSlots | None = None,
 ) -> None:
     """Fail closed when the output holds fewer frames than the source holds inside the kept ranges
     (F-V01-2).
@@ -579,12 +623,14 @@ def _assert_frame_cut_output(
     A range may reach past the last frame or past the end of a shorter or later audio track; the
     output then holds what is there, as it always has. Every frame the source does hold must be
     present, at a constant rate, and the audio must cover the same time. Only measured numbers are
-    reported. The kept ranges' packet times are read, and a source that puts two frames in one
-    slot of the cut's rate — or one whose packet times cannot be read at all — is refused
-    outright: the constant-rate render can keep only one of two frames sharing a slot, so a cut
-    by frame index cannot be honest unmeasured; a source that cannot be measured (a non-discard
-    packet with no time, a kept listing past the byte limit) leaves the count unmeasured. A
-    duration ffprobe does not report, or one that disagrees
+    reported. The kept ranges' packet times are read -- before the render by ``frame_cut``, or
+    here when none is handed over -- and a source that puts two frames in one
+    slot of the cut's rate — or one whose packet times cannot be read — is refused outright:
+    the constant-rate render can keep only one of two frames sharing a slot and fills the slot
+    with the other, so the count comes out exact; nothing but the measurement can tell that
+    cut from an honest one. A source that cannot be measured refuses the same way, an exact
+    count included: a kept window whose listing cannot be read whole, or a picture the render
+    cannot say when it presents. A duration ffprobe does not report, or one that disagrees
     with the decoded frames, is measured from them (Matroska reports none; a cluster head can
     write a stream longer than its frames). An audio duration that disagrees with the picture is
     counted from the decoded samples before the cut is refused, and the audio tolerance carries
@@ -599,22 +645,21 @@ def _assert_frame_cut_output(
     frames = int(raw_frames) if isinstance(raw_frames, (str, int)) and not isinstance(raw_frames, bool) else None
     video_duration, audio_duration, counted = _measured_durations(staged, frame_time, video, audio, frames)
     defects: list[str] = []
-    measured = _source_frame_slots(input_path, keep, fps_num, fps_den)
+    if measured is None:
+        measured = _source_frame_slots(input_path, keep, fps_num, fps_den)  # refuses a source it cannot measure
     if measured.collision is not None:
         raise _slot_collision_error(measured.collision, fps_num, fps_den)
     if frames is None:
         defects.append("the video frame count could not be measured")
-    else:
-        filled = requested if frames == requested else measured.slots
-        if frames != filled:
-            named = f"the {filled} their slots hold" if filled is not None else "an unmeasured number of frames"
-            defects.append(
-                f"the video stream decoded to {frames} frames of the {requested} kept, {named} in their ranges"
-            )
-        elif video_duration is None:
-            defects.append("the video stream duration could not be measured")
-        elif abs(video_duration - frames * frame_time) > frame_time:
-            defects.append(f"the video stream runs {video_duration:.6f}s, expected {frames * frame_time:.6f}s")
+    elif frames != requested and frames != measured.slots:
+        defects.append(
+            f"the video stream decoded to {frames} frames of the {requested} kept, "
+            f"the {measured.slots} their slots hold in their ranges"
+        )
+    elif video_duration is None:
+        defects.append("the video stream duration could not be measured")
+    elif abs(video_duration - frames * frame_time) > frame_time:
+        defects.append(f"the video stream runs {video_duration:.6f}s, expected {frames * frame_time:.6f}s")
     if has_audio:
         if audio is None:
             defects.append("the audio stream is missing from the output")
@@ -640,6 +685,42 @@ def _assert_frame_cut_output(
         )
 
 
+def _render_frame_cut_audio(
+    staged: str,
+    input_path: str,
+    video_graph: str,
+    keep: list[tuple[int, int]],
+    fps_num: int,
+    fps_den: int,
+    seconds: float,
+    on_progress: Callable[[float], None] | None,
+) -> None:
+    """Render a frame cut that keeps its sound: the video alone, then the audio beside it.
+
+    The cut video is encoded alone to a temporary file, then the audio, cut at the same frame
+    times, is muxed in beside the stream-copied video. Encoding both from one filtergraph was
+    exact on FFmpeg 6 and 8/9, but on FFmpeg 7.1 the CLI's filtergraph teardown could silently
+    drop the final video frame when an audio branch finished the graph (found by running the
+    whole suite against pinned FFmpeg 6/7/8); alone, the identical video graph is exact on
+    every pinned version.
+    """
+    progress = StagedProgress(on_progress, 9, 1)
+    workdir = tempfile.mkdtemp(prefix="kinocut_frame_cut_")
+    try:
+        video_only = os.path.join(workdir, "video.mp4")
+        _run_ffmpeg_with_progress(_frame_cut_video_cmd(input_path, video_only, video_graph), seconds, progress.stage(0))
+        rendered = _get_video_stream(_run_ffprobe_json(video_only)) or {}
+        video_seconds = _parse_probe_duration(rendered.get("duration"))
+        audio_graph = _frame_cut_audio_filter(
+            keep, fps_num, fps_den, 1, video_seconds, _audio_clock(_run_ffprobe_json(input_path))
+        )
+        _run_ffmpeg_with_progress(
+            _frame_cut_audio_cmd(video_only, input_path, staged, audio_graph), seconds, progress.stage(1)
+        )
+    finally:
+        shutil.rmtree(workdir, ignore_errors=True)
+
+
 def frame_cut(
     input_path: str,
     keep: list[list[int]],
@@ -660,13 +741,11 @@ def frame_cut(
     The first video frame is frame 0 whatever its timestamp, and a track that starts later keeps
     its silence in front of the ranges it precedes.
 
-    With audio, the render is two passes: the cut video is encoded alone, then the audio, cut at
-    the same frame times, is muxed in beside the stream-copied video. Encoding both from one
-    filtergraph was exact on FFmpeg 6 and 8/9, but on FFmpeg 7.1 the CLI's filtergraph teardown
-    could silently drop the final video frame when an audio branch finished the graph (found by
-    running the whole suite against pinned FFmpeg 6/7/8); alone, the identical video graph is
-    exact on every pinned version. The staged output is decoded back once and fails closed unless
-    it holds every frame the source holds inside the ranges and the audio covers the same time.
+    With audio the render is two passes (``_render_frame_cut_audio``). The source is measured
+    before anything is rendered -- a keep it holds no picture for, or two pictures in one slot,
+    refuses there -- and the output is capped at the frames the source holds inside the ranges.
+    The staged output is decoded back once and fails closed unless it holds every one of them
+    and the audio covers the same time.
     """
     from .engine_probe import probe, probe_exact
 
@@ -690,32 +769,20 @@ def frame_cut(
     time_base = _video_time_base(input_path)  # the unit the render's select and the measurement both count in
     if time_base is None:
         raise _unmeasurable()
-    video_graph = _frame_cut_video_filter(keep_ranges, fps_num, fps_den, time_base)
+    measured = _measure_frame_cut(input_path, keep_ranges, fps_num, fps_den)
+    video_graph = _frame_cut_video_filter(keep_ranges, fps_num, fps_den, time_base, frames=measured.slots)
     total_frames = sum(end - start for start, end in keep_ranges)
     seconds = total_frames * fps_den / fps_num
 
     def render(staged: str) -> None:
-        if not has_audio:
+        if has_audio:
+            _render_frame_cut_audio(
+                staged, input_path, video_graph, keep_ranges, fps_num, fps_den, seconds, on_progress
+            )
+        else:
             _run_ffmpeg_with_progress(_frame_cut_video_cmd(input_path, staged, video_graph), seconds, on_progress)
-            _assert_frame_cut_output(staged, input_path, keep_ranges, fps_num=fps_num, fps_den=fps_den, has_audio=False)
-            return
-        progress = StagedProgress(on_progress, 9, 1)
-        workdir = tempfile.mkdtemp(prefix="kinocut_frame_cut_")
-        try:
-            video_only = os.path.join(workdir, "video.mp4")
-            _run_ffmpeg_with_progress(
-                _frame_cut_video_cmd(input_path, video_only, video_graph), seconds, progress.stage(0)
-            )
-            rendered = _get_video_stream(_run_ffprobe_json(video_only)) or {}
-            video_seconds = _parse_probe_duration(rendered.get("duration"))
-            audio_graph = _frame_cut_audio_filter(
-                keep_ranges, fps_num, fps_den, 1, video_seconds, _audio_clock(_run_ffprobe_json(input_path))
-            )
-            _run_ffmpeg_with_progress(
-                _frame_cut_audio_cmd(video_only, input_path, staged, audio_graph), seconds, progress.stage(1)
-            )
-            _assert_frame_cut_output(staged, input_path, keep_ranges, fps_num=fps_num, fps_den=fps_den, has_audio=True)
-        finally:
-            shutil.rmtree(workdir, ignore_errors=True)
+        _assert_frame_cut_output(
+            staged, input_path, keep_ranges, fps_num=fps_num, fps_den=fps_den, has_audio=has_audio, measured=measured
+        )
 
     return _transactional_edit(output, "frame_cut", render)

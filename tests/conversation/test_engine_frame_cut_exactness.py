@@ -350,7 +350,7 @@ def test_a_source_cut_at_its_true_spacing_is_not_refused_on_the_collision_rule(t
     assert colliding.slots == 4
     spaced = _source_frame_slots(source, [(0, 4)], 125, 1)
     assert spaced.collision is None
-    assert spaced.slots == 3
+    assert spaced.slots == 4  # the slot between the two pictures shows the one before it: the keep's own length
 
 
 def _preroll_mov(path) -> str:
