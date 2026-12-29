@@ -40,7 +40,8 @@ if [[ "$branch" != release/* && "$branch" != "master" ]]; then
 fi
 
 echo "[pre-push] 4/4 Running fast CI parity & doc consistency tests..."
-"$PYTHON" -m pytest -q --tb=short \
+env -u GIT_DIR -u GIT_WORK_TREE -u GIT_INDEX_FILE -u GIT_COMMON_DIR \
+  "$PYTHON" -m pytest -q --tb=short \
   tests/test_ci_env_parity.py \
   tests/test_release_docs_consistency.py \
   tests/test_changelog_collision.py

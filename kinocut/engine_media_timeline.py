@@ -326,4 +326,9 @@ def _picture_extent(path: str, metadata: dict) -> tuple[float, float]:
         and (not is_isobmff or not _mp4_has_nontrivial_video_edit_list(path, stream, fps))
     ):
         return start, duration
-    return _packet_extent(path, "v:0")
+    try:
+        return _packet_extent(path, "v:0")
+    except MCPVideoError as exc:
+        if exc.code == "invalid_media_duration" and total is not None and total > 0:
+            return start if start is not None else 0.0, total
+        raise

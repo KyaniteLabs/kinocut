@@ -154,7 +154,16 @@ def _listing_fake(
             start_text, _, end_text = spec.partition("%")
             begin = landing(start_text, times, decode_times)
             pictures = (decoded or [])[begin : begin + int(end_text[2:])] if end_text.startswith("+#") else []
-            return SimpleNamespace(stdout="\n".join(pictures) + ("\n" if pictures else ""))
+            frame_objs = []
+            for row in pictures:
+                ts_raw, _, dur_raw = row.partition(",")
+                entry: dict[str, int] = {}
+                if ts_raw and ts_raw != "N/A":
+                    entry["best_effort_timestamp"] = int(ts_raw)
+                if dur_raw and dur_raw != "N/A":
+                    entry["duration"] = int(dur_raw)
+                frame_objs.append(entry)
+            return SimpleNamespace(stdout=json.dumps({"frames": frame_objs}))
         if "-show_packets" not in cmd:
             return SimpleNamespace(stdout=TIME_BASE + "\n")
         if "-read_intervals" not in cmd:

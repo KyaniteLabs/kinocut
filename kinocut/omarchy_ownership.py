@@ -104,7 +104,8 @@ def _staged(path: Path, text: str, mode: int) -> Path:
     fd, tmp = tempfile.mkstemp(prefix=f".{path.name}.", suffix=".tmp", dir=str(path.parent))
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as handle:
-            os.fchmod(handle.fileno(), mode)
+            if hasattr(os, "fchmod"):
+                os.fchmod(handle.fileno(), mode)
             handle.write(text)
     except Exception:
         with contextlib.suppress(OSError):
@@ -122,7 +123,8 @@ def write_exclusive(path: Path, text: str, mode: int) -> None:
     fd, tmp = tempfile.mkstemp(prefix=f".{path.name}.", suffix=".tmp", dir=str(path.parent))
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as handle:
-            os.fchmod(handle.fileno(), mode)
+            if hasattr(os, "fchmod"):
+                os.fchmod(handle.fileno(), mode)
             handle.write(text)
         os.link(tmp, path)  # fails with FileExistsError when anything at all took the name
     except Exception:
@@ -300,7 +302,7 @@ def is_our_link(target: Path, source: Path | None) -> bool:
     try:
         if source is not None and target.resolve() == source.resolve():
             return True
-    except OSError:
+    except (OSError, RuntimeError):
         pass
     return owns_symlink(target)  # Kinocut's own receipt of the very link object it made
 
@@ -369,7 +371,7 @@ def resolves_inside_home(path: Path, home: Path) -> bool:
     """True when *path*, resolved, still lands under *home*."""
     try:
         return path.expanduser().resolve().is_relative_to(home.expanduser().resolve())
-    except OSError:
+    except (OSError, RuntimeError):
         return False
 
 
@@ -384,7 +386,7 @@ def escape_reason(path: Path, home: Path, *, leaf_is_directory: bool = False) ->
     through = path if leaf_is_directory else path.parent
     try:
         resolved = through.expanduser().resolve()
-    except OSError:
+    except (OSError, RuntimeError):
         return "the directory Kinocut would write through cannot be resolved, so Kinocut will not write through it"
     if not resolves_inside_home(resolved, home):
         return "the directory Kinocut would write through is a symlink that leaves the home directory"
@@ -422,7 +424,7 @@ def _directory_chain_refusal(through: Path) -> str | None:
         if stat.S_ISLNK(standing.st_mode):
             try:
                 leads_to = member.resolve()
-            except OSError:
+            except (OSError, RuntimeError):
                 return (
                     "the directory Kinocut would write through cannot be resolved, so Kinocut will not write through it"
                 )
@@ -530,7 +532,7 @@ def _refuse_foreign(path: Path, marker: str, piece: str, code: str, where: str, 
     """A piece of someone else's by this name is never replaced."""
     if exists(path) and not (is_our_icon(path, marker) if inline else is_ours(path, marker)):
         raise MCPVideoError(
-            f"A {piece} of someone else's already sits at {where}; nothing was changed",
+            f"A {piece} of someone else's already sits at {where}; the {piece} was not written",
             error_type="validation_error",
             code=code,
         )
@@ -579,7 +581,8 @@ def record_follow_was(system: str) -> None:
     planned = identity(path)
     if exists(path) and not is_our_record(path):
         raise MCPVideoError(
-            "A previous-theme record of someone else's sits beside the theme configuration; nothing was changed",
+            "A previous-theme record of someone else's sits beside the theme configuration; "
+            "the previous-theme record was not written",
             error_type="validation_error",
             code="follow_was_not_ours",
         )

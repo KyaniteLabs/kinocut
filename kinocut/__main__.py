@@ -432,11 +432,25 @@ def _run_mcp_mode(import_server: Callable[[], Any] = _import_mcp_server) -> None
     except ImportError as exc:
         missing = getattr(exc, "name", None)
         if isinstance(exc, ModuleNotFoundError) and (missing == "mcp" or str(missing).startswith("mcp.")):
+            import importlib.metadata
+            import importlib.util
+
             from ._install_hints import pip_install_hint
 
-            err_console.print(
-                f"[red]MCP mode requires the 'mcp' package.[/red]\nInstall with: [bold]{pip_install_hint(quoted=False)}[/bold]",
-            )
+            if str(missing).startswith("mcp.") and importlib.util.find_spec("mcp") is not None:
+                try:
+                    mcp_ver = importlib.metadata.version("mcp")
+                except importlib.metadata.PackageNotFoundError:
+                    mcp_ver = "unknown"
+                err_console.print(
+                    f"[red]MCP mode requires mcp>=2.3,<3, but mcp {mcp_ver} is installed "
+                    f"(missing module {missing!r}).[/red]\n"
+                    f"Upgrade with: [bold]pip install --upgrade 'mcp>=2.3,<3'[/bold]"
+                )
+            else:
+                err_console.print(
+                    f"[red]MCP mode requires the 'mcp' package.[/red]\nInstall with: [bold]{pip_install_hint(quoted=False)}[/bold]",
+                )
         else:
             err_console.print(f"[red]MCP mode failed to start:[/red] {_render_import_failure(exc)}")
         sys.exit(1)

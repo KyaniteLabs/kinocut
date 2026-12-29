@@ -622,6 +622,11 @@ def _render_args(
     return [*args, output_path]
 
 
+def _probe_pass_fds(path: str, pass_fds: tuple[int, ...]) -> tuple[int, ...]:
+    """Only pass descriptor numbers when probing an anonymous fd path."""
+    return pass_fds if path.startswith(("/dev/fd/", "/proc/self/fd/")) else ()
+
+
 def _render_from_descriptors(
     sources: tuple[VerifiedSource, VerifiedSource],
     rendered: Path,
@@ -631,9 +636,11 @@ def _render_from_descriptors(
     authorization_decision_ids: tuple[str, ...],
 ) -> PreservationProof:
     video, audio = sources
-    pass_fds = video.pass_fds + audio.pass_fds
-    video_duration = _get_video_duration(video.path, pass_fds=pass_fds)
-    audio_duration = _get_video_duration(audio.path, pass_fds=pass_fds)
+    video_fds = _probe_pass_fds(video.path, video.pass_fds)
+    audio_fds = _probe_pass_fds(audio.path, audio.pass_fds)
+    pass_fds = video_fds + audio_fds
+    video_duration = _get_video_duration(video.path, pass_fds=video_fds)
+    audio_duration = _get_video_duration(audio.path, pass_fds=audio_fds)
     mismatch = abs(video_duration - audio_duration) > DEFAULT_BODY_SWAP_DURATION_TOLERANCE_SECONDS
     if mismatch and duration_policy is None:
         raise _validation_error("body-swap durations differ; choose an explicit policy")
@@ -649,7 +656,7 @@ def _render_from_descriptors(
     # Read the approved audio before the render, so the proof speaks about the bytes that were
     # rendered. The workspace holds the lossless remux the proof reads for a raw ADTS mix.
     approved = _approved_audio(
-        audio.path, duration_policy, video_duration, workspace=rendered.parent, pass_fds=pass_fds
+        audio.path, duration_policy, video_duration, workspace=rendered.parent, pass_fds=audio_fds
     )
     _run_ffmpeg(
         _render_args(
@@ -680,13 +687,12 @@ def _guarded_render(
     """Publish only after anonymous inputs and private workspace are cleaned."""
 
     with _atomic_output(output_path) as staging:
+        primary: BaseException | None = None
+        workspace: str | None = None
         try:
-            # The workspace leaves last: on Windows a held copy cannot be removed while its handle is open.
-            with (
-                tempfile.TemporaryDirectory(dir=Path(output_path).parent, prefix=".body-swap.") as workspace,
-                ExitStack() as source_stack,
-            ):
-                root = Path(workspace)
+            workspace = tempfile.mkdtemp(dir=Path(output_path).parent, prefix=".body-swap.")
+            root = Path(workspace)
+            with ExitStack() as source_stack:
                 video = copy_verified_snapshot(video_source, root / f"video{Path(video_source).suffix}", identities[0])
                 source_stack.callback(video.close)
                 audio = copy_verified_snapshot(audio_source, root / f"audio{Path(audio_source).suffix}", identities[1])
@@ -702,8 +708,23 @@ def _guarded_render(
                 )
                 with open(rendered, "rb") as source, _open_staged_writer(staging) as writer:
                     shutil.copyfileobj(source, writer)
-        except OSError:
-            raise ProcessingError("body-swap guarded transaction", 0, "", reason="private transaction failed") from None
+        except BaseException as exc:
+            primary = exc
+            if isinstance(exc, OSError):
+                raise ProcessingError(
+                    "body-swap guarded transaction", 0, "", reason="private transaction failed"
+                ) from None
+            raise
+        finally:
+            if workspace is not None:
+                try:
+                    shutil.rmtree(workspace)
+                except OSError:
+                    # Never let a cleanup failure mask the primary render error.
+                    if primary is None:
+                        raise ProcessingError(
+                            "body-swap guarded transaction", 0, "", reason="private transaction failed"
+                        ) from None
     return proof
 
 

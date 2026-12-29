@@ -497,8 +497,10 @@ def _fresh_card_path(input_path: str) -> str:
 
 
 def final_export_path(input_path: str) -> str:
-    """Where Approve & export asks the agent to write the delivered cut: ``<stem>-final.mp4``."""
-    return f"{os.path.splitext(input_path)[0]}-final.mp4"
+    """Where Approve & export asks the agent to write the delivered cut: ``<stem>-final.mp4`` (or ``-export.mp4`` if already ``-final``)."""
+    stem = os.path.splitext(input_path)[0]
+    suffix = "-export.mp4" if stem.endswith("-final") else "-final.mp4"
+    return f"{stem}{suffix}"
 
 
 def _build_review_card_payload(

@@ -93,12 +93,22 @@ origin first (``_decoded_clock_origin``).
 
 from __future__ import annotations
 
+import json
 from typing import NamedTuple
 
-from .errors import MCPVideoError
+from .errors import FFprobeNotFoundError, MCPVideoError
 from .frame_count import _FrameSlots, _count_slots, _render_times, _slot_of, _spans
 from .ffmpeg_helpers import _run_command
-from .limits import FFPROBE_TIMEOUT
+from .limits import FFPROBE_EXACT_TIMEOUT, FFPROBE_TIMEOUT
+
+
+def _reraise_if_fatal(exc: BaseException) -> None:
+    """Never swallow a missing ffprobe binary or a process-ownership/cleanup failure."""
+    if isinstance(exc, FFprobeNotFoundError) or (
+        isinstance(exc, MCPVideoError) and exc.code in {"process_ownership_unavailable", "process_cleanup_failed"}
+    ):
+        raise exc
+
 
 # Shown pictures a window's listing must hold past the window's end before it stands for the
 # window. ffprobe lists packets in decode order and a picture presenting inside the window can
@@ -174,7 +184,8 @@ def _video_time_base(input_path: str) -> tuple[int, int] | None:
             num, slash, den = field.strip().partition("/")
             if slash and num.strip().isdigit() and den.strip().isdigit() and int(num) > 0 and int(den) > 0:
                 return int(num), int(den)
-    except (MCPVideoError, IndexError):
+    except (MCPVideoError, IndexError) as exc:
+        _reraise_if_fatal(exc)
         return None
     return None
 
@@ -269,7 +280,8 @@ def _head_listing(input_path: str) -> tuple[list[tuple[int | None, str]], bool]:
             if count >= WINDOW_PACKETS:
                 return [], False  # the largest read holds fewer shown pictures than a reorder is long
             count = min(WINDOW_PACKETS, HEAD_PACKETS_PAST_PREROLL if count == HEAD_PACKETS else count * 8)
-    except (MCPVideoError, ValueError):
+    except (MCPVideoError, ValueError) as exc:
+        _reraise_if_fatal(exc)
         return [], False
 
 
@@ -409,6 +421,7 @@ def _window_listing(
     time_base: tuple[int, int],
     decode_clock: bool,
     known: _Reading | None = None,
+    origin_cache: dict[str, int] | None = None,
 ) -> tuple[list[tuple[int | None, str]], bool]:
     """One window's listing and whether the file ended inside its read: read by packet count from wherever proves its beginning.
 
@@ -430,14 +443,15 @@ def _window_listing(
     ``_decoded_window`` instead. On a file read by its decode clock that answer is moved onto the
     clock's origin first (``_decoded_clock_origin``): the decoder hands pictures over on their
     presentation times, which begin where the render's clock does, a reorder after the decode
-    clock does. ``origin`` is the origin's stamp in microseconds times the
-    clock's denominator, the unit the bounds speak. The second value says whether the file ended
-    inside the read:
+    clock does. ``origin`` is the origin's stamp in raw stream ticks; ``origin_scaled`` converts
+    it to microseconds times the clock's denominator, the unit seek bounds speak. The second value
+    says whether the file ended inside the read:
     then the listing holds the source's last picture; otherwise the source goes on past the
     window.
     """
     num, den = time_base
     scale = num * 1_000_000
+    origin_scaled = origin * scale
     rows, known_seek, ended = known if known is not None else (None, window.begin, False)
     seek = known_seek
     pullback = WINDOW_PULLBACK_MICROS * den
@@ -449,13 +463,14 @@ def _window_listing(
             listing: list[tuple[int | None, str]] = (
                 held
                 if held is not None
-                else _packet_times(input_path, _interval(seek, count, origin, den), decode_clock)
+                else _packet_times(input_path, _interval(seek, count, origin_scaled, den), decode_clock)
             )
-        except (MCPVideoError, ValueError):
+        except (MCPVideoError, ValueError) as exc:
+            _reraise_if_fatal(exc)
             raise _unmeasurable() from None
-        proof = 0 if seek <= origin else _keyframe_at_or_before(listing, window.begin, scale)
+        proof = 0 if seek <= origin_scaled else _keyframe_at_or_before(listing, window.begin, scale)
         if proof is None:
-            seek, pullback, ended = max(origin, seek - pullback), pullback * 2, False
+            seek, pullback, ended = max(origin_scaled, seek - pullback), pullback * 2, False
             continue
         ended = len(listing) < count or (held is not None and ended)  # the file ended inside the read
         if not ended and _pictures_past(listing, window, origin, scale, fps_num) < WINDOW_TAIL_PICTURES:
@@ -468,7 +483,13 @@ def _window_listing(
         decoded, ended = _decoded_window(input_path, listing, seek, ended, window, origin, fps_num, time_base)
         if not decode_clock:
             return decoded, ended
-        shift = _decoded_clock_origin(input_path) - origin  # the decode clock's origin is the first packet's time
+        if origin_cache is not None and input_path in origin_cache:
+            clock_origin = origin_cache[input_path]
+        else:
+            clock_origin = _decoded_clock_origin(input_path)
+            if origin_cache is not None:
+                origin_cache[input_path] = clock_origin
+        shift = clock_origin - origin  # the decode clock's origin is the first packet's time
         return [(stamp - shift if stamp is not None else None, flags) for stamp, flags in decoded], ended
 
 
@@ -533,12 +554,10 @@ def _frame_stamps(input_path: str, read_intervals: str) -> list[tuple[int | None
     """Every picture the decoder outputs inside ``read_intervals``: its presentation time and its duration, in output order.
 
     One ffprobe call that decodes: the same decoder, fed the same packets, that hands the
-    render its frames. ffprobe prints a frame's fields in its own order, and the two wanted
-    come first in each CSV row: ``best_effort_timestamp``, then ``duration``; a frame's type,
-    tags and side data follow and are not read. A picture the decoder still holds when the
-    read ends comes out at the flush with no time (``None``), its duration intact. A row with
-    fewer than the two requested fields is not a listing this reader can trust and raises;
-    callers report that as unmeasured.
+    render its frames. Frames are read as JSON so side data (for example a Display Matrix on a
+    rotated MP4) cannot shift or split fields the way CSV rows can. A picture the decoder still
+    holds when the read ends comes out at the flush with no time (``None``), its duration intact.
+    Malformed JSON or a missing frames array raises; callers report that as unmeasured.
     """
     cmd = [
         "ffprobe",
@@ -552,13 +571,23 @@ def _frame_stamps(input_path: str, read_intervals: str) -> list[tuple[int | None
         "-show_entries",
         "frame=best_effort_timestamp,duration",
         "-of",
-        "csv=p=0",
+        "json",
         input_path,
     ]
-    rows = [line.split(",") for line in (_run_command(cmd, timeout=FFPROBE_TIMEOUT).stdout or "").splitlines() if line]
-    if any(len(fields) < 2 for fields in rows):
-        raise ValueError("frame listing is missing a requested field")
-    return [(_stamp(fields[0]), _stamp(fields[1]) or 0) for fields in rows]
+    payload = json.loads(_run_command(cmd, timeout=FFPROBE_EXACT_TIMEOUT).stdout or "{}")
+    frames = payload.get("frames") if isinstance(payload, dict) else None
+    if not isinstance(frames, list):
+        raise ValueError("frame listing is missing frames array")
+    parsed: list[tuple[int | None, int]] = []
+    for frame in frames:
+        if not isinstance(frame, dict):
+            raise ValueError("frame listing entry is not an object")
+        raw_ts = frame.get("best_effort_timestamp")
+        raw_dur = frame.get("duration")
+        stamp = _stamp(str(raw_ts)) if raw_ts is not None else None
+        duration = (_stamp(str(raw_dur)) or 0) if raw_dur is not None else 0
+        parsed.append((stamp, duration))
+    return parsed
 
 
 def _decoded_window(
@@ -595,8 +624,9 @@ def _decoded_window(
     if need > WINDOW_DECODED_PACKETS:
         raise _WindowTooLong(packets, seek, ended)
     try:
-        frames = _frame_stamps(input_path, _interval(seek, need, origin, den))
-    except (MCPVideoError, ValueError):
+        frames = _frame_stamps(input_path, _interval(seek, need, origin * num * 1_000_000, den))
+    except (MCPVideoError, ValueError) as exc:
+        _reraise_if_fatal(exc)
         raise _unmeasurable() from None
     if not frames:
         raise _unmeasurable()  # nothing was decoded inside the read
@@ -667,7 +697,8 @@ def _decoded_origin(input_path: str, packets: int) -> int:
     """
     try:
         frames = _frame_stamps(input_path, f"%+#{packets}")
-    except (MCPVideoError, ValueError):
+    except (MCPVideoError, ValueError) as exc:
+        _reraise_if_fatal(exc)
         raise _unmeasurable() from None
     if not frames or frames[0][0] is None:
         raise _unmeasurable()
@@ -682,6 +713,7 @@ def _covered(
     fps_den: int,
     time_base: tuple[int, int],
     decode_clock: bool,
+    origin_cache: dict[str, int] | None = None,
 ) -> list[tuple[_Window, list[tuple[int | None, str]], bool]]:
     """The listings that stand for ``window`` and for every part it had to be split into, each with whether the file ended in it.
 
@@ -698,7 +730,9 @@ def _covered(
     while pending:
         part, known = pending.pop()
         try:
-            listing, ended = _window_listing(input_path, part, origin, fps_num, time_base, decode_clock, known)
+            listing, ended = _window_listing(
+                input_path, part, origin, fps_num, time_base, decode_clock, known, origin_cache=origin_cache
+            )
             covered.append((part, listing, ended))
         except _WindowTooLong as too_long:
             if part.last - part.first < 2:
@@ -768,9 +802,12 @@ def _source_frame_slots(
         int | None
     ] = []  # per window: the slot of the source's last picture where the file ended inside its read
     windows = _window_specs(keep, fps_num, fps_den, origin, time_base)
+    origin_cache: dict[str, int] = {}
     for window in windows:
         last: int | None = None
-        for part, listing, ended in _covered(input_path, window, origin, fps_num, fps_den, time_base, decode_clock):
+        for part, listing, ended in _covered(
+            input_path, window, origin, fps_num, fps_den, time_base, decode_clock, origin_cache=origin_cache
+        ):
             times.extend(
                 stamp - origin
                 for stamp, flags in listing

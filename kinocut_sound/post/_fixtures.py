@@ -18,9 +18,10 @@ import wave
 from collections.abc import Sequence
 from pathlib import Path
 
-# numpy is a declared project dependency and is imported lazily so that
-# runtime adapter modules do not pay the import cost.
-import numpy as np
+from typing import TYPE_CHECKING, Any
+
+if TYPE_CHECKING:
+    import numpy as np
 
 from kinocut_sound.defaults import (
     DEFAULT_POST_FIXTURE_CHANNEL_COUNT as FIXTURE_CHANNEL_COUNT,
@@ -30,6 +31,12 @@ from kinocut_sound.limits import (
     MAX_POST_FIXTURES_INTENSITY_PCT as MAX_INTENSITY_PCT,
     MIN_POST_FIXTURES_INTENSITY_PCT as MIN_INTENSITY_PCT,
 )
+
+
+def _np() -> Any:
+    import numpy as np
+
+    return np
 
 
 def _seed_from(*parts: str) -> int:
@@ -46,6 +53,7 @@ def write_wav(
 ) -> Path:
     """Write a mono float64 array in ``[-1, 1]`` as a 16-bit PCM WAV."""
 
+    np = _np()
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
     clamped = np.clip(samples, -1.0, 1.0)
@@ -61,6 +69,7 @@ def write_wav(
 def read_wav(path: str | Path) -> tuple[np.ndarray, int]:
     """Read a mono PCM WAV into a float64 array plus its sample rate."""
 
+    np = _np()
     try:
         with wave.open(str(path), "rb") as wav:
             n_channels = wav.getnchannels()
@@ -86,6 +95,7 @@ def _read_wave_extensible(path: str | Path) -> tuple[np.ndarray, int]:
     """Read PCM WAVE_FORMAT_EXTENSIBLE on Python versions before 3.12."""
     from scipy.io import wavfile
 
+    np = _np()
     sample_rate, raw = wavfile.read(path)
     data = np.asarray(raw)
     if np.issubdtype(data.dtype, np.integer):
@@ -114,6 +124,7 @@ def synthetic_clip(
     envelope to avoid click artefacts.
     """
 
+    np = _np()
     n = int(duration_s * sample_rate_hz)
     t = np.arange(n, dtype=np.float64) / sample_rate_hz
     rng = np.random.default_rng(seed)
@@ -150,6 +161,7 @@ def synthetic_ir(
     produces measurable reverberation when convolved with a dry signal.
     """
 
+    np = _np()
     _PRESETS = {
         "close": {"rt60_s": 0.08, "hf_damp_hz": 18000.0, "gain": 0.8},
         "small_room": {"rt60_s": 0.35, "hf_damp_hz": 9000.0, "gain": 0.55},
@@ -204,6 +216,7 @@ def synthetic_transient_clip(
     A reverberant version will fill the silent tail with reverb decay energy.
     """
 
+    np = _np()
     n = int(duration_s * sample_rate_hz)
     burst_n = int(burst_s * sample_rate_hz)
     rng = np.random.default_rng(seed)
@@ -237,6 +250,7 @@ def synthetic_dynamic_clip(
     loudness range that dynamic compression should reduce.
     """
 
+    np = _np()
     n = int(duration_s * sample_rate_hz)
     rng = np.random.default_rng(seed)
     t = np.arange(n, dtype=np.float64) / sample_rate_hz
@@ -345,6 +359,7 @@ def _band_rms_numpy(
 ) -> float:
     """Compute the in-band RMS level in dBFS via numpy FFT."""
 
+    np = _np()
     n = len(data)
     if n == 0:
         return float("-inf")
@@ -373,6 +388,7 @@ def measure_band_energy(
 def measure_rms(path: str | Path) -> float:
     """Measure overall RMS level in dBFS via numpy."""
 
+    np = _np()
     data, _ = read_wav(path)
     if len(data) == 0:
         return float("-inf")
@@ -402,6 +418,7 @@ def measure_reverb_tail_energy(path: str | Path) -> float:
     We measure the RMS of the last 30% of the clip as a reverberation proxy.
     """
 
+    np = _np()
     data, _ = read_wav(path)
     n = len(data)
     if n < 10:
@@ -426,6 +443,7 @@ def measure_rms_variation_db(
     LRA for short synthetic clips.
     """
 
+    np = _np()
     data, rate = read_wav(path) if sample_rate_hz is None else (read_wav(path)[0], sample_rate_hz)
     n = len(data)
     win_len = max(1, int(window_ms / 1000.0 * rate))

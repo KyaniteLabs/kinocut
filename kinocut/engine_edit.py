@@ -337,6 +337,8 @@ def _restamp_clock(last_tick: int, fps_num: int, fps_den: int, time_base: tuple[
     that the leading ``trim`` reaches too far makes the cut refuse.
     """
     tb_num, tb_den = time_base
+    fps_g = math.gcd(fps_num, fps_den)
+    fps_num, fps_den = fps_num // fps_g, fps_den // fps_g
     common = math.gcd(fps_num * tb_num, fps_den * tb_den)
     finer, period = fps_num * tb_num // common, fps_den * tb_den // common
     if not (2 * last_tick * fps_num * tb_num + fps_den * tb_den) * finer < _EXACT_DOUBLE or tb_den * finer > 2**31 - 1:
@@ -390,7 +392,12 @@ def _frame_cut_video_filter(
     """
     last_end = _frame_seconds(keep[-1][1], fps_num, fps_den)
     tb_num, tb_den = time_base
-    last_tick = int(last_end.replace(".", "")) * tb_den // (tb_num * 1_000_000) + 2
+    # Smallest stream tick strictly past every kept slot so coarse time bases never round trim=end below a kept frame.
+    max_kept_num = (2 * keep[-1][1] - 1) * fps_den * tb_den
+    end_tick = (max_kept_num - 1) // (2 * fps_num * tb_num) + 1
+    min_end_micros = (end_tick * tb_num * 1_000_000 + tb_den - 1) // tb_den
+    last_end = _micros_text(max(int(last_end.replace(".", "")), min_end_micros))
+    last_tick = max(int(last_end.replace(".", "")) * tb_den // (tb_num * 1_000_000) + 2, end_tick + 1)
     clock = _restamp_clock(last_tick, fps_num, fps_den, time_base)
 
     def slot(stamps: str, ticks: int) -> str:  # ``select`` names a frame's stamp ``pts``; ``setpts`` names it ``PTS``
@@ -517,7 +524,7 @@ def _decoded_video_duration(path: str, frame_time: float) -> float | None:
             for frame in entries or []
             if "best_effort_timestamp_time" in frame
         ]
-    except (ProcessingError, ValueError):
+    except (MCPVideoError, ValueError):
         return None
     if not times:
         return None
@@ -547,7 +554,7 @@ def _decoded_audio_duration(path: str, rate: float) -> float | None:
         data = json.loads(_run_command(cmd, timeout=FFPROBE_EXACT_TIMEOUT).stdout)
         entries = data.get("frames") if isinstance(data, dict) else None
         samples = sum(int(float(frame["nb_samples"])) for frame in entries or [] if "nb_samples" in frame)
-    except (ProcessingError, ValueError):
+    except (MCPVideoError, ValueError):
         return None
     return samples / rate if samples else None
 
@@ -642,7 +649,10 @@ def _assert_frame_cut_output(
     video = _get_video_stream(data) or {}
     audio = _get_audio_stream(data)
     raw_frames = video.get("nb_read_frames")
-    frames = int(raw_frames) if isinstance(raw_frames, (str, int)) and not isinstance(raw_frames, bool) else None
+    try:
+        frames = int(raw_frames) if isinstance(raw_frames, (str, int)) and not isinstance(raw_frames, bool) else None
+    except ValueError:
+        frames = None
     video_duration, audio_duration, counted = _measured_durations(staged, frame_time, video, audio, frames)
     defects: list[str] = []
     if measured is None:
@@ -651,7 +661,7 @@ def _assert_frame_cut_output(
         raise _slot_collision_error(measured.collision, fps_num, fps_den)
     if frames is None:
         defects.append("the video frame count could not be measured")
-    elif frames != requested and frames != measured.slots:
+    elif frames != measured.slots:
         defects.append(
             f"the video stream decoded to {frames} frames of the {requested} kept, "
             f"the {measured.slots} their slots hold in their ranges"

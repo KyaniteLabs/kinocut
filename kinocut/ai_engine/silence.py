@@ -92,7 +92,7 @@ def _detect_silence_regions(
         "-map",
         "0:a:0",
         "-af",
-        f"asetpts=PTS-STARTPTS,{_GAP_REPAIR},silencedetect=noise={silence_threshold}dB:d={min_silence_duration}",
+        f"asetpts=PTS-STARTPTS,{_GAP_REPAIR},silencedetect=noise={_format_ffmpeg_number(silence_threshold)}dB:d={_format_ffmpeg_number(min_silence_duration)}",
         "-f",
         "null",
         "-",
@@ -102,8 +102,8 @@ def _detect_silence_regions(
 
     # Parse silence_start and silence_end from stderr
     silence_regions = []
-    silence_starts = re.findall(r"silence_start: ([\d.]+)", result.stderr)
-    silence_ends = re.findall(r"silence_end: ([\d.]+)", result.stderr)
+    silence_starts = re.findall(r"silence_start: (-?[\d.]+)", result.stderr)
+    silence_ends = re.findall(r"silence_end: (-?[\d.]+)", result.stderr)
 
     # Pair up starts and ends
     for i, start in enumerate(silence_starts):

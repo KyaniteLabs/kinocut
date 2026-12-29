@@ -7,6 +7,7 @@ and forced extra rebases and CI reruns during the 2.5.1 release window.
 from __future__ import annotations
 
 import importlib.util
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -43,6 +44,7 @@ def _load_guard():
 
 
 def _git(cwd: Path, *args: str) -> str:
+    env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
     return subprocess.run(
         [
             "git",
@@ -55,6 +57,7 @@ def _git(cwd: Path, *args: str) -> str:
             *args,
         ],
         cwd=cwd,
+        env=env,
         capture_output=True,
         text=True,
         check=True,

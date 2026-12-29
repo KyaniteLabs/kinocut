@@ -370,6 +370,10 @@ def _handle_theme(params: dict[str, Any]) -> dict[str, Any]:
         if any(v is not None for v in (system_val, polarity_val, solid_val, presence_val, halation_val))
         else load_theme_config()
     )
+    if any(v is not None for v in (system_val, polarity_val, solid_val, presence_val, halation_val)):
+        from . import omarchy_native
+
+        omarchy_native.refresh_live_theme()
     resolved = resolve_active_theme(
         system=saved["system"],
         polarity=saved["polarity"],
