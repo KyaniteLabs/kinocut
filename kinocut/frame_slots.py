@@ -69,14 +69,29 @@ refuses. And a window that pulled its seek back to find a keyframe, then split, 
 part at its own beginning again: the keyframe was no longer in that read, and with it the
 pictures the parent had proved were its own. The part now begins from the parent's seek, on the
 parent's listing, and says the file ended inside it only where its own decode reached the end.
+
+The eleventh audit (agy neon) found the origin itself read from the wrong place, on two files the
+earlier audits never wrote. An AVI with B-pictures stamps its reference pictures with ``dts`` only,
+so the earliest ``pts`` among its shown packets is a B-picture's, one picture after the first one
+the decoder outputs. And a stream-copied trim of an open-GOP MPEG-2 stream opens on B-pictures
+that present before its first keyframe and carry no discard mark: they reference pictures the cut
+left out, the decoder drops them, and the render's clock starts at the keyframe, while the listing
+counted them as pictures. In both the origin was a picture the render never shows first, and every
+slot boundary sat on the wrong side of a frame: a whole AVI was cut one frame short, and a
+one-frame keep at the start of such a trim refused as holding nothing. The origin is the time of
+the first picture the decoder outputs, which is the frame the render's ``setpts`` takes off, and
+it is read from the decoder wherever the head listing shows either shape, and a listed packet
+presenting before that picture is counted nowhere: the decoder drops it, and at half the rate it
+sat on the first slot's edge beside the real first picture. The slot arithmetic
+moved to ``frame_count`` when this took the module past the project's line limit.
 """
 
 from __future__ import annotations
 
-from bisect import bisect_left
 from typing import NamedTuple
 
 from .errors import MCPVideoError
+from .frame_count import _FrameSlots, _count_slots, _slot_of, _spans
 from .ffmpeg_helpers import _run_command
 from .limits import FFPROBE_TIMEOUT
 
@@ -127,39 +142,6 @@ HEAD_PACKETS_PAST_PREROLL = 8192
 # The largest whole number a double carries exactly. The render's ``select`` counts slots in
 # integers too, but inside FFmpeg's expression evaluator, which computes in doubles.
 _EXACT_DOUBLE = 2**53
-
-
-class _FrameSlots(NamedTuple):
-    """What the source's packet times say about a cut's frame slots (no decode).
-
-    ``slots`` is how many frames the render outputs for the kept ranges: every slot of the
-    cut's rate a range names, holes included -- the render repeats a frame into a slot a
-    variable-rate source holds none in, and its clock starts at the range's first slot, so the
-    cut's first picture fills the slots before it -- up to the source's last picture where the
-    source ends inside a range, and nothing where no range holds a picture at all. ``collision`` names
-    the first slot the source holds two
-    frames in and when each of the two presents, in whole microseconds after the origin: a cut
-    by frame index cannot keep both, and the slot and the times are what the source's own clock
-    says -- its frame numbers are not known here, only the cut's slots are. A source that
-    cannot be measured raises instead of reporting either.
-    """
-
-    slots: int
-    collision: tuple[int, int, int] | None
-
-
-def _slot_of(ticks: int, fps_num: int, fps_den: int, time_base: tuple[int, int]) -> int:
-    """The cut's slot a frame at ``ticks`` (stream clock ticks after the origin) fills.
-
-    ``floor(t * fps + 1/2)`` in whole ticks: a frame exactly on a boundary, time
-    ``t = (k + 1/2) / fps``, fills the later slot, ``k + 1``. The render's ``select`` applies
-    this very expression to the same ticks (``_frame_cut_video_filter``), and its ``fps`` filter
-    rounds the same way when it rescales. Stamps are read as the integer ``pts`` in the stream's
-    time base, never as the printed ``pts_time``: six decimals turn 1/30 s into 33,333
-    microseconds, a third of a microsecond short of the 15 fps boundary it lies on.
-    """
-    num, den = time_base
-    return (2 * ticks * fps_num * num + fps_den * den) // (2 * fps_den * den)
 
 
 def _video_time_base(input_path: str) -> tuple[int, int] | None:
@@ -425,55 +407,6 @@ def _keyframe_at_or_before(listing: list[tuple[int | None, str]], window_start: 
     )
 
 
-def _micros_after(ticks: int, num: int, den: int) -> int:
-    """Whole microseconds after the origin, to the nearest: what a collision's two times are reported in."""
-    return (2 * ticks * num * 1_000_000 + den) // (2 * den)
-
-
-def _count_slots(
-    times: list[int],
-    spans: list[tuple[int, int, int | None]],
-    fps_num: int,
-    fps_den: int,
-    time_base: tuple[int, int],
-) -> _FrameSlots:
-    """The frames the render outputs for the kept ranges, and the first pair of frames that share a slot, from sorted times.
-
-    A span is a kept range and the slot of the source's last picture when the file ends inside
-    the range, else ``None``. Every slot a range names shows a picture: its own, the one before
-    it, or the cut's first picture where the range opens on empty slots. Where the source ends
-    inside a range, the cut ends at its last picture; a range whole past that end shows nothing.
-    A cut that holds no picture in any range shows nothing either: there is no picture to fill
-    a slot with.
-    """
-    num, den = time_base
-    scaled = [time * 2 * fps_num * num for time in times]
-    slots = 0
-    held = False  # whether any range holds a picture (``times`` also carries a merged window's gap)
-    collision: tuple[int, int, int] | None = None
-    for start, end, last in spans:
-        slots += max(0, (end if last is None else min(end, last + 1)) - start)
-        first = bisect_left(scaled, (2 * start - 1) * fps_den * den)
-        last_index = bisect_left(scaled, (2 * end - 1) * fps_den * den)
-        if last_index <= first:
-            continue
-        held = True
-        if collision is None:
-            previous = _slot_of(times[first], fps_num, fps_den, time_base)
-            for index in range(first + 1, last_index):
-                current = _slot_of(times[index], fps_num, fps_den, time_base)
-                if current == previous:
-                    # the slot and when each picture presents, in microseconds after the origin
-                    collision = (
-                        current,
-                        _micros_after(times[index - 1], num, den),
-                        _micros_after(times[index], num, den),
-                    )
-                    break
-                previous = current
-    return _FrameSlots(slots if held else 0, collision)
-
-
 def _window_listing(
     input_path: str,
     window: _Window,
@@ -546,6 +479,53 @@ def _first_count(window: _Window) -> int:
 def _unstamped_in(rows: list[tuple[int | None, str]]) -> bool:
     """Whether a shown row of the listing carries no time."""
     return any(stamp is None for stamp, flags in rows if _shown(flags))
+
+
+def _opens_unstamped(rows: list[tuple[int | None, str]]) -> bool:
+    """Whether the listing's opening shows a picture that carries no time beside pictures that do.
+
+    An AVI written with B-pictures stamps its reference pictures with ``dts`` only: the first
+    packet that carries a ``pts`` is a B-picture's, one or more pictures after the first one the
+    decoder outputs. Only the opening is read: a picture with no time deeper in the stream, after
+    the keyframe it opens on, presents after that keyframe and is not the first one shown, and a
+    window that holds it is measured by decoding it as before.
+    """
+    for stamp, flags in rows:
+        if not _shown(flags):
+            continue
+        if stamp is None:
+            return True
+        if "K" in flags:
+            return False
+    return False
+
+
+def _opens_before_its_keyframe(rows: list[tuple[int | None, str]]) -> bool:
+    """Whether a listing opens on pictures that present before the keyframe that proves them.
+
+    A picture decoded after a keyframe presents after it, unless the group of pictures is
+    open. A stream-copied trim of an open-GOP MPEG-2 stream then opens on B-pictures that
+    present before its first keyframe and reference pictures the cut left out: the decoder
+    drops them and the render's clock starts at the keyframe, while the listing counts them
+    as pictures. A picture listed ahead of any keyframe at all cannot decode either. A
+    discard-marked preroll is another thing: the decoder keeps it for reference and shows
+    none of it, so a picture that presents before the keyframe behind it does decode, and a
+    listing that holds one is trusted. Only the opening is read: deeper in a stream, a
+    picture presenting before its group's keyframe references the group before it.
+    """
+    key: int | None = None
+    key_seen = False
+    for stamp, flags in rows:
+        if "D" in flags:
+            return False
+        if "K" in flags:
+            key_seen = True
+            if stamp is not None and key is None:
+                key = stamp
+            continue
+        if stamp is not None and (not key_seen or (key is not None and stamp < key)):
+            return True
+    return False
 
 
 def _frame_stamps(input_path: str, read_intervals: str) -> list[tuple[int | None, int]]:
@@ -677,6 +657,27 @@ def _pictures_past(
     )
 
 
+def _decoded_origin(input_path: str, packets: int) -> int:
+    """The time of the first picture the decoder outputs from the file's start: where the render's clock starts.
+
+    The render takes the first frame's own ``pts`` off before it reads a time, and that frame is
+    the first one the decoder hands over, not the earliest time a listed packet carries. The
+    head's read decodes ``packets``: through the later of the first shown packet and the first
+    keyframe, and ``WINDOW_TAIL_PICTURES`` past it, which is past any reorder, so the first picture
+    is out. A discard-marked preroll
+    decodes to nothing on every FFmpeg from 6.1 on, so the first picture out is the first one
+    shown. A read that decodes to nothing, or to a first picture with no time, leaves the render's
+    first frame unplaced, and the source is unmeasured.
+    """
+    try:
+        frames = _frame_stamps(input_path, f"%+#{packets}")
+    except (MCPVideoError, ValueError):
+        raise _unmeasurable() from None
+    if not frames or frames[0][0] is None:
+        raise _unmeasurable()
+    return frames[0][0]
+
+
 def _covered(
     input_path: str,
     window: _Window,
@@ -723,20 +724,26 @@ def _source_frame_slots(
 ) -> _FrameSlots:
     """Count the frame slots the source fills inside the kept ranges, from its packet times.
 
-    The read is bounded: the origin -- the first picture the render shows, the earliest time a
-    shown packet presents, which in a stream-copied trim that opens on a reorder is not its
-    first packet -- comes from a listing of the file's first packets that grows only while its
-    first picture is not in hand (``_head_listing``), and one further call per window reads
-    packets by count inside the kept ranges' windows, so the listing grows with the kept frames
-    and not with the file. A window is read from wherever proves its beginning
-    (``_window_listing``): a transport stream's seek lands mid-group of pictures, and
+    The read is bounded. The origin -- the time of the first picture the render shows -- is the
+    earliest time a shown packet presents in a listing of the file's first packets
+    (``_head_listing``), which in a stream-copied trim that opens on a reorder is not its first
+    packet. Where that listing opens on a shown picture with no time beside stamped ones
+    (``_opens_unstamped``), or on a picture presenting before the keyframe that proves it
+    (``_opens_before_its_keyframe``), the origin is the time of the
+    first picture the decoder outputs instead (``_decoded_origin``): the frame the render's clock
+    starts at, and a listed packet presenting before it is a picture the decoder dropped, counted
+    nowhere. The head listing grows only while the first picture is not in hand, and one further
+    call per window reads packets by count inside the kept ranges' windows, so the listing grows
+    with the kept frames and not with the file. A window is read from wherever proves its
+    beginning (``_window_listing``): a transport stream's seek lands mid-group of pictures, and
     the listing it answered was judged on the frames it happened to leave in. A window that
     holds a picture with no presentation time is measured by decoding it
     (``_decoded_window``), as its decoder places each picture and as the render places the one
     the decoder hands over with no time; every other window is read from
     its packets alone. A source that cannot be measured refuses with ``frame_cut_slots_unmeasured``:
     one whose time base or stamps cannot be read, one whose kept packets cannot be read whole,
-    and one whose read decodes to nothing. Only the first video
+    one whose read decodes to nothing, and one whose head, decoded for its origin, decodes to
+    nothing or to a first picture with no time. Only the first video
     stream is read, the stream the render maps. Stamps are whole stream ticks: a frame lands in
     the same slot whatever the file's start offset, a coarse container clock (Matroska stamps
     milliseconds) counts the slot a frame really sits in, and a 30 fps frame on a 15 fps
@@ -755,6 +762,13 @@ def _source_frame_slots(
     num, _ = time_base
     scale = num * 1_000_000
     origin = min(stamp for stamp, _ in shown if stamp is not None)  # the first picture the render shows
+    decoded_origin = not decode_clock and (_opens_unstamped(head) or _opens_before_its_keyframe(head))
+    if decoded_origin:
+        # the packets do not say where the render's clock starts: a reference picture with no time
+        # beside pictures that have one, or a picture that presents before the keyframe ahead of it
+        first_shown = next(index for index, (_, flags) in enumerate(head) if _shown(flags))
+        first_key = next((index for index, (_, flags) in enumerate(head) if "K" in flags), first_shown)
+        origin = _decoded_origin(input_path, max(first_shown, first_key) + WINDOW_TAIL_PICTURES)
     times: list[int] = []
     ends: list[
         int | None
@@ -768,6 +782,9 @@ def _source_frame_slots(
                 for stamp, flags in listing
                 if stamp is not None
                 and _shown(flags)
+                # the decoder outputs pictures in presentation order, so a listed packet presenting
+                # before the first one it output is a picture it dropped
+                and (not decoded_origin or origin <= stamp)
                 and part.low <= (stamp - origin) * scale * 2 * fps_num < part.high
             )
             if ended:
@@ -778,15 +795,3 @@ def _source_frame_slots(
         ends.append(last)
     times.sort()
     return _count_slots(times, _spans(keep, windows, ends), fps_num, fps_den, time_base)
-
-
-def _spans(
-    keep: list[tuple[int, int]], windows: list[_Window], ends: list[int | None]
-) -> list[tuple[int, int, int | None]]:
-    """Each kept range with what its window learned about where the source ends."""
-    return [
-        (start, end, ends[index])
-        for start, end in keep
-        for index, bound in enumerate(windows)
-        if bound.first <= start < bound.last
-    ]

@@ -631,7 +631,8 @@ jobs:
             tests/test_streamhash_formats.py \
             tests/test_framehash_formats.py \
             tests/test_body_swap_standalone_limits.py \
-            tests/conversation/test_engine_frame_cut.py
+            tests/conversation/test_engine_frame_cut.py \
+            tests/test_frame_cut_leading_pictures.py
 
   ffmpeg-full-suite:
     name: FFmpeg full suite (FFmpeg ${{ matrix.major }})
