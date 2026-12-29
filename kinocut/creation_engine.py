@@ -9,7 +9,7 @@ from typing import Any
 
 from .errors import MCPVideoError
 from .ffmpeg_helpers import _atomic_artifact, _open_staged_writer, _validate_output_path
-from .validation_errors import rejected_value
+from .validation_errors import exception_kind, rejected_value
 
 _SLUG_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,79}$")
 _BLOCK_RE = re.compile(r"^##\s+((?:STYLE|NEG)_[A-Z0-9_]+)(?:\s+\(([^()]+)\))?\s*$")
@@ -90,13 +90,15 @@ def _read_text_file(path: str, filename: str | None = None) -> tuple[Path, str]:
             candidate = candidate / filename
         resolved = candidate.resolve()
     except (OSError, RuntimeError) as exc:
-        raise _creation_error(f"Invalid path ({type(exc).__name__})", code="invalid_input") from exc
+        raise _creation_error(f"Invalid path ({exception_kind(exc)})", code="invalid_input") from exc
     if not resolved.is_file():
         raise _creation_error(f"File not found: {resolved}", code="not_found")
     try:
         return resolved, resolved.read_text(encoding="utf-8")
     except (OSError, UnicodeDecodeError) as exc:
-        raise _creation_error(f"File must be readable UTF-8 text ({type(exc).__name__})", code="invalid_input") from exc
+        raise _creation_error(
+            f"File must be readable UTF-8 text ({exception_kind(exc)})", code="invalid_input"
+        ) from exc
 
 
 def read_style_pack(path: str) -> dict[str, Any]:

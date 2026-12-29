@@ -9,6 +9,7 @@ from typing import Any
 
 from ..errors import MCPVideoError
 from ..ffmpeg_helpers import _atomic_artifact, _open_staged_writer, _validate_output_path
+from ..validation_errors import exception_kind
 
 
 def _render_cutfile_yaml(slug: str) -> str:
@@ -56,7 +57,7 @@ def init_project(
         root.mkdir(parents=True, exist_ok=True)
     except OSError as exc:
         raise MCPVideoError(
-            f"Could not create project directory ({type(exc).__name__})",
+            f"Could not create project directory ({exception_kind(exc)})",
             error_type="validation_error",
             code="invalid_path",
         ) from exc
@@ -73,7 +74,7 @@ def init_project(
             )
         if d.exists() and not d.is_dir():
             raise MCPVideoError(
-                f"Project scaffold path {d.name!r} exists and is not a directory",
+                "Project scaffold subdirectory exists and is not a directory",
                 error_type="validation_error",
                 code="invalid_path",
             )
@@ -81,7 +82,7 @@ def init_project(
             d.mkdir(exist_ok=True)
         except OSError as exc:
             raise MCPVideoError(
-                f"Could not create project subdirectory {d.name!r} ({type(exc).__name__})",
+                f"Could not create project subdirectory ({exception_kind(exc)})",
                 error_type="validation_error",
                 code="invalid_path",
             ) from exc

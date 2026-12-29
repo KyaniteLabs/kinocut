@@ -570,7 +570,7 @@ def video_edit(
                 with open(safe_path, encoding="utf-8") as f:
                     parsed_timeline = _json.load(f)
             except MCPVideoError as exc:
-                return _validation_error(str(exc), code=exc.code or "invalid_json")
+                return _error_result(exc)
             except (_json.JSONDecodeError, UnicodeDecodeError, OSError) as exc:
                 return _validation_error(f"Invalid timeline JSON file ({exception_kind(exc)})", code="invalid_json")
     if not isinstance(parsed_timeline, dict):
