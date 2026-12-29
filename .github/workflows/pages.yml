@@ -63,6 +63,33 @@ jobs:
             cp ".well-known/$name" "_site/.well-known/$name"
           done
           ls -la _site _site/.well-known _site/docs
+      # Fail-closed claims gate (SOP 5-Checkpoint item 8): nothing is uploaded or
+      # deployed unless the repo's existing claims suite passes on the staged files.
+      # Reuse, not a second gate: tests/test_public_claims.py is the same offline
+      # suite that .forgejo/workflows/claims-live.yml runs after publish; the live
+      # registry half of that mechanism stays in claims-live.yml.
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.14"
+      - name: Public claims gate (fail-closed)
+        run: |
+          set -euo pipefail
+          # The staged copies must be byte-identical to the sources the suite reads,
+          # so the gate judges exactly what gets deployed. Keep this list in lockstep
+          # with the Stage step above.
+          for name in index.html robots.txt sitemap.xml llms.txt server.json; do
+            cmp "$name" "_site/$name"
+          done
+          cmp docs/llms-full.txt _site/llms-full.txt
+          cmp docs/llms-full.txt _site/docs/llms-full.txt
+          cmp .well-known/mcp.json _site/.well-known/mcp.json
+          cmp .well-known/api-catalog _site/.well-known/api-catalog
+          # --noconftest: tests/conftest.py imports pydantic (via kinocut.rescue.models),
+          # which this job does not install; the claims suite uses none of its fixtures
+          # and imports only the standard library plus pytest.
+          python3 -m venv .venv-claims
+          .venv-claims/bin/pip install --disable-pip-version-check --quiet pytest
+          .venv-claims/bin/python -m pytest tests/test_public_claims.py --noconftest
       - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5
         with:
           path: "_site"
