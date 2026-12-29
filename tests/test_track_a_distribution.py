@@ -143,7 +143,11 @@ def test_nix_flake_and_aur_pkgbuild_present_and_excluded_from_python_artifacts(t
     assert "pkgs.ffmpeg" in flake and "licenses.asl20" in flake and "builtins.fromTOML" in flake
     assert "license=('Apache-2.0')" in pkgbuild
     assert "'ffmpeg'" in pkgbuild
-    assert "sha256sums=('0f176576c64b7c45ccd619bf71d91f070f4fee649af1b1820e32009bf21e18be')" in pkgbuild
+    published = json.loads((ROOT / "docs" / "public_claims.json").read_text(encoding="utf-8"))["published_version"]
+    assert f"pkgver={published}" in pkgbuild
+    assert re.search(r"(?m)^sha256sums=\('[0-9a-f]{64}'\)$", pkgbuild) is not None
+    if published == "2.5.1":
+        assert "sha256sums=('890030bc914b6727195c41f1a8323950c5540e8e95e3c7d60c84a045a93e9eee')" in pkgbuild
 
     import importlib.util
     import subprocess

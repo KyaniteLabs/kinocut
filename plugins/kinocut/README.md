@@ -5,13 +5,13 @@
 Guarded local video editing for AI agents. The plugin adds the Kinocut MCP
 server and two skills (`kinocut`, `kinocut-repurpose`) to your agent.
 
-Plugin bundle **2.5.0** pins the separately versioned Kinocut runtime
-**2.5.0** (210 MCP tools / 180 CLI; 18-tool default registration). The legacy
+Plugin bundle **2.5.1** pins the separately versioned Kinocut runtime
+**2.5.1** (210 MCP tools / 180 CLI; 18-tool default registration). The legacy
 `mcp-video` compatibility package **1.6.28** installs that same runtime.
 Catalog entries use the bundle version; launchers use the runtime version.
 
 The Hermes catalog listing is a separate pin: `scripts/repin_marketplaces.sh`
-updates it to launch `kinocut==2.5.0` through uvx (210 MCP tools / 180 CLI).
+updates it to launch `kinocut==2.5.1` through uvx (210 MCP tools / 180 CLI).
 Check the live catalog entry before quoting its currently served version.
 
 Local FFmpeg editing and color grading need no account or API key. Network use
@@ -51,7 +51,7 @@ chosen provider, prepare local frames with `video_thumbnail` or `video_qc_vision
 and inspect them through Hermes's image tools. Local product colors
 (`image_analyze_product(use_ai=false)`) need the `image` extra, which this plugin's
 launcher does not install; to use them, change the launcher to
-`uvx --from 'kinocut[image]==2.5.0' kinocut`. Hermes owns its model selection, credentials
+`uvx --from 'kinocut[image]==2.5.1' kinocut`. Hermes owns its model selection, credentials
 and fallback policy; Kinocut's MCP process does not automatically inherit them.
 
 The optional product adapter supports explicit `local` and `remote` modes and
@@ -61,7 +61,7 @@ fallback; there, semantic QC uses a loopback OpenAI-compatible endpoint and neve
 the Anthropic cloud worker.
 Missing model support must be reported as unavailable; host observations do not
 turn an unevaluated Kinocut assessment into a scored pass. See the
-[vision and network policy](https://github.com/KyaniteLabs/kinocut/blob/v2.5.0/docs/VISION_PRIVACY.md) for configuration and limits.
+[vision and network policy](https://github.com/KyaniteLabs/kinocut/blob/v2.5.1/docs/VISION_PRIVACY.md) for configuration and limits.
 
 Prefer new output paths, and give them as absolute paths: Hermes runs the server
 inside the plugin's install folder, so relative paths are refused. Never target
@@ -73,11 +73,11 @@ credentials, session files, the Hermes home or agent configuration directories.
 - FFmpeg and ffprobe on `PATH`
 - Python 3.11 or newer (uv installs it if needed)
 
-Check your setup with `uvx kinocut==2.5.0 doctor`.
+Check your setup with `uvx kinocut==2.5.1 doctor`.
 
 ## Claude installation
 
-Claude Code and Cowork run the pinned `uvx kinocut==2.5.0` launcher.
+Claude Code and Cowork run the pinned `uvx kinocut==2.5.1` launcher.
 The Python project and `uv.lock` in the repository's `packaging/claude-plugin/`
 directory record exact core dependency versions, public PyPI sources and artifact
 hashes for directory review. They live outside this folder, so hosts that read a
@@ -92,7 +92,7 @@ snapshot. uv caches the environment outside the installed plugin files.
 The first launch downloads the dependencies from PyPI. Later launches
 reuse that environment. This does not bundle FFmpeg or optional AI packages.
 Cursor, MiniMax, Kimi and Agent Plugins hosts retain the pinned
-`uvx kinocut==2.5.0` launcher below.
+`uvx kinocut==2.5.1` launcher below.
 
 Claude's directory still requires manual review for registry package launchers,
 including locked ones. The lock documents a dependency snapshot; it does not guarantee
@@ -186,7 +186,7 @@ On `2.5.0+`, every plugin host also picks up the streaming/vectorized engine
 9-kernel DSP speedup, `300.20x` warm Revideo cache, `2.07x` faster lazy
 `Client` import) and optional `KINOCUT_COMPACT_SCHEMAS=1` (`-35.2%` full
 `tools/list` bytes, `~17.3k` fewer tokens per turn). See the
-[2.5.0 release notes](../../docs/status/2026-12-26-2.5.0-release-notes.md).
+[2.5.1 release notes](../../docs/status/2026-12-27-2.5.1-release-notes.md).
 
 ## Manual setup for any MCP client
 
@@ -195,7 +195,7 @@ Clients can also use the pinned configuration directly:
 ```json
 {
   "mcpServers": {
-    "kinocut": { "command": "uvx", "args": ["kinocut==2.5.0"] }
+    "kinocut": { "command": "uvx", "args": ["kinocut==2.5.1"] }
   }
 }
 ```
@@ -212,7 +212,7 @@ goes in `mcp_servers` in your Hermes `config.yaml`:
 mcp_servers:
   kinocut:
     command: uvx
-    args: ["kinocut==2.5.0"]
+    args: ["kinocut==2.5.1"]
     # video_thumbnail (below) is a profile tool, not part of the default
     # 18 tools: select the editor profile explicitly (117 tools).
     # The plugin's own .mcp.json launch deliberately stays on the

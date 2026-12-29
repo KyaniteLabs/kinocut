@@ -8,10 +8,10 @@ This document is the short, explicit discovery map for agents, answer engines, a
 video editing by AI agents. It wraps FFmpeg in typed, preflight-checked tools that write
 new files, run quality gates and record Video Receipts.
 
-- **Published 2.5.0:** 210 MCP tools / 180 CLI commands with `KINOCUT_TOOLS=all`;
+- **Published 2.5.1:** 210 MCP tools / 180 CLI commands with `KINOCUT_TOOLS=all`;
   18 tools listed by default: an 8-tool hot path, eight operation families, and
   `list_operations` / `describe_operation`, which reach every other operation.
-- **Published in 2.5.0 (no further release candidate yet):** 210 MCP tools / 180 CLI commands (adds `kino theme`, 6-surface Edit-Bay Cinema-Glass UI with `01 Calcite` / `02 Edit Bay` / `03 Safelight` + live `omarchy` sync and `6×11` WCAG optical contrast, `186.76x` aggregate streaming FFmpeg peak heap drop up to `1,716.79x`, `45.20x` 9-kernel vectorized DSP speedup, `300.20x` warm Revideo dependency cache, `3.43x` native C `process_guardian`, `2.07x` faster lazy client import, and `KINOCUT_COMPACT_SCHEMAS=1` trimming full schemas `35.2%` / `~17.3k` tokens/turn). Pass spoken edit direction verbatim to `video_direct`; review assumptions and any question, then call `video_direct_apply` with `confirm=true` after user approval.
+- **Published in 2.5.1:** 210 MCP tools / 180 CLI commands (adds `kino theme`, 6-surface Edit-Bay Cinema-Glass UI with `01 Calcite` / `02 Edit Bay` / `03 Safelight` + live `omarchy` sync and `6×11` WCAG optical contrast, `186.76x` aggregate streaming FFmpeg peak heap drop up to `1,716.79x`, `45.20x` 9-kernel vectorized DSP speedup, `300.20x` warm Revideo dependency cache, `3.43x` native C `process_guardian`, `2.07x` faster lazy client import, and `KINOCUT_COMPACT_SCHEMAS=1` trimming full schemas `39.3%` (`74,917` / `123,350` B) and full listings `29.2%` (`117,516` / `165,949` B) on mcp 2.4.1). Pass spoken edit direction verbatim to `video_direct`; review assumptions and any question, then call `video_direct_apply` with `confirm=true` after user approval.
 
 Beyond core editing it covers Shorts and Reels repurposing, a resumable workflow engine,
 video rescue, AI-video review and salvage, 360 dual-cam assembly (through `video_intent`,
@@ -42,7 +42,7 @@ and a `video_review_card` for approving a cut in Hermes Desktop chat.
 - `docs/status/NOW.md` - current published-versus-development truth and remaining human gates.
 - `docs/MCP_TOOL_FAMILIES.md` - the default surface: hot path, families and discovery calls.
 - `docs/DESIGN-SYSTEM.md` - Edit-Bay Basalt × Resonant Thin-Membrane Cinema-Glass UI tokens, contrast matrix, and `kino theme` CLI.
-- `docs/status/2026-12-26-2.5.0-release-notes.md` - 2.5.0 release narrative, GUI showcase, and measured benchmark tables.
+- `docs/status/2026-12-27-2.5.1-release-notes.md` - 2.5.1 release notes (Omarchy, mcp 2.x, frame-cut/merge/ownership fixes).
 - `docs/TOOLS.md` - every MCP tool by name.
 - `docs/WORKFLOWS.md` - workflow engine: job-spec schema, `@ref` grammar, op allowlist, variants, resume, cleanup and privacy.
 - `docs/VIDEO_RECEIPT.md` - receipt kinds, `schema_version` policy and the `receipt_kind` discriminator.
@@ -68,7 +68,7 @@ and a `video_review_card` for approving a cut in Hermes Desktop chat.
 Claude Code:
 
 ```bash
-claude mcp add kinocut -- uvx --from kinocut==2.5.0 kino --mcp
+claude mcp add kinocut -- uvx --from kinocut==2.5.1 kino --mcp
 ```
 
 Claude Desktop:
@@ -78,7 +78,7 @@ Claude Desktop:
   "mcpServers": {
     "kinocut": {
       "command": "uvx",
-      "args": ["--from", "kinocut==2.5.0", "kino", "--mcp"]
+      "args": ["--from", "kinocut==2.5.1", "kino", "--mcp"]
     }
   }
 }
@@ -91,7 +91,7 @@ Cursor:
   "mcpServers": {
     "kinocut": {
       "command": "uvx",
-      "args": ["--from", "kinocut==2.5.0", "kino", "--mcp"]
+      "args": ["--from", "kinocut==2.5.1", "kino", "--mcp"]
     }
   }
 }
@@ -119,7 +119,7 @@ Use $kinocut to inspect this media, plan guarded edits, produce release artifact
 
 High-leverage listing targets:
 
-- [Official MCP Registry](https://registry.modelcontextprotocol.io/v0/servers/tech.kyanitelabs%2Fkinocut/versions/latest) - the December 26, 2026 release verification confirmed `tech.kyanitelabs/kinocut` 2.5.0 as a local stdio package.
+- [Official MCP Registry](https://registry.modelcontextprotocol.io/v0/servers/tech.kyanitelabs%2Fkinocut/versions/latest) - the December 29, 2026 release verification confirmed `tech.kyanitelabs/kinocut` 2.5.1 as a local stdio package.
 - [Directory rebrand status](DIRECTORY_REBRAND_STATUS.md) - live reconciliation ledger for stale former-name listings and downstream mirrors.
 - [Glama MCP Registry](https://glama.ai/mcp/servers) — Submit via GitHub repo URL.
 - [Smithery](https://smithery.ai) — Submit via GitHub repo URL once the official registry and Glama listings are fresh.

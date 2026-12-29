@@ -1,8 +1,8 @@
 # Platform parity: current support and proposed service architecture
 
-Published 2.5.0 improves operator parity across local MCP, CLI, and
+Published 2.5.1 improves operator parity across local MCP, CLI, and
 Python interfaces. It does not implement mobile apps or a hosted processing
-service. Published 2.5.0 serves **210 MCP tools / 180 CLI commands** (18 listed by default), plus local Chrome MV3 Companion and Hermes Desktop Studio surfaces. Public counts do not establish backend availability or quality.
+service. Published 2.5.1 serves **210 MCP tools / 180 CLI commands** (18 listed by default), plus local Chrome MV3 Companion and Hermes Desktop Studio surfaces. Public counts do not establish backend availability or quality.
 
 ## Current support and evidence
 

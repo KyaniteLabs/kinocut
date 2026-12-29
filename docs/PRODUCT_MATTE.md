@@ -8,13 +8,13 @@ Default `hyperframes-remove-background` is **people**
 (`u2net_human_seg`). A bottle, shoe, ring, mug, phone, or boxed SKU is not a
 person. Pass `--model birefnet-general` for objects.
 
-**Object matte is available in published 2.5.0** (first shipped in 1.15.1). The optional `kinocut[object-matte]==2.5.0` extra ships with a known
+**Object matte is available in published 2.5.1** (first shipped in 1.15.1). The optional `kinocut[object-matte]==2.5.1` extra ships with a known
 frame-count gate, streaming rawvideo decode, scratch-byte caps, stalled-decode
 timeouts, and an optional studio-equipment intersection gate. Until the extra
 is installed, the object model fails closed. It never falls through to the
 people model.
 
-No new MCP/CLI name — still rides existing commands (**210 MCP tools / 180 CLI commands** overall in 2.5.0 with `KINOCUT_TOOLS=all`).
+No new MCP/CLI name — still rides existing commands (**210 MCP tools / 180 CLI commands** overall in 2.5.1 with `KINOCUT_TOOLS=all`).
 
 ## Who this is for
 
@@ -30,8 +30,8 @@ It is **not** a portrait / talking-head feature. For people, omit `--model`.
 1. A still (PNG/JPEG) or a video of **one subject** on a reasonably even
    background. Motorized turntables, lightbox sweeps, and tabletop shots are
    the intended inputs.
-2. `pip install "kinocut[object-matte]==2.5.0"` for ONNX Runtime. The extra is
-   available in published pip **2.5.0**. The ~1 GB pinned birefnet-general
+2. `pip install "kinocut[object-matte]==2.5.1"` for ONNX Runtime. The extra is
+   available in published pip **2.5.1**. The ~1 GB pinned birefnet-general
    ONNX is fetched into `~/.cache/mcp-video/models/` on first object-model
    use, never by `kino doctor`.
 3. FFmpeg on `PATH`. `kino doctor` reports an optional `object_matte` check
@@ -60,7 +60,7 @@ existing remove-background command with the object model.
 | Model | Subject | Backend | Extra |
 | --- | --- | --- | --- |
 | `u2net_human_seg` (default) | People, talking heads | Hyperframes | none |
-| `birefnet-general` | Products and other objects | Kinocut ONNX | `kinocut[object-matte]==2.5.0` |
+| `birefnet-general` | Products and other objects | Kinocut ONNX | `kinocut[object-matte]==2.5.1` |
 
 `--info` JSON names both models, their subjects, backends, cache flags, and
 this guide. It never downloads weights and never shells Hyperframes.
@@ -210,8 +210,8 @@ the ONNX inferencer behind the same public command.
 
 ### Does this add another tool?
 
-The object model uses the existing remove-background command. Published 2.5.0
-serves 210 MCP tools / 179 CLI commands (180 CLI commands on the 2.5.0 candidate);
+The object model uses the existing remove-background command. Published 2.5.1
+serves 210 MCP tools / 180 CLI commands;
 see [TOOLS.md](TOOLS.md).
 
 ### Does this generate a new product photo?

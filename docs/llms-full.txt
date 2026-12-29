@@ -26,13 +26,13 @@ weights, Node-based creation tools and providers have their own prerequisites.
 Explicit MCP stdio launch:
 
 ```bash
-uvx --from kinocut==2.5.0 kino --mcp
+uvx --from kinocut==2.5.1 kino --mcp
 ```
 
 Claude Code:
 
 ```bash
-claude mcp add kinocut -- uvx --from kinocut==2.5.0 kino --mcp
+claude mcp add kinocut -- uvx --from kinocut==2.5.1 kino --mcp
 ```
 
 Gemini CLI and other clients: INTEGRATIONS.md. Use the client's supported MCP
@@ -142,7 +142,7 @@ viewing or permission to publish. Verify the actual receipt and artifact hashes.
   (`196,448 -> 127,244 B`, `~17.3k` fewer tokens/turn). Opt-in hardware encoding uses `auto_hw`
   / `KINOCUT_HWACCEL`, and `KINOCUT_PRESERVE_10BIT=1` preserves 10-bit HEVC instead of auto
   tone-mapping HLG/PQ HDR to tagged `bt709` SDR.
-- Full benchmark table: `docs/status/2026-12-26-2.5.0-release-notes.md`.
+- status/2026-12-27-2.5.1-release-notes.md: 2.5.1 release notes (Omarchy, mcp 2.x, frame-cut/merge/ownership fixes).
 
 PROJECTSTORE_LIFECYCLE.md documents CAS repair and cancellation. Availability
 must be supported by integrity/lifecycle evidence. A stop request does not prove
@@ -165,7 +165,7 @@ material merely to obtain tool discovery or advertise unsupported privacy claims
 - INSTALL.md: runtime prerequisites and platform setup.
 - TOOLS.md and CLI_REFERENCE.md: readable public surfaces.
 - DESIGN-SYSTEM.md: Edit-Bay Basalt × Resonant Thin-Membrane Cinema-Glass UI tokens, contrast matrix, and `kino theme`.
-- status/2026-12-26-2.5.0-release-notes.md: 2.5.0 narrative, GUI showcase, and benchmark tables.
+- status/2026-12-27-2.5.1-release-notes.md: 2.5.1 release notes (Omarchy, mcp 2.x, frame-cut/merge/ownership fixes).
 - WORKFLOWS.md: executable job schema and resume contracts.
 - QUALITY_EVIDENCE.md: measurement domains and unavailable inference.
 - VIDEO_RECEIPT.md and HUMAN_GATES.md: receipt families and exact-artifact review.
