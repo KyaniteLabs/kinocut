@@ -458,7 +458,7 @@ def link_skill(home: Path | None = None, source: Path | None = None) -> dict[str
             made = stage_and_publish_symlink(directory, target, os.fspath(source.resolve()))
         except FileExistsError:  # a link of someone else's took the name after the plan: it stays, Kinocut refuses
             raise name_taken_while_working(target, "skill link", "skill_link_taken") from None
-        record_symlink_identity(str(target), made)  # that stat, taken at the staging name, never a second look
+        record_symlink_identity(str(target), made)  # receipted only while that very link still stands there
     return {"source": str(source), "linked": plan["linked"], "kept": plan["kept"]}
 
 

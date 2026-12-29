@@ -382,19 +382,29 @@ def _hand_over_held_snapshot(
 
 
 def _wrap_copy_fds(source_fd: int, target_fd: int) -> tuple[BinaryIO, BinaryIO]:
-    """Wrap both raw descriptors for the copy; a failed wrap leaves none of this call's descriptors open."""
+    """Wrap both raw descriptors for the copy; a failed wrap leaves none of this call's descriptors open.
+
+    Every descriptor has exactly one owner and is closed exactly once on every path: a descriptor
+    a successful wrap took over is closed only through that file object's own close, never again
+    by number — by the time that close runs, another open may already hold the number, and closing
+    it twice would kill the unrelated descriptor. Only a descriptor whose wrap was refused is
+    still raw here, and that one is closed by hand.
+    """
     reader: BinaryIO | None = None
+    source_wrapped = False  # source_fd belongs to the reader from here on, not to this function
     try:
         reader = os.fdopen(source_fd, "rb")
+        source_wrapped = True
         writer = os.fdopen(target_fd, "wb")
     except BaseException:
         if reader is not None:
             with suppress(OSError):
-                reader.close()  # the first wrap took source_fd over; it must not outlive this failure
+                reader.close()  # the only close source_fd gets once the wrap took it over
+        if not source_wrapped:
+            with suppress(OSError):
+                os.close(source_fd)  # a refused first wrap never took source_fd over: closed by hand, once
         with suppress(OSError):
-            os.close(source_fd)  # whatever a refused wrap never took over is closed by hand
-        with suppress(OSError):
-            os.close(target_fd)
+            os.close(target_fd)  # the writer wrap was refused, so target_fd is still raw here
         raise
     return reader, writer
 

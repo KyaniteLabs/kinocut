@@ -158,17 +158,24 @@ def owns(path: str) -> bool:
 
 
 def record_symlink_identity(path: str, current: os.stat_result) -> None:
-    """Record the symlink object the caller already inspected, by the identity in hand.
+    """Receipt the link the caller published at ``path``, only while it still stands there.
 
-    The caller created the link under a private staging name, ``lstat``'d it there and read its
-    target back from that name, then moved it onto ``path`` with the exclusive rename, so the
-    stat in hand is the identity of the very link now standing at ``path``. This records exactly
-    that stat instead of ``lstat``-ing the published name again, so an object substituted at the
-    name between the inspection and the recording is never the one receipted here. The receipt is
-    written under the plain absolute name and, when the folder holding the link is reached through
-    a symlinked component, under the parent-resolved spelling of the same place — the leaf is kept
-    as named either way, since resolving it would read through the link to its target.
+    The caller created the link under a private staging name, read its target back from that name,
+    and moved it onto ``path`` with the exclusive rename, so the stat in hand is the identity of
+    the very link that was standing at ``path`` a moment ago. Before anything is receipted, the
+    object standing at ``path`` right now must still be that very link: a replacement that took
+    the name between the move and this recording is refused with the staged-link mismatch error,
+    and nothing is written to the ledger for it. The receipt is written under the plain absolute
+    name and, when the folder holding the link is reached through a symlinked component, under
+    the parent-resolved spelling of the same place — the leaf is kept as named either way, since
+    resolving it would read through the link to its target.
     """
+    try:
+        standing = os.lstat(path)
+    except OSError:  # gone since the move: there is nothing here to receipt
+        raise _staged_link_mismatch() from None
+    if not _is_the_same_object(standing, current):  # a replacement took the name: it is never Kinocut's
+        raise _staged_link_mismatch()
     with contextlib.suppress(OSError, ValueError):
         if stat.S_ISLNK(current.st_mode):
             absolute = os.path.abspath(path)
@@ -225,16 +232,49 @@ def _staged_link_mismatch() -> MCPVideoError:
     )
 
 
+def _is_the_same_object(one: os.stat_result, other: os.stat_result) -> bool:
+    """Whether two stats name the same directory entry: device, inode and file type."""
+    return (one.st_dev, one.st_ino, stat.S_IFMT(one.st_mode)) == (
+        other.st_dev,
+        other.st_ino,
+        stat.S_IFMT(other.st_mode),
+    )
+
+
+def _holds_the_staged_link(staged: Path, link_target: str, made: os.stat_result | None) -> bool:
+    """Whether the staged name holds, right now, the link this call made.
+
+    Failure cleanup may remove only what this call created: the name goes when it still reads back
+    as the link Kinocut made — the target read there equals *link_target* and, once the link's
+    identity was taken, the object standing there now is still that very link. Anything
+    substituted over the staged name, between the creation and the inspection or after it, is
+    somebody else's and a failure leaves it standing.
+    """
+    try:
+        if os.readlink(staged) != link_target:
+            return False
+        if made is None:
+            return True
+        standing = os.lstat(staged)
+    except OSError:  # gone, or whatever stands there is not readable as a link
+        return False
+    return _is_the_same_object(standing, made)
+
+
 def stage_and_publish_symlink(directory: Path, final: Path, link_target: str) -> os.stat_result:
     """Link *link_target* under a private staged name in *directory*, then move it onto *final*.
 
     The link is created and inspected at a name nothing else reaches (a random staging name in
     the same directory), so the stat taken there is the identity of the link Kinocut made: a
     rival that substitutes itself at *final* between the plan and the move can never be the
-    object the caller receipts. The move itself refuses a taken *final* with ``FileExistsError``
-    while leaving whatever took the name standing. A staged link this call created is removed
-    again on every failure; a staging name that was held before the draw is never touched, and
-    the returned ``lstat`` is the stat to receipt for *final* with
+    object the caller receipts. The inspection reads the target back first and only then takes
+    the identity, and takes it again to be sure the read-back and the identity are one object —
+    so a substitution between the creation and the inspection is caught before any identity is
+    handed out, and refuses with the staged-link mismatch. The move itself refuses a taken
+    *final* with ``FileExistsError`` while leaving whatever took the name standing. On failure a
+    staged name is removed only while it still holds the link this call made; a substitution over
+    the private name is somebody else's and stays, and a staging name that was held before the
+    draw is never touched. The returned ``lstat`` is the stat to receipt for *final* with
     :func:`record_symlink_identity`.
     """
     staged = directory / f".kinocut-link.{secrets.token_hex(8)}.staging"
@@ -243,17 +283,21 @@ def stage_and_publish_symlink(directory: Path, final: Path, link_target: str) ->
     try:
         os.symlink(link_target, staged)
         created = True  # a refused draw means the name was held before this call: its occupant stays
-        made = os.lstat(staged)  # the identity of the very link Kinocut made, taken at the private name
-        if os.readlink(staged) != link_target:  # read THERE: what stands at the staged name must be that link
-            raise _staged_link_mismatch()
+        try:
+            drawn = os.lstat(staged)
+            if os.readlink(staged) != link_target:  # read THERE: what stands at the staged name must be that link
+                raise _staged_link_mismatch()
+            made = os.lstat(staged)  # the identity of the very link Kinocut made, taken once it read back
+            if not _is_the_same_object(made, drawn):  # the read-back and the identity must be one object
+                raise _staged_link_mismatch()
+        except OSError:  # a substitution that left the name unreadable as a link is the same refusal
+            raise _staged_link_mismatch() from None
         rename_into_place(directory, staged.name, final.name)
         return made  # the stat taken at the staging name: the very link now standing at *final*
     except BaseException:
-        with contextlib.suppress(OSError):
-            if made is not None:
-                unlink_identity(str(staged), made)
-            elif created:
-                os.unlink(staged)  # never inspected: the name was drawn and held by this call alone
+        if created and _holds_the_staged_link(staged, link_target, made):
+            with contextlib.suppress(OSError):
+                os.unlink(staged)  # removed only while it still is the link this call made
         raise
 
 

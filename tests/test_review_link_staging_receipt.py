@@ -217,3 +217,112 @@ def test_a_staging_draw_that_lands_on_a_held_name_refuses_and_its_occupant_survi
     assert refused.value.code == "media_name_taken", "the caller hears the typed refusal, not a bare FileExistsError"
     assert occupant.read_bytes() == b"mine", "the occupant of the staging name is not Kinocut's to delete"
     assert not os.path.lexists(link), "the public name is untouched"
+
+
+def test_a_file_substituted_at_the_staged_name_survives_the_typed_refusal(tmp_path: Path) -> None:
+    """A regular file put over the private staging name is never removed and never published.
+
+    The staged name is drawn, made, and only then inspected, so a substitution there before the
+    read-back is caught before any identity is taken: the call refuses as typed and the stranger's
+    file is left standing exactly where it was put.
+    """
+    clip = tmp_path / "clip.mp4"
+    clip.write_bytes(b"clip")
+    bay = tmp_path / "bay"
+    bay.mkdir()
+    link = bay / "media.mp4"
+    real_symlink = os.symlink
+    fired: list[Path] = []
+
+    def someone_takes_the_staged_name(link_target: str, link_path: Path | str) -> None:
+        real_symlink(link_target, link_path)  # Kinocut's link is made at the private staging name, and
+        staged = Path(link_path)
+        if staged.parent == bay and staged.name.startswith(".kinocut-link."):
+            fired.append(staged)  # the substitution lands on the name Kinocut really drew
+            staged.unlink()
+            staged.write_text("someone else's file", encoding="utf-8")  # a stranger's file now stands there
+
+    with (
+        patch("os.symlink", someone_takes_the_staged_name),
+        pytest.raises(MCPVideoError) as refused,
+    ):
+        link_media(bay, str(clip))
+
+    assert fired, "the hook stood where Kinocut really draws its staging name"
+    assert refused.value.code == "staged_link_mismatch", "the refusal is the typed staged-link mismatch"
+    assert fired[0].read_text(encoding="utf-8") == "someone else's file", "the substituted file still stands"
+    assert not os.path.lexists(link), "nothing of Kinocut's was published"
+    assert not owns_symlink(str(fired[0])), "the ledger never made the substituted file Kinocut's"
+
+
+def test_a_link_with_another_target_substituted_at_the_staged_name_survives_the_typed_refusal(
+    tmp_path: Path,
+) -> None:
+    """A link pointing somewhere else, put over the private staging name, is never removed either."""
+    clip = tmp_path / "clip.mp4"
+    clip.write_bytes(b"clip")
+    bay = tmp_path / "bay"
+    bay.mkdir()
+    link = bay / "media.mp4"
+    real_symlink = os.symlink
+    fired: list[Path] = []
+
+    def someone_takes_the_staged_name(link_target: str, link_path: Path | str) -> None:
+        real_symlink(link_target, link_path)  # Kinocut's link is made at the private staging name, and
+        staged = Path(link_path)
+        if staged.parent == bay and staged.name.startswith(".kinocut-link."):
+            fired.append(staged)  # the substitution lands on the name Kinocut really drew
+            staged.unlink()
+            real_symlink("other", staged)  # a stranger's link, pointing elsewhere, now stands there
+
+    with (
+        patch("os.symlink", someone_takes_the_staged_name),
+        pytest.raises(MCPVideoError) as refused,
+    ):
+        link_media(bay, str(clip))
+
+    assert fired, "the hook stood where Kinocut really draws its staging name"
+    assert refused.value.code == "staged_link_mismatch", "the refusal is the typed staged-link mismatch"
+    assert os.readlink(fired[0]) == "other", "the substituted link still stands, pointing where its maker aimed"
+    assert not os.path.lexists(link), "nothing of Kinocut's was published"
+    assert not owns_symlink(str(fired[0])), "the ledger never made the substituted link Kinocut's"
+
+
+def test_a_replacement_taking_the_name_before_the_recording_is_refused_and_nothing_is_receipted(
+    tmp_path: Path,
+) -> None:
+    """A swap between the move onto the public name and the receipt refuses as typed.
+
+    By the time the receipt runs, the link Kinocut moved there is gone and a stranger's link
+    stands in its place, so the receipt refuses: nothing is written to the ledger, and no cleanup
+    of this call touches the name again — what stands there is somebody else's.
+    """
+    clip = tmp_path / "clip.mp4"
+    clip.write_bytes(b"clip")
+    bay = tmp_path / "bay"
+    bay.mkdir()
+    link = bay / "media.mp4"
+    replacement = tmp_path / "someone-elses-link"
+    replacement.symlink_to("other")  # the replacement exists beside, under its own name, before any of this
+    real_record = _ledger.record_symlink_identity
+    fired: list[str] = []
+
+    def a_replacement_slips_in_before_the_recording(path: str, current: os.stat_result) -> None:
+        fired.append(path)  # the link Kinocut moved here is gone by the time the receipt runs
+        os.unlink(path)
+        os.replace(replacement, path)
+        real_record(path, current)  # the receipt judges the name against the stat in hand
+
+    with (
+        patch("kinocut.review_open.record_symlink_identity", a_replacement_slips_in_before_the_recording),
+        pytest.raises(MCPVideoError) as refused,
+    ):
+        link_media(bay, str(clip))
+
+    assert fired, "the hook stood where Kinocut really records its receipt"
+    assert refused.value.code == "staged_link_mismatch", "the refusal is the typed staged-link mismatch"
+    assert os.readlink(link) == "other", "the replacement still stands at the public name"
+    assert not owns_symlink(str(link)), "nothing was receipted for it"
+    assert [p.name for p in bay.iterdir()] == ["media.mp4"], "no staging lingers"
+    clear_media(bay)
+    assert link.is_symlink() and os.readlink(link) == "other", "the clearing never takes an unreceipted link down"

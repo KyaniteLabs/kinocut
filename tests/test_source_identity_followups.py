@@ -82,3 +82,79 @@ def test_a_hard_link_taken_before_the_name_goes_fails_the_copy(monkeypatch, tmp_
     assert refused.value.code == "source_identity_changed", "the copy refuses, it does not hand out a rewritable fd"
     assert rival.exists(), "the other name is not Kinocut's to remove"
     assert _open_descriptors() == before, "the refused copy's descriptor must not leak"
+
+
+class _ReaderThatHandsTheNumberOn:
+    """A reader stand-in whose close hands the descriptor's number to the next open."""
+
+    def __init__(self, wrapped, reopen):
+        self._wrapped = wrapped
+        self._reopen = reopen
+
+    def __enter__(self):
+        self._wrapped.__enter__()
+        return self
+
+    def __exit__(self, *args):
+        return self._wrapped.__exit__(*args)
+
+    def fileno(self):
+        return self._wrapped.fileno()
+
+    def read(self, size):
+        return self._wrapped.read(size)
+
+    def close(self):
+        self._wrapped.close()  # the reader closes the descriptor it owns, freeing its number
+        self._reopen()
+
+
+@pytest.mark.skipif(os.name == "nt", reason="Windows has no /dev/fd to count open descriptors by")
+def test_a_descriptor_number_reused_during_a_failed_wrap_is_not_closed_again(monkeypatch, tmp_path):
+    """The wrapped reader owns its descriptor: the failed wrap never closes the number again.
+
+    The reader's own close frees the source descriptor's number, and the next open takes it. A
+    cleanup that then closes the number by hand kills that unrelated open file — the audit's
+    forced reuse closed a descriptor Kinocut never held.
+    """
+    import kinocut.source_identity as identity
+
+    if not identity.immutable_verified_snapshot_available():
+        pytest.skip("immutable verified source snapshots are unavailable")
+    source, expected = _payload_source(tmp_path, b"wrap-reuse-source-bytes")
+    destination = tmp_path / "snapshot.mp4"
+    original_fdopen = identity.os.fdopen
+    wrapped: list[int] = []
+    reused: list[int] = []
+    spares: list[int] = []
+
+    def hand_the_number_on() -> None:
+        opened = os.open(source, os.O_RDONLY)  # the number the reader just freed is the lowest free one
+        while opened != wrapped[0] and len(spares) < 64:  # a lower free number first: keep going until the very one
+            spares.append(opened)
+            opened = os.open(source, os.O_RDONLY)
+        reused.append(opened)
+
+    def refusing_writer_and_reusing_reader(fd, open_mode, *args, **options):
+        if open_mode == "wb":
+            raise OSError(22, "wrap refused")
+        reader = original_fdopen(fd, open_mode, *args, **options)
+        wrapped.append(fd)
+        return _ReaderThatHandsTheNumberOn(reader, hand_the_number_on)
+
+    monkeypatch.setattr(identity.os, "fdopen", refusing_writer_and_reusing_reader)
+    before = _open_descriptors()
+    with pytest.raises(MCPVideoError) as refused:
+        identity.copy_verified_snapshot(source, destination, expected)
+
+    assert refused.value.code == "source_identity_changed", "the refusal stays the typed identity error"
+    assert wrapped and reused and reused[0] == wrapped[0], (
+        "the hook ran: the reader's close really handed its number to another open"
+    )
+    assert os.pread(reused[0], 5, 0) == b"wrap-", (
+        "the unrelated descriptor that took the number is still open and readable"
+    )
+    assert not destination.exists(), "no partial file of this invocation's remains"
+    for fd in (*reused, *spares):
+        os.close(fd)
+    assert _open_descriptors() == before, "nothing else leaked either"
