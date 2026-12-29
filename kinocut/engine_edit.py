@@ -714,7 +714,7 @@ def _render_frame_cut_audio(
     whole suite against pinned FFmpeg 6/7/8); alone, the identical video graph is exact on
     every pinned version.
     """
-    progress = StagedProgress(on_progress, 9, 1)
+    progress = StagedProgress(on_progress, 9, 1, names=("filtergraph", "encode"))
     workdir = tempfile.mkdtemp(prefix="kinocut_frame_cut_")
     try:
         video_only = os.path.join(workdir, "video.mp4")

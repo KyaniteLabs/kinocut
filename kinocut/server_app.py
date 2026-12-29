@@ -13,10 +13,13 @@ from importlib import metadata as _importlib_metadata
 from typing import Any
 
 import pydantic_core
+from mcp.server.caching import CacheHint
 from mcp.server.mcpserver import Context
+from mcp.types import Icon
 
 from .errors import MCPVideoError, retry_context
 from .operation_results import _error_result as _error_result, _result as _result
+from .server_tasks import _TaskMiddleware, _TaskStore
 from .server_tool_contracts import _ContractMCPServer
 
 
@@ -42,6 +45,17 @@ mcp = _ContractMCPServer(
     # Clients show the title in their server lists; the name stays the wire identifier.
     title="Kinocut",
     version=_product_version(),
+    website_url="https://kinocut.dev/",
+    icons=[
+        Icon(src="https://kinocut.dev/img/brand/icon-512.png", mime_type="image/png", sizes=["512x512"]),
+        Icon(src="https://kinocut.dev/favicon.svg", mime_type="image/svg+xml", sizes=["any"]),
+    ],
+    cache_hints={
+        "tools/list": CacheHint(ttl_ms=300_000, scope="public"),
+        "prompts/list": CacheHint(ttl_ms=300_000, scope="public"),
+        "resources/list": CacheHint(ttl_ms=60_000, scope="private"),
+        "resources/templates/list": CacheHint(ttl_ms=300_000, scope="public"),
+    },
     instructions=(
         "Kinocut is a video editing MCP server. Default path: inspect (info/doctor) → "
         "plan (video_intent or cutfile) → render → quality check → human review. "
@@ -113,7 +127,9 @@ class _ResultText:
         return {**result, "content": [{**first, "text": text}, *content[1:]]}
 
 
+_task_store = _TaskStore()
 _lowlevel_server.middleware.insert(0, _ResultText())
+_lowlevel_server.middleware.insert(0, _TaskMiddleware(mcp, _task_store, result_formatter=_indented))
 
 
 def _validation_error(message: str, code: str = "invalid_parameter") -> dict[str, Any]:
@@ -126,7 +142,18 @@ def _validation_error(message: str, code: str = "invalid_parameter") -> dict[str
 
 
 _MCP_LOOP: ContextVar[asyncio.AbstractEventLoop | None] = ContextVar("kinocut_mcp_loop", default=None)
-_PROGRESS_REPORTER: ContextVar[Callable[[float], None] | None] = ContextVar("kinocut_progress_reporter", default=None)
+_PROGRESS_REPORTER: ContextVar[Callable[..., None] | None] = ContextVar("kinocut_progress_reporter", default=None)
+_PROGRESS_STAGE: ContextVar[str | None] = ContextVar("kinocut_progress_stage", default=None)
+
+
+@contextlib.contextmanager
+def progress_stage(stage: str):
+    """Label MCP progress notifications emitted within this block."""
+    token = _PROGRESS_STAGE.set(stage)
+    try:
+        yield
+    finally:
+        _PROGRESS_STAGE.reset(token)
 
 
 def _attach_media_metadata(res: Any, read_only_flag: bool) -> Any:
@@ -135,6 +162,17 @@ def _attach_media_metadata(res: Any, read_only_flag: bool) -> Any:
     from .review_card import attach_review_metadata
 
     return attach_review_metadata(res)
+
+
+async def _emit_progress(ctx: Any, percent: float, message: str) -> None:
+    if ctx is None:
+        return
+    report_fn = getattr(ctx, "report_progress", None)
+    if not callable(report_fn):
+        return
+    with contextlib.suppress(Exception):
+        coro: Any = report_fn(percent, 100.0, message) if _accepts_message_arg(report_fn) else report_fn(percent, 100.0)
+        await coro
 
 
 def _safe_tool(fn: Any) -> Any:
@@ -164,14 +202,15 @@ def _safe_tool(fn: Any) -> Any:
         @functools.wraps(fn, assigned=(*functools.WRAPPER_ASSIGNMENTS, "__annotations__"))
         async def async_wrapper(*args: Any, **kwargs: Any) -> dict[str, Any]:
             with retry_context(fn.__name__, kwargs):
-                reporter = None if is_read_only else _mcp_progress_reporter(kwargs.get("ctx"))
+                ctx = kwargs.get("ctx")
+                reporter = None if is_read_only else _mcp_progress_reporter(ctx)
                 token = _PROGRESS_REPORTER.set(reporter) if reporter is not None else None
                 try:
-                    if reporter is not None:
-                        reporter(0.0)
+                    if not is_read_only:
+                        await _emit_progress(ctx, 0.0, "starting")
                     res = await fn(*args, **kwargs)
-                    if reporter is not None and isinstance(res, dict) and res.get("success") is True:
-                        reporter(100.0)
+                    if not is_read_only and isinstance(res, dict) and res.get("success") is True:
+                        await _emit_progress(ctx, 100.0, "complete")
                     return _attach_media_metadata(res, is_read_only)
                 except MCPVideoError as e:
                     return _error_result(e)
@@ -190,10 +229,10 @@ def _safe_tool(fn: Any) -> Any:
             token = _PROGRESS_REPORTER.set(reporter) if reporter is not None else None
             try:
                 if reporter is not None:
-                    reporter(0.0)
+                    reporter(0.0, "starting")
                 res = fn(*args, **kwargs)
                 if reporter is not None and isinstance(res, dict) and res.get("success") is True:
-                    reporter(100.0)
+                    reporter(100.0, "complete")
                 return _attach_media_metadata(res, is_read_only)
             except MCPVideoError as e:
                 return _error_result(e)
@@ -206,8 +245,21 @@ def _safe_tool(fn: Any) -> Any:
     return wrapper
 
 
-def _mcp_progress_reporter(ctx: Context | None) -> Callable[[float], None] | None:
-    """Bridge a sync engine ``on_progress(percent)`` callback to MCP progress
+def _accepts_message_arg(fn: Any) -> bool:
+    try:
+        params = list(inspect.signature(fn).parameters.values())
+    except (TypeError, ValueError):
+        return False
+    if any(p.kind is inspect.Parameter.VAR_POSITIONAL for p in params):
+        return True
+    positional = [
+        p for p in params if p.kind in (inspect.Parameter.POSITIONAL_ONLY, inspect.Parameter.POSITIONAL_OR_KEYWORD)
+    ]
+    return len(positional) >= 3
+
+
+def _mcp_progress_reporter(ctx: Context | None) -> Callable[..., None] | None:
+    """Bridge a sync engine ``on_progress(percent[, message])`` callback to MCP progress
     notifications.
 
     Works both from async tools (running on the event loop) and from sync tools
@@ -223,9 +275,17 @@ def _mcp_progress_reporter(ctx: Context | None) -> Callable[[float], None] | Non
         loop = _MCP_LOOP.get()
     if loop is None:
         return None
+    accepts_message = _accepts_message_arg(getattr(ctx, "report_progress", None))
 
-    def report(percent: float) -> None:
+    def report(percent: float, message: str | None = None) -> None:
+        stage_msg = message if message is not None else _PROGRESS_STAGE.get()
         with contextlib.suppress(Exception):
-            asyncio.run_coroutine_threadsafe(ctx.report_progress(percent, 100.0), loop)
+            coro = (
+                ctx.report_progress(percent, 100.0, stage_msg)
+                if accepts_message and stage_msg is not None
+                else ctx.report_progress(percent, 100.0)
+            )
+            asyncio.run_coroutine_threadsafe(coro, loop)
 
+    report._kinocut_accepts_message = True  # type: ignore[attr-defined]
     return report

@@ -91,9 +91,57 @@ def test_the_handshake_names_the_product():
     assert mcp._lowlevel_server.title == "Kinocut"
 
 
-@pytest.mark.parametrize("attribute", ["website_url", "icons"])
-def test_nothing_newer_than_the_title_is_declared_at_handshake(attribute):
-    """`websiteUrl` and icons belong to a protocol revision most clients do not negotiate yet."""
+def test_the_handshake_declares_website_url_and_icons():
+    """MCP 2.x server metadata points at verified public assets on kinocut.dev."""
     from kinocut.server import mcp
 
-    assert getattr(mcp._lowlevel_server, attribute, None) is None
+    assert mcp._lowlevel_server.website_url == "https://kinocut.dev/"
+    icons = mcp._lowlevel_server.icons
+    assert icons is not None and len(icons) == 2
+    by_size = {tuple(icon.sizes or ()): icon for icon in icons}
+    assert by_size[("512x512",)].src == "https://kinocut.dev/img/brand/icon-512.png"
+    assert by_size[("512x512",)].mime_type == "image/png"
+    assert by_size[("any",)].src == "https://kinocut.dev/favicon.svg"
+    assert by_size[("any",)].mime_type == "image/svg+xml"
+
+
+@pytest.mark.parametrize("protocol_version", ["2024-11-05", "2025-03-26", "2025-11-25"])
+def test_handshakes_across_protocol_revisions_succeed(protocol_version: str):
+    """Older and current MCP revisions accept Kinocut's websiteUrl and icons cleanly."""
+    import mcp.types as t
+    from mcp.shared.memory import create_client_server_memory_streams
+    from mcp.shared.message import SessionMessage
+
+    from kinocut.server import mcp
+
+    async def _handshake() -> dict:
+        lowlevel = mcp._lowlevel_server
+        async with create_client_server_memory_streams() as (client_streams, server_streams):
+            serving = asyncio.create_task(
+                lowlevel.run(server_streams[0], server_streams[1], lowlevel.create_initialization_options())
+            )
+            try:
+                req = t.JSONRPCRequest(
+                    jsonrpc="2.0",
+                    id=1,
+                    method="initialize",
+                    params={
+                        "protocolVersion": protocol_version,
+                        "capabilities": {},
+                        "clientInfo": {"name": "test", "version": "1"},
+                    },
+                )
+                await client_streams[1].send(SessionMessage(req))
+                msg = await client_streams[0].receive()
+                return msg.message.result
+            finally:
+                serving.cancel()
+                with contextlib.suppress(BaseException):
+                    await serving
+
+    result = asyncio.run(_handshake())
+    info = result["serverInfo"]
+    assert info["name"] == "kinocut"
+    assert info["title"] == "Kinocut"
+    assert info["websiteUrl"] == "https://kinocut.dev/"
+    assert len(info["icons"]) == 2
