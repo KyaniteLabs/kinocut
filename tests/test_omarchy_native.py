@@ -272,6 +272,22 @@ def test_install_puts_every_piece_in_and_remove_takes_every_piece_out(omarchy: S
     assert (again["hook"], again["launcher"], again["skill"], again["live_theme"]) == (False, 0, [], False)
 
 
+def test_a_dry_install_previews_the_live_entry_the_real_run_writes(omarchy: SimpleNamespace) -> None:
+    fct.save_theme_config(system="silver-halide")  # a planned follow switch the preview has to resolve against
+    dry = on.install(omarchy.home, omarchy.which, dry_run=True, env=omarchy.env)["live"]
+    real = on.install(omarchy.home, omarchy.which, env=omarchy.env)["live"]
+    compared = ("v", "system", "polarity", "theme", "path")
+    assert {key: dry[key] for key in compared} == {key: real[key] for key in compared}, (
+        "the dry run prints what the real run writes, with the follow switch already resolved"
+    )
+    assert dry["conflicts"] == [] and (dry["system"], dry["polarity"], dry["theme"]) == (
+        "ecn2-bath",
+        "dark",
+        "tokyo-night",
+    ), "the planned follow, not the bay standing now"
+    assert isinstance(dry["changed"], int) and isinstance(real["changed"], int), "only the timestamp may move"
+
+
 def test_install_pieces_can_be_left_out(omarchy: SimpleNamespace) -> None:
     done = on.install(
         omarchy.home, omarchy.which, hook=False, launcher=False, skill=False, follow=False, env=omarchy.env

@@ -27,6 +27,7 @@ from .errors import MCPVideoError
 from .omarchy_doctor import _integration_rows, _vaapi_row, skill_count
 from .omarchy_notices import latest_recording, notices_enabled, notifier, recordings_dir, send_notice
 from .omarchy_ownership import (
+    LIVE_THEME_FILENAME,
     LIVE_THEME_PROOF,
     _conflict_error,
     _refuse_foreign,
@@ -43,6 +44,10 @@ from .omarchy_ownership import (
     is_our_live_theme,
     is_our_record,
     is_ours,
+    live_theme_conflict,
+    live_theme_path,
+    live_theme_write_conflicts,
+    live_theme_write_refusal,
     name_taken_while_working,
     read_text,
     record_follow_was,
@@ -50,11 +55,11 @@ from .omarchy_ownership import (
     require_planned_identity,
     restore_follow,
     unlink_identity,
+    unusable_directory,
     write_planned,
 )
 from .publication._ledger import record_symlink_identity, stage_and_publish_symlink
 
-LIVE_THEME_FILENAME = "omarchy-live-theme.js"
 HOOK_NAME = "kinocut"
 HOOK_MARKER = "# kinocut-omarchy-theme-follow"
 DESKTOP_ID = "kinocut-studio"
@@ -92,11 +97,6 @@ def _kino_path(which: Which) -> str:
 # ---------------------------------------------------------------- live theme file
 
 
-def live_theme_path() -> Path:
-    """Beside ``theme.json``, so it moves with ``KINOCUT_DATA_DIR`` like every other Kinocut state file."""
-    return fct.theme_config_path().parent / LIVE_THEME_FILENAME
-
-
 def live_theme_source() -> str:
     """What a page polls: the live theme file as a ``file:`` URL.
 
@@ -109,57 +109,16 @@ def live_theme_source() -> str:
     return path.as_uri() if is_our_live_theme(path) else ""
 
 
-def live_theme_conflict() -> dict[str, str] | None:
-    """The refusal the live theme writer would hit right now, or None when the write would go through."""
-    live = live_theme_path()
-    if _exists(live) and not is_our_live_theme(live):
-        return {
-            "piece": "live theme file",
-            "path": str(live),
-            "code": "live_theme_name_taken",
-            "reason": "a live theme file of someone else's sits there",
-        }
-    return None
-
-
-def live_theme_write_conflicts() -> list[dict[str, str]]:
-    """Containment first, then ownership: every refusal the live theme writer would hit right now.
-
-    The default data directory is held inside the home exactly as the install holds it; a directory
-    named by ``KINOCUT_DATA_DIR`` stays the user's own choice and is followed wherever it leads.
-    """
-    conflicts = default_data_dir_conflicts(Path.home())
-    ownership = live_theme_conflict()
-    if ownership is not None:
-        conflicts.append(ownership)
-    return conflicts
-
-
-def live_theme_write_refusal(conflicts: list[dict[str, str]]) -> MCPVideoError:
-    """The typed refusal for the first of those conflicts, containment before ownership."""
-    first = conflicts[0]
-    if first["code"] == "path_escapes_home":
-        return MCPVideoError(
-            "Kinocut's default data directory is a symlink that leaves the home directory, so the live "
-            "theme file was not written",
-            error_type="validation_error",
-            code="path_escapes_home",
-        )
-    return MCPVideoError(
-        f"A live theme file of someone else's already sits at {first['path']}, so the live theme file was not written",
-        error_type="validation_error",
-        code=first["code"],
-    )
-
-
-def write_live_theme(*, dry_run: bool = False) -> dict[str, Any]:
+def write_live_theme(*, dry_run: bool = False, config: dict[str, Any] | None = None) -> dict[str, Any]:
     """Record the theme Kinocut resolves right now, for pages that are already open.
 
     A dry run writes nothing: it reports what the write would record and every refusal it would hit.
     The real run refuses on any of them, then writes under the one rule: a name the preflight found
     free is created exclusively, Kinocut's own file is replaced only while it still is that file.
+    ``config`` resolves the record against a configuration already loaded — the way the install's
+    dry run resolves it against the one the install is about to save.
     """
-    resolved = fct.resolve_active_theme()
+    resolved = fct.resolve_active_theme(config=config)
     payload = {
         "v": 1,
         "system": resolved["system"],
@@ -567,6 +526,22 @@ def install_conflicts(
                     "reason": "a previous-theme record of someone else's sits there",
                 }
             )
+    # Every directory the planned writes go through is resolved before any piece is written, so a
+    # dangling alias fails the plan instead of failing halfway through the install.
+    writes: list[tuple[Path, str, bool]] = [(live, "live theme file", False)]
+    if hook:
+        writes.append((hook_path(home), "theme hook", False))
+    if launcher:
+        writes += [(paths["entry"], "launcher entry", False), (paths["icon"], "launcher icon", False)]
+    if skill:
+        writes += [(directory, "skill directory", True) for directory in skill_directories(home)]
+    if follow:
+        writes.append((follow_was_path(), "previous-theme record", False))
+    conflicts += [
+        refusal
+        for path, piece, leaf in writes
+        if (refusal := unusable_directory(path, piece=piece, leaf_is_directory=leaf)) is not None
+    ]
     conflicts += default_data_dir_conflicts(home)
     return conflicts
 
@@ -623,6 +598,17 @@ def _plan_skill(home: Path | None, source: Path | None) -> dict[str, list[str]]:
 # ---------------------------------------------------------------- install, remove, report
 
 
+def _planned_live_preview() -> dict[str, Any]:
+    """The live entry the dry run reports: resolved as the real run resolves it, after its follow switch.
+
+    An install that follows Omarchy saves ``system: omarchy`` before it writes the live theme file,
+    so the preview resolves against that planned configuration, in memory, instead of against the
+    bay standing now: the dry run still writes nothing, not even a copy of the configuration in a
+    temporary directory.
+    """
+    return write_live_theme(dry_run=True, config={**fct.load_theme_config(), "system": omarchy_theme.OMARCHY_SYSTEM_ID})
+
+
 def install(
     home: Path | None = None,
     which: Which | None = None,
@@ -638,8 +624,9 @@ def install(
 
     The dry run derives from the same preflight as the real run: it reports the conflicts the real
     run refuses, refuses a missing ``kino`` and a missing skill exactly as the real run would, and
-    names every piece it would write, the live theme file included. An install whose package carries
-    no skill is refused before any piece is written, dry run and real run alike.
+    names every piece it would write, the live theme file included — resolved against the follow
+    setting the real run saves first, so the preview says what the run writes. An install whose
+    package carries no skill is refused before any piece is written, dry run and real run alike.
     """
     if not is_omarchy(env, which):
         raise MCPVideoError(
@@ -661,7 +648,7 @@ def install(
             "launcher": {k: str(v) for k, v in launcher_paths(home).items()} if launcher else None,
             "skill": {"source": None, **_plan_skill(home, skill_source())} if skill else None,
             "follow": {"was": None, "now": omarchy_theme.OMARCHY_SYSTEM_ID} if follow else None,
-            "live": write_live_theme(dry_run=True),
+            "live": _planned_live_preview() if follow else write_live_theme(dry_run=True),
         }
     if conflicts:
         raise _conflict_error("install", conflicts)
