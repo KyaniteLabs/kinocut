@@ -1,8 +1,9 @@
 """Slot arithmetic of a frame-indexed cut, split out of ``frame_slots`` when the eleventh audit's fix
 took that module past the project's line limit.
 
-The slot a stamp lands in, how many frames the render outputs for the kept ranges, and the first pair
-of pictures that share a slot. Nothing here reads a file: the listings come from ``frame_slots``.
+The slot a stamp lands in, how many frames the render outputs for the kept ranges, the first pair
+of pictures that share a slot, and the time the render gives each picture a decoder hands over.
+Nothing here reads a file: the listings come from ``frame_slots``.
 """
 
 from __future__ import annotations
@@ -10,8 +11,21 @@ from __future__ import annotations
 from bisect import bisect_left
 from typing import TYPE_CHECKING, NamedTuple
 
+from .errors import MCPVideoError
+
 if TYPE_CHECKING:  # a window is made by the module that reads the listings; only its slots are read here
     from .frame_slots import _Window
+
+
+def _unstamped() -> MCPVideoError:
+    """The typed refusal for a picture with no time that the render's own rule cannot place either."""
+    return MCPVideoError(
+        "A picture of the source carries no presentation time and the render cannot say when it presents "
+        "either, so its frame slots cannot be counted; a cut by frame index refuses a source it cannot "
+        "measure",
+        error_type="processing_error",
+        code="frame_cut_slots_unmeasured",
+    )
 
 
 class _FrameSlots(NamedTuple):
@@ -106,3 +120,35 @@ def _spans(
         for index, bound in enumerate(windows)
         if bound.first <= start < bound.last
     ]
+
+
+def _render_times(frames: list[tuple[int | None, int]]) -> list[int]:
+    """The time the render gives each picture: its own, or the one before's plus that picture's duration.
+
+    The render is the ``ffmpeg`` program. It takes a picture's time from the decoder and, for a
+    picture handed over with none -- one the decoder still held when its input ended -- it adds the
+    picture before's duration to that picture's time; a duration of one tick with a wider
+    gap before it is one the container made up, and the gap is the duration instead
+    (``video_frame_process`` and ``video_duration_estimate`` in ``fftools/ffmpeg_dec.c``, the
+    same from FFmpeg 6.1 on). A decoder's flush hands over pictures that present after every
+    picture it placed, so while the read goes on those are past the window's end; at the file's
+    end they are the last pictures of the file, and the render keeps them where this puts them.
+    The first picture of a read is never one of them, and after a picture with no duration to
+    give the render's answer is not this rule's to tell: each refuses.
+    """
+    times: list[int] = []
+    previous: int | None = None
+    estimate = 0
+    for stamp, duration in frames:
+        if stamp is None:
+            if previous is None or estimate <= 0:
+                raise _unstamped()
+            stamp = previous + estimate
+        gap = stamp - previous if previous is not None else -1
+        if duration > 0 and not (duration == 1 and gap > 2):
+            estimate = duration
+        else:
+            estimate = gap if gap > 0 else max(duration, 0)
+        previous = stamp
+        times.append(stamp)
+    return times

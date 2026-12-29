@@ -84,6 +84,11 @@ it is read from the decoder wherever the head listing shows either shape, and a 
 presenting before that picture is counted nowhere: the decoder drops it, and at half the rate it
 sat on the first slot's edge beside the real first picture. The slot arithmetic
 moved to ``frame_count`` when this took the module past the project's line limit.
+
+The twelfth audit (agy neon) found the same question inside a file: a file read by its decode
+clock, whose packets are read from a seek, has a window measured by decoding, and the decoder's
+times begin a reorder after the decode clock does. Such a window is moved onto the clock's
+origin first (``_decoded_clock_origin``).
 """
 
 from __future__ import annotations
@@ -91,7 +96,7 @@ from __future__ import annotations
 from typing import NamedTuple
 
 from .errors import MCPVideoError
-from .frame_count import _FrameSlots, _count_slots, _slot_of, _spans
+from .frame_count import _FrameSlots, _count_slots, _render_times, _slot_of, _spans
 from .ffmpeg_helpers import _run_command
 from .limits import FFPROBE_TIMEOUT
 
@@ -278,17 +283,6 @@ def _unmeasurable() -> MCPVideoError:
     )
 
 
-def _unstamped() -> MCPVideoError:
-    """The typed refusal for a picture with no time that the render's own rule cannot place either."""
-    return MCPVideoError(
-        "A picture of the source carries no presentation time and the render cannot say when it presents "
-        "either, so its frame slots cannot be counted; a cut by frame index refuses a source it cannot "
-        "measure",
-        error_type="processing_error",
-        code="frame_cut_slots_unmeasured",
-    )
-
-
 def _unreadable_window() -> MCPVideoError:
     """The typed refusal for a kept slot whose packets cannot be read whole within the bounded read."""
     return MCPVideoError(
@@ -433,7 +427,10 @@ def _window_listing(
     covered, the read is made again for eight times as many, and at ``WINDOW_PACKETS`` the
     window is ``_WindowTooLong`` for the caller to split; no read asks for more. A listing that
     stands and holds a picture with no time from its proving keyframe on is answered by
-    ``_decoded_window`` instead. ``origin`` is the origin's stamp in microseconds times the
+    ``_decoded_window`` instead. On a file read by its decode clock that answer is moved onto the
+    clock's origin first (``_decoded_clock_origin``): the decoder hands pictures over on their
+    presentation times, which begin where the render's clock does, a reorder after the decode
+    clock does. ``origin`` is the origin's stamp in microseconds times the
     clock's denominator, the unit the bounds speak. The second value says whether the file ended
     inside the read:
     then the listing holds the source's last picture; otherwise the source goes on past the
@@ -468,7 +465,11 @@ def _window_listing(
             continue
         if not _unstamped_in(listing[proof:]):
             return listing, ended
-        return _decoded_window(input_path, listing, seek, ended, window, origin, fps_num, time_base)
+        decoded, ended = _decoded_window(input_path, listing, seek, ended, window, origin, fps_num, time_base)
+        if not decode_clock:
+            return decoded, ended
+        shift = _decoded_clock_origin(input_path) - origin  # the decode clock's origin is the first packet's time
+        return [(stamp - shift if stamp is not None else None, flags) for stamp, flags in decoded], ended
 
 
 def _first_count(window: _Window) -> int:
@@ -560,38 +561,6 @@ def _frame_stamps(input_path: str, read_intervals: str) -> list[tuple[int | None
     return [(_stamp(fields[0]), _stamp(fields[1]) or 0) for fields in rows]
 
 
-def _render_times(frames: list[tuple[int | None, int]]) -> list[int]:
-    """The time the render gives each picture: its own, or the one before's plus that picture's duration.
-
-    The render is the ``ffmpeg`` program. It takes a picture's time from the decoder and, for a
-    picture handed over with none -- one the decoder still held when its input ended -- it adds
-    the picture before's duration to that picture's time; a duration of one tick with a wider
-    gap before it is one the container made up, and the gap is the duration instead
-    (``video_frame_process`` and ``video_duration_estimate`` in ``fftools/ffmpeg_dec.c``, the
-    same from FFmpeg 6.1 on). A decoder's flush hands over pictures that present after every
-    picture it placed, so while the read goes on those are past the window's end; at the file's
-    end they are the last pictures of the file, and the render keeps them where this puts them.
-    The first picture of a read is never one of them, and after a picture with no duration to
-    give the render's answer is not this rule's to tell: each refuses.
-    """
-    times: list[int] = []
-    previous: int | None = None
-    estimate = 0
-    for stamp, duration in frames:
-        if stamp is None:
-            if previous is None or estimate <= 0:
-                raise _unstamped()
-            stamp = previous + estimate
-        gap = stamp - previous if previous is not None else -1
-        if duration > 0 and not (duration == 1 and gap > 2):
-            estimate = duration
-        else:
-            estimate = gap if gap > 0 else max(duration, 0)
-        previous = stamp
-        times.append(stamp)
-    return times
-
-
 def _decoded_window(
     input_path: str,
     packets: list[tuple[int | None, str]],
@@ -655,6 +624,33 @@ def _pictures_past(
         for stamp, flags in listing
         if stamp is not None and _shown(flags) and window.high <= (stamp - origin) * scale * 2 * fps_num
     )
+
+
+def _head_decode_packets(head: list[tuple[int | None, str]]) -> int:
+    """How many packets of the head a decode reads to hold the file's first picture.
+
+    Through the later of the first shown packet and the first keyframe, and
+    ``WINDOW_TAIL_PICTURES`` past it: a head that opens on pictures no keyframe proves decodes
+    to nothing before that keyframe, and the tail is past any reorder.
+    """
+    first_shown = next(index for index, (_, flags) in enumerate(head) if _shown(flags))
+    first_key = next((index for index, (_, flags) in enumerate(head) if "K" in flags), first_shown)
+    return max(first_shown, first_key) + WINDOW_TAIL_PICTURES
+
+
+def _decoded_clock_origin(input_path: str) -> int:
+    """The time of the first picture the decoder outputs from the file's start, on a file read by its decode clock.
+
+    The decode clock's origin is the first packet's time, and the decoder hands pictures over on
+    their presentation times, which begin where the render's clock does: a reorder after that, in
+    a file with B-pictures. A decoded window read against the first of those times lands where
+    the render puts it. The head is read for its shape and decoded as ``_decoded_origin`` decodes
+    it; a head that cannot be read, or decodes to nothing, leaves the source unmeasured.
+    """
+    head, _ = _head_listing(input_path)
+    if not head:
+        raise _unmeasurable()
+    return _decoded_origin(input_path, _head_decode_packets(head))
 
 
 def _decoded_origin(input_path: str, packets: int) -> int:
@@ -766,9 +762,7 @@ def _source_frame_slots(
     if decoded_origin:
         # the packets do not say where the render's clock starts: a reference picture with no time
         # beside pictures that have one, or a picture that presents before the keyframe ahead of it
-        first_shown = next(index for index, (_, flags) in enumerate(head) if _shown(flags))
-        first_key = next((index for index, (_, flags) in enumerate(head) if "K" in flags), first_shown)
-        origin = _decoded_origin(input_path, max(first_shown, first_key) + WINDOW_TAIL_PICTURES)
+        origin = _decoded_origin(input_path, _head_decode_packets(head))
     times: list[int] = []
     ends: list[
         int | None
