@@ -26,6 +26,15 @@ about third-party pages; verify an external page before acting on its listed sta
 
 ## Reconciliation Snapshot (2026-07-10)
 
+Live ticket audit (2026-12-29):
+- `docker/mcp-registry#4387`: **CLOSED** (2026-10-21; stale pin).
+- `punkpeye/awesome-mcp-servers#15050`: **CLOSED** (2026-10-21; unmerged).
+- `chatmcp/mcpso#3098`: **CLOSED**.
+- `LuciferForge/mcp-directory#26`: **CLOSED**.
+- `ankitpro/agent-corex#2`: **OPEN**.
+- Glama: owner-auth / human-verification gated; no automated refresh claimed.
+- Hermes plugin catalog (`#726`): upstream `NousResearch/hermes-agent` still serves `1.16.7` (`uvx kinocut==1.16.4`); submission remains blocked on the upstream 5-open-PR cap for non-maintainers (`#168300`, `#149788`, `#149637`, `#149137`, `#149132`).
+
 Current follow-up (2026-10-05): [Glama](https://glama.ai/mcp/servers/KyaniteLabs/kinocut) still displays the legacy `pastorsimon1798/mcp-video` identity. [Awesome MCP Servers PR #15050](https://github.com/punkpeye/awesome-mcp-servers/pull/15050) remains open and conflicted, with stale 201-tool / 1.15.2 copy. Its maintainer bot requests passing Glama introspection and a Glama badge. Branch/count corrections can proceed while Glama resolves the identity; external listing acceptance still depends on the vendor checks and maintainer review. The older merged PR below is not evidence that this later update merged.
 
 Fresh submission metadata on 2026-10-05 confirms [MCP.so #3098](https://github.com/chatmcp/mcpso/issues/3098), [Agent-CoreX #2](https://github.com/ankitpro/agent-corex/issues/2), [Protodex #26](https://github.com/LuciferForge/mcp-directory/issues/26) and [Docker catalog PR #4387](https://github.com/docker/mcp-registry/pull/4387) remain open. The first three retain historical 135-tool submissions (Agent-CoreX and Protodex also name 1.7.0). Docker's current head `ebb0b0966303a58b9b57916175220f6ebf778e38` pins v1.15.1 source `b2498333acc8c0e29cba7e6ceca19603cc8bedaf`; its local verification report is not 1.16.0 catalog acceptance. That head has no posted check runs or commit statuses; an empty pending rollup is not evidence of an executing job. External maintainer acceptance and the resulting public listing remain separate from submission preparation. Confirm the accepted pin with the existing owner before changing the Docker submission.
