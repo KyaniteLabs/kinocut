@@ -328,6 +328,44 @@ jobs:
           export XDG_DATA_HOME="$isolated/data"
           .venv/bin/python -m pytest tests/test_golden_path.py::test_audio_quality_gate_rejects_true_peak_over_limit -q --tb=short
 
+  required-checks:
+    # The name this job reports is required on master. The leg passes only when
+    # its work job succeeded, or when change detection succeeded, asked for no
+    # code work and the work job was skipped. Any other outcome fails, so a
+    # failed or cancelled work job can never be reported as satisfied. The
+    # work job carries a ` (work)` name because a skipped required check reads
+    # as an infrastructure fault to the Hermes PR-acceptance gate. (Kept ahead
+    # of windows-smoke: a test pins that job as the file's last.)
+    name: ${{ matrix.check }}
+    needs: [changes, golden-path]
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - check: Golden path (render + quality gate)
+            work: golden-path
+    steps:
+      - name: Report the work job's outcome
+        env:
+          NO_WORK: ${{ needs.changes.result == 'success' && needs.changes.outputs.code != 'true' }}
+          WORK_RESULT: ${{ needs.golden-path.result }}
+        run: |
+          set -euo pipefail
+          echo "work job: ${{ matrix.work }}  outcome: $WORK_RESULT  no code work requested: $NO_WORK"
+          if [ "$WORK_RESULT" = "success" ]; then
+            echo "passed: the work job succeeded"
+          elif [ "$NO_WORK" = "true" ] && [ "$WORK_RESULT" = "skipped" ]; then
+            echo "satisfied with no work: the change touches no code"
+          else
+            echo "::error::this check cannot pass while ${{ matrix.work }} is $WORK_RESULT"
+            exit 1
+          fi
+
   compatibility-shard:
     name: Compatibility shard ${{ matrix.shard }} (Python ${{ matrix.python-version }})
     needs: changes
@@ -833,40 +871,3 @@ jobs:
           tests/test_integrator_fixes.py::test_drawtext_family_resolves_to_concrete_file
           tests/test_integrator_fixes.py::test_unresolvable_family_falls_back_gracefully
           -q --tb=short
-
-  required-checks:
-    # The name this job reports is required on master. The leg passes only when
-    # its work job succeeded, or when change detection succeeded, asked for no
-    # code work and the work job was skipped. Any other outcome fails, so a
-    # failed or cancelled work job can never be reported as satisfied. The
-    # work job carries a ` (work)` name because a skipped required check reads
-    # as an infrastructure fault to the Hermes PR-acceptance gate.
-    name: ${{ matrix.check }}
-    needs: [changes, golden-path]
-    if: ${{ !cancelled() }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    permissions:
-      contents: read
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - check: Golden path (render + quality gate)
-            work: golden-path
-    steps:
-      - name: Report the work job's outcome
-        env:
-          NO_WORK: ${{ needs.changes.result == 'success' && needs.changes.outputs.code != 'true' }}
-          WORK_RESULT: ${{ needs.golden-path.result }}
-        run: |
-          set -euo pipefail
-          echo "work job: ${{ matrix.work }}  outcome: $WORK_RESULT  no code work requested: $NO_WORK"
-          if [ "$WORK_RESULT" = "success" ]; then
-            echo "passed: the work job succeeded"
-          elif [ "$NO_WORK" = "true" ] && [ "$WORK_RESULT" = "skipped" ]; then
-            echo "satisfied with no work: the change touches no code"
-          else
-            echo "::error::this check cannot pass while ${{ matrix.work }} is $WORK_RESULT"
-            exit 1
-          fi
