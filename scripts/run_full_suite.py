@@ -19,6 +19,7 @@ from __future__ import annotations
 import argparse
 import os
 import re
+import runpy
 import subprocess
 import sys
 import time
@@ -203,6 +204,20 @@ def _enforce_coverage(args: argparse.Namespace) -> int:
     return subprocess.call(cmd)
 
 
+def _environment_check() -> int:
+    """Whether this interpreter, this checkout and its tools agree with CI: ``check_dev_env.py`` answers, in this process.
+
+    The suite costs six minutes, and one run of it in the wrong environment cost fourteen false failures and a
+    second run. The checker judges the interpreter that runs the suite, so it is not started as another one.
+    """
+    try:
+        runpy.run_path(str(Path(__file__).with_name("check_dev_env.py")), run_name="__main__")
+    except SystemExit as stopped:
+        code = stopped.code
+        return code if isinstance(code, int) else (0 if code is None else 1)
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--workers", default=os.environ.get("KINOCUT_TEST_WORKERS", DEFAULT_WORKERS))
@@ -211,10 +226,19 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--cov", action="append", nargs="?", const="")
     parser.add_argument("--cov-report", action="append", default=[])
     parser.add_argument("--junitxml", type=Path)
+    parser.add_argument(
+        "--skip-env-check",
+        action="store_true",
+        help="Skip the local-vs-CI environment parity preflight (CI sets GITHUB_ACTIONS=true)",
+    )
     parser.add_argument("extra", nargs="*", help="additional pytest arguments (after --)")
     args = parser.parse_args(argv)
     if any(arg.startswith(("-m", "--cov", "--junitxml", "-n")) for arg in args.extra):
         parser.error("use the runner's marker, worker, coverage and JUnit options before --")
+    if not args.skip_env_check and not os.environ.get("GITHUB_ACTIONS"):
+        checked = _environment_check()
+        if checked != 0:
+            return checked
     with TemporaryDirectory() as directory:
         return _run(args, Path(directory))
 

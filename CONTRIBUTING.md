@@ -97,9 +97,10 @@ the next person's check finds yours.
 ### Fixing a bug
 
 1. Write a failing test that reproduces the bug
-2. Fix the code
-3. Verify the test passes and nothing else breaks
-4. If it changes behavior, update README if needed
+2. Prove it fails before the fix: `python3 scripts/verify_red_green.py --base origin/master` runs the tests you added or changed against the base and refuses any that already passes there. A test that pins an edge an earlier draft of your change got wrong passes on the base; name that draft with `--also-red-on <commit>` and the test must fail on it. A test that covers behaviour the base already had is reported as coverage-only and needs `--allow-coverage-only`
+3. Fix the code
+4. Verify the test passes and nothing else breaks
+5. If it changes behavior, update README if needed
 
 ## Code Conventions
 
@@ -119,7 +120,8 @@ the next person's check finds yours.
 - Every new tool needs at least: success case, error case (bad input), and one edge case
 - Add adversarial tests in `test_adversarial_audit.py` for any new validation
 - E2E tests chain multiple operations together
-- Run the full suite before pushing: `python3 scripts/run_full_suite.py` (see `docs/TESTING.md`)
+- Run the full suite before pushing: `python3 scripts/run_full_suite.py` (see `docs/TESTING.md`). The runner first checks your environment against CI (`scripts/check_dev_env.py`: the checkout `kinocut` imports from, its installed version, the pinned `ruff` and `pyright`, FFmpeg on PATH); `--skip-env-check` bypasses that check
+- Optional, before every push: `git config core.hooksPath .githooks` installs the pre-push hook, which runs that environment check, `ruff`, the release-docs check and the CI parity tests locally
 - Keep the default non-slow suite green, and run slower or environment-sensitive coverage when your change touches those surfaces
 
 ### Automated tests vs manual scripts

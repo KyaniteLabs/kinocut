@@ -1,0 +1,48 @@
+name: Changelog collision guard
+
+# Fast PR-only guard (~15s): runs only when a PR touches CHANGELOG.md.
+# Fails when another open PR targeting the same base branch edits the same
+# CHANGELOG.md section anchor or overlapping lines, preventing three-way
+# merge conflicts and wasted CI reruns across parallel PRs.
+#
+# Not a branch-protection required check unless the operator opts in; safe to
+# use trigger-level paths filter.
+on:
+  pull_request:
+    branches: [master]
+    paths:
+      - 'CHANGELOG.md'
+      - '.github/scripts/check_changelog_collision.py'
+      - '.github/workflows/changelog-collision.yml'
+
+permissions:
+  contents: read
+  pull-requests: read
+
+concurrency:
+  group: changelog-collision-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  changelog-anchor-collision:
+    name: Check CHANGELOG.md anchor collisions
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.pull_request.base.sha }}
+
+      - name: Compare CHANGELOG.md hunks against other open PRs
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          if [[ ! -f .github/scripts/check_changelog_collision.py ]]; then
+            # The base predates this guard (its own first pull request): the pull request's copy stands in, once.
+            git fetch --depth=1 origin "${{ github.event.pull_request.head.sha }}"
+            git show "FETCH_HEAD:.github/scripts/check_changelog_collision.py" > .github/scripts/check_changelog_collision.py
+          fi
+          python3 .github/scripts/check_changelog_collision.py --github-pr "$REPO" "$PR"

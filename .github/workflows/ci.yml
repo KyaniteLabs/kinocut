@@ -135,12 +135,12 @@ jobs:
         # pin deliberately together with the pyproject floor.
         run: .venv/bin/pip install "ruff==0.15.11"
       - name: Ruff check
-        run: .venv/bin/ruff check kinocut/ kinocut_sound/ mcp_video.py tests/ scripts/ qa/ .github/scripts/check-hyperframes-results.py .github/scripts/merged_tree_tested.py
+        run: .venv/bin/ruff check kinocut/ kinocut_sound/ mcp_video.py tests/ scripts/ qa/ .github/scripts/check-hyperframes-results.py .github/scripts/merged_tree_tested.py .github/scripts/check_changelog_collision.py
       - name: Ruff format check
-        run: .venv/bin/ruff format --check kinocut/ kinocut_sound/ mcp_video.py tests/ scripts/ qa/ .github/scripts/check-hyperframes-results.py .github/scripts/merged_tree_tested.py
+        run: .venv/bin/ruff format --check kinocut/ kinocut_sound/ mcp_video.py tests/ scripts/ qa/ .github/scripts/check-hyperframes-results.py .github/scripts/merged_tree_tested.py .github/scripts/check_changelog_collision.py
       - name: Type check core modules
         run: |
-          .venv/bin/pip install -e . pyright==1.1.408
+          .venv/bin/pip install -e . pyright==1.1.414
           .venv/bin/pyright --pythonpath .venv/bin/python
 
   version-drift:
@@ -161,6 +161,8 @@ jobs:
       # --expect-version, so a tag cannot ship the previous release's pins.
       - name: Every shipped surface names its release
         run: python scripts/check_version_drift.py
+      - name: Release docs and llms.txt counts match tables
+        run: python scripts/check_release_docs.py
   package-surface:
     name: Package surface
     needs: changes
@@ -574,33 +576,13 @@ jobs:
       - name: Create venv
         if: needs.changes.outputs.code == 'true'
         run: python -m venv .venv
-      - name: Fetch pinned static FFmpeg ${{ matrix.major }}
+      - name: Setup cached static FFmpeg ${{ matrix.major }}
         if: needs.changes.outputs.code == 'true'
-        run: |
-          set -euo pipefail
-          url="https://github.com/BtbN/FFmpeg-Builds/releases/download/${{ matrix.ffmpeg_tag }}/${{ matrix.ffmpeg_asset }}"
-          echo "Downloading $url"
-          dest="${RUNNER_TEMP:-/tmp}/ffmpeg-static"
-          mkdir -p "$dest"
-          curl -fsSL --retry 3 --retry-delay 5 "$url" -o "${RUNNER_TEMP:-/tmp}/ffmpeg.tar.xz"
-          tar -xf "${RUNNER_TEMP:-/tmp}/ffmpeg.tar.xz" -C "$dest"
-          bindir="$(dirname "$(find "$dest" -type f -name ffmpeg | head -1)")"
-          echo "Resolved static FFmpeg bin dir: $bindir"
-          echo "$bindir" >> "$GITHUB_PATH"
-      - name: Assert FFmpeg major is ${{ matrix.major }}
-        if: needs.changes.outputs.code == 'true'
-        run: |
-          set -euo pipefail
-          ver="$(ffmpeg -version | head -1)"
-          echo "$ver"
-          ffprobe -version | head -1
-          case "$ver" in
-            *"version n${{ matrix.major }}."*|*"version ${{ matrix.major }}."*)
-              echo "FFmpeg major ${{ matrix.major }} confirmed." ;;
-            *)
-              echo "ERROR: expected FFmpeg major ${{ matrix.major }}, got: $ver" >&2
-              exit 1 ;;
-          esac
+        uses: ./.github/actions/setup-static-ffmpeg
+        with:
+          major: ${{ matrix.major }}
+          ffmpeg_tag: ${{ matrix.ffmpeg_tag }}
+          ffmpeg_asset: ${{ matrix.ffmpeg_asset }}
       - name: Install dependencies
         if: needs.changes.outputs.code == 'true'
         run: .venv/bin/pip install -e ".[dev]"
@@ -632,14 +614,21 @@ jobs:
             tests/test_framehash_formats.py \
             tests/test_body_swap_standalone_limits.py \
             tests/conversation/test_engine_frame_cut.py \
-            tests/test_frame_cut_leading_pictures.py
+            tests/test_frame_cut_leading_pictures.py \
+            tests/conversation/test_engine_frame_cut_exactness.py \
+            tests/test_frame_cut_bounded_probe.py \
+            tests/test_frame_cut_bound_sweeps.py \
+            tests/test_frame_cut_preroll_origin.py \
+            tests/test_frame_cut_split_window.py \
+            tests/test_frame_cut_head_read_edges.py \
+            tests/test_stream_clock_edges.py
 
   ffmpeg-full-suite:
     name: FFmpeg full suite (FFmpeg ${{ matrix.major }})
     needs: changes
     # Diagnostic lane, on request only: the whole suite against pinned
-    # FFmpeg 6/7/8, which no other job does (the matrix runs eight files, the
-    # shard jobs run the runner's apt FFmpeg). Never runs on push or
+    # FFmpeg 6/7/8, which no other job does (the matrix runs a fixed list of
+    # files, the shard jobs run the runner's apt FFmpeg). Never runs on push or
     # pull_request, and a failure here never fails the run — the JUnit
     # artifacts are the deliverable. It gates nothing: the classifier outputs,
     # require_ci_verdict.py and assert_lane_executed.py are untouched, so a
@@ -669,31 +658,12 @@ jobs:
           python-version: '3.14'
       - name: Create venv
         run: python -m venv .venv
-      - name: Fetch pinned static FFmpeg ${{ matrix.major }}
-        run: |
-          set -euo pipefail
-          url="https://github.com/BtbN/FFmpeg-Builds/releases/download/${{ matrix.ffmpeg_tag }}/${{ matrix.ffmpeg_asset }}"
-          echo "Downloading $url"
-          dest="${RUNNER_TEMP:-/tmp}/ffmpeg-static"
-          mkdir -p "$dest"
-          curl -fsSL --retry 3 --retry-delay 5 "$url" -o "${RUNNER_TEMP:-/tmp}/ffmpeg.tar.xz"
-          tar -xf "${RUNNER_TEMP:-/tmp}/ffmpeg.tar.xz" -C "$dest"
-          bindir="$(dirname "$(find "$dest" -type f -name ffmpeg | head -1)")"
-          echo "Resolved static FFmpeg bin dir: $bindir"
-          echo "$bindir" >> "$GITHUB_PATH"
-      - name: Assert FFmpeg major is ${{ matrix.major }}
-        run: |
-          set -euo pipefail
-          ver="$(ffmpeg -version | head -1)"
-          echo "$ver"
-          ffprobe -version | head -1
-          case "$ver" in
-            *"version n${{ matrix.major }}."*|*"version ${{ matrix.major }}."*)
-              echo "FFmpeg major ${{ matrix.major }} confirmed." ;;
-            *)
-              echo "ERROR: expected FFmpeg major ${{ matrix.major }}, got: $ver" >&2
-              exit 1 ;;
-          esac
+      - name: Setup cached static FFmpeg ${{ matrix.major }}
+        uses: ./.github/actions/setup-static-ffmpeg
+        with:
+          major: ${{ matrix.major }}
+          ffmpeg_tag: ${{ matrix.ffmpeg_tag }}
+          ffmpeg_asset: ${{ matrix.ffmpeg_asset }}
       - name: Install dependencies
         run: .venv/bin/pip install -e ".[dev]"
       - name: Run the entire test suite

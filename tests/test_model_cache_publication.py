@@ -76,6 +76,7 @@ def test_fsrcnn_verifies_before_publication(monkeypatch, tmp_path, valid):
 
     pinned = b"pinned"
     monkeypatch.setattr(upscale.Path, "home", lambda: tmp_path)
+    monkeypatch.delenv("KINOCUT_DATA_DIR", raising=False)  # an override would move the cache out from under that home
     monkeypatch.setitem(upscale._MODEL_HASHES, "FSRCNN_x2.pb", hashlib.sha256(pinned).hexdigest())
     monkeypatch.setattr(urllib.request, "urlopen", lambda *a, **kw: BytesIO(pinned if valid else b"wrong"))
     directory = tmp_path / ".cache" / "mcp-video" / "models"

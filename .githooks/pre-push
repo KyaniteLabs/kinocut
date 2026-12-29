@@ -1,0 +1,42 @@
+#!/usr/bin/env bash
+# Opt-in pre-push hook for Kinocut contributors and release coordinators.
+# Install once per clone:  git config core.hooksPath .githooks
+# Bypass only when deliberate:  git push --no-verify
+set -euo pipefail
+
+ROOT="$(git rev-parse --show-toplevel)"
+cd "$ROOT"
+
+PYTHON="${KINOCUT_PYTHON:-$(command -v python3)}"
+BASE_REF="${KINOCUT_BASE_REF:-origin/master}"
+
+echo "[pre-push] 1/4 Checking dev environment parity with CI..."
+"$PYTHON" scripts/check_dev_env.py
+
+echo "[pre-push] 2/4 Checking ruff lint & format on changed Python files..."
+changed_py=()
+while IFS= read -r path; do
+  [[ -n "$path" && -f "$path" ]] && changed_py+=("$path")
+done < <(git diff --name-only "${BASE_REF}...HEAD" -- '*.py' || true)
+if (( ${#changed_py[@]} > 0 )); then
+  ruff check "${changed_py[@]}"
+  ruff format --check "${changed_py[@]}"
+fi
+
+echo "[pre-push] 3/4 Checking release docs consistency & CHANGELOG anchor policy..."
+"$PYTHON" scripts/check_release_docs.py
+branch="$(git rev-parse --abbrev-ref HEAD)"
+if [[ "$branch" != release/* && "$branch" != "master" ]]; then
+  if git show-ref --verify --quiet "refs/remotes/origin/release/2.5.1" 2>/dev/null || \
+     git branch -r --list 'origin/release/*' | grep -q .; then
+    "$PYTHON" .github/scripts/check_changelog_collision.py --forbid-on-branch --base "$BASE_REF"
+  fi
+fi
+
+echo "[pre-push] 4/4 Running fast CI parity & doc consistency tests..."
+"$PYTHON" -m pytest -q --tb=short \
+  tests/test_ci_env_parity.py \
+  tests/test_release_docs_consistency.py \
+  tests/test_changelog_collision.py
+
+echo "[pre-push] All fast shift-left checks passed."
