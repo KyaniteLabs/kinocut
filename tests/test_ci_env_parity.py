@@ -66,6 +66,7 @@ def test_ffmpeg_matrix_runs_every_frame_cut_and_stream_clock_suite() -> None:
         "tests/test_frame_cut_preroll_origin.py",
         "tests/test_frame_cut_split_window.py",
         "tests/test_frame_cut_head_read_edges.py",
+        "tests/test_frame_cut_leading_pictures.py",
         "tests/test_stream_clock_edges.py",
     )
     missing = [path for path in required_files if path not in cmd]
