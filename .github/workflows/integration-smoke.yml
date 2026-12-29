@@ -5,8 +5,10 @@ on:
   push:
     branches: [master]
   # No `paths:` filter: required checks must always be reported. Relevance is
-  # decided by the `changes` job below; irrelevant PRs get skipped (passing) jobs.
-  # If detection itself fails, the smoke jobs run (fail-safe, never skip-to-green).
+  # decided by the `changes` job below; irrelevant PRs skip the smoke jobs, and
+  # the `required-checks` job reports their required names from the outcome (a
+  # skip passes only when detection asked for no work). If detection itself
+  # fails, the smoke jobs run (fail-safe, never skip-to-green).
   pull_request:
 
 concurrency:
@@ -65,7 +67,7 @@ jobs:
           printf 'relevant=%s\n' "$relevant" >> "$GITHUB_OUTPUT"
 
   base-cli-and-doctor:
-    name: Base CLI and doctor
+    name: Base CLI and doctor (work)
     needs: changes
     if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.relevant == 'true') }}
     runs-on: ubuntu-24.04
@@ -108,7 +110,7 @@ jobs:
           PY
 
   ffmpeg-smoke:
-    name: FFmpeg operation smoke
+    name: FFmpeg operation smoke (work)
     needs: changes
     if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.relevant == 'true') }}
     runs-on: ubuntu-24.04
@@ -156,7 +158,7 @@ jobs:
           PY
 
   image-extra-smoke:
-    name: Image extra smoke
+    name: Image extra smoke (work)
     needs: changes
     if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.relevant == 'true') }}
     runs-on: ubuntu-24.04
@@ -188,7 +190,7 @@ jobs:
           PY
 
   ai-module-smoke:
-    name: AI module metadata smoke
+    name: AI module metadata smoke (work)
     needs: changes
     if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.relevant == 'true') }}
     runs-on: ubuntu-24.04
@@ -219,7 +221,7 @@ jobs:
     # A master push whose tree differs from its pull request head (manual
     # conflict resolution, release prep) has no onboarding evidence yet, so the
     # job runs for it; a tree its pull request already passed skips below.
-    name: Clean-wheel onboarding journey
+    name: Clean-wheel onboarding journey (work)
     needs: changes
     if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.relevant == 'true' || github.event_name == 'push') && needs.changes.outputs.tested != 'true' }}
     runs-on: ubuntu-24.04
@@ -268,3 +270,48 @@ jobs:
             --candidate-commit "$CANDIDATE_SHA" \
             --evidence-class synthetic_fixture \
             --generate-synthetic-source
+
+  required-checks:
+    # The five names this job reports are required on master. Each leg passes
+    # only when its work job succeeded, or when change detection succeeded,
+    # asked for no work and the work job was skipped. Any other outcome fails,
+    # so a failed or cancelled work job can never be reported as satisfied. The
+    # work jobs carry ` (work)` names because a skipped required check reads as
+    # an infrastructure fault to the Hermes PR-acceptance gate.
+    name: ${{ matrix.check }}
+    needs: [changes, base-cli-and-doctor, ffmpeg-smoke, image-extra-smoke, ai-module-smoke, clean-wheel-onboarding]
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - check: Base CLI and doctor
+            work: base-cli-and-doctor
+          - check: FFmpeg operation smoke
+            work: ffmpeg-smoke
+          - check: Image extra smoke
+            work: image-extra-smoke
+          - check: AI module metadata smoke
+            work: ai-module-smoke
+          - check: Clean-wheel onboarding journey
+            work: clean-wheel-onboarding
+    steps:
+      - name: Report the work job's outcome
+        env:
+          NO_WORK: ${{ needs.changes.result == 'success' && needs.changes.outputs.relevant != 'true' }}
+          WORK_RESULT: ${{ matrix.work == 'base-cli-and-doctor' && needs.base-cli-and-doctor.result || matrix.work == 'ffmpeg-smoke' && needs.ffmpeg-smoke.result || matrix.work == 'image-extra-smoke' && needs.image-extra-smoke.result || matrix.work == 'ai-module-smoke' && needs.ai-module-smoke.result || matrix.work == 'clean-wheel-onboarding' && needs.clean-wheel-onboarding.result || 'not reported' }}
+        run: |
+          set -euo pipefail
+          echo "work job: ${{ matrix.work }}  outcome: $WORK_RESULT  no work requested: $NO_WORK"
+          if [ "$WORK_RESULT" = "success" ]; then
+            echo "passed: the work job succeeded"
+          elif [ "$NO_WORK" = "true" && "$WORK_RESULT" = "skipped" ]; then
+            echo "satisfied with no work: the change is not relevant to this smoke"
+          else
+            echo "::error::this check cannot pass while ${{ matrix.work }} is $WORK_RESULT"
+            exit 1
+          fi
