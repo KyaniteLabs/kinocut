@@ -135,9 +135,9 @@ jobs:
         # pin deliberately together with the pyproject floor.
         run: .venv/bin/pip install "ruff==0.15.11"
       - name: Ruff check
-        run: .venv/bin/ruff check kinocut/ kinocut_sound/ mcp_video.py tests/ scripts/ qa/ .github/scripts/check-hyperframes-results.py .github/scripts/merged_tree_tested.py
+        run: .venv/bin/ruff check kinocut/ kinocut_sound/ mcp_video.py tests/ scripts/ qa/ .github/scripts/check-hyperframes-results.py .github/scripts/merged_tree_tested.py .github/scripts/check_changelog_collision.py
       - name: Ruff format check
-        run: .venv/bin/ruff format --check kinocut/ kinocut_sound/ mcp_video.py tests/ scripts/ qa/ .github/scripts/check-hyperframes-results.py .github/scripts/merged_tree_tested.py
+        run: .venv/bin/ruff format --check kinocut/ kinocut_sound/ mcp_video.py tests/ scripts/ qa/ .github/scripts/check-hyperframes-results.py .github/scripts/merged_tree_tested.py .github/scripts/check_changelog_collision.py
       - name: Type check core modules
         run: |
           .venv/bin/pip install -e . pyright==1.1.414
