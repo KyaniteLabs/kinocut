@@ -102,11 +102,11 @@ in the catalog. The agent calls `list_operations` to see what a family can do an
 code as the named tool, so the results are identical. See
 [MCP operation families](docs/MCP_TOOL_FAMILIES.md).
 
-The 18-tool default listing is about 23 KB of JSON. The full 210-tool catalog is about 177 KB (`127 KB` / `-35.2%` with `KINOCUT_COMPACT_SCHEMAS=1` on `2.5.0` candidate, saving `~17.3k` tokens per turn).
+The 18-tool default listing is 22,928 bytes of JSON. The full 210-tool catalog is 165,959 bytes, and 117,526 with `KINOCUT_COMPACT_SCHEMAS=1` (`-29.2%`, about `12k` fewer tokens a turn at four bytes a token; measured on 2.5.1 with mcp 2.4.1).
 
-## Fast, lean and built for real media (`2.5.0` candidate)
+## Fast, lean and built for real media (`2.5.0`)
 
-The upcoming `2.5.0` engine replaces buffered FFmpeg/Python loops with `O(1)` streaming sinks,
+The `2.5.0` engine replaces buffered FFmpeg/Python loops with `O(1)` streaming sinks,
 vectorized NumPy/SciPy DSP, disk-cached probes, and lazy imports — keeping full quality and
 pure-Python fallbacks intact (measured on Apple Silicon, Python 3.14.6, FFmpeg 9.1):
 
@@ -122,14 +122,16 @@ pure-Python fallbacks intact (measured on Apple Silicon, Python 3.14.6, FFmpeg 9
 | Cold `Client.trim` encoder probes | `483.5 ms` (4 spawns) | `188.4 ms` (2 spawns) | **`2.57x` faster** |
 | Cold `import kinocut.client` | `190.0 ms` | `91.9 ms` | **`2.07x` faster** |
 
-Plus zero-lag AAC concat joins (`start_time=0.000000`), automatic 10-bit HLG/PQ HDR → `bt709`
-SDR tone-mapping (`KINOCUT_PRESERVE_10BIT=1` keeps 10-bit HEVC), and `-aac_tns 0` FFmpeg 9.1
-true-peak compliance. Full benchmarks: [2.5.0 release notes](docs/status/2026-12-26-2.5.0-release-notes.md).
+Plus stream-copy AAC concat joins that open at `start_time=0.000000`, automatic 10-bit HLG/PQ HDR → `bt709`
+SDR tone-mapping where FFmpeg has the `zscale` and `tonemap` filters (`KINOCUT_PRESERVE_10BIT=1` keeps 10-bit
+HEVC; since the 2.5.1 release candidate, a file FFmpeg cannot tone-map keeps its HDR tags), and `-aac_tns 0`
+FFmpeg 9.1 true-peak compliance. Full benchmarks: [2.5.0 release notes](docs/status/2026-12-26-2.5.0-release-notes.md).
 
 ## Review a cut where you already are
 
 - **Hermes Desktop chat.** `video_review_card` writes an HTML card with a player (or contact sheet),
-  four stills, duration, resolution, codec and measured loudness, and buttons: Approve &
+  up to four stills, duration, resolution, codec and measured loudness (for a cut up to 15 minutes
+  long), and buttons: Approve &
   export, Recheck audio, Adjust grade, Dig in, Try another range. `video_export`,
   `video_trim`, `video_merge` and `video_shorts` return one with their result unless you
   pass `review=False`. An opt-in Desktop plugin shows live render progress in the status bar and a
@@ -139,22 +141,23 @@ true-peak compliance. Full benchmarks: [2.5.0 release notes](docs/status/2026-12
   it can fetch; Kinocut does not serve one.
 - **Anywhere else.** `kino release-checkpoint clip.mp4` writes a thumbnail, a storyboard
   and a pass/fail quality report next to the clip.
-- **Edit-Bay Cinema-Glass GUI (`2.5.0` candidate on `master`).** Six offline surfaces share one
+- **Edit-Bay Cinema-Glass GUI (`2.5.0`).** Six offline surfaces share one
   zero-network optical theme system (`kino theme`):
   - **Projection-gate `review.html` & blinded A/B split-wipe** (`kino review-ui`) — live `<canvas>`
     video-bleed backlight, sprocket-rail gates (`1.85:1` / `16:9` / `9:16`), interactive wipe seam,
-    and `B` to switch bays (`Shift+B` opens the Bay Inspector).
+    and `B` to switch bays (`Shift+B` opens the Bay Inspector; the 2.5.1 release candidate gave `B`
+    to bay switching, where 2.5.0 opened the Bay Inspector with it).
   - **Audio audition deck** (`kinocut.audio_sync.build_ab_audition`) — per-stem procedural waveforms
     and equal-step LUFS meters.
-  - **Inline review card** (`video_review_card`) — `< 4 KB` CSS; complete long-path approval bindings require the separate [#946](https://github.com/KyaniteLabs/kinocut/pull/946) fix.
+  - **Inline review card** (`video_review_card`) — `13 KB` of CSS, `62 KB` with its fonts; complete long-path approval bindings require the separate [#946](https://github.com/KyaniteLabs/kinocut/pull/946) fix.
   - **Hermes Desktop Studio** (`plugins/kinocut/desktop/plugin.js`) — host-token glass, `9:16`
     safe-zone + `78% / 90% / 92%` caption guides, and live render ETA pane.
   - **Chrome / Chromium / Brave MV3 Companion** (`extensions/chrome/`) — toolbar popup with
     `B` bay switching, Bay Inspector (`Shift+B`) and live bidirectional `theme` Native Messaging sync.
   Pick from three darkroom-calibrated bay grades (**`01 Calcite`**, **`02 Edit Bay`** default,
   **`03 Safelight`**), Light/Dark polarities, `.kc-solid` opaque mode, or live **`omarchy`**
-  follow on Omarchy (`kino theme omarchy --install` hooks the theme switch, adds the launcher
-  entry and links the skill) — all with bundled OFL WOFF2 fonts (`-49.7 KB/page` shared stylesheet) and
+  follow on Omarchy (the 2.5.1 release candidate adds `kino theme omarchy --install`, which hooks
+  the theme switch, adds the launcher entry and links the skill) — all with bundled OFL WOFF2 fonts (`-49.7 KB/page` shared stylesheet) and
   verified `6×11` optical contrast over `#000000` and `#ffffff` frames (`D1..D3 >= 11.75:1`,
   `D4` glass `>= 5.21:1`). See [design system](docs/DESIGN-SYSTEM.md).
 
@@ -249,11 +252,15 @@ benchmark is 64 synthetic clips, not a full episode and not human listening appr
 | | Version | Surface |
 | --- | --- | --- |
 | **Published** on PyPI, npm and the MCP Registry | **2.5.0** (2026-12-26) | 210 MCP tools with `KINOCUT_TOOLS=all`, 18 by default, 180 CLI commands (`kino theme` + 6-surface Edit-Bay Cinema-Glass UI, Omarchy sync, `186.76x` streaming heap reduction, `45.20x` DSP speedup, `300.20x` warm Revideo cache, `-35.2%` compact schemas), plus Chrome Companion extension and T3 Code plugin |
-| **Development** (no further release candidate yet) | **2.5.0** | 210 MCP tools with `KINOCUT_TOOLS=all`, 18 by default, 180 CLI commands, plus Chrome Companion and T3 Code plugins |
-| **Compatibility package** | `mcp-video==1.6.28` | Installs `kinocut==2.5.0` for anyone still on the old name |
+| **Release candidate** (prepared; not published) | **2.5.1** | 210 MCP tools with `KINOCUT_TOOLS=all`, 18 by default, 180 CLI commands, plus Chrome Companion and T3 Code plugins; adds one-command Omarchy integration and runs the MCP server on mcp 2.x |
+| **Compatibility package** | `mcp-video==1.6.28` | Published compatibility release installs `kinocut==2.5.0` for anyone still on the old name; the prepared `mcp-video==1.6.29` installs `kinocut==2.5.1` |
 
 Install from PyPI: the published 2.5.0 package includes the optional object-matte extra
 (`kinocut[object-matte]==2.5.0`), which adds no new MCP tool.
+
+**Releases up to 1.11.1 need `mcp<2`.** They do not cap the `mcp` package, so installed today they
+pull mcp 2.x, which removed the module they import, and they cannot start. Pin `mcp<2` beside them.
+1.12.0 and later cap it themselves, and the 2.5.1 release candidate runs on mcp 2.x.
 
 Full notes: [CHANGELOG.md](CHANGELOG.md) · [2.5.0 release notes](docs/status/2026-12-26-2.5.0-release-notes.md) · published [2.5.0 on PyPI](https://pypi.org/project/kinocut/2.5.0/)
 
@@ -277,10 +284,12 @@ setups should use `kinocut`, `from kinocut import Client` and `kino`. See
 Kinocut es un servidor MCP local para que tu agente de IA edite video con barreras de
 seguridad: recorta, une, subtitula, mezcla audio, crea Shorts y revisa la calidad antes de
 entregarte el corte. Nunca sobrescribe tus archivos sin permiso y no sube nada a la nube.
-La versión publicada es **2.5.0**. Necesitas [FFmpeg](https://ffmpeg.org/) en el `PATH`.
-La versión **2.5.0** (en preparación en `master`) añade la interfaz offline **Edit-Bay Cinema-Glass**
+La versión publicada es **2.5.0**, con la interfaz offline **Edit-Bay Cinema-Glass**
 (`kino theme`: `01 Calcite`, `02 Edit Bay`, `03 Safelight` y sincronización `omarchy`), reducción de
 hasta `1,716.79x` en RAM con streaming FFmpeg y aceleración de `45.20x` en DSP vectorizado.
+Necesitas [FFmpeg](https://ffmpeg.org/) en el `PATH`. La versión **2.5.1** (en preparación) añade la
+instalación en Omarchy con un comando (`kino theme omarchy --install`) y ejecuta el servidor MCP
+sobre mcp 2.x.
 
 ```bash
 pip install kinocut==2.5.0

@@ -38,8 +38,12 @@ kino theme omarchy --install
   named `kinocut` in one of them is left alone.
 
 Each piece can be left out (`--no-hook`, `--no-launcher`, `--no-skill`,
-`--no-follow`). `kino theme omarchy --remove` takes every piece out again, and
-never removes or replaces a file that is not Kinocut's.
+`--no-follow`). `kino theme omarchy --remove` takes every piece out again. The
+install and the removal each replace or remove a piece only while it is still
+Kinocut's own, judged right before the rename by its device, inode, file type and
+change time, so a file that is not Kinocut's is left in place. An install whose
+folder cannot be used, a skills folder that is a symlink to a missing path
+included, refuses before it writes anything.
 
 The helper script does the same and can also register the browser Companion:
 
@@ -128,7 +132,7 @@ stay quiet, and `KINOCUT_NOTIFY=0` turns notices off.
 
 `kino doctor` shows an Omarchy section on Omarchy: the Omarchy version, the
 active theme and the bay it maps to, and the state of the follow, hook, launcher,
-skill and notifier. Its `vaapi` row encodes one real frame on each render node,
+skill and notifier. Its `vaapi` row tries each render node with one real frame until one encodes,
 so a machine whose FFmpeg lists `h264_vaapi` without a usable encoder is told
 so. Kinocut reads VA-API; it does not route exports through it yet, and uses its
 fallback encoder there.

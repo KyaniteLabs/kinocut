@@ -1,6 +1,6 @@
 {
   "name": "kinocut",
-  "version": "2.5.0",
+  "version": "2.5.1",
   "mcpName": "tech.kyanitelabs/kinocut",
   "description": "Thin uvx launcher for Kinocut, the trusted execution layer for agentic video.",
   "license": "Apache-2.0",

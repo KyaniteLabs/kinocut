@@ -9,7 +9,81 @@ This project follows a simple release-note style:
 - `Fixed` for bug fixes.
 - `Security` for vulnerability fixes.
 
-## Unreleased
+## 2.5.1 - 2026-12-29
+
+Kinocut hooks into Omarchy with one command, `kino theme omarchy --install`: a theme hook, a launcher
+entry, the packaged skill and a theme that follows the desktop, with open review pages following a theme
+switch live, a desktop notice when a long command finishes, and an Omarchy-aware `kino doctor`. Its MCP
+server runs on mcp 2.x, the version Arch ships, so `kino --mcp` starts on an Arch system Python.
+
+The fixes below came out of auditing the release candidate against real files and against the published
+2.5.0, and out of running the whole test suite on FFmpeg 6, 7 and 8. The frame-indexed cut keeps every
+frame it names: its last frame on FFmpeg 7.1, single-frame ranges, a variable-rate file's frames in their
+own slots, a file whose frames carry no duration, and a stream-copied trim that opens on preroll. A track
+that starts after its video keeps its delay. A failed or interrupted render leaves nothing at the output
+path. A merge joins the streams its clock was measured from. `video_body_swap` takes standalone audio
+mixes. The Omarchy install, removal and theme commands refuse a folder or a file they cannot use before
+writing anything, on the dry run and on the real run alike, and never replace or remove a file that is
+not Kinocut's.
+
+What each fix changed, with its evidence: [2.5.1 release notes](docs/status/2026-12-27-2.5.1-release-notes.md).
+
+### Agent-facing release summary
+
+- **What agents can do now:** Run `kino theme omarchy --install` on Omarchy to hook Kinocut into the
+  desktop (theme follow, hook, launcher entry, skill link; `--remove` takes it out again and puts the
+  previous theme back), open the Edit Bay on a clip with `kino review-ui --open` (or `--latest-recording`),
+  and read the Video Receipt that `video_export` returns by default, now with up to four stills, an `Audio`
+  fact (measured loudness and true peak, for a cut up to 15 minutes long) and **Recheck audio** / **Adjust
+  grade** actions.
+- **What got safer:** A failed or interrupted render leaves nothing at the output path, for every effect, layout,
+  text, mograph, glitch, transition and object-matte writer, and a `video_body_swap` that fails or is refused leaves
+  an existing file as it was, a file that appears at the output path while it renders included. Body swap accepts a
+  standalone mix (WAV, MP3, FLAC, OGG, Opus, M4A, ADTS) and a 5.1 FLAC, reads the approved audio before the render and
+  compares each stream's configuration, codec private data included. A frame-indexed cut keeps every frame,
+  single-frame ranges included and a variable-rate file's frames in the slots they belong to, its last frame included
+  where the file stores no frame duration, on a clock coarser than the cut's own and in a program stream alike. It
+  measures the whole keep before it renders anything, so two pictures in one slot refuse up front and a keep with no
+  picture to keep says so (`frame_cut_nothing_kept`); and a keep that opens on a hole shows its first picture from the
+  keep's first slot, with its sound. It reads each range's sound on its audio track's own clock, counted in samples,
+  and a track that starts after its video keeps its silence in front of the sound, in a frame-indexed cut, in the
+  time-based silence cut and in a merge. A cut reads a track from where it really starts and measures the picture from
+  the frames a file presents; a merge joins the streams its clock was measured from, keeps its sound when the probe
+  before its join fails, and joins a clip at the length of its picture. Opening a review removes only a link Kinocut
+  made and still holds the receipt for: the link is made under a private name, read back there, moved into place only
+  while it is still the link Kinocut made, and receipted only while it still stands there, so a rival that takes
+  either name is refused and left standing, on a failure too. A snapshot copy removes only the object it created and
+  closes each of its descriptors once. A timestamp step of 10 ms or more in a track stays where it is, as silence. A
+  body swap whose workspace cannot be cleaned up leaves the output as it was. Every piece `kino theme omarchy
+  --install` writes is created without replacing anything, or replaced only while it is still Kinocut's own, judged
+  right before the rename by device, inode, file type and change time; an install with a folder it cannot use refuses
+  before it writes anything, and `--install --dry-run` shows the live entry the real install writes. `--remove` leaves
+  a file that is not Kinocut's in place; `--sync` is held inside the home like the install, and the dry runs write
+  nothing and report only what the real runs would refuse. Rescue receipts hash the input before the repair runs. A
+  release is published only from a commit whose newest CI run passed, while its tag still names the audited commit on
+  the remote, both checked again right before each upload, and a failed change check in CI runs every lane instead of
+  skipping it. `video_inspect_temporal` reads both of FFmpeg 9's corrupt-frame diagnostics and keeps one it cannot
+  place.
+- **Compatibility note:** The server needs `mcp>=2.3,<3`. Tool listings match 2.5.0's except for `video_export`'s new
+  `review` field, and a result's text and a refusal's text read as they did. Two SDK answers differ: an unknown method
+  is refused as "method not found" instead of "invalid parameters", and a crashed tool reports `Error executing tool
+  <name>` without the crash text. `pydantic-settings` is no longer a dependency. On FFmpeg 7.1 a frame-indexed
+  `silence_cut` and the workflow's `frame_cut` step keep their last frame; with audio the render is two passes. A
+  frame-indexed cut pads audio that ends before its video with silence, and refuses a sparse source whose compacted
+  frames would overlap, where 2.5.0 wrote the cut one frame short. Frame 0 is the first frame whatever its timestamp;
+  2.5.0 read frame indices from the file's clock and could keep the wrong frames without a word. A source that puts
+  two frames in one slot of the cut's rate is refused (`frame_cut_slot_collision`) instead of written with one of them
+  lost and the other repeated. The time-based silence cut ends where its picture ends; sound that outlasted the
+  picture used to run on. The time-based silence cut writes a variable-rate source at its base rate when the output is
+  a MOV-family container, and a merge's restamp render does the same. A frame-indexed cut of a file none of whose
+  packet times can be read refuses (`frame_cut_slots_unmeasured`), and so does a keep that cannot be measured once its
+  windows are read in parts and the ones holding a picture with no time are decoded; before, such a keep passed an
+  exact cut and refused a short one. A keep that names no picture the source holds refuses as
+  `frame_cut_nothing_kept`, where before it failed inside FFmpeg. A source that puts two frames in one slot of the
+  cut's rate is refused wherever in the file the two lie, behind a reorder of sixteen B-frames at one frame per second
+  and in a program stream whose pictures carry no time included, and the same recording gets the same verdict whatever
+  its start offset. A clip whose sound does not start with its picture or end with it, or whose container outlasts its
+  picture, with or without audio, is normalized by a merge instead of copied.
 
 ### Changed
 
@@ -22,8 +96,10 @@ This project follows a simple release-note style:
 - The audio audition deck builds its page script through the same path as the review page, so it
   follows the live theme as well.
 - `kino review-ui` takes its output directory as optional; without one it uses Kinocut's own review folder.
-- Kinocut's MCP server runs on mcp 2.x (`mcp>=2.3,<3`), the version Arch ships, so `kino --mcp` starts on an
-  Arch system Python, and the AUR recipe builds from the first release that carries this change. The
+- Kinocut's MCP server runs on mcp 2.x (`mcp>=2.3,<3`), the major version Arch ships, so `kino --mcp` starts on
+  an Arch system Python with the SDK Arch ships (measured on mcp 2.3.0 and 2.4.1 from PyPI, not on an Arch
+  machine), and the AUR recipe's handshake check (`packaging/aur/PKGBUILD`) passes from this
+  release on; the recipe is repinned to 2.5.1 once PyPI serves it. The
   move changed nothing a client reads: on all six tool surfaces (default, all, `profile:editor`; plain
   and compact schemas) the `tools/list` payload is identical to what the 1.x server sent from the same
   tree, and so is the text of a result, a tool's result indented and a refusal Kinocut writes on one
@@ -40,16 +116,17 @@ This project follows a simple release-note style:
 
 ### Added
 
-- A Video Receipt card carries four stills beside the inline player, an `Audio` fact with the measured
-  integrated loudness and true peak (`none` or `silent` when that is what the file holds), and two more
-  actions: **Recheck audio** and **Adjust grade**.
+- A Video Receipt card carries up to four stills beside the inline player, an `Audio` fact with the measured
+  integrated loudness and true peak (`none` or `silent` when that is what the file holds; a cut longer than
+  15 minutes carries no loudness fact), and two more actions: **Recheck audio** and **Adjust grade**.
 - `video_export` returns a Video Receipt for the finished export by default (`review=False` skips it),
   as `video_trim`, `video_merge` and `video_shorts` already did.
 - **Kinocut hooks into Omarchy with one command.** `kino theme omarchy --install` puts a script where
   Omarchy runs it after every theme switch, adds a *Kinocut Studio* launcher entry with its icon, links
   the packaged `kinocut` skill into every agent skill directory Omarchy links its own skills into, and
   switches the theme to follow Omarchy. `--remove` takes every piece out again. A file that is not
-  Kinocut's is never replaced or removed, each piece can be left out (`--no-hook`, `--no-launcher`,
+  Kinocut's is not replaced or removed (a skill link that leads to the packaged skill counts as
+  Kinocut's, so `--remove` takes it out), each piece can be left out (`--no-hook`, `--no-launcher`,
   `--no-skill`, `--no-follow`), `--dry-run` prints what would be written, and off Omarchy it refuses.
 - **Open pages follow the desktop theme live.** While the theme follows Omarchy, a review page or
   audition deck opened from disk picks up a theme switch within about 1.5 seconds, without being
@@ -58,11 +135,12 @@ This project follows a simple release-note style:
   what the launcher entry calls. The clip is linked beside the page, never copied. `--latest-recording`
   takes the newest Omarchy screen recording.
 - A CLI command that runs for 10 seconds or longer posts a desktop notice when it finishes, through
-  Omarchy's notifier or `notify-send`. Lookups and viewers stay quiet, and `KINOCUT_NOTIFY=0` turns
-  notices off.
+  Omarchy's notifier or `notify-send`. Lookups and viewers stay quiet (`doctor`, `info`, `theme`,
+  `review-ui`, `edit-session`), so does the MCP server, a notice that cannot be delivered is dropped
+  without failing the command, and `KINOCUT_NOTIFY=0` turns notices off.
 - On Omarchy, `kino doctor` reports the Omarchy version, the active theme and the bay it maps to, and
-  the state of the follow, hook, launcher, skill and notifier. Its VA-API row encodes one real frame on
-  each render node instead of trusting FFmpeg's encoder list, so a machine that lists `h264_vaapi`
+  the state of the follow, hook, launcher, skill and notifier. Its VA-API row tries each render node with
+  one real frame until one encodes, instead of trusting FFmpeg's encoder list, so a machine that lists `h264_vaapi`
   without a usable encoder is told so.
 - `kino theme omarchy` reports the integration state next to the theme mapping, and `--sync` writes the
   live theme file; `kino theme set`, `mode` and `solid` keep that file current.
@@ -86,14 +164,16 @@ This project follows a simple release-note style:
   one frame short, a keep of its last three pictures kept two, and a half-rate cut of the first slot
   refused a collision the file does not have. 2.5.0 mis-cut the file as well.
 - A frame-indexed cut of a stream-copied trim of an open-GOP MPEG-2 program or transport stream
-  refused the keeps at its start. The trim opens on two B-pictures that present before its first
-  keyframe and cannot decode; the decoder drops them and the render's clock starts at the keyframe,
-  but the cut took its origin from them, two pictures early. A one-frame keep refused
-  `frame_cut_nothing_kept`, a keep reaching past the end refused `frame_cut_output_mismatch`, and at
-  half the rate a real collision went unseen. 2.5.0 cut each right. Where a file's head opens on a
-  picture with no time beside stamped ones, or on a picture presenting before the keyframe that
-  proves it, the origin is the time of the first picture the decoder outputs now, and a packet
-  listed before it is a picture the decoder dropped and is counted nowhere.
+  refused a keep of the trim that reached past its end. The trim opens on two B-pictures that present
+  before its first keyframe and cannot decode; the decoder drops them and the render's clock starts at
+  the keyframe, but the cut took its origin from them, two pictures early. A keep reaching past the
+  end refused `frame_cut_output_mismatch`; in the program stream a one-frame keep at the start refused
+  `frame_cut_nothing_kept`, and the second slot at half the rate, which holds two pictures, was
+  written with one of them. 2.5.0 cut the first two of these right on FFmpeg 9.1 and 6.1.1, and wrote
+  no picture, or one short, on 7.1.6. Where a file's head opens on a picture with no time beside
+  stamped ones, or on a picture presenting before the keyframe that proves it, the origin is the time
+  of the first picture the decoder outputs now, and a listed packet that presents before it is a
+  picture the decoder dropped and is counted nowhere.
 - A frame-indexed cut of a source whose clock is coarser than the cut's frame period kept the wrong
   picture: a 25 fps AVI cut at 29.97 fps repeated the picture before an empty slot over the picture
   after it and dropped the last kept frame. The cut now stamps its frames in a clock that holds its
@@ -125,18 +205,252 @@ This project follows a simple release-note style:
 - Two pictures in one slot, and a keep the source holds no picture in, refuse before anything is
   rendered. The empty keep answered "FFmpeg processing failed" with nothing about why; it now says
   the source holds no picture in the kept ranges (`frame_cut_nothing_kept`).
-- A failed change classifier could turn CI's required lanes green without running them. Eleven jobs
-  in `ci.yml` that depend on the classifier carried no status function in their condition, so
-  GitHub skipped them when the classifier's own job failed, and a skipped job counts as success.
-  Each now runs when the classifier fails, with the every-check path the classifier's fallback
-  asks for; a cancelled run stays cancelled. A test parses every workflow and fails while a job
-  gated on another job's output lacks a status function.
-- A release is published only when its tag still names the audited commit on the remote. The
-  binding check read the tag from the pinned checkout's own refs, so a tag moved on the remote
-  after the checkout went unseen. It now asks `origin` for the tag (`git ls-remote --tags`, an
-  annotated tag followed to its commit) immediately before publication, and refuses when the
-  commit differs or the tag cannot be read.
-- The time-based silence cut (`video_silence_cut` by threshold, `video-ai-remove-silence`) and a
+- The frame-indexed cut's bounded packet read was blind at its edges. FFprobe stops a window's read at the first
+  packet, in decode order, whose time reaches the window's end, so a B-frame presented inside a kept range but decoded
+  after that packet was never listed: two 30 fps frames cut to frames 0 and 1 at 15 fps were accepted where the
+  whole-file read refused them, and the count check could not see the frame it lost. A MOV with preroll listed nothing
+  and passed, a raw elementary stream with no timestamp on any packet passed as unmeasured, an MPEG-TS packet's side
+  data was read as its flags, and the same recording shifted by two seconds got a different verdict, because the slot
+  arithmetic ran on floats. Every window now reads past the last slot it judges, by packet count until the file ends
+  inside the read or thirty-two shown pictures have passed it, a listing is accepted only when it proves the read
+  began at or before the window's start, slots are counted in whole stream ticks, the flags come from their own field,
+  and a source with no timestamp anywhere refuses. A variable-rate source with a hole inside the keep came out one
+  frame long, at EOF; the render now ends at the length of the slots the keep names. A sixth audit read that result
+  against the render. Two kept ranges inside one group of pictures were refused on a collision that is not there: the
+  second window's seek lands back at the earlier keyframe and lists the first window's packets again. `pts_time`
+  prints six decimals, so a 30 fps frame at 1/30 s fell a third of a microsecond short of the 15 fps boundary it lies
+  on: the measurement missed the collision and the cut dropped a frame in silence. An AVI, whose packets carry `dts`
+  only, and a stream-copied trim with more than 512 discard-marked preroll packets refused as unreadable, where 2.5.0
+  cut both. A packet two windows list is counted once now, stamps are whole stream ticks counted by one expression in
+  the probe and in the render, the decode clock stands in for the presentation clock only when no packet in the
+  listing presents, and a first read that holds nothing but preroll is followed by a longer one. A transport stream
+  seeks by decode time and lands inside a group of pictures, whatever the picture, so its window listing began one to
+  three frames short and was trusted by where its first packet presented: at half the source's rate an H.264, HEVC or
+  MPEG-2 transport stream passed every slot that holds two frames with one dropped in silence, and at its own rate
+  counted ten frames as nine. A listing is trusted by a keyframe at or before the window now, or by a read from the
+  file's start, and one that shows neither is read again from further back.
+- A verified source copy could still be rewritten by name while Kinocut held it. On macOS the copy
+  kept its name and stayed writable until after it was filled, so a process that opened the name
+  during the copy rewrote the bytes after the verification; a real `kino audio-bed` render on a
+  417 MB source failed that way. And a permission change sat between the identity check and the
+  removal, so a rival file that took the name at that moment was deleted while the copy reported
+  success. The copy is read-only from the instant it exists on every POSIX host, and on macOS it
+  loses its name before its first byte. A source descriptor that leaked when the handover failed is
+  closed.
+- A different link to the same file could still take a link's name before the receipt. The receipt
+  was taken by looking at the public name right after the link was made there, so a rival moved in
+  at that moment read back as Kinocut's and was deleted by the next clearing. The link is made and
+  inspected under a private staging name and moved onto the public one with the exclusive rename; a
+  name taken in the meantime is refused (`media_name_taken`, `skill_link_taken`) and left standing.
+  And a bay reached through a symlinked folder has two names: a link Kinocut made under one was not
+  known under the other, so its own clearing left it and the next opening refused it. The receipt is
+  written and read under both spellings.
+- Four pieces of the Omarchy install were still written by a plain replace. A file planted between
+  the preflight and the write replaced the launcher entry, the icon, the previous-theme record or
+  the live theme script; each is created without replacing anything, or replaced only while it is
+  still Kinocut's own (`entry_name_taken`, `icon_name_taken`, `follow_was_not_ours`,
+  `live_theme_name_taken`). An icon with a namespaced marker, or the marker inside another
+  attribute's value, was judged Kinocut's and removed; the root tag's attributes are read now and
+  the exact pair must stand as its own. `--sync` wrote through a default data directory that leaves
+  the home, where the install refuses; it refuses the same way (`path_escapes_home`). A dry
+  `--sync` said "Would write live theme" where the real run refuses, and a dry install with no
+  `kino` on PATH said nothing; both say now what the real run would do, and a dry install names the
+  live theme write. A sixth audit found a dry install whose package carries no skill promising an
+  install the real run stopped halfway through, hook and launcher written; both refuse before any
+  write now, and a dry run with conflicts prints its refusals and nothing else.
+- A video-only clip whose subtitles ran past its picture joined to twice its length. The container
+  check came after the return a clip without audio took, so two copies of a 2 s picture with 4 s of
+  subtitles merged to 6.0 s with a two-second hole; the container is judged first now. And a healthy
+  clip was needlessly re-encoded: a matched PCM track in tenth-second Matroska blocks was read as
+  sound that stops early, because the bounded read judged each packet by its start. It judges each
+  packet's end now, so the pair is stream-copied (25 fps and 48 kHz PCM, 4.000 s) where it came out
+  30 fps AAC at 4.05 to 4.09 s.
+- The image's second tag went out behind the first upload's checks. Both tags were pushed from one
+  loop after one pair of guards, so a release tag that moved, or a CI verdict that changed, during
+  the first upload still let `latest` through. Each tag is its own upload step now, each preceded by
+  both guards, and the rehearsal runs the same two steps.
+- A merge could come out with no sound, or at the wrong length. When the probe before its join
+  failed, the explicit stream maps added earlier in this release treated the clips as video-only,
+  so one failed probe wrote a video-only file where 2.5.0 kept the audio. An unknown audio topology
+  leaves the stream choice to FFmpeg again. The same join advanced each clip by its container's
+  duration, so two copies of a clip with 2 s of picture, 2 s of first audio and 4 s of second
+  audio merged to 6.0 s, a Matroska clip whose tracks report no duration merged to 5.0 s, and one
+  with 1 s of audio came out as 4.0 s of picture beside 2.0 s of sound. A clip whose container
+  outlasts its picture is normalized like any other now, and a track that reports no duration is
+  measured by one bounded read around the picture's end; all three merge to 4.000 s of picture, with
+  sound to 4.02 to 4.06 s (the last AAC frames).
+- A gap shorter than a tenth of a second moved every later sound earlier. `aresample` closes a
+  timestamp jump below its default hard-compensation threshold, so a 64 ms hole at 0.43 s came out
+  of both cut engines with the following sound 64 ms early and the silence at the end of the track.
+  The gap repair sets its threshold at 10 ms, above real timestamp jitter: any timestamp step of
+  10 ms or more stands as silence where it is, and a continuous track is unchanged sample for
+  sample. A single packet stamped 10 ms or more late, in a track that loses no samples, is read
+  as such a step: as many samples as it is late are muted there. 2.5.0 played it on.
+- A frame-indexed cut of an ordinary long recording was refused. The packet listing the cut reads grew with the file:
+  18.2 MB in one command for 58 minutes at 60 fps, past the limit on a command's output, where 2.5.0 cut the same five
+  frames. The read is bounded now: one small listing of the file's first 512 packets finds where the clock starts, and
+  one more per kept window reads that window by packet count (a window too long for one read is read as two). A
+  picture packet with no timestamp was also dropped from the count in silence, so a source was reported measured when
+  it was not. A window that holds a picture without a time is measured by decoding it now, and a keep that still
+  cannot be measured refuses the cut, an exact one included; only a file with no readable timestamp at all refuses
+  outright.
+- A snapshot copy could still delete a file that was not Kinocut's. On macOS the handover unlinked
+  the destination, hashed the held copy, then unlinked the destination a second time: a file
+  created at that name during the hashing, which takes seconds on a large source, was deleted and
+  the copy reported success. On a copy that fails midway, the Linux and Windows branches removed
+  the partial file by name. Anything standing at the destination after the hashing is left alone
+  now and the copy fails with `source_identity_changed`; every removal of a named path is bound to
+  the object the run created (device, inode and file type) on macOS, Linux and Windows alike, at
+  success, on a failed copy and on an exception.
+- A link Kinocut made was receipted by a second look at its name. The review bay's `media.<ext>`
+  link and the Omarchy installer's skill links were created and then recorded from whatever stood
+  at the name a moment later, so a rival that took the name in between was receipted as Kinocut's
+  and deleted by the next clearing or removal. A link is receipted now by the identity taken when
+  it was made; a rival in that window is refused (`media_name_taken`, `skill_link_taken`), left
+  standing, and never removed. The name-based receipt is deleted.
+- The Omarchy installer still had nine ways to overwrite, remove or misreport a piece it had not
+  made. An install overwrote an empty, unreadable or foreign previous-theme record, and with
+  `~/.mcp-video` a symlink out of the home it wrote three files outside the home; both are
+  preflighted on install and removal (`follow_was_not_ours`, `path_escapes_home`). An icon whose
+  root tag carried `other-data-kinocut-installed="true"` was removed; the marker must be a whole
+  attribute. A hook planted after the identity check was overwritten; a name that was free is
+  created exclusively. A skill link swapped in after the ownership judgement was removed; its
+  identity is captured before the judgement. `--sync --dry-run` created the live file; it writes
+  nothing and says what it would write. An icon-only removal read "Would remove: nothing"; the
+  icon is named. `kino theme set` saved the bay and then said "nothing was changed"; the
+  live-theme file is checked first. A review or audition page was handed any file standing at the
+  live-theme path; it is handed one only when Kinocut can prove the file is its own.
+- A `video_body_swap` called from inside a caller's `except` block could publish after a failed
+  cleanup. The cleanup check read the interpreter's current exception, which inside a handler is
+  the caller's, so a cleanup failure after a successful render was swallowed and the staged render
+  went out. The refusal depends on the render's own outcome now, whatever the caller is handling.
+- The publication guards could go stale before an upload. Both image jobs ran the whole
+  multi-architecture build after their checks, both npm jobs asked the registry after theirs, and
+  the registry job published twice on one pair of checks with two logins between. The image is
+  built into an archive first and pushed with `skopeo` only after both guards are re-read, npm
+  asks the registry before the guards, and the registry job runs both guards before each of its
+  two publications. A rehearsal workflow runs the image path against a registry on the runner on
+  every pull request that changes it; it pushed the multi-architecture image with its provenance
+  under both tags in about five seconds.
+- The stream clock every cut reads was wrong at its edges. A stream whose start the probe does
+  not report counted as starting at zero, so a track 0.3 s late was read 0.3 s early. Fifty
+  adjacent one-frame ranges of a 29.97 fps source whose track runs 0.303 s late decoded 18,311
+  of 73,573 samples differently from the one span they cover; every window is now cut at rounded
+  sample indexes from one origin, so adjacent ranges tile the source exactly. A track with an
+  internal gap (samples missing between 0.4 and 0.9 s) came out of both cut engines with the
+  later sound 0.5 s earlier; the render now keeps such a gap as silence on the track's own
+  clock, and a continuous track passes through unchanged. And a MOV whose first packets are
+  discard-marked preroll at negative timestamps measured 2.0 s of picture for the 1.8 s it
+  presents; the extent now counts presented frames only, so the sound ends with the picture.
+- On FFmpeg 7.1 the time-based silence cut lost its last frame (24 of 25), as the frame-indexed
+  cut did before the first audit: after `setpts` that line hands the muxer frames with no
+  duration, and the MP4 muxer drops the final packet. A cut written to a MOV-family container
+  now ends its video chain at the source's base rate, which is the identity for a constant-rate
+  source.
+- A frame-indexed cut could lose a frame without a word. A source whose advertised rates look
+  constant skipped the packet-time probe, and equal rates do not establish even spacing: a 25
+  fps Matroska whose frames sit at 0, 16 and 80 ms put frames 0 and 1 in one slot, and the
+  ten-frame cut rendered frame 1 twice. Every source's packet times are read now (the whole file at
+  first, 0.082 s on a ten-minute file; since the bounded read, the file's first packets and the kept
+  ranges' windows only); two frames in one slot refuse the cut, and times that cannot be read refuse
+  it too (`frame_cut_slots_unmeasured`). The same probe read every video track, so a file with
+  two was refused for a collision that was the second track's packets; it reads the stream the
+  render maps now, and skips the packets a file marks as discard.
+- Four frame cuts that were honest were refused for durations they do not have: three 29.97 fps
+  frames into Matroska (0.146 s of video reported for frames ending at 0.100 s), the same into
+  AVI, and cuts from an MPEG-TS into AVI, where an AAC render's priming and trailing pad are
+  counted as sound because the container carries no trim metadata. A reported video duration
+  that disagrees with the decoded frames is remeasured from them, and the audio tolerance
+  carries one AAC frame of priming and one of trailing pad.
+- A merge of matching clips could join the wrong streams. Its concat commands named none, so
+  FFmpeg picked an audio track by its channel count: a clip whose first track carries the
+  dialogue and whose second is silence merged into silence where the dialogue is. Both renders
+  now map the first video and audio streams, the ones their clock was measured from. A clip
+  whose audio does not start with its picture or end with it is normalized like any other
+  clip: one whose picture starts 1.0 s into a 3.0 s track, merged with itself, came out as 5.0
+  s of video beside 6.02 s of audio. And the merge's restamp render lost its last frame on
+  FFmpeg 7.1 (69 of 70); it ends at the clips' shared base rate now.
+- A `video_body_swap` that rendered directly published the new file before it cleaned up its
+  workspace, so a cleanup that failed raised after the output had been replaced. The workspace
+  is gone before anything is published; a cleanup that fails now leaves the output as it was
+  and refuses with `workspace_cleanup_failed`.
+- `kino theme omarchy --remove` could delete files that were not Kinocut's: an icon passed as
+  Kinocut's when its marker appeared anywhere in the SVG, even inside a comment, and the
+  live-theme file and the previous-theme record were removed with no ownership check, while
+  the dry run reported no conflict. Every piece is Kinocut's only by the exact mark its writer
+  puts in it; what Kinocut cannot prove its own is kept and named, and the removal refuses
+  while any stands. Writes and removals are bound to the object the plan or the check saw, so
+  a link or file swapped in between is left alone, and `--sync` and `kino theme set` refuse to
+  overwrite a live-theme file of someone else's. A previous-theme record written by an earlier
+  build is still recognized by its shape, so its bay is put back.
+- The publishing workflow checked the release tag's binding right after its checkout and then
+  built for minutes. Every publishing job now re-reads the tag binding and the CI verdict
+  immediately before its upload, and a test holds that order.
+- `video_body_swap`, `video_audio_bed` and `video_salvage` copy the approved source into a private
+  snapshot before they render. When a file already stood at the snapshot's path the copy failed as it
+  should, and then deleted that file; when another file took the path in the middle of the copy, the
+  same happened to it and its mode was changed. Both removals now require the file to be the very one
+  the run created (the same device and inode): anything else is left alone and the copy fails with
+  its usual error. The path is inside a private workspace, so this was hard to meet.
+- Forgetting a review page, or clearing its media links, removed whatever stood at the path once the
+  ownership check said Kinocut's, even a link of the user's put there between the inspection and the
+  check; and opening the bay on a clip crashed with an untyped error when another file took the
+  `media.<ext>` name before the link was made. A page or a link is now removed only while it is still
+  the very object that was inspected (the same device, inode and type), and a name taken meanwhile
+  refuses with the usual `media_name_taken` error, leaving what appeared in place.
+- A frame-indexed cut written to MPEG-TS was refused as short: ffprobe only estimates an MPEG-TS
+  stream's duration (0.747 s reported for 1.024 s of decoded audio), and the exactness check
+  trusted the estimate. An audio duration that disagrees with the picture is now counted from the
+  decoded samples before the cut is refused.
+- A frame-indexed cut read a range's audio on the wrong clock in three more cases. Its audio pass
+  reads the source's audio alone, and for MPEG-TS FFmpeg then starts that input at the audio
+  stream's own start, so a range that did not begin at frame 0 read its sound from the wrong
+  place: a burst that belongs 0.337 s into the cut began at 0.037 s. A range that opens with
+  silence for a late track came out the wrong length (0.129 s for 0.2 s, and 0.257 s for 0.08 s
+  when the range lay wholly before the track), which moved every later range and lost the end of
+  the cut. And fifty one-frame ranges at 29.97 fps lost 23 samples to rounding each range on its
+  own. Every range's audio is now read on the track's own clock and counted in samples, so
+  consecutive ranges add up to the span they cover.
+- The time-based silence cut measured the audio stream FFmpeg picks by default while it rendered
+  the first one, so in a file with two audio tracks it could cut audible dialogue away. The
+  silence cut and a merge that normalizes its clips now name the first video and audio streams,
+  the ones their clock was measured from.
+- A frame-indexed cut of a source whose time base is the frame period (an AVI) at 29.97 or 23.976
+  fps lost the last kept frame. The trim that ends the selection wrote its endpoint with six
+  decimals, which on that clock rounds just below the last kept frame, and the cut was refused as
+  one frame short. The endpoint is now the first frame the cut does not name.
+- The frame-indexed cut's exactness check refused honest cuts and passed a lossy one. An MPEG-TS
+  source prints packet side data, which its packet reader could not parse, so a range reaching
+  past the last frame was refused as unmeasured. A Matroska source stamps milliseconds, which at
+  23.976 fps counted one slot too few. A cut written to Matroska was refused because ffprobe
+  reports no stream duration there; it is now measured from the decoded frames. And a source
+  that puts two frames in one slot of the cut's rate lost one of them while the count and the
+  duration still matched; the cut now refuses and names the two frames.
+- The time-based silence cut (`video_ai_remove_silence`) kept sound that ran on past the last frame.
+  It took the length of its timeline from the container, which is as long as its longest stream, so
+  one second of picture beside three seconds of sound came out with 3.0 s of audio. The timeline is
+  now the picture's own length, measured the way the audio bed measures it, and the cut ends where
+  its picture ends.
+- `kino theme omarchy --install` and `--remove` judged a desktop entry Kinocut's when it merely
+  mentioned `X-Kinocut-Installed` (so an entry reading `X-Kinocut-Installed=false` was replaced),
+  and judged a skill link Kinocut's when its target merely ended in `/kinocut/skills/kinocut` (so a
+  link into another checkout was replaced). Ownership now needs the exact line Kinocut writes, a
+  regular file where Kinocut writes a regular file, and for a skill link either the packaged skill
+  it resolves to or Kinocut's own record of making that link. A dry run and the real run share one
+  plan, so a link that is kept is reported once, as kept.
+- Opening a review could delete a link of the user's. `forget_page` judged `review.html` and
+  `kinocut-fonts.css` by following a symlink, so a user's link that happened to point at a page
+  Kinocut owned passed as Kinocut's and was unlinked. Both must now be regular files before their
+  ownership is judged; a link is left alone.
+- An audio audition page written to a directory someone named carried the home directory's
+  live-theme `file://` URI. Like a review page, it now follows the live theme only in Kinocut's
+  own review folder.
+- `video_body_swap` called directly, without overwrite consent, overwrote a file that appeared at the
+  output path while the render ran: the path was checked once, before the render, and replaced
+  unconditionally after the proof. The direct path now publishes through the same anchored
+  publication as the guarded path, which looks at the destination again when it publishes. A file
+  that appeared is left as it is and the swap refuses as it does for any existing output.
+- The time-based silence cut (`video_ai_remove_silence`, `video-ai-remove-silence` on the CLI) and a
   merge that normalizes its clips started an audio track's sound on the first video frame when the
   track began after it. The cut's sound ran early by the track's delay and every segment after a
   gap ran earlier still, and a clip's whole track was moved onto its opening when its video
@@ -163,7 +477,8 @@ This project follows a simple release-note style:
   frames would overlap is refused instead of losing one without a word. The glitch effects'
   receipts carry the render's measured time again: the result was built before the timing context
   closed, so `elapsed_ms` came back `None`.
-- Installing into Omarchy never touches a file Kinocut did not create. A desktop entry or launcher
+- Installing into Omarchy replaces or removes a piece only while it is still Kinocut's own, judged right
+  before the rename. A desktop entry or launcher
   icon of someone else's under Kinocut's names is refused with a typed error that names the piece
   (Kinocut recognises its own pieces by the markers it writes into them, as the hook and the desktop
   entry already did), removal refuses and leaves such a file in place instead of unlinking any
@@ -214,9 +529,11 @@ This project follows a simple release-note style:
   release. The verdict now comes from the newest run whatever its state: a queued or in-progress newest
   run is "no verdict yet" and the publish refuses. Every `publish.yml` job checks out the one commit the
   audit verified (named once in the audit job) and re-checks, before building or uploading anything, that
-  the release tag still points at it — a tag moved after the audit fails every remaining job. The
-  hand-run npm, GHCR and MCP Registry recovery paths now go through the same audit job instead of
-  skipping it.
+  the release tag still points at it, in the checkout and on the remote (`git ls-remote --tags`, an
+  annotated tag followed to its commit) — a tag moved after the audit fails every remaining job. Before,
+  the tag was read from the checkout's own refs, so a tag moved on the remote after the checkout went
+  unseen. The hand-run npm, GHCR and MCP Registry recovery paths now go through the same audit job
+  instead of skipping it.
 - Temporal inspection no longer loses a corruption diagnostic it cannot place. A decoder diagnostic
   printed after the last decoded frame used to be dropped when the decoded range already reached the
   media end, and a decoded frame with `duration_time:0` silently cleared a pending diagnostic without
@@ -251,11 +568,17 @@ This project follows a simple release-note style:
   to the approved samples from other private data passed. Each stream's configuration is compared now,
   everything short of the encoded bytes.
 - Rescue receipts record an operation's `input_sha256` from the bytes read before the repair ran; an adapter that rewrote its input while repairing was receipted against the rewritten file.
-- A release is published only from a commit whose newest completed CI runs passed. The required test
-  jobs no longer report success for checks they skipped: when the change classifier does not
-  succeed, or the run is started by hand, every check runs. A shared media fixture that an installed
-  FFmpeg cannot encode now fails the tests that need it instead of letting them skip, and each
-  system's runtime lane fails when too few of its tests ran.
+- A release is published only from a commit whose newest CI run passed (one still queued or running
+  counts as no verdict). The required test jobs no longer report success for checks they skipped: when
+  the change classifier does not succeed, or the run is started by hand, every check runs (a master
+  push whose exact tree its pull request already tested in full excepted; that earlier run must have
+  really executed the tests). Eleven jobs
+  that depend on the classifier carried no status function in their condition, so GitHub skipped them
+  when the classifier's own job failed, and a skipped job counts as success; each now runs on that
+  failure, a cancelled run stays cancelled, and a test parses every workflow and fails while a job gated
+  on another job's output lacks a status function. A shared media fixture that an installed FFmpeg
+  cannot encode now fails the tests that need it instead of letting them skip, and each system's runtime
+  lane fails when too few of its tests ran.
 - `video_audio_bed`, `video_body_swap` and `video_salvage` work on macOS and Windows. Since 2026-07-13
   they had failed there with "immutable verified source snapshots are unavailable" and a retry hint that
   no parameter could satisfy, because the tamper-proof copy of the approved source was built with Linux
@@ -312,6 +635,77 @@ This project follows a simple release-note style:
   proof runs. The approved audio is read before the render under every duration policy, a refused or
   failed render leaves no file at the output path, and a render that changes only the content of the
   codec's private data is refused, where only its size was compared before.
+- The audio mixer's NumPy path wrote a bad sample where the pure-Python path refuses. A NaN sample
+  became silence and an infinite sample a full-scale click, each with only a warning on stderr, and
+  a buffer longer than its destination was cut to fit instead of raising. Whether a bad render
+  failed or shipped silently therefore depended on whether NumPy was installed. The NumPy path now
+  raises what the other one does (`ValueError` for NaN, `OverflowError` for infinity, `IndexError`
+  for a buffer too long); finite input is untouched and the two paths stay bit-exact.
+- A 10-bit PQ or HLG export made where FFmpeg has no `zscale` or `tonemap` filter came out tagged
+  BT.709 without being tone-mapped: dark and flat, while every player read it as ordinary SDR, and
+  nothing warned. The export now keeps its HDR tags and says so, so a player that honours tags
+  tone-maps it, and Kinocut warns. Measured on a PQ test clip (luma, 0–255): a 203-nit patch reads
+  148 against 193 when really tone-mapped, and a 1000-nit highlight 192 against 255.
+- Ten-bit BT.2020 input that carries no HDR transfer was re-encoded tagged BT.709 without its colour
+  being converted: the chain passed `fast=1`, which skips chromaticity and gamma correction, so
+  players read BT.2020 colour as BT.709 and colours came out duller with shifted hues. The test
+  that covered the chain checked the tags, so it could not see this. Measured on a lossless BT.2020
+  clip holding a saturated red (0.75, 0, 0), read with the output's tags: the red came out 191
+  instead of 237 (236.5 by zscale's own conversion); mid-grey is unchanged.
+- `packaging/omarchy/install-omarchy.sh` looked for Omarchy's theme directory only in the legacy
+  config location, so on a current Omarchy install it printed "Omarchy theme directory not found"
+  while `kino` was in fact following the theme. It now resolves the directory the way kino does (an
+  explicit `KINOCUT_OMARCHY_DIR`, then the state directory, then the config directory, honouring
+  `XDG_STATE_HOME` and `XDG_CONFIG_HOME`) and prints the directory it found.
+- A frame-indexed cut of a variable-rate file whose stamps sit off the frame grid lost or repeated a
+  kept frame. took times off each kept frame's own stamp and let `fps` round the result into a slot:
+  a frame at 150 ms, exactly on slot 5 at 30 fps, took slot 2's picture after its 67 ms gap, and a
+  range starting at 20 ms folded two frames onto one; 2.5.0 cut two of the three files right. Now
+  each kept frame is stamped at its own slot, less the keep's first slot and the gaps before it; the
+  three files cut right on FFmpeg 9.1, 7.1.6 and 6.1.1.
+- A frame-indexed cut of a file whose frames carry no duration lost the last kept frame. The stream
+  ended on its last frame, and `fps` writes a frame only once something passes it, so the cut
+  refused as one frame short; 2.5.0 cut it. Now the stream's end is put one frame past whatever came
+  last and no frame's own stamp moves; found while proving the row above, and covered by a
+  differential run of 311 cuts over 35 sources in which nothing 2.5.0 cut right is cut wrong.
+- A frame-indexed cut of an MPEG-PS file refused a collision that is not there. A per-packet `dts`
+  fallback read the decode clock as the presentation clock; 2.5.0 cut it. Now the decode clock is used
+  only when no packet in the listing presents.
+- A collision could hide behind a long reorder. The window read stopped two seconds past its end: a
+  reference frame of a 5 fps file with sixteen B-frames presents 3.4 s after it decodes, and the
+  collision behind it was accepted, one frame dropping in silence; at one frame per second the same
+  reorder outran even a ten-second tail. Now the window is read by packet count until the file ends
+  inside it or thirty-two shown pictures have passed it; both refuse `frame_cut_slot_collision`.
+- A trimmed file's clock began at its first listed packet. The trim's clock began at its first
+  listed packet, not its first shown picture, so `[[154, 155]]` at 15 fps on a file trimmed at 1.7 s
+  passed as one frame. Now the cut begins at the earliest presentation time among the shown packets, and
+  refuses.
+- The frame cut's collision message named keep-relative labels as source frames: "frames 4 and 5"
+  for slot 4. It now names the slot of the cut's rate and both times in whole microseconds.
+- `kino theme omarchy --install` where one skills folder has two spellings (`~/.claude/skills` a
+  symlink to `~/.agents/skills`) planned both spellings, wrote the theme hook and the launcher
+  entry, then refused the second with `skill_link_taken`. It now plans the folder once, by its
+  resolved path; the plan, the conflicts, the link and the removal agree.
+- `kino theme omarchy --remove --dry-run` with a conflict printed `Would refuse: …` and then `Would
+  remove: theme hook` and `Theme: back to …`, where the real run removes nothing. It now prints its
+  refusals and nothing else.
+- `kino theme set`, `theme mode` and `theme solid` with `--dry-run` set the theme and wrote
+  `theme.json`; 2.5.0 had no such flag on these commands. They now print `Would set …` and write
+  nothing.
+- The theme configuration file's mode was set by path after the rename, so a symlink swapped in at
+  the name in that instant took `0600` onto whatever it pointed at. Now the mode rides the file
+  Kinocut wrote, through its descriptor.
+- A review link or skill link whose private staging name is already held: the refusal's cleanup
+  unlinked the occupant: a file of someone else's at that name was deleted. Now a name held before
+  the draw is left standing; the typed refusal is unchanged.
+- A verified snapshot copy whose descriptor wrap refuses left the descriptor it never took over
+  open, so each failure cost one more. It now closes the first wrapper and both raw descriptors
+  before it raises.
+- The verified snapshot on macOS: a hard link made between the copy's creation and the removal of
+  its name kept a writable name on the copy, which was handed out as held. Now it refuses
+  `source_identity_changed`; the other name is left standing.
+- `kino theme omarchy --remove`, a conflict's message read "Nothing was removeed". It now reads
+  "Nothing was removed."
 - A link Kinocut publishes (the review pages' media link, the `kinocut` skill link) is read back
   under its staging name before it is moved into place and once more right before the move. A file
   or a link of someone else's that appears at that name is refused and left standing, and a failure
@@ -320,6 +714,15 @@ This project follows a simple release-note style:
   says the published link was replaced, not that nothing was published.
 - A snapshot copy that fails while wrapping its descriptors closes each descriptor once, so a
   file opened on a reused descriptor number stays open.
+- A frame-indexed cut of a stream-copied trim that opens on discard-marked preroll and a reorder read
+  512 packets and stopped inside the reorder, so the cut's origin was two pictures late: a cut of 29
+  frames answered 27, one frame at half the source's rate was refused `frame_cut_slot_collision` without
+  cause, a 539-frame cut kept 531, and a trim with 8,701 preroll packets was refused
+  `frame_cut_slots_unmeasured`. 2.5.0 cut each right. The first read now grows until the file ends inside
+  it or it holds thirty-two shown pictures, and the cut is measured from the first picture it shows.
+- A frame-indexed cut of a window that pulled its seek back to find a keyframe and was then read in two
+  parts began the left part at the window's own beginning, where the keyframe no longer was, so the
+  pictures up to the next keyframe went unmeasured. The left part now keeps its parent's seek and listing.
 
 ## 2.5.0 - 2026-12-26
 
