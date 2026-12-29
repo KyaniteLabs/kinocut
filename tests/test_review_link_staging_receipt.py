@@ -321,8 +321,51 @@ def test_a_replacement_taking_the_name_before_the_recording_is_refused_and_nothi
 
     assert fired, "the hook stood where Kinocut really records its receipt"
     assert refused.value.code == "staged_link_mismatch", "the refusal is the typed staged-link mismatch"
+    assert "replaced before its receipt was written" in str(refused.value), "and says the name is taken, not free"
     assert os.readlink(link) == "other", "the replacement still stands at the public name"
     assert not owns_symlink(str(link)), "nothing was receipted for it"
     assert [p.name for p in bay.iterdir()] == ["media.mp4"], "no staging lingers"
     clear_media(bay)
     assert link.is_symlink() and os.readlink(link) == "other", "the clearing never takes an unreceipted link down"
+
+
+def test_a_substitution_at_the_staged_name_before_the_move_publishes_nothing(tmp_path: Path) -> None:
+    """A stranger's link put over the private staging name after the inspection is never moved.
+
+    The inspection had taken the link's identity; before the move the name holds a link
+    pointing somewhere else. The staged name is read once more right before the move: the call
+    refuses as typed, the public name stays free, and the stranger's link stays where it was
+    put. Without that read the move carried the stranger's link onto the public name, and the
+    refusal then came from the receipt, one move too late.
+    """
+    clip = tmp_path / "clip.mp4"
+    clip.write_bytes(b"clip")
+    bay = tmp_path / "bay"
+    bay.mkdir()
+    link = bay / "media.mp4"
+    real_same = _ledger._is_the_same_object
+    fired: list[str] = []
+
+    def a_replacement_takes_the_staged_name_after_the_inspection(one: os.stat_result, other: os.stat_result) -> bool:
+        same = real_same(one, other)
+        if not fired:  # the inspection has just judged the link Kinocut made: its last step before the move
+            staged = next(bay.glob(".kinocut-link.*.staging"))
+            fired.append(staged.name)
+            os.unlink(staged)
+            os.symlink("other", staged)
+        return same
+
+    with (
+        patch(
+            "kinocut.publication._ledger._is_the_same_object", a_replacement_takes_the_staged_name_after_the_inspection
+        ),
+        pytest.raises(MCPVideoError) as refused,
+    ):
+        link_media(bay, str(clip))
+
+    assert len(fired) == 1, "the hook stood where Kinocut really finishes inspecting the link"
+    assert refused.value.code == "staged_link_mismatch"
+    assert "nothing was published" in str(refused.value)
+    staged = bay / fired[0]
+    assert os.readlink(staged) == "other", "the stranger's link was left where it was put"
+    assert not os.path.lexists(link), "nothing was moved onto the public name"

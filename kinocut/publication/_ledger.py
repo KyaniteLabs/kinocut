@@ -173,9 +173,9 @@ def record_symlink_identity(path: str, current: os.stat_result) -> None:
     try:
         standing = os.lstat(path)
     except OSError:  # gone since the move: there is nothing here to receipt
-        raise _staged_link_mismatch() from None
+        raise _staged_link_mismatch(published=True) from None
     if not _is_the_same_object(standing, current):  # a replacement took the name: it is never Kinocut's
-        raise _staged_link_mismatch()
+        raise _staged_link_mismatch(published=True)
     with contextlib.suppress(OSError, ValueError):
         if stat.S_ISLNK(current.st_mode):
             absolute = os.path.abspath(path)
@@ -223,10 +223,18 @@ def rename_into_place(directory: Path, staged: str, final: str) -> None:
             os.close(anchor.fd)
 
 
-def _staged_link_mismatch() -> MCPVideoError:
-    """The typed refusal when the staged link does not read back as the link Kinocut made."""
+def _staged_link_mismatch(published: bool = False) -> MCPVideoError:
+    """The typed refusal when the link at a name is not the link Kinocut made there.
+
+    ``published`` names the later of the two moments it is raised at: the link was moved onto
+    its public name and something else stands there before the receipt is written. Kinocut
+    then owns nothing at that name, and the message says so rather than that nothing was
+    published, which a reader would take to mean the name is free.
+    """
     return MCPVideoError(
-        "The link Kinocut staged did not read back as the link it made; nothing was published",
+        "The link Kinocut published was replaced before its receipt was written; nothing is receipted for it"
+        if published
+        else "The link Kinocut staged did not read back as the link it made; nothing was published",
         error_type="processing_error",
         code="staged_link_mismatch",
     )
@@ -270,7 +278,11 @@ def stage_and_publish_symlink(directory: Path, final: Path, link_target: str) ->
     object the caller receipts. The inspection reads the target back first and only then takes
     the identity, and takes it again to be sure the read-back and the identity are one object —
     so a substitution between the creation and the inspection is caught before any identity is
-    handed out, and refuses with the staged-link mismatch. The move itself refuses a taken
+    handed out, and refuses with the staged-link mismatch. The staged name is read once more
+    right before the move, so a substitution after the inspection is refused there and nothing
+    of somebody else's is ever moved onto *final* but in the instant between that read and the
+    rename; ``record_symlink_identity`` catches one that takes *final* after the move. The
+    move itself refuses a taken
     *final* with ``FileExistsError`` while leaving whatever took the name standing. On failure a
     staged name is removed only while it still holds the link this call made; a substitution over
     the private name is somebody else's and stays, and a staging name that was held before the
@@ -292,6 +304,8 @@ def stage_and_publish_symlink(directory: Path, final: Path, link_target: str) ->
                 raise _staged_link_mismatch()
         except OSError:  # a substitution that left the name unreadable as a link is the same refusal
             raise _staged_link_mismatch() from None
+        if not _holds_the_staged_link(staged, link_target, made):
+            raise _staged_link_mismatch()  # the staged name no longer holds the link inspected: nothing is moved
         rename_into_place(directory, staged.name, final.name)
         return made  # the stat taken at the staging name: the very link now standing at *final*
     except BaseException:
