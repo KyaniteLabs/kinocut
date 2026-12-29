@@ -71,6 +71,20 @@ This project follows a simple release-note style:
 
 ### Fixed
 
+- A frame-indexed cut of an AVI written with B-pictures (`mpeg4`, `mpeg2video`) measured every slot one
+  picture late. The file stamps its reference pictures with decode times only, and the cut took its
+  origin from the first B-picture that carries a presentation time: a cut of the whole file answered
+  one frame short, a keep of its last three pictures kept two, and a half-rate cut of the first slot
+  refused a collision the file does not have. 2.5.0 mis-cut the file as well.
+- A frame-indexed cut of a stream-copied trim of an open-GOP MPEG-2 program or transport stream
+  refused the keeps at its start. The trim opens on two B-pictures that present before its first
+  keyframe and cannot decode; the decoder drops them and the render's clock starts at the keyframe,
+  but the cut took its origin from them, two pictures early. A one-frame keep refused
+  `frame_cut_nothing_kept`, a keep reaching past the end refused `frame_cut_output_mismatch`, and at
+  half the rate a real collision went unseen. 2.5.0 cut each right. Where a file's head opens on a
+  picture with no time beside stamped ones, or on a picture presenting before the keyframe that
+  proves it, the origin is the time of the first picture the decoder outputs now, and a packet
+  listed before it is a picture the decoder dropped and is counted nowhere.
 - A frame-indexed cut of a source whose clock is coarser than the cut's frame period kept the wrong
   picture: a 25 fps AVI cut at 29.97 fps repeated the picture before an empty slot over the picture
   after it and dropped the last kept frame. The cut now stamps its frames in a clock that holds its
