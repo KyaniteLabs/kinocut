@@ -71,6 +71,15 @@ This project follows a simple release-note style:
 
 ### Fixed
 
+- A frame-indexed cut of a file read by its decode clock, with B-pictures (H.264 in ASF), mis-measured a keep
+  whose packets are read from a seek. The second packet of a seeked ASF read carries no time, so the window
+  was measured by decoding; the decoder hands pictures over on their presentation times, which begin a
+  reorder after the decode clock does, and those were read against the decode clock's origin. Every picture
+  of the window landed two slots late: the second slot at half the rate was written with one of its two
+  pictures, a single frame inside the file kept nothing (`frame_cut_nothing_kept`), and a keep reaching
+  past the file's end was refused `frame_cut_output_mismatch`. 2.5.0 wrote wrong pictures there. Such a
+  window is read against the time of the first picture the decoder outputs now, the clock the render
+  starts on.
 - A frame-indexed cut of an AVI written with B-pictures (`mpeg4`, `mpeg2video`) measured every slot one
   picture late. The file stamps its reference pictures with decode times only, and the cut took its
   origin from the first B-picture that carries a presentation time: a cut of the whole file answered
