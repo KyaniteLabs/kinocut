@@ -9,6 +9,79 @@ This project follows a simple release-note style:
 - `Fixed` for bug fixes.
 - `Security` for vulnerability fixes.
 
+## 2.6.0 - 2026-12-29
+
+Kinocut 2.6.0 brings native MCP 2.x capabilities to the server without changing existing tool schemas or the
+synchronous Python API, and rolls in the post-2.5.2 hardening and CI reliability improvements. Agents can
+approve sensitive actions through client-native form elicitation, read stage-named progress notifications,
+run task-augmented tool calls asynchronously, cache list responses on `2026-07-28`, and inspect Kinocut's
+website URL and PNG/SVG icons in `serverInfo`.
+
+Full release notes: [2.6.0 release notes](docs/status/2026-12-29-2.6.0-release-notes.md).
+
+### Agent-facing release summary
+
+- **What agents can do now:** Use MCP 2.x natively over stdio and Streamable HTTP — approve
+  `video_direct_apply` and `output_exists` overwrites via client-capability-gated form elicitation, read
+  stage-named progress notifications (`starting`, `palettegen`, `normalize`, `filtergraph`, `encode`,
+  `render`, `complete`), run task-augmented `tools/call` jobs through `tasks/get`, `tasks/list`,
+  `tasks/result`, and `tasks/cancel`, benefit from `cache_hints` on `2026-07-28` list methods
+  (`ttlMs=300000`), and inspect `websiteUrl` (`https://kinocut.dev/`) and PNG/SVG `icons` in `serverInfo`.
+- **What got safer:** `video_edit` timeline loading restricts local file reads to `.json` paths validated
+  through `_validate_input_path` with a `2 MiB` cap and sanitized errors (`#1044`); `kino audio-waveform -o`
+  writes atomically; `glitch`, `pixelate`, and `morph` transitions preflight matching clip dimensions;
+  extensionless `@work/` intermediates default cleanly to `.mp4` while preserving `render_dag`; malformed
+  inputs across six modules raise typed `MCPVideoError` with `exception_kind(exc)` instead of raw
+  tracebacks or caller-string leaks; `_head_decode_packets` converts unexpected `StopIteration` into a typed
+  unmeasurable refusal; `tests/test_linux_inode_reuse.py` retries fresh files under parallel xdist workers;
+  and GitHub Pages builds fail closed on public-claims verification (`#1042`) alongside proxy reporting for
+  path-filtered required checks (`#1046`).
+- **Compat note:** MCP tool count stays **210** (`all`) / **18** (default) with byte-identical tool input
+  schemas, CLI command count stays **180**, `kinocut.server_tools_direct.video_direct_apply` remains
+  synchronous for Python callers, non-elicitation MCP clients receive existing dry-run and `output_exists`
+  behavior unchanged, and all MCP 2.x features work identically across `mcp>=2.3,<3` (verified on both
+  `2.3.0` and `2.4.1`). Compatibility shim `mcp-video` advances to `1.6.31` pinning `kinocut==2.6.0`.
+
+### Added
+
+- **MCP 2.x server metadata and cache hints.** Declared `website_url="https://kinocut.dev/"`, verified
+  PNG (`512x512`) and SVG (`any`) icons, and default `cache_hints` (`tools/list`, `prompts/list`,
+  `resources/templates/list` at `300_000 ms` `public`; `resources/list` at `60_000 ms` `private`). Emitted
+  on `2026-07-28` and sieved cleanly on older protocol revisions. (#1050, #1051)
+- **Capability-gated MCP form elicitation.** Added `kinocut/server_elicitation.py` and intercepted
+  `video_direct_apply(confirm=False)` and `output_exists` overwrites in `_ContractMCPServer`. Clients
+  without elicitation keep existing dry-run and refusal responses; declines, cancellations, and errors fail
+  closed. (#1050, #1051)
+- **Stage-named progress notifications.** Added `progress_stage`, awaited `"starting"` and `"complete"`
+  in `_safe_tool`'s async wrapper so short renders flush before returning, and passed optional stage labels
+  (`palettegen`, `normalize`, `filtergraph`, `encode`, `render`, `complete`) through `StagedProgress`,
+  `engine_merge._stage`, and `shorts_flow._StagedProgress` while preserving 1-arg and 2-arg callbacks.
+  (#1050, #1051)
+- **MCP 2.x async task lifecycle.** Added `kinocut/server_tasks.py` (`_TaskMiddleware` + bounded
+  in-memory `_TaskStore`) advertising `capabilities.tasks` (`list`, `cancel`, `requests.tools.call`) and
+  serving task-augmented `tools/call`, `tasks/get`, `tasks/list`, `tasks/result`, and `tasks/cancel` with
+  `io.modelcontextprotocol/related-task` metadata, 2-space indented JSON text matching `_ResultText`, and
+  static `INVALID_PARAMS` errors. OpenTelemetry server middleware remains stripped. (#1050, #1051)
+
+### Fixed
+
+- **`video_edit` timeline JSON hardening.** Restricted file loading to `.json` paths validated via
+  `_validate_input_path`, capped reads at `2 MiB`, and returned sanitized errors via `_error_result(exc)`
+  and `exception_kind(exc)`. (#1044, #1048)
+- **Atomic waveform output, transition dimension preflight, and `@work/` defaults.** Made
+  `kino audio-waveform -o` write atomically, preflighted matching dimensions in `glitch`, `pixelate`, and
+  `morph` transitions (`resolution_mismatch`), and defaulted extensionless `@work/` intermediates to `.mp4`
+  in `kinocut/workflow/paths.py` while keeping `render_dag` specs valid. (#1048)
+- **Malformed-input guards, `StopIteration` safety, and public error hygiene.** Raised typed
+  `MCPVideoError` with `exception_kind(exc)` and static prose across `creation_engine.py`, `otio_io.py`,
+  `te/init_project.py`, `server_tools_sound.py`, `intent/caption_translate.py`, and
+  `product/shorts_plan.py`, and raised `_unmeasurable()` instead of `StopIteration` in
+  `frame_slots._head_decode_packets`. (#1048)
+- **Docs, Linux xdist flake fix, and CI/Pages guardrails.** Updated `packaging/omarchy/README.md`,
+  `ROADMAP.md`, and the directory status ledger; added fresh-file retries to
+  `tests/test_linux_inode_reuse.py`; gated GitHub Pages deploy on public-claims verification; and added
+  proxy reporting for path-filtered required checks. (#1042, #1046, #1048)
+
 ## 2.5.2 - 2026-12-29
 
 Kinocut 2.5.2 closes the post-2.5.1 regressions and release-pipeline gaps surfaced during the 2.5.1 audit.

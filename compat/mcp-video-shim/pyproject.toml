@@ -4,33 +4,33 @@ build-backend = "hatchling.build"
 
 [project]
 name = "mcp-video"
-version = "1.6.30"
+version = "1.6.31"
 description = "Compatibility installer for Kinocut, formerly mcp-video."
 readme = "README.md"
 license = "Apache-2.0"
 requires-python = ">=3.11"
-dependencies = ["kinocut==2.5.2"]
+dependencies = ["kinocut==2.6.0"]
 
 [project.optional-dependencies]
-client = ["kinocut[client]==2.5.2"]
-image = ["kinocut[image]==2.5.2"]
-image-ai = ["kinocut[image-ai]==2.5.2"]
-audio = ["kinocut[audio]==2.5.2"]
-audio-enhanced = ["kinocut[audio-enhanced]==2.5.2"]
-audio-ai = ["kinocut[audio-ai]==2.5.2"]
-audio-midi = ["kinocut[audio-midi]==2.5.2"]
-audio-analysis = ["kinocut[audio-analysis]==2.5.2"]
-hyperframes = ["kinocut[hyperframes]==2.5.2"]
-transcribe = ["kinocut[transcribe]==2.5.2"]
-lfm3-audio = ["kinocut[lfm3-audio]==2.5.2"]
-ai-scene = ["kinocut[ai-scene]==2.5.2"]
-stems = ["kinocut[stems]==2.5.2"]
-object-matte = ["kinocut[object-matte]==2.5.2"]
-upscale = ["kinocut[upscale]==2.5.2"]
-ai = ["kinocut[ai]==2.5.2"]
-all-ai = ["kinocut[all-ai]==2.5.2"]
-audio-all = ["kinocut[audio-all]==2.5.2"]
-dev = ["kinocut[dev]==2.5.2"]
+client = ["kinocut[client]==2.6.0"]
+image = ["kinocut[image]==2.6.0"]
+image-ai = ["kinocut[image-ai]==2.6.0"]
+audio = ["kinocut[audio]==2.6.0"]
+audio-enhanced = ["kinocut[audio-enhanced]==2.6.0"]
+audio-ai = ["kinocut[audio-ai]==2.6.0"]
+audio-midi = ["kinocut[audio-midi]==2.6.0"]
+audio-analysis = ["kinocut[audio-analysis]==2.6.0"]
+hyperframes = ["kinocut[hyperframes]==2.6.0"]
+transcribe = ["kinocut[transcribe]==2.6.0"]
+lfm3-audio = ["kinocut[lfm3-audio]==2.6.0"]
+ai-scene = ["kinocut[ai-scene]==2.6.0"]
+stems = ["kinocut[stems]==2.6.0"]
+object-matte = ["kinocut[object-matte]==2.6.0"]
+upscale = ["kinocut[upscale]==2.6.0"]
+ai = ["kinocut[ai]==2.6.0"]
+all-ai = ["kinocut[all-ai]==2.6.0"]
+audio-all = ["kinocut[audio-all]==2.6.0"]
+dev = ["kinocut[dev]==2.6.0"]
 
 [project.urls]
 Homepage = "https://kinocut.dev/"
