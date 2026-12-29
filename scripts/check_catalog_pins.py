@@ -43,26 +43,40 @@ def pins_in(text: str) -> set[str]:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--latest", help="Compare against this version instead of PyPI's latest")
+    parser.add_argument(
+        "--external-advisory",
+        action="store_true",
+        help="Report lagging third-party catalogs as warnings while internal repo pins still fail",
+    )
     args = parser.parse_args(argv)
     latest = args.latest or json.loads(_get(PYPI_URL))["info"]["version"]
 
-    sources = {name: _get(url) for name, url in CATALOGS.items()}
-    sources["plugins/kinocut/mcp.json"] = REPO_MCP.read_text(encoding="utf-8")
+    internal = {"plugins/kinocut/mcp.json": REPO_MCP.read_text(encoding="utf-8")}
+    external = {name: _get(url) for name, url in CATALOGS.items()}
 
     stale = 0
-    for name, text in sources.items():
-        pins = pins_in(text)
-        if not pins:
-            print(f"{name}: no kinocut== pin found")
-            stale += 1
-            continue
-        behind = sorted(p for p in pins if _key(p) < _key(latest))
-        if behind:
-            print(f"{name}: launches kinocut=={', '.join(behind)}; latest is {latest}")
-            stale += 1
-        else:
-            print(f"{name}: up to date ({', '.join(sorted(pins))})")
-    if stale:
+    advisory = 0
+    for is_external, sources in ((False, internal), (True, external)):
+        for name, text in sources.items():
+            pins = pins_in(text)
+            if not pins:
+                print(f"{name}: no kinocut== pin found")
+                if is_external and args.external_advisory:
+                    advisory += 1
+                else:
+                    stale += 1
+                continue
+            behind = sorted(p for p in pins if _key(p) < _key(latest))
+            if behind:
+                prefix = "ADVISORY " if is_external and args.external_advisory else ""
+                print(f"{prefix}{name}: launches kinocut=={', '.join(behind)}; latest is {latest}")
+                if is_external and args.external_advisory:
+                    advisory += 1
+                else:
+                    stale += 1
+            else:
+                print(f"{name}: up to date ({', '.join(sorted(pins))})")
+    if stale or advisory:
         print("Re-pin with: bash scripts/repin_marketplaces.sh")
     return 1 if stale else 0
 

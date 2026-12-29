@@ -127,7 +127,7 @@ dev = [
     # Tests exercise the vision adapter's real transport. mcp 1.x happened to install httpx;
     # mcp 2.x installs httpx2, so nothing else brings it.
     "httpx>=0.27",
-    "ruff>=0.15.11",
+    "ruff>=0.15.13",
     # Pinned to the version ci.yml's type gate runs, so `pip install -e ".[dev]"`
     # reproduces that gate locally.
     "pyright==1.1.414",
@@ -294,6 +294,10 @@ include = [
     "kinocut/tv_preview.py",
     "kinocut/request_log.py",
     "kinocut/postrescue.py",
+    "kinocut/server_app.py",
+    "kinocut/server_tool_contracts.py",
+    "kinocut/server_resources.py",
+    "kinocut/__main__.py",
     "kinocut/server_tools_postrescue.py",
     "kinocut/server_tools_qc.py",
     "kinocut/server_tools_rescue.py",

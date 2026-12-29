@@ -124,6 +124,19 @@ def test_baseline_fixture_provenance_is_portable():
         assert not os.path.isabs(launch["cwd"]), (mode, launch["cwd"])
 
 
+def test_baseline_doc_table_matches_fixture():
+    doc = (ROOT / "docs" / "MCP_TOOL_SURFACE_BASELINE.md").read_text(encoding="utf-8")
+    labels = {
+        "default": "default / `core` (unset)",
+        "all": "`all`",
+        "profile:editor": "`profile:editor`",
+    }
+    for mode, label in labels.items():
+        data = BASELINE["modes"][mode]
+        row = f"| {label} | {data['tool_count']} | {data['total_input_schema_bytes']:,} |"
+        assert row in doc, f"docs/MCP_TOOL_SURFACE_BASELINE.md missing expected row {row!r}"
+
+
 # --- re-derivation 1: in-process registration ------------------------------------
 
 

@@ -19,7 +19,9 @@ Usage:
 from __future__ import annotations
 
 import argparse
+import json
 import re
+import subprocess
 import sys
 import tomllib
 from pathlib import Path
@@ -133,11 +135,24 @@ def check_docs_consistency(root: Path = ROOT, release_notes_path: Path | None = 
     failures: list[str] = []
     version = tomllib.loads((root / "pyproject.toml").read_text(encoding="utf-8"))["project"]["version"]
     notes_path = release_notes_path or find_active_release_notes(root, version)
+    claims_path = root / "docs" / "public_claims.json"
+    claims: dict[str, object] = {}
+    if claims_path.is_file():
+        claims = json.loads(claims_path.read_text(encoding="utf-8"))
     if notes_path is None or not notes_path.is_file():
+        if claims and claims.get("published_version") == version and claims.get("release_candidate_version") == version:
+            return [f"docs/status/*-{version}-release-notes.md is missing for published version {version}"]
         return []  # No release notes yet for this version.
 
     notes_text = notes_path.read_text(encoding="utf-8")
     fixes_rows = count_fixes_table_rows(notes_text)
+    if claims and claims.get("published_version") == version and claims.get("release_candidate_version") == version:
+        status_match = re.search(r"(?m)^\*\*Status:\*\*\s*(.+)$", notes_text)
+        if status_match and "release candidate" in status_match.group(1).lower():
+            failures.append(
+                f"{notes_path.relative_to(root)}: **Status:** still says 'Release candidate' "
+                f"while published_version == release_candidate_version == {version}"
+            )
 
     # 1. Check llms.txt candidate line does not cite a stale fix count.
     llms_path = root / "llms.txt"
@@ -183,6 +198,29 @@ def check_docs_consistency(root: Path = ROOT, release_notes_path: Path | None = 
     not_claimed = markdown_section(notes_text, "## Not claimed")
     if not_claimed is None or not [ln for ln in not_claimed.splitlines() if ln.strip().startswith("- ")]:
         failures.append(f"{notes_path.relative_to(root)} is missing a populated `## Not claimed` section")
+
+    # 5. Check cited commit SHAs in Test and CI reliability exist in git or are explicitly marked superseded.
+    test_ci = markdown_section(notes_text, "## Test and CI reliability")
+    if test_ci and (root / ".git").exists():
+        for match in re.finditer(r"`([0-9a-f]{7,40})`", test_ci):
+            sha = match.group(1)
+            line_start = test_ci.rfind("\n", 0, match.start()) + 1
+            line_end = test_ci.find("\n", match.end())
+            line = test_ci[line_start : len(test_ci) if line_end == -1 else line_end].lower()
+            window = test_ci[max(0, match.start() - 80) : min(len(test_ci), match.end() + 100)].lower()
+            if "superseded" in window or "no longer reachable" in window or "unreachable" in window:
+                continue
+            probe = subprocess.run(
+                ["git", "cat-file", "-e", f"{sha}^{{commit}}"],
+                cwd=root,
+                capture_output=True,
+                check=False,
+                timeout=10,
+            )
+            if probe.returncode != 0:
+                failures.append(
+                    f"{notes_path.relative_to(root)}: cites commit `{sha}` ({line.strip()[:80]}) which is not reachable in this repository"
+                )
 
     return failures
 

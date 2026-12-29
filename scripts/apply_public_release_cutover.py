@@ -263,7 +263,32 @@ def post_publish_phase(args: argparse.Namespace, ver: str, prev: str) -> int:
     _sub_file(action, rf'(?m)^(\s+default: "){re.escape(prev)}("\s*)$', rf"\g<1>{ver}\g<2>", apply=apply)
 
     # The packaging lock pins the published runtime for the plain Claude plugin.
-    _pin_everywhere(ROOT / "packaging" / "claude-plugin" / "pyproject.toml", prev, ver, apply=apply)
+    claude_pyproject = ROOT / "packaging" / "claude-plugin" / "pyproject.toml"
+    _sub_file(claude_pyproject, r'(?m)^version = "[^"]+"$', f'version = "{ver}"', apply=apply)
+    _pin_everywhere(claude_pyproject, prev, ver, apply=apply)
+
+    omarchy_script = ROOT / "packaging" / "omarchy" / "install-omarchy.sh"
+    if omarchy_script.is_file():
+        _sub_file(omarchy_script, r'(?m)^RUNTIME_PIN="kinocut==[^"]+"$', f'RUNTIME_PIN="kinocut=={ver}"', apply=apply)
+    omarchy_readme = ROOT / "packaging" / "omarchy" / "README.md"
+    if omarchy_readme.is_file():
+        _pin_everywhere(omarchy_readme, prev, ver, apply=apply)
+    chrome_test = ROOT / "extensions" / "chrome" / "extension.test.mjs"
+    if chrome_test.is_file():
+        _sub_file(
+            chrome_test,
+            r'assert\.equal\(manifest\.version,\s*"[^"]+"\)',
+            f'assert.equal(manifest.version, "{ver}")',
+            apply=apply,
+        )
+    dist_test = ROOT / "tests" / "test_kinocut_distribution.py"
+    if dist_test.is_file():
+        _sub_file(
+            dist_test,
+            r'(?m)^PLUGIN_RUNTIME_VERSION = "[^"]+"$',
+            f'PLUGIN_RUNTIME_VERSION = "{ver}"',
+            apply=apply,
+        )
 
     # The OpenCode host reads a JavaScript helper, not a Python entry point, so
     # its runtime constant needs its own substitution or the plugin silently

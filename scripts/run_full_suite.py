@@ -20,6 +20,7 @@ import argparse
 import os
 import re
 import runpy
+import shutil
 import subprocess
 import sys
 import time
@@ -28,6 +29,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 DEFAULT_WORKERS = "auto"
+MIN_FREE_DISK_BYTES = 5 * 1024 * 1024 * 1024
 
 _TIMING_FILE_ENTRY_RE = re.compile(r'"(test_[A-Za-z0-9_]+\.py)"')
 _TIMING_MARKER_RE = re.compile(r"pytest\.mark\.process_timing\b")
@@ -236,11 +238,21 @@ def main(argv: list[str] | None = None) -> int:
     if any(arg.startswith(("-m", "--cov", "--junitxml", "-n")) for arg in args.extra):
         parser.error("use the runner's marker, worker, coverage and JUnit options before --")
     if not args.skip_env_check and not os.environ.get("GITHUB_ACTIONS"):
+        free_bytes = shutil.disk_usage(Path.cwd()).free
+        if free_bytes < MIN_FREE_DISK_BYTES:
+            print(
+                f"FAIL: only {free_bytes / (1024**3):.1f} GiB free on {Path.cwd()} (need >= 5.0 GiB).",
+                file=sys.stderr,
+            )
+            return 1
         checked = _environment_check()
         if checked != 0:
             return checked
     with TemporaryDirectory() as directory:
-        return _run(args, Path(directory))
+        dir_path = Path(directory)
+        os.environ.setdefault("KINOCUT_STATE_DIR", str(dir_path / "kinocut-state"))
+        os.environ.setdefault("KINOCUT_DATA_DIR", str(dir_path / "kinocut-data"))
+        return _run(args, dir_path)
 
 
 if __name__ == "__main__":

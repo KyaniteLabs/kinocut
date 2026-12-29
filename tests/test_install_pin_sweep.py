@@ -34,7 +34,9 @@ release exits 1 against the version its own document pins.
 
 from __future__ import annotations
 
+import json
 import re
+import tomllib
 from pathlib import Path
 
 import pytest
@@ -63,8 +65,15 @@ SCANNED_SUFFIXES = (".md", ".txt", ".py", ".json", ".yaml", ".yml", ".toml")
 PROSE_SUFFIXES = (".md", ".txt")
 ROOT_MANIFESTS = ("server.json", "smithery.yaml", "gemini-extension.json", "mcpb/manifest.json", "package.json")
 
-# The release every current surface must name.
-EXPECTED_PINS = {"kinocut": "2.5.1", "mcp-video": "1.6.29"}
+
+def _expected_pins() -> dict[str, str]:
+    claims = json.loads((ROOT / "docs" / "public_claims.json").read_text(encoding="utf-8"))
+    shim = tomllib.loads((ROOT / "compat" / "mcp-video-shim" / "pyproject.toml").read_text(encoding="utf-8"))
+    return {"kinocut": claims["published_version"], "mcp-video": shim["project"]["version"]}
+
+
+# The release every current surface must name (derived from single sources of truth).
+EXPECTED_PINS = _expected_pins()
 
 # README-PYPI.md is the long description baked into the package it ships in, so it
 # names that package's own version, not the previous release. Otherwise the 2.0.0

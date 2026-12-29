@@ -777,23 +777,16 @@ jobs:
             "https://ghcr.io/v2/kyanitelabs/kinocut/manifests/${ghcr_tag}" >/dev/null 2>&1; then
             echo "GHCR image ghcr.io/kyanitelabs/kinocut:${ghcr_tag} is publicly readable; publishing pypi + npm + oci."
           else
-            echo "::warning::ghcr.io/kyanitelabs/kinocut:${ghcr_tag} is not anonymously readable yet; publishing pypi + npm only."
-            registry_metadata="${RUNNER_TEMP}/server-no-oci.json"
-            python3 - "$registry_metadata" <<'PY'
-          import json
-          import pathlib
-          import sys
-
-          data = json.loads(pathlib.Path("server.json").read_text(encoding="utf-8"))
-          data["packages"] = [pkg for pkg in data.get("packages", []) if pkg.get("registryType") != "oci"]
-          pathlib.Path(sys.argv[1]).write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
-          PY
+            echo "::error::ghcr.io/kyanitelabs/kinocut:${ghcr_tag} is not anonymously readable; refusing to publish MCP Registry entry without verified OCI image."
+            exit 1
           fi
           ./mcp-publisher login http --domain kyanitelabs.tech --private-key "$registry_key"
           publish_if_new "$registry_metadata"
           ./mcp-publisher login github-oidc
           publish_if_new compat/mcp-video-shim/server.json
       - name: Verify prospective public claims after publication
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
         run: |
           python3 - <<'PY'
           import json

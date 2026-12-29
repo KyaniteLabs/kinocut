@@ -132,6 +132,18 @@ def verify_claim(
     return list(failures.values())
 
 
+def site_llms_has_version(version: str, url: str = "https://kinocut.dev/llms.txt") -> tuple[str | None, str]:
+    request = urllib.request.Request(url, headers=_headers(url))
+    try:
+        with urllib.request.urlopen(request, timeout=TIMEOUT) as response:
+            text = response.read(MAX_RESPONSE_BYTES).decode("utf-8", errors="replace")
+            if response.status != 200:
+                return None, f"HTTP {response.status}"
+            return (version, "") if version in text else (None, f"{url} does not mention {version}")
+    except (urllib.error.URLError, TimeoutError, OSError) as exc:
+        return None, str(exc)
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--claims", type=Path, default=CLAIMS)
@@ -141,10 +153,20 @@ def main(argv: list[str] | None = None) -> int:
         default=0,
         help="keep re-probing lagging providers for this long before failing",
     )
+    parser.add_argument(
+        "--check-site",
+        action="store_true",
+        help="also confirm https://kinocut.dev/llms.txt advertises published_version",
+    )
     args = parser.parse_args(argv)
     claimed = load_claimed_published(args.claims)
     print(f"claimed_published={claimed}")
     failures = verify_claim(claimed, settle_seconds=args.settle_seconds)
+    if args.check_site:
+        site_ver, site_err = site_llms_has_version(claimed)
+        print(f"site_llms={site_ver or 'stale'}")
+        if site_ver != claimed:
+            failures.append(f"site_llms: {site_err or f'expected {claimed}'}")
     if failures:
         print("FAIL: " + "; ".join(failures), file=sys.stderr)
         return 1

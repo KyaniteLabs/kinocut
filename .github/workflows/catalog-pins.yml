@@ -3,8 +3,9 @@ name: Catalog pins
 on:
   schedule:
     - cron: "17 9 * * 1"
-  release:
-    types: [published]
+  workflow_run:
+    workflows: ["Publish Kinocut"]
+    types: [completed]
   workflow_dispatch:
 
 permissions:
@@ -13,9 +14,10 @@ permissions:
 jobs:
   catalog-pins:
     name: Plugin catalogs launch the latest Kinocut
+    if: ${{ github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Compare catalog pins with PyPI
-        run: python3 scripts/check_catalog_pins.py
+        run: python3 scripts/check_catalog_pins.py --external-advisory

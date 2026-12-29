@@ -49,11 +49,17 @@ def _fake(*, pulls=None, trees=None, runs=None, jobs=None):
     jobs = (
         [
             {
-                "name": "Test (Python 3.14)",
+                "name": "Test shard 1/2 (Python 3.14)",
                 "status": "completed",
                 "conclusion": "success",
-                "steps": [{"name": "Run full suite with coverage", "conclusion": "success"}],
-            }
+                "steps": [{"name": "Run test shard", "conclusion": "success"}],
+            },
+            {
+                "name": "Test shard 2/2 (Python 3.14)",
+                "status": "completed",
+                "conclusion": "success",
+                "steps": [{"name": "Run test shard", "conclusion": "success"}],
+            },
         ]
         if jobs is None
         else jobs
@@ -85,16 +91,28 @@ def test_identical_tree_with_green_pull_request_run_is_tested():
 def test_skipped_pytest_on_pr_does_not_skip_master():
     skipped_jobs = [
         {
+            "name": "Test shard 1/2 (Python 3.14)",
+            "status": "completed",
+            "conclusion": "success",
+            "steps": [{"name": "Run test shard", "conclusion": "skipped"}],
+        },
+        {
+            "name": "Test shard 2/2 (Python 3.14)",
+            "status": "completed",
+            "conclusion": "success",
+            "steps": [{"name": "Run test shard", "conclusion": "success"}],
+        },
+    ]
+    assert _decide(jobs=skipped_jobs) is False
+    combine_only_jobs = [
+        {
             "name": "Test (Python 3.14)",
             "status": "completed",
             "conclusion": "success",
-            "steps": [
-                {"name": "Skip tests", "conclusion": "success"},
-                {"name": "Run full suite with coverage", "conclusion": "skipped"},
-            ],
+            "steps": [{"name": "Run full suite with coverage", "conclusion": "success"}],
         }
     ]
-    assert _decide(jobs=skipped_jobs) is False
+    assert _decide(jobs=combine_only_jobs) is False
 
 
 def test_job_and_step_names_are_parameters_not_hardcoded_strings():
@@ -123,7 +141,8 @@ def test_cli_exposes_job_and_step_name_options(capsys):
         MODULE.main(["--help"])
     text = capsys.readouterr().out
     assert "--job-name" in text and "--step-name" in text
-    assert "Test (Python 3.14)" in text and "Run full suite with coverage" in text
+    collapsed = " ".join(text.split())
+    assert "Test shard 1/2 (Python 3.14)" in collapsed and "Run test shard" in collapsed
 
 
 @pytest.mark.parametrize(
@@ -242,10 +261,9 @@ def test_workflows_skip_master_pushes_only_through_the_helper():
 
 
 def test_ci_workflow_passes_its_job_and_step_names_to_the_helper():
-    """The helper's defaults and ci.yml's actual names are bound explicitly, not by coincidence."""
+    """The helper's defaults and ci.yml's actual names stay aligned."""
     ci = (ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
-    helper = MODULE.decide.__kwdefaults__
-    assert f'--job-name "{helper["job_name"]}"' in ci
-    assert f'--step-name "{helper["step_name"]}"' in ci
-    assert f"name: {helper['job_name']}" in ci
-    assert f"- name: {helper['step_name']}" in ci
+    assert ".github/scripts/merged_tree_tested.py" in ci
+    for job in MODULE.DEFAULT_SHARD_JOBS:
+        assert job.replace("1/2", "${{ matrix.shard }}").replace("2/2", "${{ matrix.shard }}") in ci
+    assert f"- name: {MODULE.DEFAULT_SHARD_STEP}" in ci

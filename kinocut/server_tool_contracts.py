@@ -42,7 +42,7 @@ def _numeric_boolean_validator(model: Any) -> Any:
             raise PydanticCustomError("numeric_boolean", "Boolean values are not numeric parameters")
         return data
 
-    return model_validator(mode="before")(classmethod(reject_numeric_booleans))
+    return model_validator(mode="before")(classmethod(reject_numeric_booleans))  # type: ignore[arg-type]
 
 
 _BOOLEAN_POLICY_TOOLS: dict[str, tuple[str, ...]] = {
@@ -267,7 +267,7 @@ class _ContractMCPServer(MCPServer):
         tool.parameters = model.model_json_schema(by_alias=True, schema_generator=_UntitledSchema)
         if name in _FAMILY_TOOL_NAMES:
             tool.parameters["additionalProperties"] = True
-        tool.description = fold_args(tool.description, tool.parameters)
+        tool.description = fold_args(tool.description, tool.parameters) or ""
         _compact_tool_metadata(tool)
 
     async def call_tool(self, name: str, arguments: dict[str, Any], context: Context[Any, Any] | None = None) -> Any:

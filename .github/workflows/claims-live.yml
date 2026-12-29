@@ -4,6 +4,8 @@ name: Published claims live
 # docs/public_claims.json must match live PyPI. Moved here from Forgejo CI
 # when GitHub became KinoCut's only CI (fleet GIT-CI-STRATEGY-20261123).
 on:
+  schedule:
+    - cron: "23 9 * * 1"
   push:
     branches: [master]
     paths:
@@ -35,4 +37,4 @@ jobs:
       - name: Verify published_version against live PyPI
         env:
           GITHUB_TOKEN: ${{ github.token }}
-        run: python3 scripts/verify_published_claims_live.py
+        run: python3 scripts/verify_published_claims_live.py --check-site

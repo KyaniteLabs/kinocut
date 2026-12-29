@@ -8,7 +8,14 @@ ROOT="$(git rev-parse --show-toplevel)"
 cd "$ROOT"
 
 PYTHON="${KINOCUT_PYTHON:-$(command -v python3)}"
-BASE_REF="${KINOCUT_BASE_REF:-origin/master}"
+if [[ -n "${KINOCUT_BASE_REF:-}" ]]; then
+  BASE_REF="$KINOCUT_BASE_REF"
+elif git show-ref --verify --quiet "refs/remotes/github/master"; then
+  BASE_REF="github/master"
+else
+  BASE_REF="origin/master"
+fi
+BASE_REMOTE="${BASE_REF%%/*}"
 
 echo "[pre-push] 1/4 Checking dev environment parity with CI..."
 "$PYTHON" scripts/check_dev_env.py
@@ -27,8 +34,7 @@ echo "[pre-push] 3/4 Checking release docs consistency & CHANGELOG anchor policy
 "$PYTHON" scripts/check_release_docs.py
 branch="$(git rev-parse --abbrev-ref HEAD)"
 if [[ "$branch" != release/* && "$branch" != "master" ]]; then
-  if git show-ref --verify --quiet "refs/remotes/origin/release/2.5.1" 2>/dev/null || \
-     git branch -r --list 'origin/release/*' | grep -q .; then
+  if git branch -r --list "${BASE_REMOTE}/release/*" | grep -q .; then
     "$PYTHON" .github/scripts/check_changelog_collision.py --forbid-on-branch --base "$BASE_REF"
   fi
 fi
