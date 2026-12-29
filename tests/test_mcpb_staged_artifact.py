@@ -876,6 +876,7 @@ def test_required_checks_report_the_required_names_only_for_real_outcomes() -> N
         "Core runtime (macos)": "clean-runtime",
         "Core runtime (windows)": "clean-runtime",
         "Aggregate exact evidence": "aggregate",
+        "Optional discovery and callability": "optional-present",
     }
     # No other job answers to a required name, so one check run cannot shadow another.
     other_names = {job["name"] for key, job in workflow["jobs"].items() if key != "required-checks"}

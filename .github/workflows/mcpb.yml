@@ -283,7 +283,7 @@ jobs:
             mcpb-cleanup-${{ matrix.os }}.json
 
   optional-present:
-    name: Optional discovery and callability
+    name: Optional discovery and callability (work)
     needs: build-validate
     if: ${{ !cancelled() && needs.build-validate.result == 'success' }}
     runs-on: ubuntu-24.04
@@ -411,7 +411,7 @@ jobs:
           path: aggregate/production-checklist.json
 
   required-checks:
-    # The five names this job reports are required on master. Each leg passes
+    # The six names this job reports are required on master. Each leg passes
     # only when its work job succeeded, or when the relevance job asked for no
     # work and the work job was skipped. Any other outcome fails, so a failed
     # work job can never be reported as satisfied.
@@ -434,11 +434,13 @@ jobs:
             work: clean-runtime
           - check: Aggregate exact evidence
             work: aggregate
+          - check: Optional discovery and callability
+            work: optional-present
     steps:
       - name: Report the work job's outcome
         env:
           REBUILD: ${{ needs.relevance.outputs.run == 'true' || needs.relevance.result != 'success' }}
-          WORK_RESULT: ${{ matrix.work == 'build-validate' && needs.build-validate.result || matrix.work == 'clean-runtime' && needs.clean-runtime.result || matrix.work == 'aggregate' && needs.aggregate.result || 'not reported' }}
+          WORK_RESULT: ${{ matrix.work == 'build-validate' && needs.build-validate.result || matrix.work == 'clean-runtime' && needs.clean-runtime.result || matrix.work == 'aggregate' && needs.aggregate.result || matrix.work == 'optional-present' && needs.optional-present.result || 'not reported' }}
         run: |
           set -euo pipefail
           echo "work job: ${{ matrix.work }}  outcome: $WORK_RESULT  rebuild requested: $REBUILD"
