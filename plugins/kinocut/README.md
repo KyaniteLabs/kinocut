@@ -6,12 +6,12 @@ Guarded local video editing for AI agents. The plugin adds the Kinocut MCP
 server and two skills (`kinocut`, `kinocut-repurpose`) to your agent.
 
 Plugin bundle **2.5.1** pins the separately versioned Kinocut runtime
-**2.5.0** (210 MCP tools / 180 CLI; 18-tool default registration). The legacy
+**2.5.1** (210 MCP tools / 180 CLI; 18-tool default registration). The legacy
 `mcp-video` compatibility package **1.6.28** installs that same runtime.
 Catalog entries use the bundle version; launchers use the runtime version.
 
 The Hermes catalog listing is a separate pin: `scripts/repin_marketplaces.sh`
-updates it to launch `kinocut==2.5.0` through uvx (210 MCP tools / 180 CLI).
+updates it to launch `kinocut==2.5.1` through uvx (210 MCP tools / 180 CLI).
 Check the live catalog entry before quoting its currently served version.
 
 Local FFmpeg editing and color grading need no account or API key. Network use
