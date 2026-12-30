@@ -13,7 +13,7 @@ from kinocut import __main__ as main_mod
 from kinocut import engine_body_swap, engine_convert, engine_edit, engine_media_timeline, engine_merge, frame_slots
 from kinocut.ai_engine import silence
 from kinocut.aivideo.inspection import temporal_checks
-from kinocut.errors import FFprobeNotFoundError, MCPVideoError
+from kinocut.errors import FFprobeNotFoundError, MCPVideoError, OperationCancelledError
 from kinocut.review_card import final_export_path
 from kinocut.te import cutfile
 from tests.conftest import has_ffmpeg
@@ -39,12 +39,15 @@ def test_frame_stamps_parses_json_with_side_data_and_missing_ts(monkeypatch: pyt
 @pytest.mark.parametrize(
     "exc",
     [
+        OperationCancelledError(),
         FFprobeNotFoundError(),
         MCPVideoError("boom", error_type="processing_error", code="process_ownership_unavailable"),
         MCPVideoError("boom", error_type="processing_error", code="process_cleanup_failed"),
     ],
 )
 def test_frame_slots_never_swallows_fatal_errors(monkeypatch: pytest.MonkeyPatch, exc: Exception) -> None:
+    tb = (1, 1000)
+    win = frame_slots._window(0, 2, 0, 25, 1, tb)
     monkeypatch.setattr(frame_slots, "_run_command", lambda *_a, **_k: (_ for _ in ()).throw(exc))
     with pytest.raises(type(exc)):
         frame_slots._video_time_base("clip.mp4")
@@ -52,6 +55,27 @@ def test_frame_slots_never_swallows_fatal_errors(monkeypatch: pytest.MonkeyPatch
         frame_slots._head_listing("clip.mp4")
     with pytest.raises(type(exc)):
         frame_slots._decoded_origin("clip.mp4", 4)
+    with pytest.raises(type(exc)):
+        frame_slots._window_listing("clip.mp4", win, 0, 25, tb, False)
+    with pytest.raises(type(exc)):
+        frame_slots._decoded_window("clip.mp4", [(None, "K__")], win.begin, True, win, 0, 25, tb)
+
+
+@pytest.mark.parametrize(
+    "exc",
+    [
+        OperationCancelledError(),
+        FFprobeNotFoundError(),
+        MCPVideoError("boom", error_type="processing_error", code="process_ownership_unavailable"),
+        MCPVideoError("boom", error_type="processing_error", code="process_cleanup_failed"),
+    ],
+)
+def test_engine_edit_decoders_never_swallow_fatal_errors(monkeypatch: pytest.MonkeyPatch, exc: Exception) -> None:
+    monkeypatch.setattr(engine_edit, "_run_command", lambda *_a, **_k: (_ for _ in ()).throw(exc))
+    with pytest.raises(type(exc)):
+        engine_edit._decoded_video_duration("clip.mp4", 0.04)
+    with pytest.raises(type(exc)):
+        engine_edit._decoded_audio_duration("clip.mp4", 48000.0)
 
 
 def test_window_listing_scales_origin_and_caches_decoded_clock_origin(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -68,17 +92,19 @@ def test_window_listing_scales_origin_and_caches_decoded_clock_origin(monkeypatc
     def fake_decoded(*_a, **_k):
         return [(origin + i * 40, "__") for i in range(40)], True
 
-    def fake_origin(_path: str) -> int:
+    cached_origin: list[int] = []
+
+    def clock_origin() -> int:
         nonlocal origin_calls
-        origin_calls += 1
-        return origin
+        if not cached_origin:
+            origin_calls += 1
+            cached_origin.append(origin)
+        return cached_origin[0]
 
     monkeypatch.setattr(frame_slots, "_packet_times", fake_packets)
     monkeypatch.setattr(frame_slots, "_decoded_window", fake_decoded)
-    monkeypatch.setattr(frame_slots, "_decoded_clock_origin", fake_origin)
-    cache: dict[str, int] = {}
-    frame_slots._window_listing("clip.avi", win, origin, 25, tb, True, origin_cache=cache)
-    frame_slots._window_listing("clip.avi", win, origin, 25, tb, True, origin_cache=cache)
+    frame_slots._window_listing("clip.avi", win, origin, 25, tb, True, clock_origin_fn=clock_origin)
+    frame_slots._window_listing("clip.avi", win, origin, 25, tb, True, clock_origin_fn=clock_origin)
     assert intervals[0].startswith("%+#"), f"seek <= origin_scaled must read from start, got {intervals[0]}"
     assert origin_calls == 1
 
@@ -127,6 +153,26 @@ def test_restamp_clock_reduces_fps_fraction_by_gcd() -> None:
     c1 = engine_edit._restamp_clock(10, 30000, 1000, (1, 30))
     c2 = engine_edit._restamp_clock(10, 30, 1, (1, 30))
     assert c1 == c2
+
+
+@pytest.mark.parametrize("time_base", [(1, 1000), (1, 90000), (1001, 30000)])
+@pytest.mark.parametrize(("fps_num", "fps_den", "keep"), [(24, 1, [(0, 1)]), (30, 1, [(0, 4)]), (25, 1, [(2, 7)])])
+def test_frame_cut_video_filter_end_strictly_exceeds_last_kept_slot(
+    time_base: tuple[int, int], fps_num: int, fps_den: int, keep: list[tuple[int, int]]
+) -> None:
+    import re
+
+    graph = engine_edit._frame_cut_video_filter(keep, fps_num, fps_den, time_base)
+    match = re.search(r"trim=end=(\d+\.\d+)", graph)
+    assert match is not None, graph
+    end_micros = int(match.group(1).replace(".", ""))
+    tb_num, tb_den = time_base
+    # Last kept frame slot k = keep[-1][1] - 1 sits at k * fps_den / fps_num seconds;
+    # rounding down to the source time base must still be strictly below end_micros,
+    # and the half-slot upper edge must be <= end_micros.
+    half_slot_micros = ((2 * keep[-1][1] - 1) * fps_den * 1_000_000) / (2 * fps_num)
+    end_tick = (end_micros * tb_den) // (tb_num * 1_000_000)
+    assert end_tick * tb_num * 1_000_000 / tb_den >= half_slot_micros - 1e-6
 
 
 def test_assert_frame_cut_output_handles_na_frames_and_rejects_extra_frame(monkeypatch: pytest.MonkeyPatch) -> None:

@@ -17,10 +17,22 @@ from mcp.server.caching import CacheHint
 from mcp.server.mcpserver import Context
 from mcp.types import Icon
 
+from .defaults import MCP_LIST_CACHE_PRIVATE_TTL_MS, MCP_LIST_CACHE_PUBLIC_TTL_MS
 from .errors import MCPVideoError, retry_context
 from .operation_results import _error_result as _error_result, _result as _result
 from .server_tasks import _TaskMiddleware, _TaskStore
 from .server_tool_contracts import _ContractMCPServer
+
+
+_task_store = _TaskStore()
+
+
+@contextlib.asynccontextmanager
+async def _server_lifespan(_server: Any):
+    try:
+        yield {}
+    finally:
+        _task_store.reset()
 
 
 def _product_version() -> str:
@@ -51,11 +63,12 @@ mcp = _ContractMCPServer(
         Icon(src="https://kinocut.dev/favicon.svg", mime_type="image/svg+xml", sizes=["any"]),
     ],
     cache_hints={
-        "tools/list": CacheHint(ttl_ms=300_000, scope="public"),
-        "prompts/list": CacheHint(ttl_ms=300_000, scope="public"),
-        "resources/list": CacheHint(ttl_ms=60_000, scope="private"),
-        "resources/templates/list": CacheHint(ttl_ms=300_000, scope="public"),
+        "tools/list": CacheHint(ttl_ms=MCP_LIST_CACHE_PUBLIC_TTL_MS, scope="public"),
+        "prompts/list": CacheHint(ttl_ms=MCP_LIST_CACHE_PUBLIC_TTL_MS, scope="public"),
+        "resources/list": CacheHint(ttl_ms=MCP_LIST_CACHE_PRIVATE_TTL_MS, scope="private"),
+        "resources/templates/list": CacheHint(ttl_ms=MCP_LIST_CACHE_PUBLIC_TTL_MS, scope="public"),
     },
+    lifespan=_server_lifespan,
     instructions=(
         "Kinocut is a video editing MCP server. Default path: inspect (info/doctor) → "
         "plan (video_intent or cutfile) → render → quality check → human review. "
@@ -74,15 +87,15 @@ mcp = _ContractMCPServer(
 # process unless an exporter is installed, but Kinocut promises no telemetry in the
 # core product path, so the middleware goes instead of staying dormant. Removing it
 # from this list is the opt-out the SDK documents.
-_lowlevel_server = getattr(mcp, "_lowlevel_server", None)
-if _lowlevel_server is None or not isinstance(getattr(_lowlevel_server, "middleware", None), list):
+_middleware = getattr(mcp, "middleware", None)
+if not isinstance(_middleware, list):
     raise RuntimeError(
-        "Kinocut requires mcp>=2.3,<3 exposing mcp._lowlevel_server.middleware; "
+        "Kinocut requires mcp>=2.3,<3 exposing mcp.middleware; "
         "refusing to start with telemetry/result-text middleware disabled."
     )
-_lowlevel_server.middleware[:] = [
+_middleware[:] = [
     item
-    for item in _lowlevel_server.middleware
+    for item in _middleware
     if type(item).__name__ != "OpenTelemetryMiddleware" and "otel" not in type(item).__module__.lower()
 ]
 
@@ -127,9 +140,8 @@ class _ResultText:
         return {**result, "content": [{**first, "text": text}, *content[1:]]}
 
 
-_task_store = _TaskStore()
-_lowlevel_server.middleware.insert(0, _ResultText())
-_lowlevel_server.middleware.insert(0, _TaskMiddleware(mcp, _task_store, result_formatter=_indented))
+_middleware.insert(0, _ResultText())
+_middleware.insert(0, _TaskMiddleware(mcp, _task_store, result_formatter=_indented))
 
 
 def _validation_error(message: str, code: str = "invalid_parameter") -> dict[str, Any]:
@@ -175,33 +187,20 @@ async def _emit_progress(ctx: Any, percent: float, message: str) -> None:
         await coro
 
 
-def _wrap_delegated_tool(fn: Any) -> Any:
-    """Wrap a family dispatcher with error handling without duplicating progress/review envelopes."""
-    if inspect.iscoroutinefunction(fn):
-
-        @functools.wraps(fn, assigned=(*functools.WRAPPER_ASSIGNMENTS, "__annotations__"))
-        async def async_delegated(*args: Any, **kwargs: Any) -> dict[str, Any]:
-            with retry_context(fn.__name__, kwargs):
-                try:
-                    return await fn(*args, **kwargs)
-                except MCPVideoError as e:
-                    return _error_result(e)
-                except Exception as e:
-                    return _error_result(e)
-
-        return async_delegated
+def _family_envelope(fn: Callable[..., Any]) -> Callable[..., Any]:
+    """Wrap an async family dispatcher with error handling without duplicating progress/review envelopes."""
 
     @functools.wraps(fn, assigned=(*functools.WRAPPER_ASSIGNMENTS, "__annotations__"))
-    def sync_delegated(*args: Any, **kwargs: Any) -> dict[str, Any]:
+    async def async_delegated(*args: Any, **kwargs: Any) -> dict[str, Any]:
         with retry_context(fn.__name__, kwargs):
             try:
-                return fn(*args, **kwargs)
+                return await fn(*args, **kwargs)
             except MCPVideoError as e:
                 return _error_result(e)
             except Exception as e:
                 return _error_result(e)
 
-    return sync_delegated
+    return async_delegated
 
 
 def _safe_tool(fn: Any) -> Any:
@@ -224,11 +223,8 @@ def _safe_tool(fn: Any) -> Any:
 
     from .output_policy import with_output_policy
 
-    delegates_envelope = bool(getattr(fn, "_kinocut_delegates_envelope", False))
     is_read_only = bool(getattr(fn, "_kinocut_read_only", False))
     fn = with_output_policy(fn)
-    if delegates_envelope:
-        return _wrap_delegated_tool(fn)
     if inspect.iscoroutinefunction(fn):
 
         @functools.wraps(fn, assigned=(*functools.WRAPPER_ASSIGNMENTS, "__annotations__"))
@@ -319,5 +315,4 @@ def _mcp_progress_reporter(ctx: Context | None) -> Callable[..., None] | None:
             )
             asyncio.run_coroutine_threadsafe(coro, loop)
 
-    report._kinocut_accepts_message = True  # type: ignore[attr-defined]
     return report

@@ -2,10 +2,14 @@
 
 from __future__ import annotations
 
+import logging
 from typing import Any, Literal
 
+from mcp.shared.exceptions import MCPError
 from mcp.types import ClientCapabilities, ElicitationCapability
 from pydantic import BaseModel, Field
+
+logger = logging.getLogger(__name__)
 
 ApprovalDecision = Literal["accepted", "declined", "cancelled", "unsupported"]
 
@@ -20,16 +24,15 @@ def client_supports_elicitation(ctx: Any) -> bool:
     """Return True only when ``ctx`` can elicit and the client advertised elicitation."""
     if ctx is None or not callable(getattr(ctx, "elicit", None)):
         return False
-    caps = getattr(ctx, "client_capabilities", None)
-    if caps is not None:
-        return getattr(caps, "elicitation", None) is not None
-    session = getattr(ctx, "session", None)
-    check = getattr(session, "check_client_capability", None)
-    if not callable(check):
+    try:
+        session = ctx.session
+    except (AttributeError, ValueError):
+        return False
+    if session is None:
         return False
     try:
-        return bool(check(ClientCapabilities(elicitation=ElicitationCapability())))
-    except Exception:
+        return bool(session.check_client_capability(ClientCapabilities(elicitation=ElicitationCapability())))
+    except (AttributeError, TypeError, ValueError):
         return False
 
 
@@ -39,8 +42,11 @@ async def request_approval(ctx: Any, message: str) -> ApprovalDecision:
         return "unsupported"
     try:
         result = await ctx.elicit(message, _ApprovalForm)
+    except MCPError:
+        return "unsupported"
     except Exception:
-        return "cancelled"
+        logger.warning("MCP elicitation failed unexpectedly; treating as unsupported", exc_info=True)
+        return "unsupported"
     action = getattr(result, "action", None)
     if action == "accept":
         data = getattr(result, "data", None)

@@ -93,8 +93,29 @@ def test_core_cli_handlers_do_not_dispatch_through_legacy_facade():
     assert "mcp_video.engine:" not in _read_text(PACKAGE / "cli/handlers_core.py")
 
 
+def _docstring_lines(tree: ast.Module) -> set[int]:
+    lines: set[int] = set()
+    for node in ast.walk(tree):
+        if isinstance(node, (ast.Module, ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)) and node.body:
+            first = node.body[0]
+            if (
+                isinstance(first, ast.Expr)
+                and isinstance(first.value, ast.Constant)
+                and isinstance(first.value.value, str)
+                and first.end_lineno is not None
+            ):
+                lines.update(range(first.lineno, first.end_lineno + 1))
+    return lines
+
+
 def module_line_count(path: Path) -> int:
-    return len(source_lines(path))
+    """Count non-blank, non-comment, non-docstring code lines so prose never triggers LOC golf."""
+    doc_lines = _docstring_lines(parse_module(path))
+    return sum(
+        1
+        for lineno, line in enumerate(source_lines(path), 1)
+        if lineno not in doc_lines and (stripped := line.strip()) and not stripped.startswith("#")
+    )
 
 
 def public_engine_modules() -> list[Path]:

@@ -13,7 +13,7 @@ from pathlib import Path
 
 import pytest
 
-from kinocut.defaults import DEFAULT_MERGE_CLOCK_TOLERANCE_SECONDS
+from kinocut.defaults import DEFAULT_MERGE_CLOCK_PROBE_SPAN_SECONDS, DEFAULT_MERGE_CLOCK_TOLERANCE_SECONDS
 from kinocut.engine_media_timeline import _picture_extent
 from kinocut.engine_merge import _first_audio_leaves_the_picture_end, _leaves_the_picture_clock, merge
 
@@ -338,7 +338,7 @@ def _assert_bounded_read(stand_in: _PacketProbe, picture_end: float, tolerance: 
     """The read stayed one bounded window around the picture's end, never the whole packet list."""
     assert stand_in.command is not None and stand_in.command[0] == "ffprobe", "the packet probe is what ran"
     window = stand_in.command[stand_in.command.index("-read_intervals") + 1]
-    probe_span = max(2 * tolerance, 1.0)
+    probe_span = max(2 * tolerance, DEFAULT_MERGE_CLOCK_PROBE_SPAN_SECONDS)
     assert window == f"{max(picture_end - probe_span, 0.0):.6f}%{picture_end + probe_span:.6f}", (
         "the read is bounded around the picture's end"
     )

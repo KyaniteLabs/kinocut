@@ -20,21 +20,14 @@ Reads the first video stream in whole stream ticks without loading whole recordi
 
 from __future__ import annotations
 
+from collections.abc import Callable
 import json
 from typing import NamedTuple
 
-from .errors import FFprobeNotFoundError, MCPVideoError
+from .errors import MCPVideoError, reraise_if_fatal
 from .frame_count import _FrameSlots, _count_slots, _render_times, _slot_of, _spans
 from .ffmpeg_helpers import _run_command
 from .limits import FFPROBE_EXACT_TIMEOUT, FFPROBE_TIMEOUT
-
-
-def _reraise_if_fatal(exc: BaseException) -> None:
-    """Never swallow a missing ffprobe binary or a process-ownership/cleanup failure."""
-    if isinstance(exc, FFprobeNotFoundError) or (
-        isinstance(exc, MCPVideoError) and exc.code in {"process_ownership_unavailable", "process_cleanup_failed"}
-    ):
-        raise exc
 
 
 # Shown pictures a window's listing must hold past the window's end before it stands for the
@@ -112,7 +105,7 @@ def _video_time_base(input_path: str) -> tuple[int, int] | None:
             if slash and num.strip().isdigit() and den.strip().isdigit() and int(num) > 0 and int(den) > 0:
                 return int(num), int(den)
     except (MCPVideoError, IndexError) as exc:
-        _reraise_if_fatal(exc)
+        reraise_if_fatal(exc)
         return None
     return None
 
@@ -208,7 +201,7 @@ def _head_listing(input_path: str) -> tuple[list[tuple[int | None, str]], bool]:
                 return [], False  # the largest read holds fewer shown pictures than a reorder is long
             count = min(WINDOW_PACKETS, HEAD_PACKETS_PAST_PREROLL if count == HEAD_PACKETS else count * 8)
     except (MCPVideoError, ValueError) as exc:
-        _reraise_if_fatal(exc)
+        reraise_if_fatal(exc)
         return [], False
 
 
@@ -348,7 +341,7 @@ def _window_listing(
     time_base: tuple[int, int],
     decode_clock: bool,
     known: _Reading | None = None,
-    origin_cache: dict[str, int] | None = None,
+    clock_origin_fn: Callable[[], int] | None = None,
 ) -> tuple[list[tuple[int | None, str]], bool]:
     """One window's listing and whether the file ended inside its read: read by packet count from wherever proves its beginning.
 
@@ -393,7 +386,7 @@ def _window_listing(
                 else _packet_times(input_path, _interval(seek, count, origin_scaled, den), decode_clock)
             )
         except (MCPVideoError, ValueError) as exc:
-            _reraise_if_fatal(exc)
+            reraise_if_fatal(exc)
             raise _unmeasurable() from None
         proof = 0 if seek <= origin_scaled else _keyframe_at_or_before(listing, window.begin, scale)
         if proof is None:
@@ -410,12 +403,7 @@ def _window_listing(
         decoded, ended = _decoded_window(input_path, listing, seek, ended, window, origin, fps_num, time_base)
         if not decode_clock:
             return decoded, ended
-        if origin_cache is not None and input_path in origin_cache:
-            clock_origin = origin_cache[input_path]
-        else:
-            clock_origin = _decoded_clock_origin(input_path)
-            if origin_cache is not None:
-                origin_cache[input_path] = clock_origin
+        clock_origin = clock_origin_fn() if clock_origin_fn is not None else _decoded_clock_origin(input_path)
         shift = clock_origin - origin  # the decode clock's origin is the first packet's time
         return [(stamp - shift if stamp is not None else None, flags) for stamp, flags in decoded], ended
 
@@ -553,7 +541,7 @@ def _decoded_window(
     try:
         frames = _frame_stamps(input_path, _interval(seek, need, origin * num * 1_000_000, den))
     except (MCPVideoError, ValueError) as exc:
-        _reraise_if_fatal(exc)
+        reraise_if_fatal(exc)
         raise _unmeasurable() from None
     if not frames:
         raise _unmeasurable()  # nothing was decoded inside the read
@@ -627,7 +615,7 @@ def _decoded_origin(input_path: str, packets: int) -> int:
     try:
         frames = _frame_stamps(input_path, f"%+#{packets}")
     except (MCPVideoError, ValueError) as exc:
-        _reraise_if_fatal(exc)
+        reraise_if_fatal(exc)
         raise _unmeasurable() from None
     if not frames or frames[0][0] is None:
         raise _unmeasurable()
@@ -642,7 +630,7 @@ def _covered(
     fps_den: int,
     time_base: tuple[int, int],
     decode_clock: bool,
-    origin_cache: dict[str, int] | None = None,
+    clock_origin_fn: Callable[[], int] | None = None,
 ) -> list[tuple[_Window, list[tuple[int | None, str]], bool]]:
     """The listings that stand for ``window`` and for every part it had to be split into, each with whether the file ended in it.
 
@@ -660,7 +648,7 @@ def _covered(
         part, known = pending.pop()
         try:
             listing, ended = _window_listing(
-                input_path, part, origin, fps_num, time_base, decode_clock, known, origin_cache=origin_cache
+                input_path, part, origin, fps_num, time_base, decode_clock, known, clock_origin_fn=clock_origin_fn
             )
             covered.append((part, listing, ended))
         except _WindowTooLong as too_long:
@@ -679,7 +667,6 @@ def _source_frame_slots(
     keep: list[tuple[int, int]],
     fps_num: int,
     fps_den: int,
-    time_base: tuple[int, int] | None = None,
 ) -> _FrameSlots:
     """Count the frame slots the first video stream fills inside ``keep`` from bounded packet reads.
 
@@ -689,7 +676,7 @@ def _source_frame_slots(
     and frames dropped before a decoded origin, and refuses unmeasurable sources with
     ``frame_cut_slots_unmeasured``.
     """
-    time_base = time_base or _video_time_base(input_path)
+    time_base = _video_time_base(input_path)
     if time_base is None:
         raise _unmeasurable()
     head, decode_clock = _head_listing(input_path)
@@ -709,11 +696,17 @@ def _source_frame_slots(
         int | None
     ] = []  # per window: the slot of the source's last picture where the file ended inside its read
     windows = _window_specs(keep, fps_num, fps_den, origin, time_base)
-    origin_cache: dict[str, int] = {}
+    cached_origin: list[int] = []
+
+    def _clock_origin() -> int:
+        if not cached_origin:
+            cached_origin.append(_decoded_clock_origin(input_path))
+        return cached_origin[0]
+
     for window in windows:
         last: int | None = None
         for part, listing, ended in _covered(
-            input_path, window, origin, fps_num, fps_den, time_base, decode_clock, origin_cache=origin_cache
+            input_path, window, origin, fps_num, fps_den, time_base, decode_clock, clock_origin_fn=_clock_origin
         ):
             times.extend(
                 stamp - origin

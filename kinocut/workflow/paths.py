@@ -17,6 +17,7 @@ import uuid
 from pathlib import Path
 from typing import Any
 
+from ..defaults import WORK_DEFAULT_EXT
 from ..validation_errors import rejected_value
 from ._errors import INVALID_WORKFLOW_SPEC, UNSAFE_WORKFLOW_SOURCE, workflow_error
 from .composite import iter_composite_refs
@@ -138,8 +139,8 @@ def resolve_output(
     if output.startswith(WORK_PREFIX):
         name = output[len(WORK_PREFIX) :]
         filename = WORK_STEM_PREFIX + name.replace("/", "_").replace("\\", "_")
-        if not Path(filename).suffix or Path(filename).suffix == ".":
-            filename = f"{filename.rstrip('.')}.mp4"
+        if not Path(filename).suffix:
+            filename = f"{filename.rstrip('.')}{WORK_DEFAULT_EXT}"
         absolute = run_dir_abs / filename
         ensure_parent(absolute)
         work_paths[name] = absolute

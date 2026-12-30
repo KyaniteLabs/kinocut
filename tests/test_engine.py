@@ -133,8 +133,6 @@ class TestMerge:
         assert result.operation == "merge"
 
     def test_merge_persists_validated_multi_clip_paths(self, monkeypatch, tmp_path):
-        import types
-
         import mcp_video.engine_merge as engine_merge
 
         original_a = str(tmp_path / "a-link.mp4")
@@ -148,17 +146,16 @@ class TestMerge:
             return {original_a: resolved_a, original_b: resolved_b}[path]
 
         def fake_probe(path):
+            from kinocut.models import VideoInfo
+
             seen_probe_paths.append(path)
-            return types.SimpleNamespace(
+            return VideoInfo(
+                path=path,
                 duration=1.0,
-                resolution="320x240",
-                display_resolution="320x240",
                 width=320,
                 height=240,
-                display_width=320,
-                display_height=240,
                 codec="h264",
-                size_mb=1.0,
+                size_bytes=1024 * 1024,
                 rotation=0,
                 audio_codec="aac",
                 audio_sample_rate=48000,

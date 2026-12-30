@@ -38,12 +38,9 @@ def init_project(
     with_cutfile: bool = True,
 ) -> dict[str, Any]:
     """Create a minimal Kinocut project directory (idempotent on empty dirs)."""
-    if not isinstance(path, str) or not path.strip() or "\x00" in path:
-        raise MCPVideoError(
-            "path must be a non-empty string without null bytes",
-            error_type="validation_error",
-            code="invalid_path",
-        )
+    from ..validation import require_path_text
+
+    require_path_text(path, code="invalid_path")
     try:
         expanded = str(Path(path).expanduser())
         safe_path = _validate_output_path(expanded)

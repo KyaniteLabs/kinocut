@@ -262,6 +262,7 @@ asyncio_default_fixture_loop_scope = "function"
 # type-checked first; expand module by module as annotations are cleaned up.
 include = [
     "kinocut/ffmpeg_helpers.py",
+    "kinocut/ffprobe_json_cache.py",
     "kinocut/models.py",
     "kinocut/errors.py",
     "kinocut/engine_probe.py",
@@ -295,7 +296,10 @@ include = [
     "kinocut/request_log.py",
     "kinocut/postrescue.py",
     "kinocut/server_app.py",
+    "kinocut/server_elicitation.py",
+    "kinocut/server_tasks.py",
     "kinocut/server_tool_contracts.py",
+    "kinocut/server_tools_families.py",
     "kinocut/server_resources.py",
     "kinocut/__main__.py",
     "kinocut/server_tools_postrescue.py",

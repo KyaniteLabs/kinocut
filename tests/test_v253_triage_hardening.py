@@ -134,62 +134,81 @@ def test_workflow_renders_extensionless_work_output(tmp_path: Path) -> None:
     assert final_out.is_file() and final_out.stat().st_size > 0
 
 
-def test_malformed_inputs_return_typed_validation_errors(tmp_path: Path) -> None:
+@pytest.mark.parametrize(
+    "case",
+    [
+        "style_empty",
+        "style_binary",
+        "otio_tracks",
+        "otio_ir",
+        "init_empty",
+        "init_file",
+        "srt_lang",
+        "srt_binary",
+        "shorts_empty",
+        "shorts_binary",
+        "voice_partial",
+        "voice_bad_plan",
+    ],
+)
+def test_malformed_inputs_return_typed_validation_errors(tmp_path: Path, case: str) -> None:
     binary = tmp_path / "bad.bin"
     binary.write_bytes(b"\xff\xfe\x00\x80")
 
-    with pytest.raises(MCPVideoError) as e_style:
-        read_style_pack("")
-    assert e_style.value.code == "invalid_input"
-    with pytest.raises(MCPVideoError) as e_style_bin:
-        read_style_pack(str(binary))
-    assert e_style_bin.value.code == "invalid_input"
-
-    bad_otio = tmp_path / "bad.otio"
-    bad_otio.write_text(json.dumps({"tracks": "not-a-list"}), encoding="utf-8")
-    with pytest.raises(MCPVideoError) as e_otio:
-        import_otio_json(str(bad_otio))
-    assert e_otio.value.code == "invalid_otio"
-
-    bad_otio_ir = tmp_path / "bad_ir.otio"
-    bad_otio_ir.write_text(json.dumps({"metadata": {"kinocut_ir": {"bad": True}}}), encoding="utf-8")
-    with pytest.raises(MCPVideoError) as e_otio_ir:
-        import_otio_json(str(bad_otio_ir))
-    assert e_otio_ir.value.code == "invalid_otio"
-
-    with pytest.raises(MCPVideoError) as e_init_empty:
-        init_project("   ")
-    assert e_init_empty.value.code == "invalid_path"
-
-    existing_file = tmp_path / "not_a_dir"
-    existing_file.write_text("x", encoding="utf-8")
-    with pytest.raises(MCPVideoError) as e_init_file:
-        init_project(str(existing_file))
-    assert e_init_file.value.code in {"invalid_path", "unsafe_path"}
-
-    with pytest.raises(MCPVideoError) as e_srt_lang:
-        translate_caption_file(str(binary), source_lang="", target_lang="es")
-    assert e_srt_lang.value.code == "invalid_parameter"
-
-    with pytest.raises(MCPVideoError) as e_srt_bin:
-        translate_caption_file(str(binary), source_lang="en", target_lang="es")
-    assert e_srt_bin.value.code == "invalid_srt"
-
-    with pytest.raises(MCPVideoError) as e_shorts_empty:
-        load_shorts_plan("")
-    assert e_shorts_empty.value.code == "shorts_plan_malformed"
-
-    with pytest.raises(MCPVideoError) as e_shorts_bin:
-        load_shorts_plan(str(binary))
-    assert e_shorts_bin.value.code == "shorts_plan_malformed"
-
-    res_voice_partial = asyncio.run(sound_voice_batch(request={"schema_version": 1}, project_root=None))
-    assert res_voice_partial["success"] is False
-    assert res_voice_partial["error"]["code"] == "invalid_parameter"
-
-    res_voice_bad = asyncio.run(sound_voice_batch(plan={"not": "a plan"}))
-    assert res_voice_bad["success"] is False
-    assert res_voice_bad["error"]["type"] == "validation_error"
+    if case == "style_empty":
+        with pytest.raises(MCPVideoError) as exc:
+            read_style_pack("")
+        assert exc.value.code == "invalid_input"
+    elif case == "style_binary":
+        with pytest.raises(MCPVideoError) as exc:
+            read_style_pack(str(binary))
+        assert exc.value.code == "invalid_input"
+    elif case == "otio_tracks":
+        bad_otio = tmp_path / "bad.otio"
+        bad_otio.write_text(json.dumps({"tracks": "not-a-list"}), encoding="utf-8")
+        with pytest.raises(MCPVideoError) as exc:
+            import_otio_json(str(bad_otio))
+        assert exc.value.code == "invalid_otio"
+    elif case == "otio_ir":
+        bad_otio_ir = tmp_path / "bad_ir.otio"
+        bad_otio_ir.write_text(json.dumps({"metadata": {"kinocut_ir": {"bad": True}}}), encoding="utf-8")
+        with pytest.raises(MCPVideoError) as exc:
+            import_otio_json(str(bad_otio_ir))
+        assert exc.value.code == "invalid_otio"
+    elif case == "init_empty":
+        with pytest.raises(MCPVideoError) as exc:
+            init_project("   ")
+        assert exc.value.code == "invalid_path"
+    elif case == "init_file":
+        existing_file = tmp_path / "not_a_dir"
+        existing_file.write_text("x", encoding="utf-8")
+        with pytest.raises(MCPVideoError) as exc:
+            init_project(str(existing_file))
+        assert exc.value.code in {"invalid_path", "unsafe_path"}
+    elif case == "srt_lang":
+        with pytest.raises(MCPVideoError) as exc:
+            translate_caption_file(str(binary), source_lang="", target_lang="es")
+        assert exc.value.code == "invalid_parameter"
+    elif case == "srt_binary":
+        with pytest.raises(MCPVideoError) as exc:
+            translate_caption_file(str(binary), source_lang="en", target_lang="es")
+        assert exc.value.code == "invalid_srt"
+    elif case == "shorts_empty":
+        with pytest.raises(MCPVideoError) as exc:
+            load_shorts_plan("")
+        assert exc.value.code == "shorts_plan_malformed"
+    elif case == "shorts_binary":
+        with pytest.raises(MCPVideoError) as exc:
+            load_shorts_plan(str(binary))
+        assert exc.value.code == "shorts_plan_malformed"
+    elif case == "voice_partial":
+        res = asyncio.run(sound_voice_batch(request={"schema_version": 1}, project_root=None))
+        assert res["success"] is False
+        assert res["error"]["code"] == "invalid_parameter"
+    elif case == "voice_bad_plan":
+        res = asyncio.run(sound_voice_batch(plan={"not": "a plan"}))
+        assert res["success"] is False
+        assert res["error"]["type"] == "validation_error"
 
 
 def test_head_decode_packets_refuses_head_without_shown_packets() -> None:

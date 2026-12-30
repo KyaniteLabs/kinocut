@@ -82,8 +82,9 @@ def create_video_project(slug: str, output_dir: str | None = None) -> dict[str, 
 
 
 def _read_text_file(path: str, filename: str | None = None) -> tuple[Path, str]:
-    if not isinstance(path, str) or not path.strip() or "\x00" in path:
-        raise _creation_error("path must be a non-empty string without null bytes", code="invalid_input")
+    from .validation import require_path_text
+
+    require_path_text(path, code="invalid_input")
     try:
         candidate = Path(path).expanduser()
         if candidate.is_dir() and filename:

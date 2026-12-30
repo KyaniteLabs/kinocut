@@ -27,8 +27,8 @@ from pydantic import Field
 
 from .errors import MCPVideoError
 from .tool_routing import cli_route_for_operation, retry_context
-from .output_policy import read_only
-from .server_app import _safe_tool, _validation_error, mcp
+from .output_policy import read_only, with_output_policy
+from .server_app import _family_envelope, _safe_tool, _validation_error, mcp
 from .server_tool_contracts import call_shape, forgive_argument_aliases, parameter_names_hint, validate_tool_arguments
 from .tool_families import (
     DESCRIBE_TOOL_NAME,
@@ -138,7 +138,6 @@ def _register_family_tool(name: str) -> None:
         "ctx": Context | None,
         "return": dict[str, Any],
     }
-    _dispatch._kinocut_delegates_envelope = True  # type: ignore[attr-defined]
     mcp.tool(
         name=name,
         title=FAMILY_TITLES[name],
@@ -146,7 +145,7 @@ def _register_family_tool(name: str) -> None:
             f"{FAMILY_SUMMARIES[name]} Required arguments: {DISCOVERY_TOOL_NAME}; full schema: {DESCRIBE_TOOL_NAME}."
         ),
         annotations=_family_annotations(name),
-    )(_safe_tool(_dispatch))
+    )(with_output_policy(_family_envelope(_dispatch)))
 
 
 def _operation_row(

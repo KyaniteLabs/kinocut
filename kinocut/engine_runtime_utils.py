@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import base64
+import contextvars
+import inspect
 import json
 import logging
 import math
@@ -13,10 +15,11 @@ import tempfile
 import threading
 import time
 from collections.abc import Callable, Generator, Sequence
+from concurrent.futures import Executor, Future
 from contextlib import contextmanager, suppress
 from contextvars import ContextVar
 from pathlib import Path
-from typing import Any
+from typing import Any, TypeVar
 
 from . import bounded_process as _bounded_process
 from .bounded_process import run_bounded
@@ -30,6 +33,36 @@ from .limits import DEFAULT_CRF, DEFAULT_PRESET, DOCTOR_COMMAND_TIMEOUT, resolve
 from .models import EditResult
 
 logger = logging.getLogger(__name__)
+_T = TypeVar("_T")
+
+
+def submit_in_context(executor: Executor, fn: Callable[..., _T], *args: Any, **kwargs: Any) -> Future[_T]:
+    """Submit *fn* to *executor* inside a fresh copy of the current contextvars."""
+    return executor.submit(contextvars.copy_context().run, fn, *args, **kwargs)
+
+
+def _accepts_stage_arg(callback: Callable[..., Any]) -> bool:
+    try:
+        params = list(inspect.signature(callback).parameters.values())
+    except (TypeError, ValueError):
+        return False
+    if any(p.kind is inspect.Parameter.VAR_POSITIONAL for p in params):
+        return True
+    positional = [
+        p for p in params if p.kind in (inspect.Parameter.POSITIONAL_ONLY, inspect.Parameter.POSITIONAL_OR_KEYWORD)
+    ]
+    return len(positional) >= 2
+
+
+def emit_progress(callback: Callable[..., Any] | None, percent: float, stage: str | None = None) -> None:
+    """Invoke *callback* with ``(percent, stage)`` when it accepts a stage label, else ``(percent,)``."""
+    if callback is None:
+        return
+    if stage is not None and _accepts_stage_arg(callback):
+        callback(percent, stage)
+    else:
+        callback(percent)
+
 
 # ---------------------------------------------------------------------------
 # FFmpeg / FFprobe availability
@@ -332,15 +365,18 @@ class StagedProgress:
         callback: Callable[..., None] | None,
         *weights: float,
         names: Sequence[str] | None = None,
+        allow_zero: bool = False,
     ):
         total = sum(weights)
-        if not weights or not math.isfinite(total) or any(weight <= 0 for weight in weights):
+        invalid_weight = any(weight < 0 for weight in weights) if allow_zero else any(weight <= 0 for weight in weights)
+        if not weights or not math.isfinite(total) or total <= 0 or invalid_weight:
             raise ValueError("Progress stages need positive, finite weights")
         if names is not None and len(names) != len(weights):
             raise ValueError("Progress stage names must match stage weights")
         self._callback = callback
-        self._accepts_message = bool(getattr(callback, "_kinocut_accepts_message", False))
+        self._accepts_stage = callback is not None and _accepts_stage_arg(callback)
         self._names = tuple(names) if names is not None else None
+        self._weights = tuple(weights)
         self._bounds = [0.0]
         self._highest = 0.0
         cumulative = 0.0
@@ -348,28 +384,37 @@ class StagedProgress:
             cumulative += weight
             self._bounds.append(100 * (cumulative / total))
 
-    def stage(self, index: int, name: str | None = None) -> Callable[[float], None] | None:
+    def _emit(self, mapped: float, stage_name: str | None) -> None:
+        if self._callback is None:
+            return
+        if mapped < self._highest:
+            mapped = self._highest
+        else:
+            self._highest = mapped
+        if stage_name is not None and self._accepts_stage:
+            self._callback(mapped, stage_name)
+        else:
+            self._callback(mapped)
+
+    def stage(self, index: int, name: str | None = None) -> Callable[..., None] | None:
         if not 0 <= index < len(self._bounds) - 1:
             raise IndexError("Progress stage out of range")
-        callback = self._callback
-        if callback is None:
+        if self._callback is None or self._weights[index] <= 0:
             return None
         start, end = self._bounds[index : index + 2]
         stage_name = name if name is not None else (self._names[index] if self._names is not None else None)
-        pass_message = stage_name is not None and self._accepts_message
 
-        def report(percent: float) -> None:
+        def report(percent: float, sub_stage: str | None = None) -> None:
             mapped = end if percent >= 100 else start + (end - start) * max(0.0, percent) / 100
-            if mapped < self._highest:
-                mapped = self._highest
-            else:
-                self._highest = mapped
-            if pass_message:
-                callback(mapped, stage_name)
-            else:
-                callback(mapped)
+            self._emit(mapped, sub_stage if sub_stage is not None else stage_name)
 
         return report
+
+    def finish(self, index: int, name: str | None = None) -> None:
+        if not 0 <= index < len(self._bounds) - 1:
+            raise IndexError("Progress stage out of range")
+        stage_name = name if name is not None else (self._names[index] if self._names is not None else None)
+        self._emit(self._bounds[index + 1], stage_name)
 
 
 _PROCESS_OWNERSHIP_ERROR_CODES = frozenset({"process_ownership_unavailable", "process_cleanup_failed"})

@@ -15,11 +15,11 @@ import subprocess
 import threading
 import time
 
-from .defaults import DEFAULT_RENDER_STOP_TIMEOUT
+from .defaults import DEFAULT_CANCEL_POLL_INTERVAL, DEFAULT_RENDER_STOP_TIMEOUT
 from .errors import MCPVideoError, OperationCancelledError, ProcessingError
 
 _CANCEL_EVENT: ContextVar[threading.Event | None] = ContextVar("kinocut_cancel_event", default=None)
-_CANCEL_POLL_INTERVAL = 0.1
+_CANCEL_POLL_INTERVAL = DEFAULT_CANCEL_POLL_INTERVAL
 
 
 @contextlib.contextmanager

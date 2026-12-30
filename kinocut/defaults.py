@@ -349,6 +349,17 @@ DEFAULT_AI_SCENE_FRAME_INTERVAL = 0.5
 DEFAULT_AI_SCENE_JPEG_QUALITY = 2
 DEFAULT_AI_SCENE_HASH_THRESHOLD = 10
 
+# MCP 2.x server defaults.
+DEFAULT_TTL_MS = 300_000
+DEFAULT_POLL_INTERVAL_MS = 250
+MCP_LIST_CACHE_PUBLIC_TTL_MS = 300_000
+MCP_LIST_CACHE_PRIVATE_TTL_MS = 60_000
+
+# Process cancellation, merge-clock probing, and workflow intermediate defaults.
+DEFAULT_CANCEL_POLL_INTERVAL = 0.1
+DEFAULT_MERGE_CLOCK_PROBE_SPAN_SECONDS = 1.0
+WORK_DEFAULT_EXT = ".mp4"
+
 
 def token_budget(env_name: str, default: int) -> int:
     """Operator-set output-token budget; reasoning models need more than the defaults.

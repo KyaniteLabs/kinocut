@@ -7,7 +7,6 @@ import functools
 import inspect
 import json
 from collections.abc import Callable
-from pathlib import Path
 from typing import Any, get_args
 
 import anyio
@@ -277,90 +276,34 @@ class _ContractMCPServer(MCPServer):
         tool.description = fold_args(tool.description, tool.parameters) or ""
         _compact_tool_metadata(tool)
 
-    async def _maybe_elicit_overwrite(
+    async def _elicit_overwrite_retry(
         self,
         name: str,
         tool: Any,
         arguments: dict[str, Any],
         context: Context[Any, Any] | None,
         result: Any,
-    ) -> tuple[Any, dict[str, Any]]:
+    ) -> dict[str, Any] | None:
         props = (getattr(tool, "parameters", None) or {}).get("properties") or {}
         if "overwrite" not in props or not client_supports_elicitation(context):
-            return result, arguments
+            return None
         params = (
             arguments.get("params")
             if name in _FAMILY_TOOL_NAMES and isinstance(arguments.get("params"), dict)
             else None
         )
         if arguments.get("overwrite") is True or (params is not None and params.get("overwrite") is True):
-            return result, arguments
+            return None
         payload = result.structured_content if isinstance(result, CallToolResult) else result
         error = payload.get("error") if isinstance(payload, dict) else None
         if not isinstance(error, dict) or error.get("code") != "output_exists":
-            return result, arguments
+            return None
         if await request_approval(context, "Target output file already exists. Overwrite it?") != "accepted":
-            return result, arguments
+            return None
         retry_args = {**arguments, "overwrite": True}
         if params is not None and "overwrite" in params:
             retry_args["params"] = {**params, "overwrite": True}
-        return _flag_failure(await super().call_tool(name, retry_args, context)), retry_args
-
-    @staticmethod
-    def _with_result_field(result: Any, key: str, value: Any) -> Any:
-        if isinstance(result, CallToolResult) and isinstance(result.structured_content, dict):
-            updated = {**result.structured_content, key: value}
-            return CallToolResult(
-                is_error=result.is_error,
-                content=[TextContent(type="text", text=json.dumps(updated))],
-                structured_content=updated,
-            )
-        if isinstance(result, dict):
-            return {**result, key: value}
-        return result
-
-    async def _maybe_elicit_direct_apply(
-        self,
-        name: str,
-        arguments: dict[str, Any],
-        context: Context[Any, Any] | None,
-        result: Any,
-    ) -> tuple[Any, dict[str, Any]]:
-        is_family = (
-            name == FAMILY_OF_OPERATION.get("video_direct_apply") and arguments.get("operation") == "video_direct_apply"
-        )
-        if (name != "video_direct_apply" and not is_family) or not client_supports_elicitation(context):
-            return result, arguments
-        inner_params = arguments.get("params") if is_family and isinstance(arguments.get("params"), dict) else None
-        confirmed = (
-            inner_params.get("confirm") is True
-            if is_family and inner_params is not None
-            else arguments.get("confirm") is True
-        )
-        if confirmed:
-            return result, arguments
-        payload = result.structured_content if isinstance(result, CallToolResult) else result
-        if not isinstance(payload, dict) or payload.get("success") is not True or payload.get("dry_run") is not True:
-            return result, arguments
-        target_name = Path(str(payload.get("output_path") or "")).name or "output"
-        step_count = payload.get("step_count", 0)
-        decision = await request_approval(
-            context, f"Apply reviewed Kinocut plan ({step_count} step(s)) and render {target_name}?"
-        )
-        if decision == "accepted":
-            retry_args = (
-                {**arguments, "params": {**(inner_params or {}), "confirm": True}}
-                if is_family
-                else {**arguments, "confirm": True}
-            )
-            applied = _flag_failure(await super().call_tool(name, retry_args, context))
-            applied_payload = applied.structured_content if isinstance(applied, CallToolResult) else applied
-            if isinstance(applied_payload, dict) and applied_payload.get("success") is True:
-                return self._with_result_field(applied, "elicited_confirmation", True), retry_args
-            return applied, retry_args
-        if decision in ("declined", "cancelled"):
-            return self._with_result_field(result, "elicitation_action", decision), arguments
-        return result, arguments
+        return retry_args
 
     async def call_tool(self, name: str, arguments: dict[str, Any], context: Context[Any, Any] | None = None) -> Any:
         tool = self._tool_manager.get_tool(name)
@@ -379,10 +322,11 @@ class _ContractMCPServer(MCPServer):
                 structured_content=payload,
             )
         result = _flag_failure(await super().call_tool(name, arguments, context))
-        result, arguments = await self._maybe_elicit_overwrite(name, tool, arguments, context, result)
-        result, next_arguments = await self._maybe_elicit_direct_apply(name, arguments, context, result)
-        if next_arguments is not arguments:
-            result, _ = await self._maybe_elicit_overwrite(name, tool, next_arguments, context, result)
+        for _ in range(2):  # overwrite consent, then (TOCTOU) overwrite again
+            retry = await self._elicit_overwrite_retry(name, tool, arguments, context, result)
+            if retry is None:
+                return result
+            arguments, result = retry, _flag_failure(await super().call_tool(name, retry, context))
         return result
 
     def _raise_if_unlisted_operation(self, name: str) -> None:

@@ -11,17 +11,27 @@ import warnings as _warnings
 from collections.abc import Callable
 from fractions import Fraction
 
+from typing import Any
+
 from .defaults import (
     DEFAULT_AUDIO_CHANNELS,
     DEFAULT_CRF,
     DEFAULT_FPS,
+    DEFAULT_MERGE_CLOCK_PROBE_SPAN_SECONDS,
     DEFAULT_MERGE_CLOCK_TOLERANCE_SECONDS,
     DEFAULT_PRESET,
     DEFAULT_SAMPLE_RATE,
 )
-from .engine_probe import get_duration, probe, probe_many
+from .engine_merge_transitions import (
+    _build_acrossfade_audio_filter as _build_acrossfade_audio_filter,
+    _build_xfade_video_filter as _build_xfade_video_filter,
+    _run_transition_merge as _run_transition_merge,
+    merge_with_transitions,
+)
+from .engine_probe import probe, probe_many
 from .stream_clock import _GAP_REPAIR, _audio_clock, _audio_range_filter
 from .engine_runtime_utils import (
+    StagedProgress,
     _build_edit_result,
     _get_audio_stream,
     _has_audio,
@@ -34,16 +44,14 @@ from .ffmpeg_helpers import _atomic_output, _build_ffmpeg_cmd, _open_staged_writ
 from .ffmpeg_helpers import _run_command, _run_ffprobe_json
 from .ffmpeg_helpers import _run_ffmpeg_with_progress
 from .errors import InputFileError, MCPVideoError
-from .ffmpeg_helpers import _escape_ffmpeg_filter_value, _validate_input_path, _validate_output_path
+from .ffmpeg_helpers import _validate_input_path, _validate_output_path
 from .limits import FFPROBE_TIMEOUT, MAX_PICTURE_RATE_FPS, MIN_PICTURE_RATE_FPS
 from .merge_guardrails import validate_merge_compatibility
 from .models import EditResult
-from .validation_errors import rejected_value
-from .validation import VALID_XFADE_TRANSITIONS
 
 logger = logging.getLogger(__name__)
 
-Progress = Callable[[float], None]
+Progress = Callable[..., None]
 
 
 def _render(args: list[str], seconds: float, on_progress: Progress | None) -> None:
@@ -52,21 +60,6 @@ def _render(args: list[str], seconds: float, on_progress: Progress | None) -> No
         _run_ffmpeg(args)
     else:
         _run_ffmpeg_with_progress(args, seconds, on_progress)
-
-
-def _stage(
-    on_progress: Progress | None, done: float, span: float, total: float, stage: str | None = None
-) -> Progress | None:
-    """Map one render's 0-100 onto its weighted slice of the whole merge."""
-    if on_progress is None or total <= 0:
-        return None
-    send_stage = bool(stage and getattr(on_progress, "_kinocut_accepts_message", False))
-
-    def report(percent: float) -> None:
-        mapped = min(100.0, (done + span * percent / 100.0) / total * 100.0)
-        on_progress(mapped, stage) if send_stage else on_progress(mapped)  # type: ignore[call-arg]
-
-    return report
 
 
 _MP4_COPY_VIDEO_CODECS = frozenset({"h264", "hevc", "mpeg4"})
@@ -84,8 +77,6 @@ def _normalize_clips(
     target_h: int,
     tmpdir: str,
     on_progress: Progress | None = None,
-    done: float = 0.0,
-    total: float = 0.0,
 ) -> list[str]:
     """Normalize clips to common resolution, codec, fps, SAR, rotation, and audio rate.
 
@@ -99,6 +90,12 @@ def _normalize_clips(
     """
     target_w = _even_dim(target_w)
     target_h = _even_dim(target_h)
+    durations = [max(float(getattr(info, "duration", 0.0) or 0.0), 0.0) for info in infos]
+    clip_progress = (
+        StagedProgress(on_progress, *durations, allow_zero=True)
+        if on_progress is not None and sum(durations) > 0
+        else None
+    )
     working: list[str] = []
     for i, clip in enumerate(clips):
         norm_path = os.path.join(tmpdir, f"clip_{i:04d}.mp4")
@@ -149,9 +146,8 @@ def _normalize_clips(
                 movflags=False,
             ),
             seconds,
-            _stage(on_progress, done, seconds, total, "normalize"),
+            clip_progress.stage(i, "normalize") if clip_progress is not None else None,
         )
-        done += seconds
         working.append(norm_path)
     return working
 
@@ -368,7 +364,7 @@ def _first_audio_leaves_the_picture_end(clip: str, picture_end: float) -> bool:
     today's pass-through.
     """
     tolerance = DEFAULT_MERGE_CLOCK_TOLERANCE_SECONDS
-    probe_span = max(2 * tolerance, 1.0)
+    probe_span = max(2 * tolerance, DEFAULT_MERGE_CLOCK_PROBE_SPAN_SECONDS)
     window = f"{max(picture_end - probe_span, 0.0):.6f}%{picture_end + probe_span:.6f}"
     try:
         result = _run_command(
@@ -433,7 +429,8 @@ def _leaves_the_picture_clock(clip: str) -> bool:
     except MCPVideoError:
         return False
     picture_end = picture_start + picture_extent
-    fmt = data.get("format") if isinstance(data.get("format"), dict) else {}
+    raw_fmt = data.get("format")
+    fmt: dict[str, Any] = raw_fmt if isinstance(raw_fmt, dict) else {}
     fmt_start = _stream_float(fmt.get("start_time"))
     fmt_duration = _stream_float(fmt.get("duration"))
     if fmt_duration is not None:
@@ -506,6 +503,43 @@ def _render_seconds(
     return normalize_seconds, transition_seconds
 
 
+def _merge_progress(
+    on_progress: Progress | None, normalize_seconds: float, transition_seconds: float
+) -> StagedProgress | None:
+    if on_progress is None or normalize_seconds + transition_seconds <= 0:
+        return None
+    return StagedProgress(
+        on_progress, normalize_seconds, transition_seconds, names=("normalize", "filtergraph"), allow_zero=True
+    )
+
+
+def _write_merged_output(
+    working_clips: list[str],
+    output: str,
+    tmpdir: str,
+    *,
+    needs_normalize: bool,
+    transition_types: list[str] | None,
+    transition_duration: float,
+    transition_seconds: float,
+    merge_progress: StagedProgress | None,
+    timing: dict,
+) -> EditResult:
+    with _atomic_output(output) as staged:
+        if transition_types:
+            _merge_with_transitions(
+                working_clips,
+                staged,
+                transition_types,
+                transition_duration,
+                merge_progress.stage(1, "filtergraph") if merge_progress is not None else None,
+                transition_seconds,
+            )
+        else:
+            _concat_clips(working_clips, staged, tmpdir, use_video_duration=needs_normalize)
+        return _build_edit_result(staged, "merge", timing)
+
+
 def merge(
     clips: list[str],
     output_path: str | None = None,
@@ -550,36 +584,36 @@ def merge(
         tmpdir = tempfile.mkdtemp(prefix="mcp_video_")
         try:
             source_clips = _add_silent_audio(clips, infos, tmpdir) if mixed_audio else list(clips)
-
             transition_types = _transition_types(transition, transitions, len(clips))
             normalize_seconds, transition_seconds = _render_seconds(
                 infos, needs_normalize, bool(transition_types), transition_duration, on_progress
             )
-            total_seconds = normalize_seconds + transition_seconds
-
-            if needs_normalize:
-                working_clips = _normalize_clips(
-                    source_clips, infos, target_w, target_h, tmpdir, on_progress, 0.0, total_seconds
+            merge_progress = _merge_progress(on_progress, normalize_seconds, transition_seconds)
+            working_clips = (
+                _normalize_clips(
+                    source_clips,
+                    infos,
+                    target_w,
+                    target_h,
+                    tmpdir,
+                    merge_progress.stage(0, "normalize") if merge_progress is not None else None,
                 )
-            else:
-                working_clips = source_clips
-
+                if needs_normalize
+                else source_clips
+            )
             output = output_path or _auto_output(clips[0], "merged")
             _validate_output_path(output)
-
-            with _atomic_output(output) as staged:
-                if transition_types:
-                    _merge_with_transitions(
-                        working_clips,
-                        staged,
-                        transition_types,
-                        transition_duration,
-                        _stage(on_progress, normalize_seconds, transition_seconds, total_seconds, "filtergraph"),
-                        transition_seconds,
-                    )
-                else:
-                    _concat_clips(working_clips, staged, tmpdir, use_video_duration=needs_normalize)
-                result = _build_edit_result(staged, "merge", timing)
+            result = _write_merged_output(
+                working_clips,
+                output,
+                tmpdir,
+                needs_normalize=needs_normalize,
+                transition_types=transition_types,
+                transition_duration=transition_duration,
+                transition_seconds=transition_seconds,
+                merge_progress=merge_progress,
+                timing=timing,
+            )
         finally:
             shutil.rmtree(tmpdir, ignore_errors=True)
 
@@ -634,127 +668,6 @@ def _add_silent_audio(clips: list[str], infos: list, tmpdir: str) -> list[str]:
     return working
 
 
-def _compute_xfade_offsets(clips: list[str], pairs: int, transition_duration: float) -> list[float]:
-    """Compute cumulative xfade offset for each clip pair."""
-    offsets: list[float] = []
-    cumulative = 0.0
-    for i in range(pairs):
-        clip_dur = _video_stream_duration(clips[i]) or get_duration(clips[i])
-        if transition_duration >= clip_dur:
-            raise MCPVideoError(
-                f"Transition duration ({transition_duration}s) must be less than "
-                f"clip {i + 1} duration ({clip_dur:.1f}s)",
-                code="transition_too_long",
-            )
-        cumulative += clip_dur - transition_duration
-        offsets.append(cumulative)
-    return offsets
-
-
-def _build_xfade_video_filter(
-    n: int,
-    pairs: int,
-    transition_types: list[str],
-    offsets: list[float],
-    transition_duration: float,
-    *,
-    fps: float = DEFAULT_FPS,
-) -> str:
-    """Build the xfade video filter chain string with per-pair transition types."""
-    # Normalize PTS origin, timebase, and constant frame rate on every input so
-    # xfade never fails on differing stream timebases (e.g. 1/30 vs 1/90000).
-    safe_fps = _escape_ffmpeg_filter_value(f"{fps:g}")
-    filter_parts: list[str] = [f"[{i}:v]setpts=PTS-STARTPTS,settb=AVTB,fps={safe_fps}[xv{i}]" for i in range(n)]
-    labels: list[str] = [f"xv{i}" for i in range(n)]
-    for i in range(pairs):
-        in1 = labels[i]
-        in2 = labels[i + 1]
-        out = f"xt{i}" if i < pairs - 1 else "vout"
-        xfade_type = transition_types[i].replace("-", "")
-        # Validate here too, not only at the MCP tool layer — the Python client
-        # and CLI reach this engine directly with unchecked strings.
-        if xfade_type not in VALID_XFADE_TRANSITIONS:
-            raise MCPVideoError(
-                f"Invalid transition: expected one of {', '.join(sorted(VALID_XFADE_TRANSITIONS))}, "
-                f"got {rejected_value(transition_types[i])}",
-                error_type="validation_error",
-                code="invalid_transition",
-            )
-        safe_xfade = _escape_ffmpeg_filter_value(xfade_type)
-        safe_offset = _escape_ffmpeg_filter_value(f"{offsets[i]:.3f}")
-        safe_duration = _escape_ffmpeg_filter_value(f"{transition_duration:.3f}")
-        filter_parts.append(
-            f"[{in1}][{in2}]xfade=transition={safe_xfade}:offset={safe_offset}:duration={safe_duration}[{out}]"
-        )
-        labels[i + 1] = out
-    return ";".join(filter_parts)
-
-
-def _build_acrossfade_audio_filter(n: int, pairs: int, transition_duration: float) -> str:
-    """Build the acrossfade audio filter chain string."""
-    # Crossfade audio with acrossfade so it overlaps by the SAME duration the
-    # video xfade overlaps. The old code concatenated audio at full length while
-    # xfade shortened the video timeline by transition_duration per transition,
-    # so audio ran longer than video and A/V drift accumulated with each cut.
-    audio_labels = [f"{i}:a" for i in range(n)]
-    audio_parts: list[str] = []
-    for i in range(pairs):
-        a_out = f"at{i}" if i < pairs - 1 else "aout"
-        audio_parts.append(f"[{audio_labels[i]}][{audio_labels[i + 1]}]acrossfade=d={transition_duration:.3f}[{a_out}]")
-        audio_labels[i + 1] = a_out
-    return ";".join(audio_parts)
-
-
-def _run_transition_merge(
-    clips: list[str],
-    output: str,
-    filter_complex: str,
-    map_args: list[str],
-    has_audio: bool,
-    on_progress: Progress | None = None,
-    seconds: float = 0.0,
-) -> None:
-    """Run the final FFmpeg merge command with or without audio."""
-    if has_audio:
-        _render(
-            _build_ffmpeg_cmd(
-                *clips,
-                output_path=output,
-                crf=DEFAULT_CRF,
-                preset=DEFAULT_PRESET,
-                extra=[
-                    "-filter_complex",
-                    filter_complex,
-                    *map_args,
-                    "-pix_fmt",
-                    "yuv420p",
-                ],
-            ),
-            seconds,
-            on_progress,
-        )
-    else:
-        _render(
-            _build_ffmpeg_cmd(
-                *clips,
-                output_path=output,
-                audio_codec=None,
-                crf=DEFAULT_CRF,
-                preset=DEFAULT_PRESET,
-                extra=[
-                    "-an",
-                    "-filter_complex",
-                    filter_complex,
-                    *map_args,
-                    "-pix_fmt",
-                    "yuv420p",
-                ],
-            ),
-            seconds,
-            on_progress,
-        )
-
-
 def _merge_with_transitions(
     clips: list[str],
     output: str,
@@ -763,36 +676,13 @@ def _merge_with_transitions(
     on_progress: Progress | None = None,
     seconds: float = 0.0,
 ) -> None:
-    """Merge clips with xfade transitions between them.
-
-    Args:
-        transition_types: One transition type per clip pair (len = len(clips)-1).
-            If shorter, the last type is repeated.
-    """
-    n = len(clips)
-    if n < 2:
-        _run_ffmpeg(["-i", clips[0], "-c", "copy", output])
-        return
-
-    # Pad transition_types if shorter than clip pairs
-    pairs = n - 1
-    if len(transition_types) < pairs:
-        last = transition_types[-1] if transition_types else "fade"
-        transition_types = transition_types + [last] * (pairs - len(transition_types))
-
-    offsets = _compute_xfade_offsets(clips, pairs, transition_duration)
-    clip_infos = probe_many(clips, probe_fn=probe)
-    target_fps = clip_infos[0].fps if clip_infos and clip_infos[0].fps > 0 else float(DEFAULT_FPS)
-    filter_str = _build_xfade_video_filter(n, pairs, transition_types, offsets, transition_duration, fps=target_fps)
-
-    # Audio: only include if clips have audio streams
-    has_audio = any(info.audio_codec is not None for info in clip_infos)
-    if has_audio:
-        audio_filter = _build_acrossfade_audio_filter(n, pairs, transition_duration)
-        filter_complex = f"{filter_str};{audio_filter}"
-        map_args = ["-map", "[vout]", "-map", "[aout]"]
-    else:
-        filter_complex = filter_str
-        map_args = ["-map", "[vout]"]
-
-    _run_transition_merge(clips, output, filter_complex, map_args, has_audio, on_progress, seconds)
+    """Merge clips with xfade transitions between them."""
+    merge_with_transitions(
+        clips,
+        output,
+        transition_types,
+        transition_duration,
+        on_progress,
+        seconds,
+        video_stream_duration_fn=_video_stream_duration,
+    )

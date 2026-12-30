@@ -8,8 +8,8 @@ sends MCP progress notifications, so the flow maps every render's own
 
 import pytest
 
+from mcp_video.engine_runtime_utils import StagedProgress
 from mcp_video.product import shorts_flow
-from mcp_video.product.shorts_flow import _StagedProgress
 
 
 def _assert_whole_job(progress):
@@ -21,14 +21,27 @@ def _assert_whole_job(progress):
 
 def test_staged_progress_maps_each_stage_onto_its_slice():
     seen: list[float] = []
-    progress = _StagedProgress(seen.append, [1.0, 0.0, 3.0])
-    progress.stage(1.0)(50.0)
-    progress.finish(1.0)
-    assert progress.stage(0.0) is None, "a skipped stage has no slice"
-    progress.finish(0.0)
-    progress.stage(3.0)(200.0)
-    progress.finish(3.0)
+    progress = StagedProgress(seen.append, 1.0, 0.0, 3.0, allow_zero=True)
+    progress.stage(0)(50.0)
+    progress.finish(0)
+    assert progress.stage(1) is None, "a skipped stage has no slice"
+    progress.finish(1)
+    progress.stage(2)(200.0)
+    progress.finish(2)
     assert seen == [12.5, 25.0, 25.0, 100.0, 100.0]
+
+
+def test_nested_staged_progress_forwards_stage_names():
+    seen: list[tuple[float, str | None]] = []
+
+    def record(pct: float, stage: str | None = None) -> None:
+        seen.append((pct, stage))
+
+    outer = StagedProgress(record, 1.0, 1.0, names=("outer_a", "outer_b"))
+    inner = StagedProgress(outer.stage(0), 1.0, 1.0, names=("inner_1", "inner_2"))
+    inner.stage(0)(50.0)
+    inner.stage(1)(50.0)
+    assert seen == [(12.5, "inner_1"), (37.5, "inner_2")]
 
 
 def test_two_segment_short_reports_one_rising_percentage(sample_video, tmp_path):

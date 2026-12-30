@@ -25,6 +25,8 @@ from .doctor_offline import (
     check_sphere_director,
     report_resolved_hyperframes,
 )
+from .engine_runtime_utils import submit_in_context
+from .limits import DOCTOR_MAX_WORKERS
 from .type_names import exception_kind
 from .defaults import (
     DEFAULT_HYPERFRAMES_TELEMETRY,
@@ -543,12 +545,9 @@ def _summary(checks: list[dict[str, Any]]) -> dict[str, Any]:
     }
 
 
-def _rescue_summary(
-    checks: list[dict[str, Any]], probes: HostProbes, *, capabilities: dict[str, Any] | None = None
-) -> dict[str, Any]:
+def _rescue_summary(checks: list[dict[str, Any]], *, capabilities: dict[str, Any]) -> dict[str, Any]:
     by_name = {check["name"]: check for check in checks}
     core_ready = all(by_name.get(name, {}).get("ok") for name in ("ffmpeg", "ffprobe"))
-    capabilities = capabilities if capabilities is not None else snapshot_capabilities(probes=probes)
     captions = core_ready and captions_available(capabilities)
     automatic = [
         "audio_loudness",
@@ -629,6 +628,9 @@ def run_diagnostics(
     running this locally needs. A caller that hands the report onward — the
     MCP tool — asks for the paths to be left out. ``check_release`` also asks
     PyPI whether a newer stable Kinocut release exists; it is off unless asked.
+    Command, HyperFrames, package, and capability probes run in a bounded thread
+    pool preserving report order; local filesystem and import-state checks run
+    serially afterwards.
     """
     probes = probes or HostProbes()
     probes = replace(
@@ -642,13 +644,13 @@ def run_diagnostics(
     )
     kinocut_check = _check_mcp_video(probes.find_spec, probes.package_version)
     checks = [kinocut_check, _check_mcp_server_import(probes.import_module)]
-    with ThreadPoolExecutor(max_workers=8) as pool:
-        latest_release = pool.submit(_newer_release, kinocut_check["version"]) if check_release else None
-        cmd_futures = [pool.submit(_check_command, d, probes) for d in COMMAND_CHECKS]
-        hf_cli_future = pool.submit(_check_hyperframes_cli, probes)
-        hf_core_future = pool.submit(_check_hyperframes_core, probes)
-        pkg_futures = [pool.submit(_check_package, *d, probes=probes) for d in PACKAGE_CHECKS]
-        caps_future = pool.submit(snapshot_capabilities, probes=probes)
+    with ThreadPoolExecutor(max_workers=DOCTOR_MAX_WORKERS) as pool:
+        latest_release = submit_in_context(pool, _newer_release, kinocut_check["version"]) if check_release else None
+        cmd_futures = [submit_in_context(pool, _check_command, d, probes) for d in COMMAND_CHECKS]
+        hf_cli_future = submit_in_context(pool, _check_hyperframes_cli, probes)
+        hf_core_future = submit_in_context(pool, _check_hyperframes_core, probes)
+        pkg_futures = [submit_in_context(pool, _check_package, *d, probes=probes) for d in PACKAGE_CHECKS]
+        caps_future = submit_in_context(pool, snapshot_capabilities, probes=probes)
         checks.extend(f.result() for f in cmd_futures)
         checks.extend([hf_cli_future.result(), hf_core_future.result()])
         checks.extend(f.result() for f in pkg_futures)
@@ -674,7 +676,7 @@ def run_diagnostics(
         },
         "summary": _summary(checks),
         "checks": checks,
-        "rescue": _rescue_summary(checks, probes, capabilities=capabilities),
+        "rescue": _rescue_summary(checks, capabilities=capabilities),
         "migrations": [_check_alias_identity(probes), _check_legacy_env_paths(probes)],
     }
     return report if include_paths else without_machine_paths(report)
