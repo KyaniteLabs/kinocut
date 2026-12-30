@@ -26,6 +26,7 @@ CATALOGS = {
 REPO_MCP = Path(__file__).resolve().parents[1] / "plugins" / "kinocut" / "mcp.json"
 PIN = re.compile(r"kinocut==([0-9][0-9A-Za-z.+-]*)")
 BREW_VERSION = re.compile(r'^\s*version\s+"([0-9][0-9A-Za-z.+-]*)"', re.MULTILINE)
+BREW_SDIST_URL = re.compile(r'^\s*url\s+"https://[^"]+/kinocut-([0-9][0-9A-Za-z.+-]*)\.tar\.gz"', re.MULTILINE)
 
 
 def _get(url: str) -> str:
@@ -41,7 +42,7 @@ def _key(version: str) -> tuple[int, ...]:
 def pins_in(text: str) -> set[str]:
     pins = set(PIN.findall(text))
     if not pins:
-        pins = set(BREW_VERSION.findall(text))
+        pins = set(BREW_VERSION.findall(text)) or set(BREW_SDIST_URL.findall(text))
     return pins
 
 
