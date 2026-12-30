@@ -32,8 +32,24 @@ issues, pull requests and releases happen there. A Forgejo copy is a downstream 
 ## Which AI agents work with Kinocut?
 
 Any MCP client that can launch a stdio server: Claude Code, Claude Desktop, Cursor,
-Codex, Gemini CLI, Windsurf, Cline and others. Setup for each is in
-[INTEGRATIONS.md](INTEGRATIONS.md).
+Codex CLI, T3 Code, Hermes Agent & Hermes Desktop, OpenCode, Gemini CLI, Windsurf,
+Zed, Cline, Roo Code, Kimi Code, MiniMax and others. Chrome, Chromium and Brave users
+can also install the local MV3 Companion via Native Messaging. Setup for each is in
+[INSTALL_PLATFORMS.md](INSTALL_PLATFORMS.md) and [INTEGRATIONS.md](INTEGRATIONS.md).
+
+## What does native MCP 2.x support in 2.6.0 add?
+
+Kinocut 2.6.0 requires `mcp>=2.3,<3` (verified on `2.3.0` and `2.4.1`) and uses MCP 2.x
+features natively without changing tool input schemas:
+
+- **Form elicitation:** Elicitation-capable clients prompt before `video_direct_apply(confirm=False)`
+  or an `output_exists` overwrite; declines, cancels, and transport errors fail closed.
+- **Stage-named progress:** Emits `starting`, `palettegen`, `normalize`, `filtergraph`,
+  `encode`, `render`, and `complete` stage names.
+- **Async task lifecycle:** Bounded in-memory task store (`MAX_ACTIVE_TASKS=8`, `MAX_STORED_TASKS=64`)
+  serving `tasks/get`, `tasks/list`, `tasks/result`, and `tasks/cancel`.
+- **Metadata and cache hints:** `serverInfo` declares `websiteUrl` (`https://kinocut.dev/`) and
+  PNG/SVG `icons`; `2026-07-28` list methods include `cache_hints`.
 
 ## How many tools will my agent see?
 
@@ -82,6 +98,8 @@ engine as the MCP server.
 ## How do I install it?
 
 ```bash
+brew install kyanitelabs/tap/kinocut   # macOS/Linux Homebrew tap (installs ffmpeg + uv)
+# or:
 pip install kinocut==2.6.0
 kino doctor
 ```
@@ -127,10 +145,10 @@ Planning helpers such as `shot_prompt_render` write generic prompts
 
 ## What are the AI-powered features?
 
-Optional model-backed operations: Whisper transcription, Demucs stem separation and
-Real-ESRGAN upscaling. The AI family also holds deterministic helpers such as silence
-and scene detection and color grading. Model output is evidence for review, not
-acceptance.
+Optional model-backed operations: Whisper transcription, Demucs stem separation,
+OpenCV DNN super-resolution (FSRCNN) upscaling, and ONNX object matte (`birefnet-general`).
+The AI family also holds deterministic helpers such as silence and scene detection and
+color grading. Model output is evidence for review, not acceptance.
 
 ## Can it edit Insta360 X4 360 video?
 

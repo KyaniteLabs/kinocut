@@ -27,6 +27,71 @@ Add MCP server config:
 
 Restart Cursor; confirm the 18 default tools appear; call `list_operations` with `trim`, `receipt` or `workflow` to find operations beyond them.
 
+## Native MCP 2.x protocol support
+
+Kinocut 2.6.0 requires `mcp>=2.3,<3` (verified on `2.3.0` and `2.4.1`) and speaks MCP 2.x
+natively over stdio and Streamable HTTP:
+
+- **Form elicitation:** Clients that advertise elicitation prompt directly before
+  `video_direct_apply(confirm=False)` or an `output_exists` overwrite; declines, cancels,
+  and transport errors fail closed. Other clients keep dry-run and refusal behavior unchanged.
+- **Stage-named progress:** Emits `starting`, `palettegen`, `normalize`, `filtergraph`,
+  `encode`, `render`, and `complete` without breaking existing callbacks.
+- **Async task lifecycle:** Task-augmented `tools/call` jobs run in a bounded in-memory
+  store (`MAX_ACTIVE_TASKS=8`, `MAX_STORED_TASKS=64`) supporting `tasks/get`, `tasks/list`,
+  `tasks/result`, and `tasks/cancel`.
+- **Metadata and cache hints:** `serverInfo` declares `websiteUrl` (`https://kinocut.dev/`)
+  and PNG/SVG `icons`; `2026-07-28` list responses emit `cache_hints` (`300_000 ms` public
+  for tools/prompts/templates, `60_000 ms` private for resources).
+
+## Homebrew (macOS & Linux)
+
+```bash
+brew install kyanitelabs/tap/kinocut
+kino doctor
+```
+
+## T3 Code
+
+Configure `uvx --from kinocut==2.6.0 kino --mcp` in T3 Code's MCP settings (or load the
+Claude Code plugin provider). See [plugins/kinocut/t3-code/README.md](../plugins/kinocut/t3-code/README.md).
+
+## Hermes Agent & Hermes Desktop
+
+```bash
+hermes plugins install kinocut
+```
+
+Ships the MCP server, two skills (`kinocut`, `kinocut-repurpose`), and the opt-in Hermes
+Desktop Studio pane (`9:16` safe-zone guides, inline QC card, live render ETA). See
+[plugins/kinocut/README.md](../plugins/kinocut/README.md).
+
+## Codex CLI
+
+```toml
+[mcp_servers.kinocut]
+command = "uvx"
+args = ["--from", "kinocut==2.6.0", "kino", "--mcp"]
+```
+
+Repo-local marketplace metadata lives in `.agents/plugins/marketplace.json`.
+
+## Chrome / Chromium / Brave Companion (MV3)
+
+Download the deterministic archive from
+[`kinocut-chrome-companion-latest.zip`](https://kyanitelabs.github.io/kinocut/downloads/kinocut-chrome-companion-latest.zip)
+([`.sha256`](https://kyanitelabs.github.io/kinocut/downloads/kinocut-chrome-companion-latest.zip.sha256)),
+load it unpacked at `chrome://extensions`, and register the Native Messaging host:
+
+```bash
+python -m kinocut.native_messaging --install --extension-id <EXTENSION_ID>
+```
+
+Supports `B` bay switching, Bay Inspector (`Shift+B`), and bidirectional `theme` sync with
+`kino theme`. See [extensions/chrome/README.md](../extensions/chrome/README.md) and
+[INSTALL_PLATFORMS.md](INSTALL_PLATFORMS.md) for Windsurf, Zed, Cline, Roo Code, OpenCode,
+Kimi Code, MiniMax, Nix, AUR, and Omarchy.
+
 ## Generic MCP client (stdio)
 
 Command: `uvx`
