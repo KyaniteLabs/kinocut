@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import contextvars
 import os
 from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
 from typing import Any
 
 from .defaults import DEFAULT_QUALITY_GATE_SCORE
@@ -36,8 +38,21 @@ def release_checkpoint(
     )
     review_dir = output_dir or f"{os.path.splitext(input_path)[0]}_release_review"
     os.makedirs(review_dir, exist_ok=True)
-    thumb = thumbnail_fn(input_path, output_path=os.path.join(review_dir, "thumbnail.jpg"))
-    board = storyboard_fn(input_path, output_dir=os.path.join(review_dir, "storyboard"), frame_count=frame_count)
+    thumb_ctx = contextvars.copy_context()
+    board_ctx = contextvars.copy_context()
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        thumb_fut = pool.submit(
+            thumb_ctx.run, thumbnail_fn, input_path, output_path=os.path.join(review_dir, "thumbnail.jpg")
+        )
+        board_fut = pool.submit(
+            board_ctx.run,
+            storyboard_fn,
+            input_path,
+            output_dir=os.path.join(review_dir, "storyboard"),
+            frame_count=frame_count,
+        )
+        thumb = thumb_fut.result()
+        board = board_fut.result()
     fallback_attr = "output_path" if thumbnail_path_attr == "frame_path" else "frame_path"
     thumb_path = getattr(thumb, thumbnail_path_attr, None) or getattr(thumb, fallback_attr, None)
     return {

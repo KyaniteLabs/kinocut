@@ -19,7 +19,7 @@ from .defaults import (
     DEFAULT_PRESET,
     DEFAULT_SAMPLE_RATE,
 )
-from .engine_probe import get_duration, probe
+from .engine_probe import get_duration, probe, probe_many
 from .stream_clock import _GAP_REPAIR, _audio_clock, _audio_range_filter
 from .engine_runtime_utils import (
     _build_edit_result,
@@ -193,7 +193,7 @@ def _fill_missing_duration(clip: str, info):
 
 
 def _resolve_merge_infos(clips: list[str], infos: list | None) -> list:
-    raw_infos = [probe(c) for c in clips] if (infos is None or len(infos) != len(clips)) else infos
+    raw_infos = probe_many(clips, probe_fn=probe) if (infos is None or len(infos) != len(clips)) else infos
     return [_fill_missing_duration(c, info) for c, info in zip(clips, raw_infos, strict=True)]
 
 
@@ -781,7 +781,7 @@ def _merge_with_transitions(
         transition_types = transition_types + [last] * (pairs - len(transition_types))
 
     offsets = _compute_xfade_offsets(clips, pairs, transition_duration)
-    clip_infos = [probe(c) for c in clips]
+    clip_infos = probe_many(clips, probe_fn=probe)
     target_fps = clip_infos[0].fps if clip_infos and clip_infos[0].fps > 0 else float(DEFAULT_FPS)
     filter_str = _build_xfade_video_filter(n, pairs, transition_types, offsets, transition_duration, fps=target_fps)
 

@@ -642,8 +642,26 @@ def _escape_ffmpeg_filter_path(value: str) -> str:
     return f"'{_escape_ffmpeg_filter_value(value)}'"
 
 
+def _parse_positive_duration(data: Any) -> float | None:
+    raw = data.get("format", {}).get("duration") if isinstance(data, dict) else None
+    try:
+        value = float(raw) if raw is not None else math.nan
+    except (TypeError, ValueError):
+        return None
+    return value if math.isfinite(value) and value >= 0 else None
+
+
 def _get_video_duration(video_path: str, *, pass_fds: tuple[int, ...] = ()) -> float:
-    """Get video duration using ffprobe."""
+    """Get video duration using cached ffprobe JSON when safe, else direct ffprobe."""
+    if not pass_fds and _ffprobe_cache_allowed():
+        cache_key = _ffprobe_json_cache_key(video_path, False)
+        if cache_key is not None:
+            with _FFPROBE_JSON_CACHE_LOCK:
+                cached = _FFPROBE_JSON_CACHE.get(cache_key)
+                if cached is not None:
+                    _FFPROBE_JSON_CACHE.move_to_end(cache_key)
+            if cached is not None and (dur := _parse_positive_duration(cached)) is not None:
+                return dur
     cmd = [
         "ffprobe",
         "-v",

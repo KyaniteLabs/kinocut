@@ -3,9 +3,12 @@
 from __future__ import annotations
 
 import contextlib
+import contextvars
 import math
 import os
 import threading
+from collections.abc import Callable, Sequence
+from concurrent.futures import ThreadPoolExecutor
 from typing import Any, NamedTuple
 
 from .errors import InputFileError, MCPVideoError, ProcessingError
@@ -366,6 +369,26 @@ def invalidate_probe_cache(path: str | None = None) -> None:
             ]
             for k in keys_to_remove:
                 del _probe_cache[k]
+
+
+def probe_many(
+    paths: Sequence[str],
+    *,
+    probe_fn: Callable[[str], VideoInfo] | None = None,
+    max_workers: int = 4,
+) -> list[VideoInfo]:
+    """Probe multiple media paths in order using bounded threads and deduplication."""
+    fn = probe if probe_fn is None else probe_fn
+    if fn is not probe or len(paths) <= 1:
+        return [fn(p) for p in paths]
+    unique = list(dict.fromkeys(paths))
+    if len(unique) == 1:
+        info = fn(unique[0])
+        return [info.model_copy(deep=True) for _ in paths]
+    with ThreadPoolExecutor(max_workers=min(max_workers, len(unique))) as pool:
+        futs = [pool.submit(contextvars.copy_context().run, fn, p) for p in unique]
+        by_path = {p: fut.result() for p, fut in zip(unique, futs, strict=True)}
+    return [by_path[p].model_copy(deep=True) for p in paths]
 
 
 def get_duration(path: str) -> float:

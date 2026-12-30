@@ -38,6 +38,8 @@ def _numeric_boolean_validator(model: Any) -> Any:
             numeric_fields.add(name)
             if field.alias:
                 numeric_fields.add(field.alias)
+    if not numeric_fields:
+        return None
 
     def reject_numeric_booleans(cls: Any, data: Any) -> Any:
         if isinstance(data, dict) and any(isinstance(data.get(name), bool) for name in numeric_fields):
@@ -259,12 +261,15 @@ class _ContractMCPServer(MCPServer):
             raise MCPVideoError("A readOnlyHint tool must not offer overwrite consent", code="tool_registration_failed")
         model = tool.fn_metadata.arg_model
         model.model_config = {**model.model_config, "extra": "forbid"}
-        model.model_rebuild(force=True)
-        model = create_model(
-            model.__name__,
-            __base__=model,
-            __validators__={"_reject_numeric_booleans": _numeric_boolean_validator(model)},
-        )
+        validator = _numeric_boolean_validator(model)
+        if validator is None:
+            model.model_rebuild(force=True)
+        else:
+            model = create_model(
+                model.__name__,
+                __base__=model,
+                __validators__={"_reject_numeric_booleans": validator},
+            )
         tool.fn_metadata.arg_model = model
         tool.parameters = model.model_json_schema(by_alias=True, schema_generator=_UntitledSchema)
         if name in _FAMILY_TOOL_NAMES:
