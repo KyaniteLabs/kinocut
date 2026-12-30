@@ -16,6 +16,7 @@ from mcp.shared.memory import create_client_server_memory_streams
 from mcp.shared.message import SessionMessage
 
 from kinocut import server_app, server_tools_basic, server_tools_direct
+from kinocut.process_guardian_native import get_native_guardian_executable
 from kinocut.tool_registry import configure_tool_surface
 
 
@@ -828,10 +829,12 @@ def test_async_task_preserves_elicitation_context(sample_video: str, tmp_path: P
     assert out.is_file() and out.stat().st_size > 1_000
 
 
+@pytest.mark.process_timing
 def test_async_task_cancel_terminates_live_ffmpeg_and_leaves_no_output(tmp_path: Path):
     """tasks/cancel stops the active ffmpeg process tree and writes no output file."""
     import time
 
+    get_native_guardian_executable()
     long_clip = tmp_path / "long_src.mp4"
     out = tmp_path / "cancelled_out.webm"
     subprocess.run(
@@ -841,7 +844,7 @@ def test_async_task_cancel_terminates_live_ffmpeg_and_leaves_no_output(tmp_path:
             "-f",
             "lavfi",
             "-i",
-            "testsrc=size=320x240:rate=24:duration=20",
+            "testsrc=size=640x360:rate=24:duration=45",
             "-c:v",
             "libx264",
             "-preset",
@@ -855,7 +858,20 @@ def test_async_task_cancel_terminates_live_ffmpeg_and_leaves_no_output(tmp_path:
     )
 
     def _active_ffmpeg_pids(needle: str) -> list[str]:
-        ps = subprocess.run(["ps", "-ax", "-o", "pid=,command="], check=True, capture_output=True, text=True)
+        proc_dir = Path("/proc")
+        if proc_dir.is_dir():
+            pids: list[str] = []
+            for entry in proc_dir.iterdir():
+                if not entry.name.isdigit():
+                    continue
+                try:
+                    cmdline = (entry / "cmdline").read_bytes().replace(b"\x00", b" ").decode("utf-8", errors="replace")
+                except OSError:
+                    continue
+                if needle in cmdline and ("ffmpeg" in cmdline or "process_guardian" in cmdline):
+                    pids.append(entry.name)
+            return pids
+        ps = subprocess.run(["ps", "-axww", "-o", "pid=,command="], check=True, capture_output=True, text=True)
         return [
             line.strip().split()[0]
             for line in ps.stdout.splitlines()
@@ -896,14 +912,23 @@ def test_async_task_cancel_terminates_live_ffmpeg_and_leaves_no_output(tmp_path:
                     },
                 )
                 tid = created.result["task"]["taskId"]
+                rec = server_app._task_store._records[tid]
 
-                deadline = time.monotonic() + 5.0
+                deadline = time.monotonic() + 15.0
                 while time.monotonic() < deadline and not _active_ffmpeg_pids(str(long_clip)):
+                    if rec.status in ("completed", "failed", "cancelled"):
+                        break
                     await asyncio.sleep(0.05)
+
+                active_before = _active_ffmpeg_pids(str(long_clip))
+                assert active_before, (
+                    "expected live ffmpeg/process_guardian before cancel "
+                    f"(status={rec.status!r}, error={rec.error_message!r}, result={rec.result_payload!r})"
+                )
 
                 t0 = time.monotonic()
                 cancelled = await _rpc(3, "tasks/cancel", {"taskId": tid})
-                rec = server_app._task_store._records[tid]
+                assert not isinstance(cancelled, t.JSONRPCError), f"unexpected tasks/cancel error: {cancelled}"
                 assert rec.asyncio_task is not None
                 await asyncio.wait_for(asyncio.shield(rec.asyncio_task), timeout=3.0)
                 elapsed = time.monotonic() - t0

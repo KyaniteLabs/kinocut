@@ -361,10 +361,11 @@ jobs:
       # Re-read both guards seconds before anything leaves the runner: the tag
       # and the CI verdict can move during the artifact download.
       - name: Require a passing CI verdict for the commit being published
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
-          RELEASE_SHA: ${{ needs.surface-audit.outputs.release_sha }}
-        run: python3 .github/scripts/require_ci_verdict.py --repository "$GITHUB_REPOSITORY" --sha "$RELEASE_SHA" --workflow ci.yml --workflow mcpb.yml
+        uses: ./.github/actions/require-ci-verdict
+        with:
+          repository: ${{ github.repository }}
+          sha: ${{ needs.surface-audit.outputs.release_sha }}
+          token: ${{ github.token }}
       - name: Refuse a release tag that left the audited commit
         env:
           RELEASE_TAG: ${{ github.event.release.tag_name || inputs.release_tag }}
@@ -422,10 +423,11 @@ jobs:
       # and the CI verdict can move during the download, the client install and
       # the registry lookup above.
       - name: Require a passing CI verdict for the commit being published
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
-          RELEASE_SHA: ${{ needs.surface-audit.outputs.release_sha }}
-        run: python3 .github/scripts/require_ci_verdict.py --repository "$GITHUB_REPOSITORY" --sha "$RELEASE_SHA" --workflow ci.yml --workflow mcpb.yml
+        uses: ./.github/actions/require-ci-verdict
+        with:
+          repository: ${{ github.repository }}
+          sha: ${{ needs.surface-audit.outputs.release_sha }}
+          token: ${{ github.token }}
       - name: Refuse a release tag that left the audited commit
         env:
           RELEASE_TAG: ${{ github.event.release.tag_name || inputs.release_tag }}
@@ -508,10 +510,11 @@ jobs:
       # Re-read both guards seconds before anything leaves the runner: the
       # verification above ran before the package build and the client install.
       - name: Require a passing CI verdict for the commit being published
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
-          RELEASE_SHA: ${{ needs.surface-audit.outputs.release_sha }}
-        run: python3 .github/scripts/require_ci_verdict.py --repository "$GITHUB_REPOSITORY" --sha "$RELEASE_SHA" --workflow ci.yml --workflow mcpb.yml
+        uses: ./.github/actions/require-ci-verdict
+        with:
+          repository: ${{ github.repository }}
+          sha: ${{ needs.surface-audit.outputs.release_sha }}
+          token: ${{ github.token }}
       - name: Refuse a release tag that left the audited commit
         env:
           RELEASE_TAG: ${{ inputs.release_tag }}
@@ -566,10 +569,11 @@ jobs:
       # Re-read both guards seconds before anything leaves the runner: the tag
       # and the CI verdict can move during the multi-arch image build above.
       - name: Require a passing CI verdict for the commit being published
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
-          RELEASE_SHA: ${{ needs.surface-audit.outputs.release_sha }}
-        run: python3 .github/scripts/require_ci_verdict.py --repository "$GITHUB_REPOSITORY" --sha "$RELEASE_SHA" --workflow ci.yml --workflow mcpb.yml
+        uses: ./.github/actions/require-ci-verdict
+        with:
+          repository: ${{ github.repository }}
+          sha: ${{ needs.surface-audit.outputs.release_sha }}
+          token: ${{ github.token }}
       - name: Refuse a release tag that left the audited commit
         env:
           RELEASE_TAG: ${{ github.event.release.tag_name || inputs.release_tag }}
@@ -583,10 +587,11 @@ jobs:
           skopeo copy --all "oci-archive:${{ runner.temp }}/kinocut-image.tar" "docker://ghcr.io/kyanitelabs/kinocut:${VERSION}"
       # The first upload takes time too: both guards are re-read before the second.
       - name: Require a passing CI verdict for the commit being published
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
-          RELEASE_SHA: ${{ needs.surface-audit.outputs.release_sha }}
-        run: python3 .github/scripts/require_ci_verdict.py --repository "$GITHUB_REPOSITORY" --sha "$RELEASE_SHA" --workflow ci.yml --workflow mcpb.yml
+        uses: ./.github/actions/require-ci-verdict
+        with:
+          repository: ${{ github.repository }}
+          sha: ${{ needs.surface-audit.outputs.release_sha }}
+          token: ${{ github.token }}
       - name: Refuse a release tag that left the audited commit
         env:
           RELEASE_TAG: ${{ github.event.release.tag_name || inputs.release_tag }}
@@ -662,10 +667,11 @@ jobs:
       # Re-read both guards seconds before anything leaves the runner: the tag
       # and the CI verdict can move during the multi-arch image build above.
       - name: Require a passing CI verdict for the commit being published
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
-          RELEASE_SHA: ${{ needs.surface-audit.outputs.release_sha }}
-        run: python3 .github/scripts/require_ci_verdict.py --repository "$GITHUB_REPOSITORY" --sha "$RELEASE_SHA" --workflow ci.yml --workflow mcpb.yml
+        uses: ./.github/actions/require-ci-verdict
+        with:
+          repository: ${{ github.repository }}
+          sha: ${{ needs.surface-audit.outputs.release_sha }}
+          token: ${{ github.token }}
       - name: Refuse a release tag that left the audited commit
         env:
           RELEASE_TAG: ${{ inputs.release_tag }}
@@ -738,10 +744,11 @@ jobs:
       # Re-read both guards seconds before anything leaves the runner: the tag
       # and the CI verdict can move while the publisher client is fetched.
       - name: Require a passing CI verdict for the commit being published
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
-          RELEASE_SHA: ${{ needs.surface-audit.outputs.release_sha }}
-        run: python3 .github/scripts/require_ci_verdict.py --repository "$GITHUB_REPOSITORY" --sha "$RELEASE_SHA" --workflow ci.yml --workflow mcpb.yml
+        uses: ./.github/actions/require-ci-verdict
+        with:
+          repository: ${{ github.repository }}
+          sha: ${{ needs.surface-audit.outputs.release_sha }}
+          token: ${{ github.token }}
       - name: Refuse a release tag that left the audited commit
         env:
           RELEASE_TAG: ${{ github.event.release.tag_name || inputs.release_tag }}
@@ -806,36 +813,14 @@ jobs:
       - name: Verify prospective public claims after publication
         env:
           GITHUB_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ github.event.release.tag_name || inputs.release_tag }}
         run: |
-          python3 - <<'PY'
-          import json
-          import os
-          from pathlib import Path
-          import subprocess
-          import sys
-          import tempfile
-          import tomllib
-
-          from kinocut.errors import MCPVideoError
-
-          version = tomllib.loads(Path("pyproject.toml").read_text())["project"]["version"]
-          with tempfile.TemporaryDirectory(prefix="kinocut-publication-", dir=os.environ["RUNNER_TEMP"]) as directory:
-              claims = Path(directory) / "claims.json"
-              claims.write_text(json.dumps({"published_version": version}))
-              try:
-                  result = subprocess.run(
-                      [sys.executable, "scripts/verify_published_claims_live.py", "--claims", str(claims), "--settle-seconds", "240"],
-                      stdin=subprocess.DEVNULL, timeout=360, check=False,
-                  )
-              except subprocess.TimeoutExpired:
-                  error = MCPVideoError(
-                      "Publication claims verification timed out after 360 seconds; verify providers before updating public claims.",
-                      error_type="processing_error", code="publication_verification_timeout",
-                  )
-                  print(json.dumps(error.to_dict()), file=sys.stderr)
-                  raise SystemExit(1) from None
-              raise SystemExit(result.returncode)
-          PY
+          set -euo pipefail
+          version="${RELEASE_TAG#v}"
+          if [ -z "$version" ]; then
+            version="$(python3 -c 'import pathlib, tomllib; print(tomllib.loads(pathlib.Path("pyproject.toml").read_text())["project"]["version"])')"
+          fi
+          timeout 360 python3 scripts/verify_published_claims_live.py --version "$version" --settle-seconds 240
 
   publish-distribution-assets:
     name: Sync optional Homebrew tap & Chrome Web Store
@@ -882,7 +867,7 @@ jobs:
           git -c "http.https://github.com/.extraheader=AUTHORIZATION: basic ${auth_b64}" \
             clone --depth 1 "https://github.com/KyaniteLabs/homebrew-tap.git" "$tap_dir"
           mkdir -p "$tap_dir/Formula"
-          python3 scripts/generate_homebrew_formula.py --version "${RELEASE_TAG#v}" --from-pypi --output "$tap_dir/Formula/kinocut.rb"
+          cp homebrew-dist/homebrew-tap-kinocut.rb "$tap_dir/Formula/kinocut.rb"
           cd "$tap_dir"
           if git diff --quiet Formula/kinocut.rb; then
             echo "Formula/kinocut.rb already up to date for ${RELEASE_TAG}"
@@ -910,53 +895,4 @@ jobs:
           fi
           python3 .github/scripts/require_ci_verdict.py --repository "$GITHUB_REPOSITORY" --sha "$RELEASE_SHA" --workflow ci.yml --workflow mcpb.yml
           python3 .github/scripts/verify_release_binding.py --tag "$RELEASE_TAG" --sha "$RELEASE_SHA"
-          python3 - <<'PY'
-          import glob
-          import json
-          import os
-          import urllib.parse
-          import urllib.request
-          from pathlib import Path
-
-          zip_paths = sorted(glob.glob("chrome-dist/kinocut-chrome-companion-*.zip"))
-          if len(zip_paths) != 1:
-              raise SystemExit(f"expected exactly 1 Chrome zip, found {zip_paths!r}")
-          ext_id = os.environ["CWS_EXTENSION_ID"].strip()
-          token_data = urllib.parse.urlencode({
-              "client_id": os.environ["CWS_CLIENT_ID"].strip(),
-              "client_secret": os.environ["CWS_CLIENT_SECRET"].strip(),
-              "refresh_token": os.environ["CWS_REFRESH_TOKEN"].strip(),
-              "grant_type": "refresh_token",
-          }).encode("utf-8")
-          with urllib.request.urlopen(
-              urllib.request.Request("https://oauth2.googleapis.com/token", data=token_data, method="POST"),
-              timeout=30,
-          ) as resp:
-              access_token = json.loads(resp.read().decode("utf-8"))["access_token"]
-          upload_req = urllib.request.Request(
-              f"https://www.googleapis.com/upload/chromewebstore/v1.1/items/{urllib.parse.quote(ext_id, safe='')}",
-              data=Path(zip_paths[0]).read_bytes(),
-              method="PUT",
-              headers={
-                  "Authorization": f"Bearer {access_token}",
-                  "x-goog-api-version": "2",
-                  "Content-Type": "application/zip",
-              },
-          )
-          with urllib.request.urlopen(upload_req, timeout=120) as resp:
-              upload_res = json.loads(resp.read().decode("utf-8"))
-          if upload_res.get("uploadState") != "SUCCESS":
-              raise SystemExit(f"Chrome Web Store upload failed: {upload_res!r}")
-          pub_req = urllib.request.Request(
-              f"https://www.googleapis.com/chromewebstore/v1.1/items/{urllib.parse.quote(ext_id, safe='')}/publish",
-              data=b"",
-              method="POST",
-              headers={
-                  "Authorization": f"Bearer {access_token}",
-                  "x-goog-api-version": "2",
-              },
-          )
-          with urllib.request.urlopen(pub_req, timeout=60) as resp:
-              pub_res = json.loads(resp.read().decode("utf-8"))
-          print("Chrome Web Store publish response:", pub_res.get("status"))
-          PY
+          python3 scripts/publish_chrome_webstore.py --dist-dir chrome-dist

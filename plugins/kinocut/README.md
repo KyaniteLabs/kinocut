@@ -172,7 +172,8 @@ Across MCP hosts, CLI, and Desktop panes, Kinocut's HTML review surfaces
 (`video_review_card`, `review.html` projection-gate and blinded A/B UI via
 `write_review_surface` / `write_blinded_review_surface` with shared
 `kinocut-fonts.css`, and `build_ab_audition`) share the same Edit-Bay
-cinema-glass themes (`01 silver-halide`, `02 ecn2-bath`, `03 safelight-fixer`).
+cinema-glass themes (`01 Calcite` = `silver-halide`, `02 Edit Bay` = `ecn2-bath`,
+`03 Safelight` = `safelight-fixer`).
 Manage the persisted theme from any shell with:
 
 ```bash
@@ -187,8 +188,8 @@ stage-named progress notifications, bounded async tasks via `tasks/get`/`list`/`
 `cache_hints`, and `serverInfo` `websiteUrl`/`icons`), the streaming/vectorized engine
 (`186.76x` aggregate FFmpeg peak heap drop up to `1,716.79x`, `45.20x` 9-kernel DSP speedup,
 `300.20x` warm Revideo cache, `2.07x` faster lazy `Client` import), and optional
-`KINOCUT_COMPACT_SCHEMAS=1` (`-29.2%` full `tools/list` bytes, `165,959 -> 117,526 B`,
-`~12k` fewer tokens per turn on `mcp 2.4.1`). See the
+`KINOCUT_COMPACT_SCHEMAS=1` (`-29.2%` full `tools/list` bytes: `165,949 -> 117,516 B`
+tool array, `165,959 -> 117,526 B` wrapped response, `~12k` fewer tokens per turn on `mcp 2.4.1`). See the
 [2.6.1 release notes](../../docs/status/2026-12-29-2.6.1-release-notes.md).
 
 ## Manual setup for any MCP client

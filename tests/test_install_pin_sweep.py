@@ -121,8 +121,9 @@ def _package_grammars(distribution: str) -> tuple[re.Pattern[str], ...]:
     return (
         _grammar(rf"pip\s+install(?:\s+--?[\w-]+)*\s+[\"']?{name}{extras}[\"']?"),
         _grammar(rf"pipx\s+run(?:\s+--?[\w-]+)*\s+[\"']?{name}{extras}[\"']?"),
-        _grammar(rf"--from(?:[\"']\s*,\s*[\"']|\s+){name}{extras}[\"']?"),
-        _grammar(rf"--with(?:[\"']\s*,\s*[\"']|\s+){name}{extras}[\"']?"),
+        _grammar(rf"--from(?:[\"']\s*,\s*[\"']|\s+[\"']?){name}{extras}[\"']?"),
+        _grammar(rf"--with(?:[\"']\s*,\s*[\"']|\s+[\"']?){name}{extras}[\"']?"),
+        _grammar(rf"\"args\"\s*:\s*\[\s*[\"']{name}{extras}[\"']?"),
         # A bare `uvx <package>` is a launch wherever it appears: in a code
         # block, in a sentence that tells the reader to run it, or in prose
         # that names the registry entry's stdio package. Only a dated record
@@ -293,12 +294,12 @@ def _follows_the_release_being_cut(relative: Path) -> bool:
     )
 
 
-def _offenders(path: Path, relative: Path) -> list[str]:
+def _offenders(path: Path, relative: Path, *, expected_pins: dict[str, str] | None = None) -> list[str]:
     """The install instructions in one file that do not name the release."""
     offenders: list[str] = []
     text = path.read_text(encoding="utf-8", errors="replace")
-    expected = dict(EXPECTED_PINS)
-    if _follows_the_release_being_cut(relative):
+    expected = dict(EXPECTED_PINS if expected_pins is None else expected_pins)
+    if expected_pins is None and _follows_the_release_being_cut(relative):
         expected["kinocut"] = _package_version()
         expected["mcp-video"] = _shim_version()
     section_version: str | None = None

@@ -19,9 +19,6 @@ about third-party pages; verify an external page before acting on its listed sta
   provenance receipts.
 - Published surface: 210 MCP tools / 180 CLI commands with `KINOCUT_TOOLS=all`; 18 by default (2.6.1)
 - Current release: 2.6.1 (published 2026-12-29)
-- Provider check (2026-10-24): PyPI/npm, GitHub release and the official MCP Registry report 1.16.4; shim 1.6.19 pins it.
-- Provider check (2026-11-10): PyPI/npm, GitHub release and the official MCP Registry report 2.2.0; shim 1.6.24 pins it.
-- Provider check (2026-10-05): PyPI/npm and GitHub release publicly report 1.16.1; the initial publication gate read official MCP Registry 1.16.1, but later reads timed out. Shim 1.6.16 pins 1.16.1. The last verified live site remains 1.16.0; 1.16.1 website source is prepared but not deployed. Immutable PyPI descriptions retain dated earlier checkpoints; current source guidance is updated without claiming vendor acceptance.
 - Submission ops: `docs/status/DIRECTORY_SUBMISSION_OPS.md`
 
 ## Reconciliation Snapshot (2026-07-10)
@@ -37,10 +34,6 @@ Live ticket audit (2026-12-29):
 - Grok plugin marketplace: rebased and repinned [`xai-org/plugin-marketplace#1591`](https://github.com/xai-org/plugin-marketplace/pull/1591) to `2.6.0` @ `def4f368` (`uvx kinocut==2.6.0`).
 - Homebrew tap: live at `KyaniteLabs/homebrew-tap` (`Formula/kinocut.rb` `2.6.1`).
 - Chrome Companion ZIP: built deterministically and served by GitHub Pages (`https://kyanitelabs.github.io/kinocut/downloads/kinocut-chrome-companion-latest.zip` + `.sha256`); GitHub Releases remain immutable.
-
-Current follow-up (2026-10-05): [Glama](https://glama.ai/mcp/servers/KyaniteLabs/kinocut) still displays the legacy `pastorsimon1798/mcp-video` identity. [Awesome MCP Servers PR #15050](https://github.com/punkpeye/awesome-mcp-servers/pull/15050) remains open and conflicted, with stale 201-tool / 1.15.2 copy. Its maintainer bot requests passing Glama introspection and a Glama badge. Branch/count corrections can proceed while Glama resolves the identity; external listing acceptance still depends on the vendor checks and maintainer review. The older merged PR below is not evidence that this later update merged.
-
-Fresh submission metadata on 2026-10-05 confirms [MCP.so #3098](https://github.com/chatmcp/mcpso/issues/3098), [Agent-CoreX #2](https://github.com/ankitpro/agent-corex/issues/2), [Protodex #26](https://github.com/LuciferForge/mcp-directory/issues/26) and [Docker catalog PR #4387](https://github.com/docker/mcp-registry/pull/4387) remain open. The first three retain historical 135-tool submissions (Agent-CoreX and Protodex also name 1.7.0). Docker's current head `ebb0b0966303a58b9b57916175220f6ebf778e38` pins v1.15.1 source `b2498333acc8c0e29cba7e6ceca19603cc8bedaf`; its local verification report is not 1.16.0 catalog acceptance. That head has no posted check runs or commit statuses; an empty pending rollup is not evidence of an executing job. External maintainer acceptance and the resulting public listing remain separate from submission preparation. Confirm the accepted pin with the existing owner before changing the Docker submission.
 
 | Surface | State at 2026-07-10 | Required action |
 | --- | --- | --- |

@@ -153,7 +153,7 @@ def test_the_publish_workflow_asks_for_the_verdict_on_the_tagged_commit():
 
 def test_non_https_api_urls_are_refused():
     with pytest.raises(ValueError, match="non-HTTPS"):
-        MODULE._fetch_with("http://api.github.com", "token")
+        MODULE.fetch_with("http://api.github.com", "token")
 
 
 BINDING_SCRIPT = ROOT / ".github" / "scripts" / "verify_release_binding.py"
@@ -245,14 +245,27 @@ def test_every_publish_job_rechecks_binding_and_verdict_immediately_before_uploa
                 f"{name} must end on the tag binding check, not on {steps[upload - 1].get('name')}"
             )
             verdict_steps = [
-                step for step in steps[upload - 2 : upload] if "require_ci_verdict.py" in str(step.get("run", ""))
+                step
+                for step in steps[upload - 2 : upload]
+                if "require_ci_verdict.py" in str(step.get("run", ""))
+                or str(step.get("uses", "")) == "./.github/actions/require-ci-verdict"
             ]
             assert verdict_steps, f"{name} must re-read the CI verdict right before each upload"
-            verdict_run = str(verdict_steps[0].get("run", ""))
-            assert "--workflow ci.yml --workflow mcpb.yml" in verdict_run, f"{name} re-checks the wrong workflows"
-            assert (
-                verdict_steps[0].get("env", {}).get("RELEASE_SHA") == "${{ needs.surface-audit.outputs.release_sha }}"
-            ), f"{name} must re-check the verdict of the audited commit"
+            verdict_step = verdict_steps[0]
+            if str(verdict_step.get("uses", "")) == "./.github/actions/require-ci-verdict":
+                step_with = verdict_step.get("with", {})
+                assert step_with.get("sha") == "${{ needs.surface-audit.outputs.release_sha }}", (
+                    f"{name} must re-check the verdict of the audited commit"
+                )
+                assert step_with.get("workflows", "ci.yml mcpb.yml") == "ci.yml mcpb.yml", (
+                    f"{name} re-checks the wrong workflows"
+                )
+            else:
+                verdict_run = str(verdict_step.get("run", ""))
+                assert "--workflow ci.yml --workflow mcpb.yml" in verdict_run, f"{name} re-checks the wrong workflows"
+                assert (
+                    verdict_step.get("env", {}).get("RELEASE_SHA") == "${{ needs.surface-audit.outputs.release_sha }}"
+                ), f"{name} must re-check the verdict of the audited commit"
         assert job.get("permissions", {}).get("actions") == "read", f"{name} needs actions: read to list CI runs"
         upload = marks[0]
         if name.startswith("publish-ghcr"):

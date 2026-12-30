@@ -6,6 +6,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import sys
 import time
 import urllib.error
@@ -132,14 +133,21 @@ def verify_claim(
     return list(failures.values())
 
 
+_PUBLISHED_LLMS_LINE_RE = re.compile(r"^\s*[-*]?\s*\*\*(?:Latest published release|Published)\s*:?\*\*", re.IGNORECASE)
+
+
 def site_llms_has_version(version: str, url: str = "https://kinocut.dev/llms.txt") -> tuple[str | None, str]:
     request = urllib.request.Request(url, headers=_headers(url))
+    ver_re = re.compile(rf"(?<![\d.]){re.escape(version)}(?![\d.])")
     try:
         with urllib.request.urlopen(request, timeout=TIMEOUT) as response:
             text = response.read(MAX_RESPONSE_BYTES).decode("utf-8", errors="replace")
             if response.status != 200:
                 return None, f"HTTP {response.status}"
-            return (version, "") if version in text else (None, f"{url} does not mention {version}")
+            for line in text.splitlines():
+                if _PUBLISHED_LLMS_LINE_RE.match(line) and ver_re.search(line):
+                    return version, ""
+            return None, f"{url} published line does not match {version}"
     except (urllib.error.URLError, TimeoutError, OSError) as exc:
         return None, str(exc)
 
@@ -187,45 +195,70 @@ def _api_catalog_owned_hrefs(body: dict[str, Any]) -> list[str]:
     return hrefs
 
 
-def _probe_pages_once(claimed: str, base_url: str) -> dict[str, str]:
+def _probe_pages_checks(claimed: str, base_url: str, only: set[str] | None = None) -> dict[str, str]:
     base = base_url.rstrip("/")
     failures: dict[str, str] = {}
 
-    llms_ver, llms_err = site_llms_has_version(claimed, f"{base}/llms.txt")
-    print(f"pages_llms={llms_ver or 'stale'}")
-    if llms_ver != claimed:
-        failures["pages_llms"] = f"pages_llms: {llms_err or f'expected {claimed}'}"
+    def _want(key: str) -> bool:
+        return only is None or key in only
 
-    server_ver, server_err = _version(f"{base}/server.json", lambda body: body["version"])
-    print(f"pages_server_json={server_ver or 'unresolved'}")
-    if server_ver != claimed:
-        failures["pages_server_json"] = f"pages_server_json: {server_err or f'expected {claimed}, got {server_ver}'}"
+    if _want("pages_llms"):
+        llms_ver, llms_err = site_llms_has_version(claimed, f"{base}/llms.txt")
+        print(f"pages_llms={llms_ver or 'stale'}")
+        if llms_ver != claimed:
+            failures["pages_llms"] = f"pages_llms: {llms_err or f'expected {claimed}'}"
 
-    mcp_status, mcp_body, mcp_err = _get_json(f"{base}/.well-known/mcp.json")
-    mcp_ok = mcp_status == 200 and mcp_body is not None
-    print(f"pages_mcp_json={'ok' if mcp_ok else 'fail'}")
-    if not mcp_ok:
-        failures["pages_mcp_json"] = f"pages_mcp_json: {mcp_err or f'HTTP {mcp_status}'}"
+    if _want("pages_server_json"):
+        server_ver, server_err = _version(f"{base}/server.json", lambda body: body["version"])
+        print(f"pages_server_json={server_ver or 'unresolved'}")
+        if server_ver != claimed:
+            failures["pages_server_json"] = (
+                f"pages_server_json: {server_err or f'expected {claimed}, got {server_ver}'}"
+            )
 
-    cat_status, cat_body, cat_err = _get_json(f"{base}/.well-known/api-catalog")
-    cat_linkset = cat_body.get("linkset") if cat_body is not None else None
-    if cat_status != 200 or cat_body is None or not isinstance(cat_linkset, list) or not cat_linkset:
-        print("pages_api_catalog=fail")
-        failures["pages_api_catalog"] = f"pages_api_catalog: {cat_err or f'HTTP {cat_status} or missing linkset'}"
-    else:
-        bad_hrefs: list[str] = []
-        for href in _api_catalog_owned_hrefs(cat_body):
-            ok, err = _check_http_ok(href, method="HEAD")
-            if not ok:
-                bad_hrefs.append(f"{href} ({err})")
-        print(f"pages_api_catalog={'ok' if not bad_hrefs else 'fail'}")
-        if bad_hrefs:
-            failures["pages_api_catalog"] = f"pages_api_catalog: {', '.join(bad_hrefs)}"
+    if _want("pages_mcp_json"):
+        mcp_status, mcp_body, mcp_err = _get_json(f"{base}/.well-known/mcp.json")
+        mcp_ok = mcp_status == 200 and mcp_body is not None
+        print(f"pages_mcp_json={'ok' if mcp_ok else 'fail'}")
+        if not mcp_ok:
+            failures["pages_mcp_json"] = f"pages_mcp_json: {mcp_err or f'HTTP {mcp_status}'}"
 
-    zip_ok, zip_err = _check_http_ok(f"{base}/downloads/kinocut-chrome-companion-latest.zip", method="HEAD")
-    print(f"pages_chrome_zip={'ok' if zip_ok else 'fail'}")
-    if not zip_ok:
-        failures["pages_chrome_zip"] = f"pages_chrome_zip: {zip_err}"
+    if _want("pages_api_catalog"):
+        cat_status, cat_body, cat_err = _get_json(f"{base}/.well-known/api-catalog")
+        cat_linkset = cat_body.get("linkset") if cat_body is not None else None
+        if cat_status != 200 or cat_body is None or not isinstance(cat_linkset, list) or not cat_linkset:
+            print("pages_api_catalog=fail")
+            failures["pages_api_catalog"] = f"pages_api_catalog: {cat_err or f'HTTP {cat_status} or missing linkset'}"
+        else:
+            owned_hrefs = _api_catalog_owned_hrefs(cat_body)
+            if not owned_hrefs:
+                print("pages_api_catalog=fail")
+                failures["pages_api_catalog"] = "pages_api_catalog: no owned service-desc/service-doc hrefs found"
+            else:
+                bad_hrefs: list[str] = []
+                for href in owned_hrefs:
+                    ok, err = _check_http_ok(href, method="HEAD")
+                    if not ok:
+                        bad_hrefs.append(f"{href} ({err})")
+                print(f"pages_api_catalog={'ok' if not bad_hrefs else 'fail'}")
+                if bad_hrefs:
+                    failures["pages_api_catalog"] = f"pages_api_catalog: {', '.join(bad_hrefs)}"
+
+    if _want("pages_chrome_zip"):
+        zip_ok, zip_err = _check_http_ok(f"{base}/downloads/kinocut-chrome-companion-latest.zip", method="HEAD")
+        if zip_ok:
+            meta_status, meta_body, meta_err = _get_json(f"{base}/downloads/latest.json")
+            if meta_status == 200 and meta_body is not None:
+                meta_ver = meta_body.get("version")
+                if meta_ver != claimed:
+                    zip_ok = False
+                    zip_err = f"latest.json version expected {claimed}, got {meta_ver!r}"
+            elif meta_status != 404:
+                zip_ok = False
+                zip_err = f"latest.json: {meta_err or f'HTTP {meta_status}'}"
+        print(f"pages_chrome_zip={'ok' if zip_ok else 'fail'}")
+        if not zip_ok:
+            failures["pages_chrome_zip"] = f"pages_chrome_zip: {zip_err}"
 
     return failures
 
@@ -240,17 +273,19 @@ def verify_pages_surface(
 ) -> list[str]:
     """Probe live GitHub Pages discovery assets and owned api-catalog targets."""
     deadline = clock() + settle_seconds
-    failures = _probe_pages_once(claimed, base_url)
+    failures = _probe_pages_checks(claimed, base_url)
     while failures and clock() + interval <= deadline:
         print(f"waiting {interval:g}s for pages: {', '.join(failures)}")
         sleep(interval)
-        failures = _probe_pages_once(claimed, base_url)
+        failures = _probe_pages_checks(claimed, base_url, only=set(failures))
     return list(failures.values())
 
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--claims", type=Path, default=CLAIMS)
+    source = parser.add_mutually_exclusive_group()
+    source.add_argument("--claims", type=Path, default=CLAIMS)
+    source.add_argument("--version", help="explicit published version to verify instead of reading --claims")
     parser.add_argument(
         "--settle-seconds",
         type=float,
@@ -268,7 +303,7 @@ def main(argv: list[str] | None = None) -> int:
         help="also confirm live GitHub Pages discovery files, owned api-catalog hrefs, and Chrome Companion ZIP",
     )
     args = parser.parse_args(argv)
-    claimed = load_claimed_published(args.claims)
+    claimed = args.version.strip().removeprefix("v") if args.version else load_claimed_published(args.claims)
     print(f"claimed_published={claimed}")
     failures = verify_claim(claimed, settle_seconds=args.settle_seconds)
     if args.check_site:

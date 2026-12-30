@@ -18,11 +18,13 @@ on:
       - "docs/HUMAN_GATES.md"
       - "docs/status/NOW.md"
       - "server.json"
-      - ".well-known/**"
       - "scripts/apply_public_release_cutover.py"
       - "scripts/check_catalog_pins.py"
       - "scripts/verify_published_claims_live.py"
       - ".github/workflows/claims-live.yml"
+  workflow_run:
+    workflows: ["Deploy to GitHub Pages"]
+    types: [completed]
   workflow_dispatch:
 
 permissions:
@@ -30,6 +32,7 @@ permissions:
 
 jobs:
   pypi-matches-claims:
+    if: github.event_name != 'workflow_run'
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
@@ -37,13 +40,32 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Verify published_version against live PyPI and Pages
+      - name: Verify published_version against live registries
         env:
           GITHUB_TOKEN: ${{ github.token }}
-        run: python3 scripts/verify_published_claims_live.py --check-site --check-pages --settle-seconds 120
+        run: |
+          extra=()
+          if [ "${{ github.event_name }}" != "push" ]; then
+            extra+=(--check-site)
+          fi
+          python3 scripts/verify_published_claims_live.py "${extra[@]}"
       - name: Verify owned catalog and Homebrew tap pins
         env:
           GITHUB_TOKEN: ${{ github.token }}
         run: |
           VERSION=$(python3 -c "import json; print(json.load(open('docs/public_claims.json'))['published_version'])")
           python3 scripts/check_catalog_pins.py --latest "$VERSION" --external-advisory
+
+  pages-matches-claims:
+    if: github.event_name == 'workflow_dispatch' || (github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Verify live GitHub Pages discovery assets and latest.json
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: python3 scripts/verify_published_claims_live.py --check-pages

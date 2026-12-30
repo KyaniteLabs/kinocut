@@ -137,9 +137,9 @@ def _write_json(path: Path, payload: dict, *, apply: bool) -> None:
 
 
 def _pin_everywhere(path: Path, old: str, new: str, *, apply: bool) -> int:
-    """Replace ``<old>`` wherever it names the Kinocut runtime pin in ``path``."""
+    """Replace ``<old>`` wherever it names the Kinocut runtime pin (with optional extras) in ``path``."""
     text = path.read_text(encoding="utf-8")
-    updated, n = re.subn(rf"(?<=kinocut==){re.escape(old)}(?![0-9A-Za-z.])", new, text)
+    updated, n = re.subn(_SOURCE_PIN % re.escape(old), rf"\g<1>{new}", text)
     if n == 0:
         print(f"  SKIP (no pin): {path.relative_to(ROOT)} kinocut=={old}")
         return 0
@@ -349,15 +349,13 @@ def post_publish_phase(args: argparse.Namespace, ver: str, prev: str) -> int:
         str(ROOT / "scripts" / "sweep_install_pins.py"),
         "--previous-kinocut",
         prev,
+        *(["--previous-mcp-video", old_shim] if old_shim else []),
         "--kinocut",
         ver,
         "--mcp-video",
         args.mcp_video_version,
+        *(["--apply"] if apply else []),
     ]
-    if old_shim:
-        command[4:4] = ["--previous-mcp-video", old_shim]
-    if apply:
-        command.append("--apply")
     print("== post-publish: " + " ".join(command))
     return subprocess.call(command, cwd=ROOT)
 

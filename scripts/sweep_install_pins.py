@@ -4,18 +4,18 @@
 After a release is live on PyPI, every current install or launch instruction
 (``pip install kinocut==X``, ``uvx kinocut==X``, ``--from mcp-video==Y`` and the
 rest) has to name it; ``tests/test_install_pin_sweep.py`` fails until they do.
-This script uses that test's own file set and grammars, so it rewrites exactly
-what the test checks and nothing it treats as a dated record:
+This script derives which lines are stale instructions from that test's own
+``_offenders`` detector, rewriting pins only on flagged lines and leaving
+historical prose records untouched:
 
 - release sections and ``Published YYYY-MM-DD`` lines keep their versions;
-- only pins on the outgoing release move: a dated fact such as "first shipped
-  as ``kinocut[object-matte]==1.15.1``" names another version and stays;
-- ``README-PYPI.md`` follows ``pyproject.toml``, not the published release.
+- dated prose pairings (``1.6.31 shim -> kinocut 2.6.0 (mcp-video==1.6.31)``)
+  are not flagged by ``_offenders`` and stay intact;
+- ``README-PYPI.md``, ``SKILL.md``, and ``compat/mcp-video-shim/README.md``
+  follow ``pyproject.toml``, not the published release.
 
-Every spelling moves: pip and uvx lines, JSON launch arguments, extras and
-``mcp-video==`` pins next to a ``kinocut==`` one. It also moves ``EXPECTED_PINS``
-in the test itself, then lists the current lines that still name the outgoing
-version in prose ("Published 1.16.5 lists 20 tools"), which need a person.
+It also lists current lines that still name the outgoing version in prose
+("Published 1.16.5 lists 20 tools"), which need a human decision.
 
 Usage:
     python scripts/sweep_install_pins.py --kinocut 2.0.0 --mcp-video 1.6.21          # dry run
@@ -29,6 +29,7 @@ import base64
 import importlib.util
 import re
 import sys
+import tempfile
 import urllib.parse
 from pathlib import Path
 
@@ -50,8 +51,32 @@ def _pin(distribution: str, version: str) -> re.Pattern[str]:
     )
 
 
-def rewrite(text: str, old: dict[str, str], new: dict[str, str], sweep) -> tuple[str, int, list[tuple[int, str]]]:
-    """Move current pins on ``old`` to ``new``.
+def _flagged_lines(text: str, relative: Path, expected: dict[str, str], sweep) -> set[int]:
+    """Return 1-based line numbers flagged by ``test_install_pin_sweep._offenders``."""
+    with tempfile.NamedTemporaryFile("w", encoding="utf-8", suffix=relative.suffix, delete=False) as tmp:
+        tmp.write(text)
+        tmp_path = Path(tmp.name)
+    try:
+        entries = sweep._offenders(tmp_path, relative, expected_pins=expected)
+    finally:
+        tmp_path.unlink(missing_ok=True)
+    flagged: set[int] = set()
+    for entry in entries:
+        parts = entry.split(":", 2)
+        if len(parts) >= 2 and parts[1].isdigit():
+            flagged.add(int(parts[1]))
+    return flagged
+
+
+def rewrite(
+    text: str,
+    old: dict[str, str],
+    new: dict[str, str],
+    sweep,
+    *,
+    relative: Path = Path("README.md"),
+) -> tuple[str, int, list[tuple[int, str]]]:
+    """Move current pins on ``old`` to ``new`` only on lines flagged by ``_offenders``.
 
     Returns the new text, the number of pins moved, and the current lines that
     still name an old version in prose (``Published 1.16.5 lists 20 tools``),
@@ -59,6 +84,7 @@ def rewrite(text: str, old: dict[str, str], new: dict[str, str], sweep) -> tuple
     """
     pins = {distribution: _pin(distribution, version) for distribution, version in old.items()}
     bare = re.compile(rf"(?<![0-9.]){'|'.join(re.escape(v) for v in set(old.values()) - set(new.values()))}(?![0-9])")
+    flagged = _flagged_lines(text, relative, new, sweep)
     out: list[str] = []
     count = 0
     prose: list[tuple[int, str]] = []
@@ -72,9 +98,10 @@ def rewrite(text: str, old: dict[str, str], new: dict[str, str], sweep) -> tuple
             # A release section or a dated line is a record: it keeps its version.
             out.append(line)
             continue
-        for distribution, pattern in pins.items():
-            line, n = pattern.subn(rf"{distribution}\g<extras>\g<op>{new[distribution]}", line)
-            count += n
+        if number in flagged:
+            for distribution, pattern in pins.items():
+                line, n = pattern.subn(rf"{distribution}\g<extras>\g<op>{new[distribution]}", line)
+                count += n
         # Also move base64-encoded Cursor MCP deeplinks (`config=<b64>`).
         if "cursor-deeplink/mcp/install" in line and "config=" in line:
 
@@ -126,9 +153,11 @@ def main() -> int:
         relative = path.relative_to(ROOT)
         before = path.read_text(encoding="utf-8")
         if relative.as_posix() == sweep.PACKAGE_DESCRIPTION:
-            after, n, prose = rewrite(before, {**old, "kinocut": package}, {**new, "kinocut": package}, sweep)
+            after, n, prose = rewrite(
+                before, {**old, "kinocut": package}, {**new, "kinocut": package}, sweep, relative=relative
+            )
         else:
-            after, n, prose = rewrite(before, old, new, sweep)
+            after, n, prose = rewrite(before, old, new, sweep, relative=relative)
         if n:
             total += n
             print(f"  {'WRITE' if args.apply else 'WOULD'} {relative}: {n} pin(s)")

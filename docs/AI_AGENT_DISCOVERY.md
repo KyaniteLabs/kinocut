@@ -156,7 +156,7 @@ Track:
 
 - GitHub stars and forks.
 - PyPI downloads.
-- GitHub Pages traffic.
+- Cloudflare Pages analytics for `kinocut.dev` and GitHub Pages traffic.
 - Issues opened by real users.
 - Discussion posts and show-and-tell examples.
 - Mentions in MCP directories and AI answer results.

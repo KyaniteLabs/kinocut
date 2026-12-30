@@ -21,46 +21,23 @@ runs every check (fail-open to testing, never skip-to-green).
 from __future__ import annotations
 
 import argparse
-import json
 import os
 import sys
 import urllib.parse
-import urllib.request
-from collections.abc import Callable
+from pathlib import Path
 from typing import Any
 
-Fetch = Callable[[str], Any]
+_SCRIPTS_DIR = str(Path(__file__).resolve().parent)
+if _SCRIPTS_DIR not in sys.path:
+    sys.path.insert(0, _SCRIPTS_DIR)
+
+from _gh import Fetch, fetch_with, newest_run, owning_merged_prs, tree_sha  # noqa: E402
 
 DEFAULT_SHARD_JOBS = (
     "Test shard 1/2 (Python 3.14)",
     "Test shard 2/2 (Python 3.14)",
 )
 DEFAULT_SHARD_STEP = "Run test shard"
-
-
-def _fetch_with(api_url: str, token: str) -> Fetch:
-    if not api_url.startswith("https://"):
-        raise ValueError(f"refusing non-HTTPS API URL {api_url!r}")
-
-    def fetch(path: str) -> Any:
-        request = urllib.request.Request(  # noqa: S310 - HTTPS enforced above
-            api_url.rstrip("/") + path,
-            headers={
-                "Accept": "application/vnd.github+json",
-                "Authorization": f"Bearer {token}",
-                "X-GitHub-Api-Version": "2022-11-28",
-            },
-        )
-        with urllib.request.urlopen(request, timeout=20) as response:  # noqa: S310 - HTTPS enforced above
-            return json.load(response)
-
-    return fetch
-
-
-def _tree(fetch: Fetch, repository: str, sha: str) -> str | None:
-    commit = fetch(f"/repos/{repository}/git/commits/{sha}")
-    tree = commit.get("tree") if isinstance(commit, dict) else None
-    return tree.get("sha") if isinstance(tree, dict) else None
 
 
 def _job_step_succeeded(jobs: list[dict[str, Any]], run_id: int, job_name: str, step_name: str) -> tuple[bool, str]:
@@ -110,16 +87,7 @@ def decide(
     job_name: str | None = None,
     step_name: str = DEFAULT_SHARD_STEP,
 ) -> tuple[bool, str]:
-    pulls = fetch(f"/repos/{repository}/commits/{sha}/pulls")
-    merged = [
-        pull
-        for pull in (pulls if isinstance(pulls, list) else [])
-        if isinstance(pull, dict)
-        and pull.get("merged_at")
-        and pull.get("merge_commit_sha") == sha
-        and isinstance(pull.get("base"), dict)
-        and pull["base"].get("ref") == "master"
-    ]
+    merged = owning_merged_prs(fetch, repository, sha)
     if len(merged) != 1:
         return False, f"{len(merged)} merged pull requests own {sha}"
     pull = merged[0]
@@ -127,8 +95,8 @@ def decide(
     if not isinstance(head, str) or len(head) != 40:
         return False, f"pull request #{pull.get('number')} has no head SHA"
 
-    pushed_tree = _tree(fetch, repository, sha)
-    head_tree = _tree(fetch, repository, head)
+    pushed_tree = tree_sha(fetch, repository, sha)
+    head_tree = tree_sha(fetch, repository, head)
     if not pushed_tree or pushed_tree != head_tree:
         return False, f"tree of {sha} differs from pull request #{pull.get('number')} head {head}"
 
@@ -141,7 +109,7 @@ def decide(
     ]
     if not runs:
         return False, f"no pull_request run of {workflow} for {head}"
-    newest = max(runs, key=lambda run: (run.get("run_number", 0), run.get("run_attempt", 0), run.get("id", 0)))
+    newest = newest_run(runs)
     if newest.get("status") != "completed" or newest.get("conclusion") != "success":
         return (
             False,
@@ -176,7 +144,7 @@ def main(argv: list[str] | None = None, fetch: Fetch | None = None) -> int:
     args = parser.parse_args(argv)
     try:
         if fetch is None:
-            fetch = _fetch_with(os.environ.get("GITHUB_API_URL", "https://api.github.com"), os.environ["GITHUB_TOKEN"])
+            fetch = fetch_with(os.environ.get("GITHUB_API_URL", "https://api.github.com"), os.environ["GITHUB_TOKEN"])
         tested, reason = decide(
             fetch, args.repository, args.sha, args.workflow, job_name=args.job_name, step_name=args.step_name
         )

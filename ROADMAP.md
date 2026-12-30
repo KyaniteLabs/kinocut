@@ -1,8 +1,6 @@
 # Improvement Roadmap
 
-Kinocut 2.6.1 is published with 210 MCP tools (18-tool curated default; `KINOCUT_TOOLS=all`) and 180 CLI commands (`mcp-video` 1.6.32 shim).
-
-**Published product:** Kinocut **2.6.1** (2026-12-29) · **18 default / 210 full MCP / 180 CLI** · living snapshot [`docs/status/NOW.md`](docs/status/NOW.md)
+Kinocut 2.6.1 is published (2026-12-29) · **18 default / 210 full MCP / 180 CLI** · `mcp-video` 1.6.32 shim · living snapshot [`docs/status/NOW.md`](docs/status/NOW.md)
 **Canonical claims:** [`docs/public_claims.json`](docs/public_claims.json)  
 **Human-only residuals:** [`docs/HUMAN_GATES.md`](docs/HUMAN_GATES.md)  
 **Residual portfolio (living truth):** [`docs/status/2026-08-12-residual-maturity-matrix.md`](docs/status/2026-08-12-residual-maturity-matrix.md) · [sound residual DAG](docs/status/2026-08-12-sound-residual-stage-dag.md) · [fixture freeze](docs/status/2026-08-12-sound-fixture-freeze.md) · [L1 truth pass](docs/status/2026-08-12-l1-truth-pass.md) · [phase checkpoints](docs/status/PHASE_CHECKPOINTS.md)  
@@ -10,19 +8,6 @@ Kinocut 2.6.1 is published with 210 MCP tools (18-tool curated default; `KINOCUT
 **Earlier tip snapshot:** [post-campaign tip status](docs/status/2026-07-27-post-campaign-tip-status.md) (evidence only)
 
 This file is **planning truth for after 2.6.1**. July 2026 status notes and pre-1.3 history live under **Archive** — they are evidence, not current claims. Prefer the **2026-08-12 residual matrix** over any July “S5–S15 incomplete / missing packages” language.
-
----
-
-## Claim ledger freeze (until L3)
-
-| Rule | Detail |
-|------|--------|
-| Authority | Only the **ultragoal claim owner** (ledger leader for plan `kinocut-full-build`, or product override in writing) may bump [`docs/public_claims.json`](docs/public_claims.json) |
-| Window | **Claim freeze until L3** claim PR (portfolio GO / DEFERRED matrix + dual-host + ROADMAP/PHASE honesty) |
-| Non-owners | Do **not** invent tip counts as a release; do not bump `published_*` or surface counts outside the L3 claim PR |
-| Human gates | Never invent directory/launch completions; **#92 first-10 is closed** (live adoption supersedes) — see `docs/HUMAN_GATES.md` |
-
-Release ritual still documents *how* to freeze claims at cut time; this freeze **supersedes casual bumps** during residual L1–L2 work.
 
 ---
 
@@ -74,7 +59,7 @@ Ordered per residual matrix + excellence audit. Prefer one work package per PR. 
 |------|-------|--------|
 | Directories (#88), launch posts (#90), Renovate host token (#3) | Human/ops | Optional marketing/ops — not product phase blockers |
 | CI `light` vs `heavy` runner topology | Ops | Partial |
-| First-10 users (#92) | — | **Closed 2026-08-12** — adoption already past gate (107 GitHub stars; ~23k PyPI downloads last month). See `docs/HUMAN_GATES.md` |
+| First-10 users (#92) | — | **Closed 2026-08-12** — adoption already past gate (107 GitHub stars; ~23k PyPI downloads measured in July 2026). See `docs/HUMAN_GATES.md` |
 
 Product phases 1–4 + Track E are **GO** on tip (shipped since 1.15.3; current published release is 2.6.1). Agents must not invent third-party directory approvals. Do **not** re-open #92 as incomplete.
 

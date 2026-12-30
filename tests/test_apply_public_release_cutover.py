@@ -101,7 +101,7 @@ def test_prepare_phase_moves_only_candidate_surfaces(tmp_path: Path, monkeypatch
     (tmp_path / "npm" / "package.json").write_text('{"name": "kinocut", "version": "2.0.1"}\n', encoding="utf-8")
     (tmp_path / "npm" / "bin" / "kinocut.js").write_text('"--from", "kinocut==2.0.1"', encoding="utf-8")
     (tmp_path / "compat" / "mcp-video-shim" / "pyproject.toml").write_text(
-        'dependencies = ["kinocut==2.0.1"]\n', encoding="utf-8"
+        'dependencies = ["kinocut==2.0.1", "kinocut[client]==2.0.1"]\n', encoding="utf-8"
     )
     (tmp_path / "mcpb" / "manifest.json").write_text('{"version": "2.0.1"}\n', encoding="utf-8")
     (tmp_path / "plugins" / "kinocut" / "plugin.json").write_text('{"version": "2.0.1"}\n', encoding="utf-8")
@@ -136,7 +136,10 @@ def test_prepare_phase_moves_only_candidate_surfaces(tmp_path: Path, monkeypatch
     assert "kinocut[probe]==1.13.2" in probe  # a pin on another release is a record, not the sweep's
     assert json.loads((tmp_path / "server.json").read_text())["version"] == "2.1.0"
     assert "kinocut==2.1.0" in (tmp_path / "npm" / "bin" / "kinocut.js").read_text()
-    assert "kinocut==2.1.0" in (tmp_path / "compat" / "mcp-video-shim" / "pyproject.toml").read_text()
+    shim_text = (tmp_path / "compat" / "mcp-video-shim" / "pyproject.toml").read_text()
+    assert "kinocut==2.1.0" in shim_text
+    assert "kinocut[client]==2.1.0" in shim_text
+    assert "2.0.1" not in shim_text
     assert json.loads((tmp_path / "mcpb" / "manifest.json").read_text())["version"] == "2.1.0"
     # Published-runtime surfaces stay on the outgoing release until post-publish.
     assert json.loads((tmp_path / "plugins" / "kinocut" / "plugin.json").read_text())["version"] == "2.0.1"

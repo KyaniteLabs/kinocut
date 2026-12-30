@@ -91,8 +91,12 @@ def build_extension(
     if latest_alias:
         latest_archive = output_dir / "kinocut-chrome-companion-latest.zip"
         latest_digest = output_dir / "kinocut-chrome-companion-latest.zip.sha256"
+        latest_meta = output_dir / "latest.json"
         shutil.copy2(archive, latest_archive)
         latest_digest.write_text(f"{sha256}  {latest_archive.name}\n", encoding="utf-8")
+        latest_meta.write_text(
+            json.dumps({"version": manifest_version, "sha256": sha256}, indent=2) + "\n", encoding="utf-8"
+        )
     return archive, digest_file
 
 

@@ -8,6 +8,7 @@ import pytest
 
 from kinocut.errors import ProcessingError
 from kinocut.ffmpeg_progress import run_progress
+from kinocut.process_guardian_native import get_native_guardian_executable
 
 
 @pytest.mark.process_timing
@@ -21,6 +22,7 @@ def test_timeout_policy_reaps_progress_process(monkeypatch, environment, overrid
         children.append(child)
         return child
 
+    get_native_guardian_executable()
     monkeypatch.setenv("KINOCUT_FFMPEG_TIMEOUT", environment)
     monkeypatch.setattr(subprocess, "Popen", spawn)
     before = set(threading.enumerate())
@@ -44,6 +46,7 @@ def test_callback_timeout_expired_is_preserved_after_cleanup(monkeypatch):
         children.append(child)
         return child
 
+    get_native_guardian_executable()
     monkeypatch.setattr(subprocess, "Popen", spawn)
     before = set(threading.enumerate())
     callback_timeout = subprocess.TimeoutExpired("external callback", 0.01)

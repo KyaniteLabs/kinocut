@@ -368,3 +368,16 @@ def test_claims_qa_scripts_and_manifests_trigger_code_suite(repository, tmp_path
     result, values = _classify(repository, "ci.yml", tmp_path, repository.commit())
     assert result.returncode == 0, result.stderr
     assert values["code"] == "true"
+
+
+def test_integration_smoke_profile_includes_ffmpeg_installer() -> None:
+    import sys
+
+    sys.path.insert(0, str(CI_SCOPE.parent))
+    try:
+        import ci_scope
+
+        assert ci_scope.classify_integration_smoke([".github/scripts/install-ffmpeg-ubuntu.sh"]) is True
+        assert ci_scope.classify_integration_smoke(["README.md"]) is False
+    finally:
+        sys.path.remove(str(CI_SCOPE.parent))

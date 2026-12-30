@@ -44,12 +44,43 @@ def test_records_keep_their_versions():
     text = (
         "## 1.16.5 - 2026-10-27\n\n- pip install kinocut==1.16.5\n\n## Install\n\n"
         "Published 2026-10-27: `mcp-video==1.6.20` installs `kinocut==1.16.5`.\n"
-        "First shipped as `kinocut[object-matte]==1.15.1`.\n"
+        "First shipped as `kinocut[object-matte]==1.16.5`.\n"
     )
     after, moved, prose = _rewrite(text)
     assert moved == 0
     assert after == text
-    assert prose == []
+    assert prose == [(8, "First shipped as `kinocut[object-matte]==1.16.5`.")]
+
+
+def test_historical_shim_and_published_pairings_stay_untouched():
+    text = (
+        "- **Compatibility package:** 1.6.20 shim → kinocut 1.16.5 (`mcp-video==1.6.20`)\n"
+        "**Published:** 1.16.5 · shim `mcp-video==1.6.20` pins it.\n"
+    )
+    after, moved, _prose = _rewrite(text)
+    assert moved == 0
+    assert after == text
+
+
+def test_rewriter_only_modifies_lines_flagged_by_offenders(tmp_path: Path):
+    text = (
+        "Install with `pip install kinocut==1.16.5`.\n"
+        "Historical note: shipped with `mcp-video==1.6.20`.\n"
+        "Run `uvx --from kinocut==1.16.5 kino --mcp`.\n"
+    )
+    sample = tmp_path / "README.md"
+    sample.write_text(text, encoding="utf-8")
+    before_offenders = {
+        int(entry.split(":", 2)[1]) for entry in SWEEP._offenders(sample, Path("README.md"), expected_pins=NEW)
+    }
+    after, moved, _prose = _rewrite(text)
+    assert moved == 2
+    changed_lines = {
+        idx for idx, (b, a) in enumerate(zip(text.splitlines(), after.splitlines(), strict=True), 1) if b != a
+    }
+    assert changed_lines <= before_offenders
+    sample.write_text(after, encoding="utf-8")
+    assert SWEEP._offenders(sample, Path("README.md"), expected_pins=NEW) == []
 
 
 def test_prose_naming_the_old_release_is_reported_not_rewritten():

@@ -86,6 +86,36 @@ def test_stale_llms_txt_count_fails_while_count_free_prose_passes(tmp_path: Path
     assert checker.check_docs_consistency(tmp_path) == []
 
 
+def test_status_candidate_and_decimal_run_id_rules(tmp_path: Path) -> None:
+    checker = _load_checker()
+    (tmp_path / "pyproject.toml").write_text('[project]\nname = "kinocut"\nversion = "2.6.1"\n', encoding="utf-8")
+    (tmp_path / "docs" / "public_claims.json").parent.mkdir(parents=True, exist_ok=True)
+    (tmp_path / "docs" / "public_claims.json").write_text(
+        '{"published_version": "2.6.1", "release_candidate_version": "2.6.1"}\n', encoding="utf-8"
+    )
+    notes_dir = tmp_path / "docs" / "status"
+    notes_dir.mkdir(parents=True, exist_ok=True)
+    notes = notes_dir / "2026-12-29-2.6.1-release-notes.md"
+    notes.write_text(
+        "# Kinocut 2.6.1\n\n"
+        "**Status:** Candidate (preparing for tag)\n\n"
+        "## Fixes\n\n"
+        "| Where | Before | Now |\n"
+        "| --- | --- | --- |\n"
+        "| A | old | new |\n\n"
+        "## Test and CI reliability\n\n"
+        "- Run `52681833417` passed.\n\n"
+        "## Not claimed\n\n"
+        "- Nothing extra.\n",
+        encoding="utf-8",
+    )
+    (tmp_path / "CHANGELOG.md").write_text("## 2.6.1 - 2026-12-29\n\n### Fixed\n\n- Fixed A.\n", encoding="utf-8")
+    (tmp_path / ".git").mkdir()
+    failures = checker.check_docs_consistency(tmp_path)
+    assert any("must start with 'Published'" in msg for msg in failures)
+    assert not any("52681833417" in msg for msg in failures)
+
+
 def test_audit_prompt_not_claimed_citation_fails_when_missing_from_release_notes() -> None:
     """Reproduces round 9 Finding 4: prompt cites `_ledger.py` under 'Not claimed', notes omit it."""
     checker = _load_checker()

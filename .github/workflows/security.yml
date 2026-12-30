@@ -31,8 +31,42 @@ jobs:
       - name: Secret scan
         run: python3 scripts/secret_scan.py
 
+  dep-audit-changes:
+    name: Dependency audit scope
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      audit: ${{ steps.check.outputs.audit }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - id: check
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          if [[ "$EVENT_NAME" != "pull_request" ]]; then
+            echo "audit=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          audit=false
+          while IFS= read -r -d '' changed; do
+            case "$changed" in
+              pyproject.toml|*/uv.lock|uv.lock|*/package-lock.json|package-lock.json|scripts/pip_audit_allowlist.txt|.github/workflows/security.yml)
+                audit=true ;;
+            esac
+          done < <(git diff --no-renames --name-only -z "$PR_BASE_SHA...$PR_HEAD_SHA" --)
+          echo "audit=$audit" >> "$GITHUB_OUTPUT"
+
   dep-audit:
     name: dep-audit
+    needs: dep-audit-changes
+    if: ${{ !cancelled() && (needs.dep-audit-changes.result != 'success' || needs.dep-audit-changes.outputs.audit == 'true') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -75,7 +109,7 @@ jobs:
           set -euo pipefail
           # Audit every lockfile that exists; the thin uvx launcher ships none.
           shopt -s nullglob
-          lockfiles=($(git ls-files '*/package-lock.json' 'package-lock.json'))
+          mapfile -t lockfiles < <(git ls-files '*/package-lock.json' 'package-lock.json')
           if [ ${#lockfiles[@]} -eq 0 ]; then
             echo "npm surface: no package-lock.json tracked; nothing to audit yet"
             exit 0

@@ -53,18 +53,8 @@ jobs:
             echo "relevant=true" >> "$GITHUB_OUTPUT"
             exit 0
           fi
-          changed_file="$(mktemp "$RUNNER_TEMP/kinocut-changes.XXXXXX")"
-          trap 'rm -f -- "$changed_file"' EXIT
-          git diff --no-renames --name-only -z "$PR_BASE_SHA...$PR_HEAD_SHA" -- > "$changed_file"
-          relevant=false
-          while IFS= read -r -d '' changed_path; do
-            printf 'changed: %q\n' "$changed_path"
-            case "$changed_path" in
-              kinocut/*|kinocut_sound/*|mcp_video.py|scripts/verify_onboarding_release.py|tests/fixtures/onboarding-captions.srt|tests/test_onboarding_release.py|tests/test_kinocut_distribution.py|pyproject.toml|uv.lock|.github/workflows/integration-smoke.yml|.github/workflows/publish.yml)
-                relevant=true ;;
-            esac
-          done < "$changed_file"
-          printf 'relevant=%s\n' "$relevant" >> "$GITHUB_OUTPUT"
+          git diff --no-renames --name-only -z "$PR_BASE_SHA...$PR_HEAD_SHA" -- \
+            | python3 scripts/ci_scope.py --profile integration-smoke --github-output "$GITHUB_OUTPUT"
 
   base-cli-and-doctor:
     name: Base CLI and doctor (work)
@@ -300,18 +290,11 @@ jobs:
           - check: Clean-wheel onboarding journey
             work: clean-wheel-onboarding
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - name: Report the work job's outcome
         env:
           NO_WORK: ${{ needs.changes.result == 'success' && needs.changes.outputs.relevant != 'true' }}
           WORK_RESULT: ${{ matrix.work == 'base-cli-and-doctor' && needs.base-cli-and-doctor.result || matrix.work == 'ffmpeg-smoke' && needs.ffmpeg-smoke.result || matrix.work == 'image-extra-smoke' && needs.image-extra-smoke.result || matrix.work == 'ai-module-smoke' && needs.ai-module-smoke.result || matrix.work == 'clean-wheel-onboarding' && needs.clean-wheel-onboarding.result || 'not reported' }}
-        run: |
-          set -euo pipefail
-          echo "work job: ${{ matrix.work }}  outcome: $WORK_RESULT  no work requested: $NO_WORK"
-          if [ "$WORK_RESULT" = "success" ]; then
-            echo "passed: the work job succeeded"
-          elif [ "$NO_WORK" = "true" ] && [ "$WORK_RESULT" = "skipped" ]; then
-            echo "satisfied with no work: the change is not relevant to this smoke"
-          else
-            echo "::error::this check cannot pass while ${{ matrix.work }} is $WORK_RESULT"
-            exit 1
-          fi
+        run: python3 .github/scripts/report_required_check.py --work-name "${{ matrix.work }}" --work-result "$WORK_RESULT" --no-work "$NO_WORK"

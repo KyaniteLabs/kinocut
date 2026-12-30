@@ -437,18 +437,11 @@ jobs:
           - check: Optional discovery and callability
             work: optional-present
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - name: Report the work job's outcome
         env:
-          REBUILD: ${{ needs.relevance.outputs.run == 'true' || needs.relevance.result != 'success' }}
+          NO_WORK: ${{ needs.relevance.result == 'success' && needs.relevance.outputs.run != 'true' }}
           WORK_RESULT: ${{ matrix.work == 'build-validate' && needs.build-validate.result || matrix.work == 'clean-runtime' && needs.clean-runtime.result || matrix.work == 'aggregate' && needs.aggregate.result || matrix.work == 'optional-present' && needs.optional-present.result || 'not reported' }}
-        run: |
-          set -euo pipefail
-          echo "work job: ${{ matrix.work }}  outcome: $WORK_RESULT  rebuild requested: $REBUILD"
-          if [ "$WORK_RESULT" = "success" ]; then
-            echo "passed: the work job succeeded"
-          elif [ "$REBUILD" = "false" ] && [ "$WORK_RESULT" = "skipped" ]; then
-            echo "satisfied with no work: the change is prose only"
-          else
-            echo "::error::this check cannot pass while ${{ matrix.work }} is $WORK_RESULT"
-            exit 1
-          fi
+        run: python3 .github/scripts/report_required_check.py --work-name "${{ matrix.work }}" --work-result "$WORK_RESULT" --no-work "$NO_WORK"

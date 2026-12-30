@@ -6,14 +6,40 @@ markers, or ship stale ``kinocut==`` / ``mcp-video==`` pins."""
 from __future__ import annotations
 
 import argparse
+import importlib.util
 import json
 import re
+import sys
 import tarfile
 import zipfile
 from pathlib import Path
 
-_LIVE_REPO_SDIST_PREFIXES = ("plugins/", ".cursor-plugin/")
-_LIVE_REPO_SDIST_FILES = ("README.md", "gemini-extension.json")
+_REPO_ROOT = Path(__file__).resolve().parents[2]
+
+
+def _load_live_repo_sdist_paths() -> tuple[tuple[str, ...], tuple[str, ...]]:
+    drift_script = _REPO_ROOT / "scripts" / "check_version_drift.py"
+    if not drift_script.is_file():
+        return ("plugins/", ".cursor-plugin/"), ("README.md", "gemini-extension.json")
+    spec = importlib.util.spec_from_file_location("check_version_drift_for_artifacts", drift_script)
+    if spec is None or spec.loader is None:
+        return ("plugins/", ".cursor-plugin/"), ("README.md", "gemini-extension.json")
+    mod = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = mod
+    spec.loader.exec_module(mod)
+    files = {"README.md"}
+    prefixes: set[str] = {".cursor-plugin/"}
+    for surface in mod.SURFACES:
+        if surface.expected_class != mod.PUBLISHED:
+            continue
+        if surface.path.startswith("plugins/"):
+            prefixes.add("plugins/")
+        elif "/" not in surface.path:
+            files.add(surface.path)
+    return tuple(sorted(prefixes)), tuple(sorted(files))
+
+
+_LIVE_REPO_SDIST_PREFIXES, _LIVE_REPO_SDIST_FILES = _load_live_repo_sdist_paths()
 
 FORBIDDEN_SUBSTRINGS = (
     "/.github/",

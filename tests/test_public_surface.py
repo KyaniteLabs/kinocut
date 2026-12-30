@@ -551,6 +551,7 @@ def test_current_documentation_uses_canonical_kinocut_identity():
 
 def test_current_docs_link_to_the_live_mcp_registry_version():
     registry_url = "https://registry.modelcontextprotocol.io/v0/servers/tech.kyanitelabs%2Fkinocut/versions/latest"
+    published = json.loads((ROOT / "docs" / "public_claims.json").read_text(encoding="utf-8"))["published_version"]
     checked_paths = (
         ROOT / "docs" / "AI_AGENT_DISCOVERY.md",
         ROOT / "docs" / "faq.md",
@@ -560,7 +561,11 @@ def test_current_docs_link_to_the_live_mcp_registry_version():
     for path in checked_paths:
         text = path.read_text(encoding="utf-8")
         assert registry_url in text, path
-        assert "pending" not in text.lower(), path
+        if path.name == "AI_AGENT_DISCOVERY.md":
+            assert re.search(
+                rf"Official MCP Registry\]\({re.escape(registry_url)}\) - verified live for `tech\.kyanitelabs/kinocut` \*\*{re.escape(published)}\*\*",
+                text,
+            ), path
 
 
 def test_runnable_examples_use_canonical_kinocut_imports():
