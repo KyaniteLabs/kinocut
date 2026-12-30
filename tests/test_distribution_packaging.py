@@ -27,6 +27,7 @@ def _load(name: str, rel: str):
 
 CHROME_MOD = _load("build_chrome_extension", "scripts/build_chrome_extension.py")
 BREW_MOD = _load("generate_homebrew_formula", "scripts/generate_homebrew_formula.py")
+PINS_MOD = _load("check_catalog_pins", "scripts/check_catalog_pins.py")
 
 
 def test_build_chrome_extension_is_deterministic_and_excludes_dev_files(tmp_path: Path) -> None:
@@ -102,3 +103,13 @@ def test_publish_distribution_assets_job_enforces_verdict_and_binding() -> None:
     pages_raw = (ROOT / ".github" / "workflows" / "pages.yml").read_text(encoding="utf-8")
     assert "extensions/chrome/**" in pages_raw
     assert "scripts/build_chrome_extension.py --output-dir _site/downloads --latest-alias" in pages_raw
+
+
+def test_check_catalog_pins_extracts_version_from_generated_homebrew_formula() -> None:
+    sha = "d2fe69553429f08b8fdd18acce0682664cf8183a8c1a565c0f4e553b5aa7a097"
+    assert PINS_MOD.pins_in(BREW_MOD.render_formula(version="2.6.0", sha256=sha)) == {"2.6.0"}
+    canonical_url = (
+        "https://files.pythonhosted.org/packages/4a/63/"
+        "eb1ed11f6b2e6465031cdea4e73b58e77e1edc62faa3437160257511ac70/kinocut-2.6.0.tar.gz"
+    )
+    assert PINS_MOD.pins_in(BREW_MOD.render_formula(version="2.6.0", sha256=sha, url=canonical_url)) == {"2.6.0"}
