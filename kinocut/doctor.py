@@ -543,10 +543,12 @@ def _summary(checks: list[dict[str, Any]]) -> dict[str, Any]:
     }
 
 
-def _rescue_summary(checks: list[dict[str, Any]], probes: HostProbes) -> dict[str, Any]:
+def _rescue_summary(
+    checks: list[dict[str, Any]], probes: HostProbes, *, capabilities: dict[str, Any] | None = None
+) -> dict[str, Any]:
     by_name = {check["name"]: check for check in checks}
     core_ready = all(by_name.get(name, {}).get("ok") for name in ("ffmpeg", "ffprobe"))
-    capabilities = snapshot_capabilities(probes=probes)
+    capabilities = capabilities if capabilities is not None else snapshot_capabilities(probes=probes)
     captions = core_ready and captions_available(capabilities)
     automatic = [
         "audio_loudness",
@@ -640,18 +642,19 @@ def run_diagnostics(
     )
     kinocut_check = _check_mcp_video(probes.find_spec, probes.package_version)
     checks = [kinocut_check, _check_mcp_server_import(probes.import_module)]
-    with ThreadPoolExecutor(max_workers=min(8, len(COMMAND_CHECKS) + check_release)) as pool:
+    with ThreadPoolExecutor(max_workers=8) as pool:
         latest_release = pool.submit(_newer_release, kinocut_check["version"]) if check_release else None
-        checks.extend(pool.map(lambda definition: _check_command(definition, probes), COMMAND_CHECKS))
+        cmd_futures = [pool.submit(_check_command, d, probes) for d in COMMAND_CHECKS]
+        hf_cli_future = pool.submit(_check_hyperframes_cli, probes)
+        hf_core_future = pool.submit(_check_hyperframes_core, probes)
+        pkg_futures = [pool.submit(_check_package, *d, probes=probes) for d in PACKAGE_CHECKS]
+        caps_future = pool.submit(snapshot_capabilities, probes=probes)
+        checks.extend(f.result() for f in cmd_futures)
+        checks.extend([hf_cli_future.result(), hf_core_future.result()])
+        checks.extend(f.result() for f in pkg_futures)
+        capabilities = caps_future.result()
         if latest_release is not None and (available := latest_release.result()) is not None:
             kinocut_check["latest_version"] = available
-    checks.extend(
-        [
-            _check_hyperframes_cli(probes),
-            _check_hyperframes_core(probes),
-        ]
-    )
-    checks.extend(_check_package(*definition, probes=probes) for definition in PACKAGE_CHECKS)
     from .omarchy_native import doctor_checks
 
     checks.extend(doctor_checks(which=probes.which))
@@ -671,7 +674,7 @@ def run_diagnostics(
         },
         "summary": _summary(checks),
         "checks": checks,
-        "rescue": _rescue_summary(checks, probes),
+        "rescue": _rescue_summary(checks, probes, capabilities=capabilities),
         "migrations": [_check_alias_identity(probes), _check_legacy_env_paths(probes)],
     }
     return report if include_paths else without_machine_paths(report)

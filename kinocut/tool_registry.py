@@ -16,6 +16,7 @@ from __future__ import annotations
 import copy
 import importlib
 import os
+import sys
 from collections.abc import Iterable, Mapping
 from typing import Any
 
@@ -421,28 +422,52 @@ class ToolSurface:
         self.hidden: dict[str, Any] = {}
         self._full_descriptions: dict[str, str | None] = {}
         self._full_parameters: dict[str, dict[str, Any]] = {}
+        self._loaded_modules: set[str] = set()
+        self._sync_signature: tuple[Any, ...] | None = None
+        self._tool_render_state: dict[str, tuple[bool, bool]] = {}
+
+    def _current_sync_signature(self) -> tuple[Any, ...]:
+        return (
+            self.mode,
+            self.profiles,
+            _truthy_env("KINOCUT_VERBOSE_TOOL_DOCS"),
+            _truthy_env("KINOCUT_COMPACT_SCHEMAS"),
+            len(_tool_manager()._tools),
+            len(self.hidden),
+        )
 
     def select(self, raw: str | None = None) -> None:
         """Load and expose the surface ``KINOCUT_TOOLS`` (or ``raw``) names."""
 
         self.mode, self.profiles = parse_tool_mode(raw)
         allowed = _allowed_names(self.mode, self.profiles)
-        for module, names in TOOL_NAMES_BY_MODULE.items():
-            if not allowed.isdisjoint(names):
-                _import_tool_module(module)
-        if self.mode != "all":
-            # Default and profile modes carry the compact family dispatchers;
-            # the legacy ``all`` surface stays exactly the registry.
-            _import_tool_module("server_tools_families")
-        self._sync()
-
-    def load(self, module: str) -> Any:
-        """Import one tool module, keeping the selected surface unchanged."""
-
         try:
-            return _import_tool_module(module)
+            for module, names in TOOL_NAMES_BY_MODULE.items():
+                if not allowed.isdisjoint(names):
+                    _import_tool_module(module)
+                    self._loaded_modules.add(module)
+            if self.mode != "all":
+                # Default and profile modes carry the compact family dispatchers;
+                # the legacy ``all`` surface stays exactly the registry.
+                _import_tool_module("server_tools_families")
+                self._loaded_modules.add("server_tools_families")
         finally:
             self._sync()
+
+    def load(self, module: str, *, sync: bool = True) -> Any:
+        """Import one tool module, keeping the selected surface unchanged."""
+
+        is_new = module not in self._loaded_modules
+        full_name = f"{__package__}.{module}"
+        try:
+            loaded = sys.modules.get(full_name) if not is_new else None
+            if loaded is None:
+                loaded = _import_tool_module(module)
+                self._loaded_modules.add(module)
+            return loaded
+        finally:
+            if sync and (is_new or self._sync_signature != self._current_sync_signature()):
+                self._sync()
 
     def lookup(self, name: str) -> Any | None:
         """The registered server tool, visible or hidden."""
@@ -477,7 +502,10 @@ class ToolSurface:
                 tools[name] = self.hidden.pop(name)
         verbose_docs = _truthy_env("KINOCUT_VERBOSE_TOOL_DOCS")
         compact_schemas = _truthy_env("KINOCUT_COMPACT_SCHEMAS")
+        render_key = (verbose_docs, compact_schemas)
         for name, tool in (*tools.items(), *self.hidden.items()):
+            if self._tool_render_state.get(name) == render_key and name in self.catalog:
+                continue
             full_desc = self._full_descriptions.get(name, tool.description)
             effective_desc = full_desc if verbose_docs else compact_wire_description(full_desc)
             tool.description = effective_desc
@@ -493,6 +521,8 @@ class ToolSurface:
                 "required_params": list(full_params.get("required", [])),
                 "parameter_text": f"{param_help} {full_desc or ''}".strip(),
             }
+            self._tool_render_state[name] = render_key
+        self._sync_signature = self._current_sync_signature()
 
 
 SURFACE = ToolSurface()
@@ -535,11 +565,22 @@ def ensure_tool_loaded(name: str) -> Any:
 def discovery_catalog(modules: Iterable[str] = TOOL_NAMES_BY_MODULE) -> list[dict[str, Any]]:
     """Load registration metadata only for the modules being searched."""
 
-    rows = []
-    for module in modules:
-        SURFACE.load(module)
-        rows.extend(SURFACE.catalog[name] for name in TOOL_NAMES_BY_MODULE[module] if name in SURFACE.catalog)
-    return rows
+    modules_tuple = tuple(modules)
+    loaded_any = False
+    try:
+        for module in modules_tuple:
+            if module not in SURFACE._loaded_modules:
+                loaded_any = True
+            SURFACE.load(module, sync=False)
+    finally:
+        if loaded_any or SURFACE._sync_signature != SURFACE._current_sync_signature():
+            SURFACE._sync()
+    return [
+        SURFACE.catalog[name]
+        for module in modules_tuple
+        for name in TOOL_NAMES_BY_MODULE[module]
+        if name in SURFACE.catalog
+    ]
 
 
 def active_mode() -> str:
