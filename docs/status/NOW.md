@@ -1,10 +1,12 @@
 # Kinocut now
 
-**Published:** 2.5.2 · **210 MCP / 180 CLI** · 2026-12-29 · `docs/public_claims.json`; the default MCP registration is a curated 18-tool core (`KINOCUT_TOOLS=all` serves 210). PyPI/npm, GitHub release `v2.5.2`, GHCR, and the official MCP Registry (`tech.kyanitelabs/kinocut` local stdio package) report 2.5.2; shim `mcp-video==1.6.30` pins it. Closes post-2.5.1 regressions across `frame_slots` JSON frame reads and dual-unit origin math, coarse-time-base `frame_cut` upsampling, zero-extra optional dependency guards, `mcp_video.te.init_project` shadowing, body-swap/snapshot handle safety, `py.typed`, built-artifact pin checks, and CI/security lockfile gates (PRs #1038–#1043). External Hermes catalog pin lag (#726), site deployment, fleet rollout, and final owner acceptance remain separate.
+**Published:** 2.6.0 · **210 MCP / 180 CLI** · 2026-12-29 · `docs/public_claims.json`; the default MCP registration is a curated 18-tool core (`KINOCUT_TOOLS=all` serves 210). PyPI/npm, GitHub release `v2.6.0`, GHCR, and the official MCP Registry (`tech.kyanitelabs/kinocut` local stdio package) report 2.6.0; shim `mcp-video==1.6.31` pins it. Adds native MCP 2.x form elicitation, stage-named progress notifications, async task lifecycle (`tasks/get`, `tasks/list`, `tasks/result`, `tasks/cancel`), `cache_hints`, and `serverInfo` `websiteUrl`/PNG/SVG `icons` (#1050, #1051), plus post-2.5.2 hardening and CI reliability (#1042, #1046, #1048). External Hermes catalog pin lag (#726), site deployment, fleet rollout, and final owner acceptance remain separate.
+
+**Historical 2.5.2:** 2026-12-29 · shim 1.6.30 · post-2.5.1 clock/Display-Matrix/coarse-time-base `frame_cut`, zero-extra optional dependency guards, `mcp_video.te.init_project` shadowing, body-swap/snapshot handle safety, `py.typed`, built-artifact pin checks, and CI lockfile gates.
 
 **Historical 2.5.1:** 2026-12-29 · shim 1.6.29 · one-command Omarchy integration, `mcp>=2.3,<3`, frame-cut/merge/body-swap/ownership fixes.
 
-**Development candidate:** 2.6.0 · **210 MCP / 180 CLI** (`release/v2.6.0`, shim `1.6.31`; native MCP 2.x elicitation, stage progress, async tasks, cache hints, metadata, plus #1042/#1046/#1048; published remains 2.5.2)
+**Development candidate:** 2.6.0 · **210 MCP / 180 CLI** (matches published 2.6.0 on `master`; no newer candidate prepared yet)
 
 Historical audit and backlog records: [September 30 report](../research/github-backlog/2026-09-30/REPORT.md) · [debt closure ledger](../research/DEBT_CLOSURE.md) ([PR #588](https://github.com/KyaniteLabs/kinocut/pull/588), [PR #596](https://github.com/KyaniteLabs/kinocut/pull/596), [PR #587](https://github.com/KyaniteLabs/kinocut/pull/587)). Paid accuracy, representative listening, human desktop review and external owner gates remain explicitly separate.
 

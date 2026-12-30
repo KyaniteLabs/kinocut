@@ -309,7 +309,7 @@ jobs:
           echo "work job: ${{ matrix.work }}  outcome: $WORK_RESULT  no work requested: $NO_WORK"
           if [ "$WORK_RESULT" = "success" ]; then
             echo "passed: the work job succeeded"
-          elif [ "$NO_WORK" = "true" && "$WORK_RESULT" = "skipped" ]; then
+          elif [ "$NO_WORK" = "true" ] && [ "$WORK_RESULT" = "skipped" ]; then
             echo "satisfied with no work: the change is not relevant to this smoke"
           else
             echo "::error::this check cannot pass while ${{ matrix.work }} is $WORK_RESULT"
