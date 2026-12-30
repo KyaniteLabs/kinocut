@@ -138,6 +138,7 @@ def _register_family_tool(name: str) -> None:
         "ctx": Context | None,
         "return": dict[str, Any],
     }
+    _dispatch._kinocut_delegates_envelope = True  # type: ignore[attr-defined]
     mcp.tool(
         name=name,
         title=FAMILY_TITLES[name],

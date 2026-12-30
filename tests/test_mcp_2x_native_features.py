@@ -544,3 +544,350 @@ def test_default_surface_family_elicitation_direct_apply_and_overwrite(sample_vi
     assert ow_imp["success"] is True
     assert ow_implicit_ctx.messages
     assert existing.read_bytes() != b"original-bytes-2"
+
+
+@pytest.mark.parametrize("surface", ["all", "core"])
+def test_direct_apply_existing_target_elicits_overwrite_then_apply_on_core_and_all(
+    surface: str, sample_video: str, tmp_path: Path
+):
+    """Existing target elicits overwrite then apply consistently on core and all."""
+    configure_tool_surface(surface)
+    target = tmp_path / f"existing_direct_{surface}.mp4"
+    sentinel = b"pre-existing-file"
+    target.write_bytes(sentinel)
+    plan = server_tools_direct.video_direct(sample_video, "trim the first 1 second", output_path=str(target))
+    assert plan["success"] is True
+
+    def _call(ctx: _ElicitCtx) -> dict[str, Any]:
+        if surface == "core":
+            name = "video_plan_ops"
+            args = {"operation": "video_direct_apply", "params": {"plan": plan["plan"], "confirm": False}}
+        else:
+            name = "video_direct_apply"
+            args = {"plan": plan["plan"], "confirm": False}
+        return asyncio.run(
+            server_app.mcp.call_tool(name, args, context=ctx)  # type: ignore[arg-type]
+        ).structured_content
+
+    class _SeqElicitCtx(_ElicitCtx):
+        def __init__(self, responses: list[Any]) -> None:
+            super().__init__(supported=True)
+            self._responses = list(responses)
+
+        async def elicit(self, message: str, schema: Any) -> Any:
+            self.messages.append(message)
+            return self._responses.pop(0)
+
+    # Decline overwrite: 1 prompt, sentinel preserved.
+    ow_decl_ctx = _SeqElicitCtx([SimpleNamespace(action="decline")])
+    ow_decl = _call(ow_decl_ctx)
+    assert ow_decl["success"] is False
+    assert ow_decl["error"]["code"] == "output_exists"
+    assert len(ow_decl_ctx.messages) == 1
+    assert "Overwrite" in ow_decl_ctx.messages[0]
+    assert target.read_bytes() == sentinel
+
+    # Accept overwrite, decline apply: 2 prompts, dry_run preserved, sentinel preserved.
+    apply_decl_ctx = _SeqElicitCtx(
+        [SimpleNamespace(action="accept", data=SimpleNamespace(approve=True)), SimpleNamespace(action="decline")]
+    )
+    apply_decl = _call(apply_decl_ctx)
+    assert apply_decl["success"] is True
+    assert apply_decl["dry_run"] is True
+    assert apply_decl["elicitation_action"] == "declined"
+    assert len(apply_decl_ctx.messages) == 2
+    assert "Overwrite" in apply_decl_ctx.messages[0]
+    assert "Apply reviewed Kinocut plan" in apply_decl_ctx.messages[1]
+    assert target.read_bytes() == sentinel
+
+    # Accept overwrite, accept apply: 2 prompts, renders and overwrites target.
+    both_acc_ctx = _SeqElicitCtx(
+        [
+            SimpleNamespace(action="accept", data=SimpleNamespace(approve=True)),
+            SimpleNamespace(action="accept", data=SimpleNamespace(approve=True)),
+        ]
+    )
+    both_acc = _call(both_acc_ctx)
+    assert both_acc["success"] is True
+    assert both_acc["dry_run"] is False
+    assert both_acc["elicited_confirmation"] is True
+    assert len(both_acc_ctx.messages) == 2
+    assert "Overwrite" in both_acc_ctx.messages[0]
+    assert "Apply reviewed Kinocut plan" in both_acc_ctx.messages[1]
+    assert target.read_bytes() != sentinel and target.stat().st_size > 1_000
+
+
+def test_family_dispatch_emits_single_progress_envelope_and_none_for_read_only(sample_video: str, tmp_path: Path):
+    """Family dispatch delegates progress to the member tool's own wrapper."""
+    configure_tool_surface("core")
+
+    edit_ctx = _StageCtx()
+    edit_res = asyncio.run(
+        server_app.mcp.call_tool(
+            "video_edit_ops",
+            {
+                "operation": "video_resize",
+                "params": {
+                    "input_path": sample_video,
+                    "output_path": str(tmp_path / "single_prog.mp4"),
+                    "aspect_ratio": "9:16",
+                },
+            },
+            context=edit_ctx,  # type: ignore[arg-type]
+        )
+    ).structured_content
+    assert edit_res["success"] is True
+    messages = [msg for (_p, _t, msg) in edit_ctx.calls if msg is not None]
+    assert messages.count("starting") == 1
+    assert messages.count("complete") == 1
+
+    ro_ctx = _StageCtx()
+    ro_res = asyncio.run(
+        server_app.mcp.call_tool(
+            "video_plan_ops",
+            {
+                "operation": "video_direct",
+                "params": {
+                    "input_path": sample_video,
+                    "direction": "trim the first 1 second",
+                    "output_path": str(tmp_path / "ro_plan.mp4"),
+                },
+            },
+            context=ro_ctx,  # type: ignore[arg-type]
+        )
+    ).structured_content
+    assert ro_res["success"] is True
+    assert ro_ctx.calls == []
+
+
+def test_task_store_isolates_concurrent_sessions(sample_video: str):
+    """Concurrent MCP sessions cannot list, inspect, await, or cancel each other's tasks."""
+
+    async def _exercise() -> None:
+        lowlevel = server_app.mcp._lowlevel_server
+        async with (
+            create_client_server_memory_streams() as (ca, sa),
+            create_client_server_memory_streams() as (cb, sb),
+        ):
+            srv_a = asyncio.create_task(lowlevel.run(sa[0], sa[1], lowlevel.create_initialization_options()))
+            srv_b = asyncio.create_task(lowlevel.run(sb[0], sb[1], lowlevel.create_initialization_options()))
+            try:
+
+                async def _rpc(stream: Any, rid: int, method: str, params: dict[str, Any]) -> Any:
+                    await stream[1].send(
+                        SessionMessage(t.JSONRPCRequest(jsonrpc="2.0", id=rid, method=method, params=params))
+                    )
+                    return (await stream[0].receive()).message
+
+                for stream in (ca, cb):
+                    await _rpc(
+                        stream,
+                        1,
+                        "initialize",
+                        {
+                            "protocolVersion": "2025-11-25",
+                            "capabilities": {},
+                            "clientInfo": {"name": "test", "version": "1"},
+                        },
+                    )
+                    await stream[1].send(
+                        SessionMessage(t.JSONRPCNotification(jsonrpc="2.0", method="notifications/initialized"))
+                    )
+
+                created = await _rpc(
+                    ca,
+                    2,
+                    "tools/call",
+                    {"name": "video_info", "arguments": {"input_path": sample_video}, "task": {"ttl": 60_000}},
+                )
+                tid = created.result["task"]["taskId"]
+
+                list_b = await _rpc(cb, 3, "tasks/list", {})
+                assert tid not in {row["taskId"] for row in list_b.result["tasks"]}
+                for rid, method in ((4, "tasks/get"), (5, "tasks/cancel"), (6, "tasks/result")):
+                    reply = await _rpc(cb, rid, method, {"taskId": tid})
+                    assert reply.error.code == t.INVALID_PARAMS
+                    assert reply.error.message == "Unknown task"
+
+                got_a = await _rpc(ca, 7, "tasks/get", {"taskId": tid})
+                assert got_a.result["taskId"] == tid
+                res_a = await _rpc(ca, 8, "tasks/result", {"taskId": tid})
+                assert res_a.result["structuredContent"]["success"] is True
+            finally:
+                for task in (srv_a, srv_b):
+                    task.cancel()
+                    with contextlib.suppress(BaseException):
+                        await task
+
+    asyncio.run(_exercise())
+
+
+def test_async_task_preserves_elicitation_context(sample_video: str, tmp_path: Path):
+    """Task-augmented video_direct_apply retains MCP Context for elicitation."""
+    out = tmp_path / "task_elicit.mp4"
+    plan = server_tools_direct.video_direct(sample_video, "trim the first 1 second", output_path=str(out))
+    assert plan["success"] is True
+    prompts: list[str] = []
+    progress_messages: list[str] = []
+
+    async def _exercise() -> dict[str, Any]:
+        lowlevel = server_app.mcp._lowlevel_server
+        async with create_client_server_memory_streams() as (c, s):
+            serving = asyncio.create_task(lowlevel.run(s[0], s[1], lowlevel.create_initialization_options()))
+            try:
+
+                async def _send_and_wait(rid: int, method: str, params: dict[str, Any]) -> Any:
+                    await c[1].send(
+                        SessionMessage(t.JSONRPCRequest(jsonrpc="2.0", id=rid, method=method, params=params))
+                    )
+                    while True:
+                        msg = (await c[0].receive()).message
+                        if isinstance(msg, t.JSONRPCRequest) and msg.method == "elicitation/create":
+                            prompts.append(str((msg.params or {}).get("message", "")))
+                            await c[1].send(
+                                SessionMessage(
+                                    t.JSONRPCResponse(
+                                        jsonrpc="2.0",
+                                        id=msg.id,
+                                        result={"action": "accept", "content": {"approve": True}},
+                                    )
+                                )
+                            )
+                            continue
+                        if isinstance(msg, t.JSONRPCNotification) and msg.method == "notifications/progress":
+                            pmsg = (msg.params or {}).get("message")
+                            if isinstance(pmsg, str):
+                                progress_messages.append(pmsg)
+                            continue
+                        if getattr(msg, "id", None) == rid:
+                            return msg
+
+                await _send_and_wait(
+                    1,
+                    "initialize",
+                    {
+                        "protocolVersion": "2025-11-25",
+                        "capabilities": {"elicitation": {}},
+                        "clientInfo": {"name": "test", "version": "1"},
+                    },
+                )
+                await c[1].send(
+                    SessionMessage(t.JSONRPCNotification(jsonrpc="2.0", method="notifications/initialized"))
+                )
+                created = await _send_and_wait(
+                    2,
+                    "tools/call",
+                    {
+                        "name": "video_direct_apply",
+                        "arguments": {"plan": plan["plan"], "confirm": False},
+                        "task": {"ttl": 60_000},
+                        "_meta": {"progressToken": "bg-tok"},
+                    },
+                )
+                tid = created.result["task"]["taskId"]
+                return (await _send_and_wait(3, "tasks/result", {"taskId": tid})).result
+            finally:
+                serving.cancel()
+                with contextlib.suppress(BaseException):
+                    await serving
+
+    result = asyncio.run(_exercise())
+    assert prompts and "Apply reviewed Kinocut plan" in prompts[0]
+    assert "starting" in progress_messages
+    assert "complete" in progress_messages
+    assert result["structuredContent"]["success"] is True
+    assert result["structuredContent"]["elicited_confirmation"] is True
+    assert out.is_file() and out.stat().st_size > 1_000
+
+
+def test_async_task_cancel_terminates_live_ffmpeg_and_leaves_no_output(tmp_path: Path):
+    """tasks/cancel stops the active ffmpeg process tree and writes no output file."""
+    import time
+
+    long_clip = tmp_path / "long_src.mp4"
+    out = tmp_path / "cancelled_out.webm"
+    subprocess.run(
+        [
+            "ffmpeg",
+            "-y",
+            "-f",
+            "lavfi",
+            "-i",
+            "testsrc=size=320x240:rate=24:duration=20",
+            "-c:v",
+            "libx264",
+            "-preset",
+            "ultrafast",
+            "-pix_fmt",
+            "yuv420p",
+            str(long_clip),
+        ],
+        check=True,
+        capture_output=True,
+    )
+
+    def _active_ffmpeg_pids(needle: str) -> list[str]:
+        ps = subprocess.run(["ps", "-ax", "-o", "pid=,command="], check=True, capture_output=True, text=True)
+        return [
+            line.strip().split()[0]
+            for line in ps.stdout.splitlines()
+            if needle in line and ("ffmpeg" in line or "process_guardian" in line)
+        ]
+
+    async def _exercise() -> tuple[str, float, list[str]]:
+        lowlevel = server_app.mcp._lowlevel_server
+        async with create_client_server_memory_streams() as (c, s):
+            serving = asyncio.create_task(lowlevel.run(s[0], s[1], lowlevel.create_initialization_options()))
+            try:
+
+                async def _rpc(rid: int, method: str, params: dict[str, Any]) -> Any:
+                    await c[1].send(
+                        SessionMessage(t.JSONRPCRequest(jsonrpc="2.0", id=rid, method=method, params=params))
+                    )
+                    return (await c[0].receive()).message
+
+                await _rpc(
+                    1,
+                    "initialize",
+                    {
+                        "protocolVersion": "2025-11-25",
+                        "capabilities": {},
+                        "clientInfo": {"name": "test", "version": "1"},
+                    },
+                )
+                await c[1].send(
+                    SessionMessage(t.JSONRPCNotification(jsonrpc="2.0", method="notifications/initialized"))
+                )
+                created = await _rpc(
+                    2,
+                    "tools/call",
+                    {
+                        "name": "video_convert",
+                        "arguments": {"input_path": str(long_clip), "format": "webm", "output_path": str(out)},
+                        "task": {"ttl": 60_000},
+                    },
+                )
+                tid = created.result["task"]["taskId"]
+
+                deadline = time.monotonic() + 5.0
+                while time.monotonic() < deadline and not _active_ffmpeg_pids(str(long_clip)):
+                    await asyncio.sleep(0.05)
+
+                t0 = time.monotonic()
+                cancelled = await _rpc(3, "tasks/cancel", {"taskId": tid})
+                rec = server_app._task_store._records[tid]
+                assert rec.asyncio_task is not None
+                await asyncio.wait_for(asyncio.shield(rec.asyncio_task), timeout=3.0)
+                elapsed = time.monotonic() - t0
+                await asyncio.sleep(0.2)
+                return cancelled.result["status"], elapsed, _active_ffmpeg_pids(str(long_clip))
+            finally:
+                serving.cancel()
+                with contextlib.suppress(BaseException):
+                    await serving
+
+    status, elapsed, lingering = asyncio.run(_exercise())
+    assert status == "cancelled"
+    assert elapsed < 3.0
+    assert lingering == []
+    assert not out.exists()

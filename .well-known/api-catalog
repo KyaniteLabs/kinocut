@@ -8,13 +8,13 @@
           "type": "text/plain"
         },
         {
-          "href": "https://kinocut.dev/server.json",
+          "href": "https://kyanitelabs.github.io/kinocut/server.json",
           "type": "application/json"
         }
       ],
       "service-doc": [
         {
-          "href": "https://kinocut.dev/llms-full.txt",
+          "href": "https://kyanitelabs.github.io/kinocut/llms-full.txt",
           "type": "text/plain"
         },
         {

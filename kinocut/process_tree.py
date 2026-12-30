@@ -7,6 +7,7 @@ Clean SIGTERM/SIGHUP paths keep ProcessTree.close() / killpg as before.
 """
 
 import contextlib
+from contextvars import ContextVar
 import os
 import selectors
 import signal
@@ -15,7 +16,31 @@ import threading
 import time
 
 from .defaults import DEFAULT_RENDER_STOP_TIMEOUT
-from .errors import MCPVideoError, ProcessingError
+from .errors import MCPVideoError, OperationCancelledError, ProcessingError
+
+_CANCEL_EVENT: ContextVar[threading.Event | None] = ContextVar("kinocut_cancel_event", default=None)
+_CANCEL_POLL_INTERVAL = 0.1
+
+
+@contextlib.contextmanager
+def cancellation_scope(event: threading.Event | None):
+    """Bind a cooperative cancellation signal for subprocesses spawned in this context."""
+    token = _CANCEL_EVENT.set(event)
+    try:
+        yield
+    finally:
+        _CANCEL_EVENT.reset(token)
+
+
+def current_cancel_event() -> threading.Event | None:
+    return _CANCEL_EVENT.get()
+
+
+def check_cancelled(cancel_event: threading.Event | None = None) -> None:
+    event = _CANCEL_EVENT.get() if cancel_event is None else cancel_event
+    if event is not None and event.is_set():
+        raise OperationCancelledError()
+
 
 _SENSITIVE_SUBPROCESS_ENV_VARS = frozenset(
     {
@@ -161,17 +186,55 @@ class ProcessTree:
                 raise ProcessingError("command launch", -1, "", reason="Command backend could not start") from None
             raise
 
-    def wait(self, timeout: float | None = None) -> int:
+    def _wait_windows(
+        self,
+        process,
+        timeout: float | None,
+        cancel_event: threading.Event | None,
+    ) -> int:
+        if cancel_event is None:
+            return process.wait(timeout=timeout)
+        deadline = None if timeout is None else time.monotonic() + timeout
+        while True:
+            check_cancelled(cancel_event)
+            remaining = None if deadline is None else deadline - time.monotonic()
+            if remaining is not None and remaining <= 0:
+                raise subprocess.TimeoutExpired(self.command, timeout if timeout is not None else 0.0)
+            slice_timeout = _CANCEL_POLL_INTERVAL if remaining is None else min(remaining, _CANCEL_POLL_INTERVAL)
+            try:
+                return process.wait(timeout=slice_timeout)
+            except subprocess.TimeoutExpired:
+                continue
+
+    def _wait_posix_once(self, process, remaining: float | None) -> bool:
+        descriptor = None
+        with self.lock:
+            if self.guardian is not None and self.guardian.retaining:
+                descriptor = os.dup(self.guardian.status_read)
+            else:
+                event = self._native_exit_event(process.pid)
+        if descriptor is None:
+            return event.wait(remaining)
+        try:
+            with selectors.DefaultSelector() as selector:
+                selector.register(descriptor, selectors.EVENT_READ)
+                return bool(selector.select(remaining))
+        finally:
+            os.close(descriptor)
+
+    def wait(self, timeout: float | None = None, *, cancel_event: threading.Event | None = None) -> int:
         """Observe completion without relinquishing POSIX group authority."""
         from .process_observation import observe_exit
 
         process = self.process
         if process is None:
             raise MCPVideoError("Owned child is unavailable", code="process_ownership_unavailable")
+        active_cancel = _CANCEL_EVENT.get() if cancel_event is None else cancel_event
         if os.name != "posix":
-            return process.wait(timeout=timeout)
+            return self._wait_windows(process, timeout, active_cancel)
         deadline = None if timeout is None else time.monotonic() + timeout
         while True:
+            check_cancelled(active_cancel)
             with self.lock:
                 if self.closed:
                     result = self.exitcode if self.exitcode is not None else process.returncode
@@ -191,22 +254,16 @@ class ProcessTree:
                 remaining = None if deadline is None else deadline - time.monotonic()
                 if remaining is not None and remaining <= 0:
                     raise subprocess.TimeoutExpired(self.command, timeout)
-                descriptor = None
-                if self.guardian is not None and self.guardian.retaining:
-                    descriptor = os.dup(self.guardian.status_read)
-                else:
-                    event = self._native_exit_event(process.pid)
-            if descriptor is None:
-                ready = event.wait(remaining)
-            else:
-                try:
-                    with selectors.DefaultSelector() as selector:
-                        selector.register(descriptor, selectors.EVENT_READ)
-                        ready = bool(selector.select(remaining))
-                finally:
-                    os.close(descriptor)
+            wait_timeout = (
+                remaining
+                if active_cancel is None
+                else (_CANCEL_POLL_INTERVAL if remaining is None else min(remaining, _CANCEL_POLL_INTERVAL))
+            )
+            ready = self._wait_posix_once(process, wait_timeout)
             if not ready:
-                raise subprocess.TimeoutExpired(self.command, timeout)
+                check_cancelled(active_cancel)
+                if active_cancel is None or (deadline is not None and time.monotonic() >= deadline):
+                    raise subprocess.TimeoutExpired(self.command, timeout)
 
     def _native_exit_event(self, pid: int) -> threading.Event:
         """One non-reaping observer shared by timed waits and concurrent waiters."""

@@ -104,6 +104,63 @@ def test_publish_distribution_assets_job_enforces_verdict_and_binding() -> None:
     assert "extensions/chrome/**" in pages_raw
     assert "scripts/build_chrome_extension.py --output-dir _site/downloads --latest-alias" in pages_raw
     assert "include-hidden-files: true" in pages_raw
+    pages_cfg = yaml.safe_load(pages_raw)
+    # PyYAML parses bare `on:` as boolean True.
+    pages_paths = set(pages_cfg.get("on", pages_cfg.get(True, {}))["push"]["paths"])
+    for expected_path in (
+        "index.html",
+        "robots.txt",
+        "sitemap.xml",
+        "llms.txt",
+        "server.json",
+        "docs/llms-full.txt",
+        ".well-known/**",
+        "extensions/chrome/**",
+    ):
+        assert expected_path in pages_paths
+
+
+def test_api_catalog_links_use_live_pages_hosts() -> None:
+    catalog = json.loads((ROOT / ".well-known" / "api-catalog").read_text(encoding="utf-8"))
+    hrefs = [
+        item["href"]
+        for entry in catalog["linkset"]
+        for rel in ("service-desc", "service-doc")
+        for item in entry.get(rel, [])
+    ]
+    assert "https://kinocut.dev/server.json" not in hrefs
+    assert "https://kinocut.dev/llms-full.txt" not in hrefs
+    assert "https://kyanitelabs.github.io/kinocut/server.json" in hrefs
+    assert "https://kyanitelabs.github.io/kinocut/llms-full.txt" in hrefs
+
+
+def test_check_catalog_pins_keeps_homebrew_fail_closed_with_external_advisory(monkeypatch) -> None:
+    sha = "d2fe69553429f08b8fdd18acce0682664cf8183a8c1a565c0f4e553b5aa7a097"
+    stale_brew = BREW_MOD.render_formula(version="2.5.0", sha256=sha)
+    fresh_brew = BREW_MOD.render_formula(version="2.6.0", sha256=sha)
+    stale_hermes = "install: uvx kinocut==2.5.0\n"
+
+    def _fake_get(url: str) -> str:
+        if "homebrew-tap" in url:
+            return stale_brew
+        if "hermes-agent" in url:
+            return stale_hermes
+        raise AssertionError(url)
+
+    monkeypatch.setattr(PINS_MOD, "_get", _fake_get)
+    monkeypatch.setattr(
+        PINS_MOD,
+        "REPO_MCP",
+        type("_Stub", (), {"read_text": lambda self, encoding="utf-8": '{"args": ["kinocut==2.6.0"]}'})(),
+    )
+    assert PINS_MOD.main(["--latest", "2.6.0", "--external-advisory"]) == 1
+
+    monkeypatch.setattr(
+        PINS_MOD,
+        "_get",
+        lambda url: fresh_brew if "homebrew-tap" in url else stale_hermes,
+    )
+    assert PINS_MOD.main(["--latest", "2.6.0", "--external-advisory"]) == 0
 
 
 def test_check_catalog_pins_extracts_version_from_generated_homebrew_formula() -> None:

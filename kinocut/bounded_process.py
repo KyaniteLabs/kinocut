@@ -9,7 +9,7 @@ from typing import Literal, Protocol, overload
 from .defaults import DEFAULT_RENDER_STOP_TIMEOUT
 from .errors import MCPVideoError
 from .limits import MAX_SUBPROCESS_STDERR_BYTES, MAX_SUBPROCESS_STDOUT_BYTES, SUBPROCESS_READ_CHUNK_BYTES
-from .process_tree import ProcessTree
+from .process_tree import ProcessTree, check_cancelled, current_cancel_event
 
 
 #: The stream's own name. The label is ours, so the message can name it.
@@ -143,6 +143,8 @@ def run_bounded(
             raise MCPVideoError("Command byte limits must be positive integers", code="invalid_command_limit")
     if discard_stdout and stdout_sink is not None:
         raise ValueError("Cannot discard standard output and write it to a sink")
+    cancel_event = current_cancel_event()
+    check_cancelled(cancel_event)
     tree = ProcessTree(cmd, stdout=subprocess.DEVNULL if discard_stdout else subprocess.PIPE, pass_fds=pass_fds)
     process = tree.process
     if process is None:
@@ -156,7 +158,7 @@ def run_bounded(
             drain.thread.start()
             started.append(drain)
         try:
-            returncode = tree.wait(timeout=timeout)
+            returncode = tree.wait(timeout=timeout, cancel_event=cancel_event)
         except MCPVideoError:
             for drain in drains:
                 if drain.errors:
