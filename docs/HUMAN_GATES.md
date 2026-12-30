@@ -1,4 +1,4 @@
-# Human / ops residual (updated 2026-10-05)
+# Human / ops residual (updated 2026-12-30)
 
 Agent-closable prep is on tip. Live outcomes below still need a human operator
 where noted. Residual portfolio authority:
@@ -9,7 +9,7 @@ where noted. Residual portfolio authority:
 | Former issue | Agent deliverable | Status |
 | --- | --- | --- |
 | #3 Renovate dashboard | `.github/dependabot.yml` + superseded Forgejo setup in [`docs/ops/RENOVATE_HOST_TOKEN.md`](ops/RENOVATE_HOST_TOKEN.md) | GitHub Dependabot is canonical; do not provision the old Forgejo Renovate tokens for Kinocut |
-| #88 Directory submissions | `docs/DIRECTORY_REBRAND_STATUS.md` + `docs/status/DIRECTORY_SUBMISSION_OPS.md` | Older Awesome MCP Servers PR #9817 **merged** (2026-08-08); later [PR #15050](https://github.com/punkpeye/awesome-mcp-servers/pull/15050) remains open. MCP.so, Docker MCP, Agent-CoreX and Protodex submissions remain open (verified 2026-10-05); submission is not directory acceptance. |
+| #88 Directory submissions | `docs/DIRECTORY_REBRAND_STATUS.md` + `docs/status/DIRECTORY_SUBMISSION_OPS.md` | Older Awesome MCP Servers PR #9817 **merged** (2026-08-08); stale Awesome #15050/#17814, Docker MCP #4387, MCP.so #3098, and Protodex #26 are closed. Hermes #179504, Grok #1591, and Agent-CoreX #2 remain open upstream (see [`docs/DIRECTORY_STATUS.md`](DIRECTORY_STATUS.md)); submission is not directory acceptance. |
 | #90 Launch moments | `docs/status/LAUNCH_MOMENTS.md` drafts + checklists | Approve & publish posts/clips (marketing ops, not product maturity) |
 | #92 First-10 users | `docs/status/USER_PROGRAM_RUNBOOK.md` | **CLOSED as obsolete (2026-08-12)** — adoption already past a “first 10” gate (see live signals below) |
 
@@ -82,9 +82,11 @@ capacity-2 / virtiofs starvation. Do not merge #405 red. See
 
 ## Product site
 
-Current maintenance publication (2026-10-24): PyPI/npm, GitHub release and the official MCP Registry report **1.16.4**; compatibility shim **1.6.19** pins it. Previous checkpoint (2026-10-05): PyPI/npm and GitHub release report **1.16.1**; compatibility shim **1.6.16** pins it. The initial publication gate read MCP Registry 1.16.1; later reads timed out. Website 1.16.1 source is prepared, not deployed. The dated checkpoint below remains historical.
+Live [kinocut.dev](https://kinocut.dev/) serves the current published release from [`docs/public_claims.json`](public_claims.json) via single-source `release.json` (`scripts/release-cutover.mjs` in the canonical Forgejo `kinocut-site` repository, mirrored to GitHub, deployed on Cloudflare Pages `kinocut-dev`, and verified by `scripts/verify_published_claims_live.py --check-site`). The dated checkpoints below remain historical observations.
 
-Official package/release providers report 1.16.0 (verified 2026-10-02). On 2026-10-05, the live [product site](https://kinocut.dev/) showed 1.16.0, 203 MCP tools and 177 CLI commands; installation and benchmark pages responded successfully and the showcase download was available. Website and product-repository social images matched the approved exports. The earlier DNS and social-upload blockers are superseded. Final owner acceptance, fleet rollout and human/model acceptance remain separate. Forgejo issue tracking is excluded; the website repository retains its separately recorded Forgejo source authority.
+Historical observation (2026-10-24): PyPI/npm, GitHub release and the official MCP Registry reported **1.16.4**; compatibility shim **1.6.19** pinned it. Earlier checkpoint (2026-10-05): PyPI/npm and GitHub release reported **1.16.1** (shim **1.6.16**); later MCP Registry reads timed out.
+
+Historical observation (2026-10-02 / 2026-10-05): official package/release providers reported 1.16.0 on 2026-10-02, and live `kinocut.dev` showed 1.16.0, 203 MCP tools and 177 CLI commands on 2026-10-05. Installation and benchmark pages responded successfully, the showcase download was available, and website/product social images matched approved exports. Earlier DNS and social-upload blockers are superseded. Final owner acceptance, fleet rollout and human/model acceptance remain separate. Forgejo issue tracking is excluded; the website repository retains its separately recorded Forgejo source authority.
 
 Historical verification (superseded): on 2026-09-30, live `kinocut.dev` JSON-LD and `llms.txt` reported **1.15.3**, as did PyPI and npm; GitHub latest release reported 1.15.0, and MCP Registry verification returned 403. These observations describe that date, not the current release.
 

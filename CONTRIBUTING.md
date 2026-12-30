@@ -121,7 +121,7 @@ the next person's check finds yours.
 - Add adversarial tests in `test_adversarial_audit.py` for any new validation
 - E2E tests chain multiple operations together
 - Run the full suite before pushing: `python3 scripts/run_full_suite.py` (see `docs/TESTING.md`). The runner first checks your environment against CI (`scripts/check_dev_env.py`: the checkout `kinocut` imports from, its installed version, the pinned `ruff` and `pyright`, FFmpeg on PATH); `--skip-env-check` bypasses that check
-- Optional, before every push: `git config core.hooksPath .githooks` installs the pre-push hook, which runs that environment check, `ruff`, the release-docs check and the CI parity tests locally
+- Optional, before every commit and push: `.githooks/pre-commit` blocks unsigned commits and synthetic/unconfigured author emails, and `.githooks/pre-push` runs a 6-stage shift-left gate (`scripts/check_dev_env.py`, `ruff check` including `.github/scripts/`, `scripts/check_release_docs.py`, a zero-extra core import probe, path-triggered contract/distribution/docs tests, and cold-cache `process_timing` tests when engine/server paths change). If your global `core.hooksPath` already chains repo `.githooks/*`, do not override it locally; otherwise run `git config core.hooksPath .githooks` to enable both hooks
 - Keep the default non-slow suite green, and run slower or environment-sensitive coverage when your change touches those surfaces
 
 ### Automated tests vs manual scripts

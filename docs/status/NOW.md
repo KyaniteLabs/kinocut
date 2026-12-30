@@ -8,7 +8,7 @@
 
 **Historical 2.5.1:** 2026-12-29 · shim 1.6.29 · one-command Omarchy integration, `mcp>=2.3,<3`, frame-cut/merge/body-swap/ownership fixes.
 
-**Development candidate:** 2.6.1 · **210 MCP / 180 CLI** (tip equals published `2.6.1`, shim `1.6.32`).
+**Development candidate:** 2.6.1 · **210 MCP / 180 CLI** (holding at published 2.6.1, shim 1.6.32; post-release hardening on master: #1064 runtime deslop, #1065 release/CI/docs parity, #1066 shift-left `.githooks`).
 
 Historical audit and backlog records: [September 30 report](../research/github-backlog/2026-09-30/REPORT.md) · [debt closure ledger](../research/DEBT_CLOSURE.md) ([PR #588](https://github.com/KyaniteLabs/kinocut/pull/588), [PR #596](https://github.com/KyaniteLabs/kinocut/pull/596), [PR #587](https://github.com/KyaniteLabs/kinocut/pull/587)). Paid accuracy, representative listening, human desktop review and external owner gates remain explicitly separate.
 
@@ -17,7 +17,7 @@ support covers deterministic processing and measured policy/resource controls;
 full-episode and listening acceptance require separate evidence. See the
 [supported-scope amendment](../research/debt-closure-operations.md).
 
-**Historical release provider verification (2026-10-02):** PyPI/npm/GitHub latest release/canonical MCP Registry reported 1.16.0; shim 1.6.15 forwarded canonical extras and pinned 1.16.0. The live site was verified at 1.16.0 on 2026-10-05, superseding the older site-update and DNS blockers. Website 1.16.1 source is prepared; deployment, rendered acceptance and fleet rollout remain open. Forgejo product synchronization is disabled; canonical website source remains Forgejo.
+**Historical release provider verification (2026-10-02):** PyPI/npm/GitHub latest release/canonical MCP Registry reported 1.16.0; shim 1.6.15 forwarded canonical extras and pinned 1.16.0. The live site was verified at 1.16.0 on 2026-10-05, superseding the older site-update and DNS blockers. Forgejo product synchronization is disabled; canonical website source remains Forgejo.
 
 **Default agent path:** doctor/info → `video_intent` (`goal=` compiles a cutfile; a 360/desk/table goal also proposes a `360_assembly_plan`) → review → render → QC → human review. Operator guide: [360_ASSEMBLY.md](../360_ASSEMBLY.md).
 

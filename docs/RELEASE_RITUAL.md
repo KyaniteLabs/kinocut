@@ -18,9 +18,9 @@ Land every change through a reviewed GitHub pull request with real exact-head CI
 
 ## 2. Tag, publish, and verify live registries
 
-1. Merge the candidate PR to `master` (squash), wait for real CI verdict, then tag and publish via `.github/workflows/publish.yml`.
-2. Confirm PyPI (`kinocut` and `mcp-video`), npm (`kinocut@latest`), GitHub Release (`v<new>`), and the official MCP Registry (`tech.kyanitelabs/kinocut` and `io.github.KyaniteLabs/mcp-video`) all serve `<new>`.
-3. Confirm `Catalog pins` runs after publication (internal pins green; external third-party catalog lag tracked explicitly).
+1. Merge the candidate PR to `master` (squash), wait for real CI verdict, then tag and publish via `.github/workflows/publish.yml` (PyPI `kinocut` and `mcp-video`, npm `kinocut@latest`, GitHub Release `v<new>`, GHCR, Homebrew tap reusing the built formula artifact, official MCP Registry `tech.kyanitelabs/kinocut` and `io.github.KyaniteLabs/mcp-video`, and Chrome Web Store upload via `scripts/publish_chrome_webstore.py`).
+2. Run `python scripts/verify_published_claims_live.py --version <new> --check-pages --check-site` to verify PyPI, npm, GitHub Release, Homebrew, the official MCP Registry, GitHub Pages, and `kinocut.dev` all serve `<new>` (fail-closed).
+3. Run `python scripts/check_catalog_pins.py --latest <new> --external-advisory` (or confirm `Catalog pins` passes post-publish; internal pins green, external third-party catalog lag tracked explicitly).
 
 ## 3. Post-publish cutover (do not skip)
 
@@ -52,6 +52,6 @@ Keep these three bullets identical across the GitHub Release body, `CHANGELOG.md
 
 ## 5. Refresh live web surfaces and directories
 
-- **GitHub Pages:** trigger `.github/workflows/pages.yml` on `master` and verify `llms.txt` and `server.json` serve `<new>` and `tech.kyanitelabs/kinocut`.
-- **`kinocut.dev`:** open and merge the version-bump PR in the canonical `kinocut-site` repo, deploy to Cloudflare Pages (`kinocut-dev`), and verify live HTTP output.
+- **GitHub Pages:** `.github/workflows/pages.yml` deploys automatically on every push to `master` (publishing `llms.txt`, `server.json`, `.well-known/mcp.json`, `.well-known/api-catalog`, and `downloads/latest.json` plus the Chrome Companion ZIP), and `.github/workflows/claims-live.yml` verifies it automatically via `workflow_run`.
+- **`kinocut.dev`:** in the canonical Forgejo `kinocut-site` repo, run `node scripts/release-cutover.mjs ../kinocut/docs/public_claims.json && node --test` to update `release.json` and generated pages, merge on Forgejo, mirror `master` to GitHub, deploy to Cloudflare Pages (`npx wrangler pages deploy . --project-name kinocut-dev --branch main`), and confirm `python scripts/verify_published_claims_live.py --version <new> --check-site`.
 - **Directories:** review [DIRECTORY_STATUS.md](DIRECTORY_STATUS.md) and file follow-ups for lagging external listings.
