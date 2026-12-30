@@ -17,8 +17,8 @@ about third-party pages; verify an external page before acting on its listed sta
 - Description: Guardrailed video editing for AI agents with FFmpeg, captions,
   effects, Hyperframes, resumable workflows, repurposing, quality gates, and
   provenance receipts.
-- Published surface: 210 MCP tools / 180 CLI commands with `KINOCUT_TOOLS=all`; 18 by default (2.6.0)
-- Current release: 2.6.0 (published 2026-12-29)
+- Published surface: 210 MCP tools / 180 CLI commands with `KINOCUT_TOOLS=all`; 18 by default (2.6.1)
+- Current release: 2.6.1 (published 2026-12-29)
 - Provider check (2026-10-24): PyPI/npm, GitHub release and the official MCP Registry report 1.16.4; shim 1.6.19 pins it.
 - Provider check (2026-11-10): PyPI/npm, GitHub release and the official MCP Registry report 2.2.0; shim 1.6.24 pins it.
 - Provider check (2026-10-05): PyPI/npm and GitHub release publicly report 1.16.1; the initial publication gate read official MCP Registry 1.16.1, but later reads timed out. Shim 1.6.16 pins 1.16.1. The last verified live site remains 1.16.0; 1.16.1 website source is prepared but not deployed. Immutable PyPI descriptions retain dated earlier checkpoints; current source guidance is updated without claiming vendor acceptance.
@@ -35,7 +35,7 @@ Live ticket audit (2026-12-29):
 - Glama: owner-auth / human-verification gated; no automated refresh claimed.
 - Hermes plugin catalog (`#726`): closed 3 superseded PRs (`#149137`, `#149132`, `#149637`) to free slots and opened [`NousResearch/hermes-agent#179504`](https://github.com/NousResearch/hermes-agent/pull/179504) pinning `2.6.0` @ `def4f368` (`uvx kinocut==2.6.0`). Upstream currently serves `1.16.7` until `#179504` merges.
 - Grok plugin marketplace: rebased and repinned [`xai-org/plugin-marketplace#1591`](https://github.com/xai-org/plugin-marketplace/pull/1591) to `2.6.0` @ `def4f368` (`uvx kinocut==2.6.0`).
-- Homebrew tap: live at `KyaniteLabs/homebrew-tap` (`Formula/kinocut.rb` `2.6.0`).
+- Homebrew tap: live at `KyaniteLabs/homebrew-tap` (`Formula/kinocut.rb` `2.6.1`).
 - Chrome Companion ZIP: built deterministically and served by GitHub Pages (`https://kyanitelabs.github.io/kinocut/downloads/kinocut-chrome-companion-latest.zip` + `.sha256`); GitHub Releases remain immutable.
 
 Current follow-up (2026-10-05): [Glama](https://glama.ai/mcp/servers/KyaniteLabs/kinocut) still displays the legacy `pastorsimon1798/mcp-video` identity. [Awesome MCP Servers PR #15050](https://github.com/punkpeye/awesome-mcp-servers/pull/15050) remains open and conflicted, with stale 201-tool / 1.15.2 copy. Its maintainer bot requests passing Glama introspection and a Glama badge. Branch/count corrections can proceed while Glama resolves the identity; external listing acceptance still depends on the vendor checks and maintainer review. The older merged PR below is not evidence that this later update merged.

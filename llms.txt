@@ -15,13 +15,13 @@ The same engine is available as a Python client (`from kinocut import Client`) a
 - **What it is:** MCP server + Python client + CLI for agentic video editing
 - **Publisher:** KyaniteLabs — https://kyanitelabs.tech/
 - **License:** Apache-2.0
-- **Latest published release:** 2.6.0 (2026-12-29)
-- **Published surface (2.6.0):** 210 MCP tools / 180 CLI commands (18 MCP tools listed by default)
-- **Published in 2.6.0:** 210 MCP tools / 180 CLI commands. Native MCP 2.x capabilities (#1050, #1051): capability-gated form elicitation for `video_direct_apply` and `output_exists` overwrites, stage-named progress notifications (`starting`, `palettegen`, `normalize`, `filtergraph`, `encode`, `render`, `complete`), async task lifecycle (`tasks/get`, `tasks/list`, `tasks/result`, `tasks/cancel`), `cache_hints` on `2026-07-28` list methods (`ttlMs=300000`), and `websiteUrl`/`icons` in `serverInfo`; plus hardened `video_edit` JSON timeline loading (#1044), atomic `audio-waveform -o`, dimension-preflighted transitions, coarse-time-base frame cuts, zero-extra core safety, and one-command Omarchy integration. Spoken direction: pass the user's words verbatim to `video_direct`; review assumptions and any question, then call `video_direct_apply` with `confirm=true` after user approval.
-- **Compatibility package:** 1.6.31 shim → kinocut 2.6.0 (`mcp-video==1.6.31`); candidate 1.6.32 shim → kinocut 2.6.1 (`release/2.6.1-prepare`, not yet published)
+- **Latest published release:** 2.6.1 (2026-12-29)
+- **Published surface (2.6.1):** 210 MCP tools / 180 CLI commands (18 MCP tools listed by default)
+- **Published in 2.6.1:** 210 MCP tools / 180 CLI commands. Fixes MCP 2.x runtime, discovery, and live-verification gaps (#1058, #1060): family-dispatched `video_direct_apply` and `output_exists` elicitation, cooperative `tasks/cancel` subprocess shutdown, session-scoped `_TaskStore`, standalone background task elicitation/progress, single `starting`/`complete` family envelope, GitHub Pages `.well-known/{mcp.json,api-catalog}`, and fail-closed live Pages + Homebrew checks; plus five measured zero-quality-loss internal optimizations (#1061: 105× faster warm `list_operations()`, O(1) family dispatch, parallel `video_doctor` / `release_checkpoint` / merge probing). Spoken direction: pass the user's words verbatim to `video_direct`; review assumptions and any question, then call `video_direct_apply` with `confirm=true` after user approval.
+- **Compatibility package:** 1.6.32 shim → kinocut 2.6.1 (`mcp-video==1.6.32`)
 - **Runtime:** Python 3.11+, FFmpeg and ffprobe on PATH; optional extras for transcription, upscaling, object matte and more
 - **MCP transport:** stdio (and Streamable HTTP); `mcp>=2.3,<3`
-- **Distribution:** PyPI `kinocut`, npm `kinocut`, GHCR `ghcr.io/kyanitelabs/kinocut:2.6.0`, Homebrew `kyanitelabs/tap/kinocut`, Chrome Companion ZIP (`https://kyanitelabs.github.io/kinocut/downloads/kinocut-chrome-companion-latest.zip`), T3 Code MCP setup
+- **Distribution:** PyPI `kinocut`, npm `kinocut`, GHCR `ghcr.io/kyanitelabs/kinocut:2.6.1`, Homebrew `kyanitelabs/tap/kinocut`, Chrome Companion ZIP (`https://kyanitelabs.github.io/kinocut/downloads/kinocut-chrome-companion-latest.zip`), T3 Code MCP setup
 - **MCP Registry id:** `tech.kyanitelabs/kinocut` (the legacy id `io.github.KyaniteLabs/kinocut` is deprecated; do not use it)
 - **Product site:** https://kinocut.dev/
 - **Source:** GitHub is canonical; Forgejo is a downstream mirror
@@ -36,9 +36,9 @@ Registry for the live version.
 brew install kyanitelabs/tap/kinocut   # macOS/Linux (installs ffmpeg + uv)
 # or:
 brew install ffmpeg   # or: sudo apt install ffmpeg
-pip install kinocut==2.6.0
+pip install kinocut==2.6.1
 kino doctor
-claude mcp add kinocut -- uvx --from kinocut==2.6.0 kino --mcp
+claude mcp add kinocut -- uvx --from kinocut==2.6.1 kino --mcp
 ```
 
 ## Native MCP 2.x
@@ -55,7 +55,7 @@ transfer. Optional vision calls are off by default (`KINOCUT_VISION_MODE=off`).
 Coming from mcp-video:
 
 ```bash
-pip install --upgrade 'mcp-video==1.6.31'   # installs kinocut 2.6.0
+pip install --upgrade 'mcp-video==1.6.32'   # installs kinocut 2.6.1
 ```
 
 ## Tool surface
@@ -132,6 +132,7 @@ Errors end with the exact MCP and CLI retry call.
 - Python client: https://github.com/KyaniteLabs/kinocut/blob/master/docs/PYTHON_CLIENT.md
 - CLI reference: https://github.com/KyaniteLabs/kinocut/blob/master/docs/CLI_REFERENCE.md
 - Design system: https://github.com/KyaniteLabs/kinocut/blob/master/docs/DESIGN-SYSTEM.md
+- 2.6.1 release notes: https://github.com/KyaniteLabs/kinocut/blob/master/docs/status/2026-12-29-2.6.1-release-notes.md
 - 2.6.0 release notes: https://github.com/KyaniteLabs/kinocut/blob/master/docs/status/2026-12-29-2.6.0-release-notes.md
 - 2.5.2 release notes: https://github.com/KyaniteLabs/kinocut/blob/master/docs/status/2026-12-29-2.5.2-release-notes.md
 - 2.5.1 release notes: https://github.com/KyaniteLabs/kinocut/blob/master/docs/status/2026-12-27-2.5.1-release-notes.md

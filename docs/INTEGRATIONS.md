@@ -3,8 +3,8 @@
 ## Claude Code
 
 ```bash
-pip install kinocut==2.6.0
-claude mcp add kinocut -- uvx --from kinocut==2.6.0 kino --mcp
+pip install kinocut==2.6.1
+claude mcp add kinocut -- uvx --from kinocut==2.6.1 kino --mcp
 kino doctor
 ```
 
@@ -19,7 +19,7 @@ Add MCP server config:
   "mcpServers": {
     "kinocut": {
       "command": "uvx",
-      "args": ["--from", "kinocut==2.6.0", "kino", "--mcp"]
+      "args": ["--from", "kinocut==2.6.1", "kino", "--mcp"]
     }
   }
 }
@@ -29,7 +29,7 @@ Restart Cursor; confirm the 18 default tools appear; call `list_operations` with
 
 ## Native MCP 2.x protocol support
 
-Kinocut 2.6.0 requires `mcp>=2.3,<3` (verified on `2.3.0` and `2.4.1`) and speaks MCP 2.x
+Kinocut 2.6.1 requires `mcp>=2.3,<3` (verified on `2.3.0` and `2.4.1`) and speaks MCP 2.x
 natively over stdio and Streamable HTTP:
 
 - **Form elicitation:** Clients that advertise elicitation prompt directly before
@@ -53,7 +53,7 @@ kino doctor
 
 ## T3 Code
 
-Configure `uvx --from kinocut==2.6.0 kino --mcp` in T3 Code's MCP settings (or load the
+Configure `uvx --from kinocut==2.6.1 kino --mcp` in T3 Code's MCP settings (or load the
 Claude Code plugin provider). See [plugins/kinocut/t3-code/README.md](../plugins/kinocut/t3-code/README.md).
 
 ## Hermes Agent & Hermes Desktop
@@ -71,7 +71,7 @@ Desktop Studio pane (`9:16` safe-zone guides, inline QC card, live render ETA). 
 ```toml
 [mcp_servers.kinocut]
 command = "uvx"
-args = ["--from", "kinocut==2.6.0", "kino", "--mcp"]
+args = ["--from", "kinocut==2.6.1", "kino", "--mcp"]
 ```
 
 Repo-local marketplace metadata lives in `.agents/plugins/marketplace.json`.
@@ -96,7 +96,7 @@ Kimi Code, MiniMax, Nix, AUR, and Omarchy.
 
 Command: `uvx`
 
-Args: `--from kinocut==2.6.0 kino --mcp`
+Args: `--from kinocut==2.6.1 kino --mcp`
 
 Transport: stdio
 
@@ -113,7 +113,7 @@ the appropriate settings file (project `.gemini/settings.json` or user
   "mcpServers": {
     "kinocut": {
       "command": "uvx",
-      "args": ["--from", "kinocut==2.6.0", "kino", "--mcp"],
+      "args": ["--from", "kinocut==2.6.1", "kino", "--mcp"],
       "trust": false
     }
   }
@@ -123,7 +123,7 @@ the appropriate settings file (project `.gemini/settings.json` or user
 Alternatively, use the current Gemini CLI's project-scoped configuration command:
 
 ```bash
-gemini mcp add --scope project kinocut uvx -- --from kinocut==2.6.0 kino --mcp
+gemini mcp add --scope project kinocut uvx -- --from kinocut==2.6.1 kino --mcp
 gemini mcp list
 ```
 
@@ -157,7 +157,7 @@ configuration is sufficient for the direct stdio integrations above.
 ## Python automation / CI
 
 ```bash
-pip install kinocut==2.6.0
+pip install kinocut==2.6.1
 python -c "from kinocut import Client; print(Client().info('clip.mp4'))"
 ```
 

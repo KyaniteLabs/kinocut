@@ -8,7 +8,7 @@ DRY_RUN=0
 SKIP_THEME=0
 EXT_ID=""
 BROWSER="chromium"
-RUNTIME_PIN="kinocut==2.6.0"
+RUNTIME_PIN="kinocut==2.6.1"
 # The first Kinocut that knows `kino theme omarchy --install` (the pinned runtime may not yet).
 OMARCHY_INSTALL_FIRST_VERSION="2.5.1"
 
