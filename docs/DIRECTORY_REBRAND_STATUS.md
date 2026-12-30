@@ -28,12 +28,15 @@ about third-party pages; verify an external page before acting on its listed sta
 
 Live ticket audit (2026-12-29):
 - `docker/mcp-registry#4387`: **CLOSED** (2026-10-21; stale pin).
-- `punkpeye/awesome-mcp-servers#15050`: **CLOSED** (2026-10-21; unmerged).
+- `punkpeye/awesome-mcp-servers#15050`: **CLOSED** (2026-10-21; unmerged). `#17814`: **CLOSED** (2026-12-29; `KyaniteLabs/kinocut` is already listed in README with version-agnostic copy).
 - `chatmcp/mcpso#3098`: **CLOSED**.
 - `LuciferForge/mcp-directory#26`: **CLOSED**.
 - `ankitpro/agent-corex#2`: **OPEN**.
 - Glama: owner-auth / human-verification gated; no automated refresh claimed.
-- Hermes plugin catalog (`#726`): upstream `NousResearch/hermes-agent` still serves `1.16.7` (`uvx kinocut==1.16.4`); submission remains blocked on the upstream 5-open-PR cap for non-maintainers (`#168300`, `#149788`, `#149637`, `#149137`, `#149132`).
+- Hermes plugin catalog (`#726`): closed 3 superseded PRs (`#149137`, `#149132`, `#149637`) to free slots and opened [`NousResearch/hermes-agent#179504`](https://github.com/NousResearch/hermes-agent/pull/179504) pinning `2.6.0` @ `def4f368` (`uvx kinocut==2.6.0`). Upstream currently serves `1.16.7` until `#179504` merges.
+- Grok plugin marketplace: rebased and repinned [`xai-org/plugin-marketplace#1591`](https://github.com/xai-org/plugin-marketplace/pull/1591) to `2.6.0` @ `def4f368` (`uvx kinocut==2.6.0`).
+- Homebrew tap: live at `KyaniteLabs/homebrew-tap` (`Formula/kinocut.rb` `2.6.0`).
+- Chrome Companion ZIP: built deterministically and served by GitHub Pages (`https://kyanitelabs.github.io/kinocut/downloads/kinocut-chrome-companion-latest.zip` + `.sha256`); GitHub Releases remain immutable.
 
 Current follow-up (2026-10-05): [Glama](https://glama.ai/mcp/servers/KyaniteLabs/kinocut) still displays the legacy `pastorsimon1798/mcp-video` identity. [Awesome MCP Servers PR #15050](https://github.com/punkpeye/awesome-mcp-servers/pull/15050) remains open and conflicted, with stale 201-tool / 1.15.2 copy. Its maintainer bot requests passing Glama introspection and a Glama badge. Branch/count corrections can proceed while Glama resolves the identity; external listing acceptance still depends on the vendor checks and maintainer review. The older merged PR below is not evidence that this later update merged.
 

@@ -181,6 +181,7 @@ def test_every_publishing_job_checks_out_the_audited_commit():
         "publish-ghcr",
         "publish-ghcr-recovery",
         "publish-mcp-registry",
+        "publish-distribution-assets",
     )
     missing = [name for name in downstream if CHECKED_OUT_SHA not in jobs[name]]
     assert missing == []
@@ -361,13 +362,14 @@ def test_no_publication_job_re_resolves_the_mutable_tag_as_its_checkout_ref():
         "publish-ghcr",
         "publish-ghcr-recovery",
         "publish-mcp-registry",
+        "publish-distribution-assets",
     )
     assert all(CHECKED_OUT_SHA in jobs[name] for name in downstream)
     for name in downstream:
         assert "ref: ${{ github.event.release.tag_name" not in jobs[name], f"{name} re-resolves the mutable tag"
         assert "ref: ${{ inputs.release_tag }}" not in jobs[name], f"{name} re-resolves the mutable tag"
     text = (ROOT / ".github" / "workflows" / "publish.yml").read_text()
-    assert text.count(CHECKED_OUT_SHA) == 7, "every downstream job must name the audited commit"
+    assert text.count(CHECKED_OUT_SHA) == 8, "every downstream job must name the audited commit"
 
 
 def test_manual_recovery_runs_the_same_verdict_audit():

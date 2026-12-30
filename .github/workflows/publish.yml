@@ -239,6 +239,13 @@ jobs:
       - name: Test Hermes Desktop plugin
         timeout-minutes: 2
         run: node --test plugins/kinocut/desktop/plugin.test.mjs
+      - name: Test Chrome Companion extension
+        timeout-minutes: 2
+        run: node --test extensions/chrome/extension.test.mjs
+      - name: Build Chrome Companion package
+        run: .venv/bin/python scripts/build_chrome_extension.py --output-dir chrome-dist
+      - name: Generate Homebrew tap formula
+        run: .venv/bin/python scripts/generate_homebrew_formula.py --sdist release-dist/kinocut-*.tar.gz --output homebrew-dist/homebrew-tap-kinocut.rb
       - name: Check built artifact contents
         run: .venv/bin/python .github/scripts/check-built-artifacts.py release-dist
       - name: Validate distribution metadata
@@ -310,6 +317,18 @@ jobs:
         with:
           name: mcpb-dist
           path: mcpb-dist/
+      - name: Upload Chrome Companion artifact
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: chrome-dist
+          path: chrome-dist/
+          retention-days: 90
+      - name: Upload Homebrew formula artifact
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: homebrew-dist
+          path: homebrew-dist/
+          retention-days: 90
 
   publish:
     name: Publish to PyPI
@@ -816,4 +835,128 @@ jobs:
                   print(json.dumps(error.to_dict()), file=sys.stderr)
                   raise SystemExit(1) from None
               raise SystemExit(result.returncode)
+          PY
+
+  publish-distribution-assets:
+    name: Sync optional Homebrew tap & Chrome Web Store
+    needs: [surface-audit, build, publish]
+    if: github.event_name == 'release' && startsWith(github.event.release.tag_name, 'v')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+          ref: ${{ needs.surface-audit.outputs.release_sha }}
+      - name: Download Chrome Companion artifact
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: chrome-dist
+          path: chrome-dist/
+      - name: Download Homebrew formula artifact
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: homebrew-dist
+          path: homebrew-dist/
+      - name: Sync Formula/kinocut.rb to KyaniteLabs/homebrew-tap (optional)
+        env:
+          HOMEBREW_TAP_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
+          GITHUB_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+          RELEASE_SHA: ${{ needs.surface-audit.outputs.release_sha }}
+        run: |
+          set -euo pipefail
+          if [ -z "${HOMEBREW_TAP_TOKEN}" ]; then
+            echo "::notice::HOMEBREW_TAP_TOKEN not set; homebrew-tap-kinocut.rb is kept in the homebrew-dist workflow artifact for ${RELEASE_TAG} (set HOMEBREW_TAP_TOKEN to auto-push to KyaniteLabs/homebrew-tap)."
+            exit 0
+          fi
+          python3 .github/scripts/require_ci_verdict.py --repository "$GITHUB_REPOSITORY" --sha "$RELEASE_SHA" --workflow ci.yml --workflow mcpb.yml
+          python3 .github/scripts/verify_release_binding.py --tag "$RELEASE_TAG" --sha "$RELEASE_SHA"
+          tap_dir="$(mktemp -d)"
+          trap 'rm -rf "$tap_dir"' EXIT
+          auth_b64="$(printf 'x-access-token:%s' "${HOMEBREW_TAP_TOKEN}" | base64 -w0)"
+          git -c "http.https://github.com/.extraheader=AUTHORIZATION: basic ${auth_b64}" \
+            clone --depth 1 "https://github.com/KyaniteLabs/homebrew-tap.git" "$tap_dir"
+          mkdir -p "$tap_dir/Formula"
+          python3 scripts/generate_homebrew_formula.py --version "${RELEASE_TAG#v}" --from-pypi --output "$tap_dir/Formula/kinocut.rb"
+          cd "$tap_dir"
+          if git diff --quiet Formula/kinocut.rb; then
+            echo "Formula/kinocut.rb already up to date for ${RELEASE_TAG}"
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add Formula/kinocut.rb
+          git commit -m "kinocut: bump to ${RELEASE_TAG#v}"
+          git -c "http.https://github.com/.extraheader=AUTHORIZATION: basic ${auth_b64}" push origin HEAD:main
+      - name: Publish Chrome Companion to Chrome Web Store (optional)
+        env:
+          CWS_EXTENSION_ID: ${{ secrets.CWS_EXTENSION_ID }}
+          CWS_CLIENT_ID: ${{ secrets.CWS_CLIENT_ID }}
+          CWS_CLIENT_SECRET: ${{ secrets.CWS_CLIENT_SECRET }}
+          CWS_REFRESH_TOKEN: ${{ secrets.CWS_REFRESH_TOKEN }}
+          GITHUB_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+          RELEASE_SHA: ${{ needs.surface-audit.outputs.release_sha }}
+        run: |
+          set -euo pipefail
+          if [ -z "${CWS_EXTENSION_ID}" ] || [ -z "${CWS_CLIENT_ID}" ] || [ -z "${CWS_CLIENT_SECRET}" ] || [ -z "${CWS_REFRESH_TOKEN}" ]; then
+            echo "::notice::Chrome Web Store secrets not set; archive is served via GitHub Pages downloads/ and the chrome-dist workflow artifact for ${RELEASE_TAG}."
+            exit 0
+          fi
+          python3 .github/scripts/require_ci_verdict.py --repository "$GITHUB_REPOSITORY" --sha "$RELEASE_SHA" --workflow ci.yml --workflow mcpb.yml
+          python3 .github/scripts/verify_release_binding.py --tag "$RELEASE_TAG" --sha "$RELEASE_SHA"
+          python3 - <<'PY'
+          import glob
+          import json
+          import os
+          import urllib.parse
+          import urllib.request
+          from pathlib import Path
+
+          zip_paths = sorted(glob.glob("chrome-dist/kinocut-chrome-companion-*.zip"))
+          if len(zip_paths) != 1:
+              raise SystemExit(f"expected exactly 1 Chrome zip, found {zip_paths!r}")
+          ext_id = os.environ["CWS_EXTENSION_ID"].strip()
+          token_data = urllib.parse.urlencode({
+              "client_id": os.environ["CWS_CLIENT_ID"].strip(),
+              "client_secret": os.environ["CWS_CLIENT_SECRET"].strip(),
+              "refresh_token": os.environ["CWS_REFRESH_TOKEN"].strip(),
+              "grant_type": "refresh_token",
+          }).encode("utf-8")
+          with urllib.request.urlopen(
+              urllib.request.Request("https://oauth2.googleapis.com/token", data=token_data, method="POST"),
+              timeout=30,
+          ) as resp:
+              access_token = json.loads(resp.read().decode("utf-8"))["access_token"]
+          upload_req = urllib.request.Request(
+              f"https://www.googleapis.com/upload/chromewebstore/v1.1/items/{urllib.parse.quote(ext_id, safe='')}",
+              data=Path(zip_paths[0]).read_bytes(),
+              method="PUT",
+              headers={
+                  "Authorization": f"Bearer {access_token}",
+                  "x-goog-api-version": "2",
+                  "Content-Type": "application/zip",
+              },
+          )
+          with urllib.request.urlopen(upload_req, timeout=120) as resp:
+              upload_res = json.loads(resp.read().decode("utf-8"))
+          if upload_res.get("uploadState") != "SUCCESS":
+              raise SystemExit(f"Chrome Web Store upload failed: {upload_res!r}")
+          pub_req = urllib.request.Request(
+              f"https://www.googleapis.com/chromewebstore/v1.1/items/{urllib.parse.quote(ext_id, safe='')}/publish",
+              data=b"",
+              method="POST",
+              headers={
+                  "Authorization": f"Bearer {access_token}",
+                  "x-goog-api-version": "2",
+              },
+          )
+          with urllib.request.urlopen(pub_req, timeout=60) as resp:
+              pub_res = json.loads(resp.read().decode("utf-8"))
+          print("Chrome Web Store publish response:", pub_res.get("status"))
           PY
