@@ -81,7 +81,7 @@ Requires Python 3.11 or newer, plus FFmpeg and ffprobe on `PATH`.
 ```bash
 brew install kyanitelabs/tap/kinocut   # macOS/Linux Homebrew tap
 # or
-pip install kinocut==2.6.0
+pip install kinocut==2.6.1
 kino doctor
 kino info input.mp4
 ```
