@@ -14,50 +14,14 @@ from ..errors import MCPVideoError, ProcessingError
 from ..engine_edit import trim
 from ..engine_merge import merge
 from ..engine_resize import crop_framing_filter, pad_framing_filter, render_resize
-from ..engine_runtime_utils import _intermediate_outputs
+from ..engine_runtime_utils import StagedProgress, _intermediate_outputs
 from ..engine_subtitle_generate import generate_subtitles
 from ..ffmpeg_helpers import _validate_input_path, _validate_output_path
 from ..models import ASPECT_RATIOS, QualityLevel
 from ..subtitles_common import staged_burn_source
 from ..workflow.status import StepStatus
 
-Progress = Callable[[float], None]
-
-
-class _StagedProgress:
-    """One 0-100 for the whole flow, built from each render's own 0-100.
-
-    Each stage gets a weight (seconds of video it renders). A stage's
-    percent maps onto its slice; ``finish`` jumps to the slice's end for a
-    stage that cannot report progress itself.
-    """
-
-    def __init__(self, on_progress: Progress | None, weights: Sequence[float]) -> None:
-        self._on_progress = on_progress
-        self._total = sum(weights)
-        self._done = 0.0
-
-    def stage(self, span: float, name: str | None = None) -> Progress | None:
-        if self._on_progress is None or self._total <= 0 or span <= 0:
-            return None
-        start, report = self._done, self._on_progress
-        total = self._total
-        send_stage = bool(name and getattr(report, "_kinocut_accepts_message", False))
-
-        def stage_progress(percent: float) -> None:
-            mapped = min(100.0, (start + span * min(max(percent, 0.0), 100.0) / 100.0) / total * 100.0)
-            report(mapped, name) if send_stage else report(mapped)  # type: ignore[call-arg]
-
-        return stage_progress
-
-    def finish(self, span: float, name: str | None = None) -> None:
-        self._done += max(span, 0.0)
-        if self._on_progress is not None and self._total > 0:
-            mapped = min(100.0, self._done / self._total * 100.0)
-            if name and getattr(self._on_progress, "_kinocut_accepts_message", False):
-                self._on_progress(mapped, name)  # type: ignore[call-arg]
-            else:
-                self._on_progress(mapped)
+Progress = Callable[..., None]
 
 
 __all__ = ["video_shorts"]
@@ -139,20 +103,20 @@ def _assemble_segments(
     source: str,
     parsed: list[tuple[float, float, str | None]],
     workdir: str,
-    progress: _StagedProgress,
+    progress: StagedProgress,
 ) -> tuple[list[str], str, dict[str, Any]]:
     """Trim every segment, then merge the trims into one assembled master."""
 
     trimmed_paths: list[str] = []
     for index, (start, end, _text) in enumerate(parsed):
         trimmed = os.path.join(workdir, f"segment-{index:03d}.mp4")
-        span = end - start
         result = trim(
-            source, start=start, end=end, output_path=trimmed, accurate=True, on_progress=progress.stage(span)
+            source, start=start, end=end, output_path=trimmed, accurate=True, on_progress=progress.stage(index)
         )
-        progress.finish(span)
+        progress.finish(index)
         trimmed_paths.append(result.output_path)
 
+    merge_index = len(parsed)
     if len(trimmed_paths) == 1:
         return (
             trimmed_paths,
@@ -160,9 +124,8 @@ def _assemble_segments(
             {"stage": "merge", "status": StepStatus.SKIPPED, "reason": "one segment"},
         )
     assembled_path = os.path.join(workdir, "assembled.mp4")
-    seconds = _seconds(parsed)
-    merged = merge(trimmed_paths, output_path=assembled_path, on_progress=progress.stage(seconds))
-    progress.finish(seconds)
+    merged = merge(trimmed_paths, output_path=assembled_path, on_progress=progress.stage(merge_index))
+    progress.finish(merge_index)
     return trimmed_paths, merged.output_path, {"stage": "merge", "status": StepStatus.COMPLETED}
 
 
@@ -473,13 +436,13 @@ def video_shorts(
 
         has_captions = _caption_timings(source, parsed)
         seconds = _seconds(parsed)
-        progress = _StagedProgress(
+        render_index = len(parsed) + 1
+        progress = StagedProgress(
             on_progress,
-            [
-                seconds,
-                seconds if len(parsed) > 1 else 0.0,
-                seconds,
-            ],
+            *(end - start for start, end, _text in parsed),
+            seconds if len(parsed) > 1 else 0.0,
+            seconds,
+            allow_zero=True,
         )
         with tempfile.TemporaryDirectory(prefix="kinocut-shorts-") as workdir, _intermediate_outputs(workdir):
             trimmed_paths, assembled_path, merge_step = _assemble_segments(source, parsed, workdir, progress)
@@ -494,11 +457,11 @@ def video_shorts(
                 caption_style,
                 quality,
                 seconds,
-                progress.stage(seconds, "render"),
+                progress.stage(render_index, "render"),
                 fit_mode=fit_mode,
                 caption_profile=caption_profile,
             )
             if caption_qa is not None:
                 caption_step["subtitle_qa"] = caption_qa
-            progress.finish(seconds, "complete")
+            progress.finish(render_index, "complete")
             return _shorts_result(len(trimmed_paths), merge_step, caption_step, final_output, fit_mode)

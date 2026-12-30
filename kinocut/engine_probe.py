@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import contextlib
-import contextvars
 import math
 import os
 import threading
@@ -16,7 +15,7 @@ from .engine_media_timeline import _parse_probe_duration
 from .defaults import DEFAULT_FPS
 from .ffmpeg_helpers import _run_ffprobe_json, _validate_input_path
 from .models import ExactVideoInfo, VideoInfo
-from .engine_runtime_utils import _get_audio_stream, _get_video_stream
+from .engine_runtime_utils import _get_audio_stream, _get_video_stream, submit_in_context
 from .limits import FFPROBE_EXACT_TIMEOUT, MAX_FILE_SIZE_MB, MAX_VIDEO_DURATION
 
 # ---------------------------------------------------------------------------
@@ -371,9 +370,6 @@ def invalidate_probe_cache(path: str | None = None) -> None:
                 del _probe_cache[k]
 
 
-_REAL_PROBE = probe
-
-
 def probe_many(
     paths: Sequence[str],
     *,
@@ -382,20 +378,25 @@ def probe_many(
 ) -> list[VideoInfo]:
     """Probe multiple media paths in order using bounded threads and deduplication."""
     fn = probe if probe_fn is None else probe_fn
-    if fn is not _REAL_PROBE or len(paths) <= 1:
+    if len(paths) <= 1:
         return [fn(p) for p in paths]
 
-    def _copy(info: Any) -> Any:
-        return info.model_copy(deep=True) if hasattr(info, "model_copy") else info
-
-    unique = list(dict.fromkeys(paths))
+    resolved = [os.path.realpath(p) for p in paths]
+    unique = list(dict.fromkeys(resolved))
     if len(unique) == 1:
-        info = fn(unique[0])
-        return [_copy(info) for _ in paths]
+        info = fn(paths[0])
+        return [info.model_copy(deep=True, update={"path": p}) for p in paths]
+    first_path: dict[str, str] = {}
+    for p, key in zip(paths, resolved, strict=True):
+        first_path.setdefault(key, p)
     with ThreadPoolExecutor(max_workers=min(max_workers, len(unique))) as pool:
-        futs = [pool.submit(contextvars.copy_context().run, fn, p) for p in unique]
-        by_path = {p: fut.result() for p, fut in zip(unique, futs, strict=True)}
-    return [_copy(by_path[p]) for p in paths]
+        futs = [submit_in_context(pool, fn, first_path[key]) for key in unique]
+        try:
+            by_key = {key: fut.result() for key, fut in zip(unique, futs, strict=True)}
+        except BaseException:
+            pool.shutdown(wait=True, cancel_futures=True)
+            raise
+    return [by_key[key].model_copy(deep=True, update={"path": p}) for p, key in zip(paths, resolved, strict=True)]
 
 
 def get_duration(path: str) -> float:

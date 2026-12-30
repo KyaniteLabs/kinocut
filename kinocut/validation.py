@@ -24,6 +24,17 @@ def _validate_pixel_integer(value: object, name: str, *, minimum: int = 0, maxim
     return value
 
 
+def require_path_text(value: object, field_name: str = "path", *, code: str = "invalid_parameter") -> str:
+    """Reject non-string, empty, or NUL-byte paths before filesystem access."""
+    if not isinstance(value, str) or not value.strip() or "\x00" in value:
+        raise MCPVideoError(
+            f"{field_name} must be a non-empty path without NUL bytes",
+            error_type="validation_error",
+            code=code,
+        )
+    return value
+
+
 # Closed severity ordering used by governed acceptance evaluation. Keeping the
 # policy here avoids each workflow inventing a subtly different comparison.
 DEFECT_SEVERITY_RANK = {"low": 0, "medium": 1, "high": 2, "critical": 3}

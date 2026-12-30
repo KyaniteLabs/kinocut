@@ -454,7 +454,7 @@ class ToolSurface:
         finally:
             self._sync()
 
-    def load(self, module: str, *, sync: bool = True) -> Any:
+    def load(self, module: str) -> Any:
         """Import one tool module, keeping the selected surface unchanged."""
 
         is_new = module not in self._loaded_modules
@@ -466,7 +466,25 @@ class ToolSurface:
                 self._loaded_modules.add(module)
             return loaded
         finally:
-            if sync and (is_new or self._sync_signature != self._current_sync_signature()):
+            if is_new or self._sync_signature != self._current_sync_signature():
+                self._sync()
+
+    def load_many(self, modules: Iterable[str]) -> None:
+        """Import multiple tool modules and synchronize the active surface once."""
+
+        loaded_any = False
+        try:
+            for module in modules:
+                is_new = module not in self._loaded_modules
+                if is_new:
+                    loaded_any = True
+                full_name = f"{__package__}.{module}"
+                loaded = sys.modules.get(full_name) if not is_new else None
+                if loaded is None:
+                    _import_tool_module(module)
+                    self._loaded_modules.add(module)
+        finally:
+            if loaded_any or self._sync_signature != self._current_sync_signature():
                 self._sync()
 
     def lookup(self, name: str) -> Any | None:
@@ -566,15 +584,7 @@ def discovery_catalog(modules: Iterable[str] = TOOL_NAMES_BY_MODULE) -> list[dic
     """Load registration metadata only for the modules being searched."""
 
     modules_tuple = tuple(modules)
-    loaded_any = False
-    try:
-        for module in modules_tuple:
-            if module not in SURFACE._loaded_modules:
-                loaded_any = True
-            SURFACE.load(module, sync=False)
-    finally:
-        if loaded_any or SURFACE._sync_signature != SURFACE._current_sync_signature():
-            SURFACE._sync()
+    SURFACE.load_many(modules_tuple)
     return [
         SURFACE.catalog[name]
         for module in modules_tuple

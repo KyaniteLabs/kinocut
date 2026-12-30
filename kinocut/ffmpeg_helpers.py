@@ -7,16 +7,14 @@ single authoritative copy of each helper.
 from __future__ import annotations
 
 import contextlib
-import copy
 import math
 import os
 import re
-import stat as _stat
 import subprocess
-import threading
-from collections import OrderedDict
 from collections.abc import Callable, Sequence
 from typing import Any, BinaryIO
+
+from . import ffprobe_json_cache as _ffprobe_cache
 
 from .errors import InputFileError, MCPVideoError, ProcessingError, parse_ffmpeg_error
 from .limits import (
@@ -643,7 +641,8 @@ def _escape_ffmpeg_filter_path(value: str) -> str:
 
 
 def _parse_positive_duration(data: Any) -> float | None:
-    raw = data.get("format", {}).get("duration") if isinstance(data, dict) else None
+    fmt = data.get("format") if isinstance(data, dict) else None
+    raw = fmt.get("duration") if isinstance(fmt, dict) else None
     try:
         value = float(raw) if raw is not None else math.nan
     except (TypeError, ValueError):
@@ -651,15 +650,32 @@ def _parse_positive_duration(data: Any) -> float | None:
     return value if math.isfinite(value) and value >= 0 else None
 
 
+def _clear_ffprobe_json_cache() -> None:
+    """Clear the process-local ffprobe JSON cache."""
+    _ffprobe_cache.clear_ffprobe_json_cache()
+
+
+def _ffprobe_cache_allowed() -> bool:
+    from . import bounded_process as _bp, engine_runtime_utils as _eru
+
+    return (
+        _run_command is _REAL_RUN_COMMAND
+        and _eru._ffprobe is _eru._REAL_FFPROBE_FN
+        and _bp.run_bounded is _eru._REAL_RUN_BOUNDED
+        and _bp.ProcessTree is _eru._REAL_PROCESS_TREE
+    )
+
+
+def _ffprobe_json_cache_key(path: str, count_frames: bool) -> tuple[Any, ...] | None:
+    return _ffprobe_cache.ffprobe_json_cache_key(path, count_frames, cache_allowed=_ffprobe_cache_allowed)
+
+
 def _get_video_duration(video_path: str, *, pass_fds: tuple[int, ...] = ()) -> float:
     """Get video duration using cached ffprobe JSON when safe, else direct ffprobe."""
     if not pass_fds and _ffprobe_cache_allowed():
         cache_key = _ffprobe_json_cache_key(video_path, False)
         if cache_key is not None:
-            with _FFPROBE_JSON_CACHE_LOCK:
-                cached = _FFPROBE_JSON_CACHE.get(cache_key)
-                if cached is not None:
-                    _FFPROBE_JSON_CACHE.move_to_end(cache_key)
+            cached = _ffprobe_cache.cache_get(cache_key)
             if cached is not None and (dur := _parse_positive_duration(cached)) is not None:
                 return dur
     cmd = [
@@ -687,53 +703,6 @@ def _get_video_duration(video_path: str, *, pass_fds: tuple[int, ...] = ()) -> f
         ) from None
 
 
-_FFPROBE_JSON_CACHE_MAX_ENTRIES = 256
-_FFPROBE_JSON_CACHE_LOCK = threading.Lock()
-_FFPROBE_JSON_CACHE: OrderedDict[tuple[Any, ...], dict[str, Any]] = OrderedDict()
-
-
-def _clear_ffprobe_json_cache() -> None:
-    """Clear the process-local ffprobe JSON cache."""
-    with _FFPROBE_JSON_CACHE_LOCK:
-        _FFPROBE_JSON_CACHE.clear()
-
-
-def _ffprobe_cache_allowed() -> bool:
-    from . import bounded_process as _bp, engine_runtime_utils as _eru
-
-    return (
-        _run_command is _REAL_RUN_COMMAND
-        and _eru._ffprobe is _eru._REAL_FFPROBE_FN
-        and _bp.run_bounded is _eru._REAL_RUN_BOUNDED
-        and _bp.ProcessTree is _eru._REAL_PROCESS_TREE
-    )
-
-
-def _ffprobe_json_cache_key(path: str, count_frames: bool) -> tuple[Any, ...] | None:
-    if not path or "\x00" in path or not _ffprobe_cache_allowed():
-        return None
-    from . import engine_runtime_utils as _eru
-
-    try:
-        ffprobe_bin = _eru._ffprobe()
-        resolved = os.path.realpath(path)
-        st = os.stat(resolved)
-    except (MCPVideoError, OSError):
-        return None
-    if not _stat.S_ISREG(st.st_mode):
-        return None
-    return (
-        ffprobe_bin,
-        os.path.normcase(resolved),
-        st.st_dev,
-        st.st_ino,
-        st.st_size,
-        st.st_mtime_ns,
-        st.st_ctime_ns,
-        count_frames,
-    )
-
-
 def _run_ffprobe_json(
     path: str,
     *,
@@ -746,11 +715,9 @@ def _run_ffprobe_json(
 
     cache_key = None if pass_fds else _ffprobe_json_cache_key(path, count_frames)
     if cache_key is not None:
-        with _FFPROBE_JSON_CACHE_LOCK:
-            cached = _FFPROBE_JSON_CACHE.get(cache_key)
-            if cached is not None:
-                _FFPROBE_JSON_CACHE.move_to_end(cache_key)
-                return copy.deepcopy(cached)
+        cached = _ffprobe_cache.cache_get(cache_key)
+        if cached is not None:
+            return cached
 
     cmd = [
         "ffprobe",
@@ -777,11 +744,7 @@ def _run_ffprobe_json(
             " ".join(cmd), result.returncode, "", reason=f"Invalid JSON from ffprobe: {exception_kind(e)}"
         ) from None
     if cache_key is not None and isinstance(data, dict) and _ffprobe_json_cache_key(path, count_frames) == cache_key:
-        with _FFPROBE_JSON_CACHE_LOCK:
-            _FFPROBE_JSON_CACHE[cache_key] = copy.deepcopy(data)
-            _FFPROBE_JSON_CACHE.move_to_end(cache_key)
-            while len(_FFPROBE_JSON_CACHE) > _FFPROBE_JSON_CACHE_MAX_ENTRIES:
-                _FFPROBE_JSON_CACHE.popitem(last=False)
+        _ffprobe_cache.cache_put(cache_key, data)
     return data
 
 

@@ -116,28 +116,23 @@ def test_linux_reused_inode_during_replacing_write_is_refused_and_spared(
     assert hook.lstat().st_ctime_ns > original_stat.st_ctime_ns
 
 
-@pytest.mark.skipif(sys.platform != "linux", reason="Real kernel inode reuse is verified on Linux filesystems")
-def test_linux_reused_inode_is_never_unlinked_by_omarchy_unlink_identity(tmp_path: Path) -> None:
-    """``omarchy_ownership.unlink_identity`` spares a foreign file occupying a reused Linux inode."""
-    target: Path | None = None
-    judged = None
-    original_ino = -1
-    reused = False
-
+def _create_reused_inode_target(tmp_path: Path) -> tuple[Path, own.FileIdentity, int]:
     for attempt in range(32):
         target = tmp_path / f"piece-{attempt}.txt"
         target.write_text("kinocut-original\n", encoding="utf-8")
         judged = own.identity(target)
         assert judged is not None
         original_ino = target.lstat().st_ino
-
         time.sleep(_TICK_SLEEP_S)
-        reused = _recreate_until_inode_reused(target, FOREIGN)
-        if reused:
-            break
+        if _recreate_until_inode_reused(target, FOREIGN):
+            return target, judged, original_ino
+    raise AssertionError(f"expected Linux inode reuse on {tmp_path}")
 
-    assert target is not None and judged is not None
-    assert reused, f"expected Linux inode reuse on {tmp_path}"
+
+@pytest.mark.skipif(sys.platform != "linux", reason="Real kernel inode reuse is verified on Linux filesystems")
+def test_linux_reused_inode_is_never_unlinked_by_omarchy_unlink_identity(tmp_path: Path) -> None:
+    """``omarchy_ownership.unlink_identity`` spares a foreign file occupying a reused Linux inode."""
+    target, judged, original_ino = _create_reused_inode_target(tmp_path)
     assert target.lstat().st_ino == original_ino
 
     assert own.unlink_identity(target, judged) is False

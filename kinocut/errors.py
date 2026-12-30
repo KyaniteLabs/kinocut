@@ -609,6 +609,17 @@ class OperationCancelledError(MCPVideoError):
         super().__init__(detail, error_type="cancelled", code="operation_cancelled")
 
 
+FATAL_ERROR_CODES = frozenset({"process_ownership_unavailable", "process_cleanup_failed"})
+
+
+def reraise_if_fatal(exc: BaseException) -> None:
+    """Re-raise cancellation, missing-binary, or process-ownership/cleanup failures."""
+    if isinstance(exc, (OperationCancelledError, FFprobeNotFoundError, FFmpegNotFoundError)):
+        raise exc
+    if isinstance(exc, MCPVideoError) and exc.code in FATAL_ERROR_CODES:
+        raise exc
+
+
 #: Register every error class this module defines by identity, so
 #: ``exception_kind`` may publish its name. A subclass defined elsewhere —
 #: a plugin's, a caller's — is a different type object and stays

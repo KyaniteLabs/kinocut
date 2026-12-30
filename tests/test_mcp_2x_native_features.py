@@ -32,7 +32,7 @@ class _ElicitCtx:
     """Minimal context stub advertising MCP form elicitation."""
 
     def __init__(self, response: Any = None, *, error: Exception | None = None, supported: bool = True) -> None:
-        self.client_capabilities = SimpleNamespace(elicitation=object() if supported else None)
+        self.session = SimpleNamespace(check_client_capability=lambda _cap: supported)
         self._response = response
         self._error = error
         self.messages: list[str] = []
@@ -148,7 +148,7 @@ def test_video_direct_apply_elicitation_accept_decline_cancel_and_unsupported(sa
 
     out_cancel = tmp_path / "cancel.mp4"
     plan_cancel = server_tools_direct.video_direct(sample_video, "trim the first 1 second", output_path=str(out_cancel))
-    cancel_ctx = _ElicitCtx(error=RuntimeError("transport dropped"))
+    cancel_ctx = _ElicitCtx(SimpleNamespace(action="cancel"))
     cancelled = asyncio.run(
         server_app.mcp.call_tool(
             "video_direct_apply",
@@ -159,6 +159,34 @@ def test_video_direct_apply_elicitation_accept_decline_cancel_and_unsupported(sa
     assert cancelled["success"] is True and cancelled["dry_run"] is True
     assert cancelled["elicitation_action"] == "cancelled"
     assert not out_cancel.exists()
+
+    out_err = tmp_path / "err.mp4"
+    plan_err = server_tools_direct.video_direct(sample_video, "trim the first 1 second", output_path=str(out_err))
+    err_ctx = _ElicitCtx(error=RuntimeError("transport dropped"))
+    err_res = asyncio.run(
+        server_app.mcp.call_tool(
+            "video_direct_apply",
+            {"plan": plan_err["plan"], "confirm": False},
+            context=err_ctx,  # type: ignore[arg-type]
+        )
+    ).structured_content
+    assert err_res["success"] is True and err_res["dry_run"] is True
+    assert "elicitation_action" not in err_res
+    assert not out_err.exists()
+
+    from mcp.shared.exceptions import MCPError
+
+    mcp_err_ctx = _ElicitCtx(error=MCPError(t.INTERNAL_ERROR, "no back channel"))
+    mcp_err_res = asyncio.run(
+        server_app.mcp.call_tool(
+            "video_direct_apply",
+            {"plan": plan_err["plan"], "confirm": False},
+            context=mcp_err_ctx,  # type: ignore[arg-type]
+        )
+    ).structured_content
+    assert mcp_err_res["success"] is True and mcp_err_res["dry_run"] is True
+    assert "elicitation_action" not in mcp_err_res
+    assert not out_err.exists()
 
     out_unsup = tmp_path / "unsup.mp4"
     plan_unsup = server_tools_direct.video_direct(sample_video, "trim the first 1 second", output_path=str(out_unsup))
@@ -336,7 +364,7 @@ def test_async_task_lifecycle_and_cancellation(sample_video: str, tmp_path: Path
                     {"name": "video_info", "arguments": {"input_path": sample_video}, "task": {"ttl": 60_000}},
                 )
                 info_tid = created_info.result["task"]["taskId"]
-                assert created_info.result["task"]["status"] in {"working", "completed"}
+                assert created_info.result["task"]["status"] == "working"
 
                 created_trim = await _rpc(
                     4,
@@ -891,3 +919,121 @@ def test_async_task_cancel_terminates_live_ffmpeg_and_leaves_no_output(tmp_path:
     assert elapsed < 3.0
     assert lingering == []
     assert not out.exists()
+
+
+def test_task_store_session_key_fails_closed_and_separates_header_and_conn():
+    store = server_app._TaskStore()
+    with pytest.raises(RuntimeError, match="missing session header and connection anchor"):
+        store.session_key_for(SimpleNamespace())
+
+    class _NonWeakrefConn:
+        __slots__ = ()
+
+    with pytest.raises(RuntimeError, match="not weak-referenceable"):
+        store.session_key_for(SimpleNamespace(_connection=_NonWeakrefConn()))
+
+    class _Conn:
+        pass
+
+    conn = _Conn()
+    conn_session = SimpleNamespace(_connection=conn)
+    header_req = SimpleNamespace(headers={"mcp-session-id": "hdr-1"})
+    assert store.session_key_for(conn_session, header_req) != store.session_key_for(conn_session, None)
+
+
+@pytest.mark.parametrize(
+    ("raw_ttl", "expected"),
+    [
+        (float("inf"), 300_000),
+        (float("nan"), 300_000),
+        ("60000", 300_000),
+        (True, 300_000),
+        (-5, 1_000),
+    ],
+)
+def test_clamp_ttl_ms_rejects_nonfinite_and_invalid_values(raw_ttl: Any, expected: int):
+    from kinocut.server_tasks import _clamp_ttl_ms
+
+    assert _clamp_ttl_ms(raw_ttl) == expected
+
+
+def test_task_failure_is_logged_with_exception(caplog: pytest.LogCaptureFixture):
+    class _ExplodingServer:
+        async def call_tool(self, name: str, arguments: dict[str, Any], context: Any = None) -> Any:
+            raise RuntimeError("boom-task-failure")
+
+    async def _run() -> None:
+        store = server_app._TaskStore()
+        task = store.start_tool_task(_ExplodingServer(), "video_info", {}, 60_000, session_key="s1")
+        with pytest.raises(Exception, match="Background tool execution failed"):
+            await store.await_result(task.task_id, session_key="s1")
+
+    with caplog.at_level("ERROR"):
+        asyncio.run(_run())
+    assert "boom-task-failure" in caplog.text
+
+
+def test_operation_cancelled_retry_message_omits_parameter_retry():
+    from kinocut.tool_routing import retry_message
+
+    msg = retry_message("Cancelled.", "operation_cancelled")
+    assert "cancelled" in msg.lower()
+    assert "retry with" not in msg.lower()
+
+
+@pytest.mark.parametrize("protocol_version", ["2025-11-25", "2026-07-28"])
+def test_task_capabilities_and_task_call_by_protocol_version(sample_video: str, protocol_version: str):
+    async def _run() -> tuple[dict[str, Any], str]:
+        lowlevel = server_app.mcp._lowlevel_server
+        async with create_client_server_memory_streams() as (c, s):
+            serving = asyncio.create_task(lowlevel.run(s[0], s[1], lowlevel.create_initialization_options()))
+            try:
+
+                async def _rpc(rid: int, method: str, params: dict[str, Any]) -> Any:
+                    await c[1].send(
+                        SessionMessage(t.JSONRPCRequest(jsonrpc="2.0", id=rid, method=method, params=params))
+                    )
+                    return (await c[0].receive()).message
+
+                if protocol_version == "2025-11-25":
+                    init = await _rpc(
+                        1,
+                        "initialize",
+                        {
+                            "protocolVersion": protocol_version,
+                            "capabilities": {},
+                            "clientInfo": {"name": "test", "version": "1"},
+                        },
+                    )
+                    await c[1].send(
+                        SessionMessage(t.JSONRPCNotification(jsonrpc="2.0", method="notifications/initialized"))
+                    )
+                    caps = init.result["capabilities"]
+                    call_params: dict[str, Any] = {
+                        "name": "video_info",
+                        "arguments": {"input_path": sample_video},
+                        "task": {"ttl": 60_000},
+                    }
+                else:
+                    caps = {}
+                    call_params = {
+                        "name": "video_info",
+                        "arguments": {"input_path": sample_video},
+                        "task": {"ttl": 60_000},
+                        "_meta": {
+                            t.PROTOCOL_VERSION_META_KEY: protocol_version,
+                            t.CLIENT_CAPABILITIES_META_KEY: {},
+                            t.CLIENT_INFO_META_KEY: {"name": "test", "version": "1"},
+                        },
+                    }
+                created = await _rpc(2, "tools/call", call_params)
+                return caps, created.result["task"]["status"]
+            finally:
+                serving.cancel()
+                with contextlib.suppress(BaseException):
+                    await serving
+
+    caps, status = asyncio.run(_run())
+    if protocol_version == "2025-11-25":
+        assert "tasks" in caps
+    assert status == "working"

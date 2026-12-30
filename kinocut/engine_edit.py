@@ -25,7 +25,7 @@ from .stream_clock import _audio_clock, _audio_range_filter, _micros_text
 from .limits import DEFAULT_CRF, DEFAULT_PRESET, FFPROBE_EXACT_TIMEOUT
 from .paths import _auto_output
 from .ffmpeg_helpers import _run_ffmpeg, _run_ffmpeg_with_progress
-from .errors import CodecError, MCPVideoError, ProcessingError
+from .errors import CodecError, MCPVideoError, ProcessingError, reraise_if_fatal
 from .models import EditResult
 from .validation import MAX_TRIM_TIME_TEXT_LENGTH
 
@@ -524,7 +524,8 @@ def _decoded_video_duration(path: str, frame_time: float) -> float | None:
             for frame in entries or []
             if "best_effort_timestamp_time" in frame
         ]
-    except (MCPVideoError, ValueError):
+    except (MCPVideoError, ValueError) as exc:
+        reraise_if_fatal(exc)
         return None
     if not times:
         return None
@@ -554,7 +555,8 @@ def _decoded_audio_duration(path: str, rate: float) -> float | None:
         data = json.loads(_run_command(cmd, timeout=FFPROBE_EXACT_TIMEOUT).stdout)
         entries = data.get("frames") if isinstance(data, dict) else None
         samples = sum(int(float(frame["nb_samples"])) for frame in entries or [] if "nb_samples" in frame)
-    except (MCPVideoError, ValueError):
+    except (MCPVideoError, ValueError) as exc:
+        reraise_if_fatal(exc)
         return None
     return samples / rate if samples else None
 

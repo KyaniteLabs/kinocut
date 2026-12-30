@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 import asyncio
-import json
+import logging
+import math
 import threading
 import time
 import uuid
@@ -16,8 +17,7 @@ from typing import Any
 from mcp.server.elicitation import elicit_with_validation
 from mcp.server.mcpserver import Context
 from mcp.shared.exceptions import MCPError
-
-from .process_tree import cancellation_scope
+from mcp.shared.jsonrpc_dispatcher import progress_token_from_params
 from mcp.types import (
     INTERNAL_ERROR,
     INVALID_PARAMS,
@@ -28,14 +28,14 @@ from mcp.types import (
     ListTasksResult,
     Task,
     TaskStatus,
-    TextContent,
 )
 
-MAX_ACTIVE_TASKS = 8
-MAX_STORED_TASKS = 64
-DEFAULT_TTL_MS = 300_000
-MAX_TTL_MS = 3_600_000
-DEFAULT_POLL_INTERVAL_MS = 250
+from .defaults import DEFAULT_POLL_INTERVAL_MS, DEFAULT_TTL_MS
+from .limits import MAX_ACTIVE_TASKS, MAX_STORED_TASKS, MAX_TTL_MS, MIN_TTL_MS
+from .process_tree import cancellation_scope
+
+logger = logging.getLogger(__name__)
+
 RELATED_TASK_META_KEY = "io.modelcontextprotocol/related-task"
 _TERMINAL_STATUSES = frozenset({"completed", "failed", "cancelled"})
 
@@ -45,9 +45,9 @@ def _utc_now_iso() -> str:
 
 
 def _clamp_ttl_ms(raw_ttl: Any) -> int:
-    if isinstance(raw_ttl, bool) or not isinstance(raw_ttl, (int, float)):
+    if isinstance(raw_ttl, bool) or not isinstance(raw_ttl, (int, float)) or not math.isfinite(raw_ttl):
         return DEFAULT_TTL_MS
-    return max(1_000, min(MAX_TTL_MS, int(raw_ttl)))
+    return max(MIN_TTL_MS, min(MAX_TTL_MS, int(raw_ttl)))
 
 
 def _require_task_id(params: Any) -> str:
@@ -58,17 +58,11 @@ def _require_task_id(params: Any) -> str:
 
 
 def _format_task_result(
-    raw: Any,
+    raw: CallToolResult,
     task_id: str,
     result_formatter: Callable[[str], str | None] | None,
 ) -> dict[str, Any]:
-    if isinstance(raw, CallToolResult):
-        dumped = raw.model_dump(by_alias=True, exclude_none=True)
-    elif isinstance(raw, dict):
-        dumped = dict(raw)
-    else:
-        wrapped = CallToolResult(content=[TextContent(type="text", text=json.dumps(raw, default=str))])
-        dumped = wrapped.model_dump(by_alias=True, exclude_none=True)
+    dumped = raw.model_dump(by_alias=True, exclude_none=True)
     if dumped.get("structuredContent") is not None and result_formatter is not None:
         content = dumped.get("content")
         if isinstance(content, list) and content and isinstance(content[0], dict):
@@ -80,7 +74,6 @@ def _format_task_result(
     meta = dict(dumped.get("_meta") or {})
     meta[RELATED_TASK_META_KEY] = {"taskId": task_id}
     dumped["_meta"] = meta
-    dumped.setdefault("resultType", "complete")
     return dumped
 
 
@@ -126,18 +119,21 @@ class _TaskStore:
         if isinstance(header_sid, str) and header_sid.strip():
             return f"http:{header_sid.strip()}"
         if session is None:
-            return "default"
+            raise RuntimeError("Cannot isolate MCP task session: missing session header and connection anchor")
         anchor = getattr(session, "_connection", None)
         if anchor is None:
-            anchor = session
+            raise RuntimeError("Cannot isolate MCP task session: missing session header and connection anchor")
+        conn_sid = getattr(anchor, "session_id", None)
+        if isinstance(conn_sid, str) and conn_sid.strip():
+            return f"conn:{conn_sid.strip()}"
         try:
             key = self._session_ids.get(anchor)
             if key is None:
                 key = uuid.uuid4().hex
                 self._session_ids[anchor] = key
             return key
-        except TypeError:
-            return f"id:{id(anchor)}"
+        except TypeError as exc:
+            raise RuntimeError("Cannot isolate MCP task session: connection anchor is not weak-referenceable") from exc
 
     def _prune_expired(self) -> None:
         now = time.monotonic()
@@ -217,6 +213,7 @@ class _TaskStore:
         except asyncio.CancelledError:
             record.status = "cancelled"
         except Exception:
+            logger.exception("MCP background task %s failed unexpectedly", record.task_id)
             if record.status != "cancelled":
                 record.status = "failed"
                 record.error_code = INTERNAL_ERROR
@@ -278,6 +275,7 @@ class _BackgroundTaskContext(Context[Any, Any]):
         mcp_server: Any = None,
         input_params: Any = None,
         subscriptions: Any = None,
+        progress_token: Any = None,
         **kwargs: Any,
     ) -> None:
         super().__init__(
@@ -287,6 +285,7 @@ class _BackgroundTaskContext(Context[Any, Any]):
             subscriptions=subscriptions,
             **kwargs,
         )
+        self._progress_token = progress_token
 
     async def elicit(self, message: str, schema: Any) -> Any:
         return await elicit_with_validation(
@@ -302,15 +301,10 @@ class _BackgroundTaskContext(Context[Any, Any]):
         total: float | None = None,
         message: str | None = None,
     ) -> None:
-        meta = self.request_context.meta
-        if isinstance(meta, dict):
-            token = meta.get("progress_token") or meta.get("progressToken")
-        else:
-            token = getattr(meta, "progress_token", None) if meta is not None else None
-        if token is None:
+        if self._progress_token is None:
             return
         await self.request_context.session.send_progress_notification(
-            progress_token=token,
+            progress_token=self._progress_token,
             progress=progress,
             total=total,
             message=message,
@@ -347,11 +341,13 @@ class _TaskMiddleware:
             return await call_next(ctx)
         session = getattr(ctx, "session", None)
         session_key = self._store.session_key_for(session, getattr(ctx, "request", None))
+        progress_token = progress_token_from_params(params)
         task_context = (
             _BackgroundTaskContext(
                 request_context=ctx,
                 mcp_server=self._server,
                 subscriptions=getattr(self._server, "_subscriptions", None),
+                progress_token=progress_token,
             )
             if session is not None
             else None
@@ -378,6 +374,8 @@ class _TaskMiddleware:
             return result
         if method == "tools/call" and isinstance(ctx.params, dict) and ctx.params.get("task") is not None:
             return await self._start_task(ctx, call_next)
+        if method not in {"tasks/get", "tasks/list", "tasks/cancel", "tasks/result"}:
+            return await call_next(ctx)
         session_key = self._store.session_key_for(getattr(ctx, "session", None), getattr(ctx, "request", None))
         if method == "tasks/get":
             return self._store.get_task(_require_task_id(ctx.params), session_key=session_key).model_dump(
@@ -389,6 +387,4 @@ class _TaskMiddleware:
             return self._store.cancel_task(_require_task_id(ctx.params), session_key=session_key).model_dump(
                 by_alias=True, exclude_none=True
             )
-        if method == "tasks/result":
-            return await self._store.await_result(_require_task_id(ctx.params), session_key=session_key)
-        return await call_next(ctx)
+        return await self._store.await_result(_require_task_id(ctx.params), session_key=session_key)

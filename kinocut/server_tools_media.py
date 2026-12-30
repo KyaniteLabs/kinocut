@@ -26,6 +26,7 @@ from .engine import (
     watermark,
 )
 from .errors import MCPVideoError
+from .limits import MAX_TIMELINE_JSON_BYTES
 from .models import _validate_position
 from .review_card import attach_review_card
 from .server_app import _error_result, _mcp_progress_reporter, _result, _safe_tool, _validation_error, mcp
@@ -565,8 +566,9 @@ def video_edit(
                 )
             try:
                 safe_path = _validate_input_path(timeline_str)
-                if os.path.getsize(safe_path) > 2 * 1024 * 1024:
-                    return _validation_error("Timeline JSON file exceeds 2 MiB limit", code="invalid_json")
+                if os.path.getsize(safe_path) > MAX_TIMELINE_JSON_BYTES:
+                    limit_mib = MAX_TIMELINE_JSON_BYTES // (1024 * 1024)
+                    return _validation_error(f"Timeline JSON file exceeds {limit_mib} MiB limit", code="invalid_json")
                 with open(safe_path, encoding="utf-8") as f:
                     parsed_timeline = _json.load(f)
             except MCPVideoError as exc:

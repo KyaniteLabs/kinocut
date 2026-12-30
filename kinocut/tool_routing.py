@@ -138,6 +138,8 @@ def _actions(code: str, submitted: str, *, params_overwrite: bool = False) -> tu
 
 
 def retry_message(message: str, code: str) -> str:
+    if code == "operation_cancelled":
+        return f"{message} (cancelled by request)"
     route = _current.get()
     operation = route.operation if route else "the same tool"
     target = route.mcp_target() if route else operation

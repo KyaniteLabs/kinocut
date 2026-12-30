@@ -249,13 +249,17 @@ def _candidate_plan_paths(root: str) -> list[str]:
 
 
 def _resolve_plan_path(plan_path_or_dir: str) -> str:
-    if not isinstance(plan_path_or_dir, str) or not plan_path_or_dir.strip() or "\x00" in plan_path_or_dir:
+    from ..validation import require_path_text
+
+    try:
+        require_path_text(plan_path_or_dir, "plan_path_or_dir")
+    except MCPVideoError as exc:
         raise _plan_error(
             "The saved shorts plan path must be a non-empty string.",
             code="shorts_plan_malformed",
             cause=own_reason("The requested path is empty or contains invalid characters."),
             recovery="Pass an exact plan path or a directory containing one plan.",
-        )
+        ) from exc
     if os.path.isfile(plan_path_or_dir):
         return _validate_artifact_input_path(plan_path_or_dir)
     if os.path.isdir(plan_path_or_dir):
