@@ -144,6 +144,110 @@ def site_llms_has_version(version: str, url: str = "https://kinocut.dev/llms.txt
         return None, str(exc)
 
 
+PAGES_BASE_URL = "https://kyanitelabs.github.io/kinocut"
+_OWNED_CATALOG_HOSTS = frozenset({"kinocut.dev", "kyanitelabs.github.io"})
+
+
+def _check_http_ok(url: str, *, method: str = "HEAD") -> tuple[bool, str]:
+    request = urllib.request.Request(url, headers=_headers(url), method=method)
+    try:
+        with urllib.request.urlopen(request, timeout=TIMEOUT) as response:
+            if method == "GET":
+                response.read(1)
+            return (response.status == 200, f"HTTP {response.status}")
+    except urllib.error.HTTPError as exc:
+        if method == "HEAD" and exc.code == 405:
+            return _check_http_ok(url, method="GET")
+        return False, f"HTTP {exc.code}"
+    except (urllib.error.URLError, TimeoutError, OSError) as exc:
+        return False, str(exc)
+
+
+def _api_catalog_owned_hrefs(body: dict[str, Any]) -> list[str]:
+    linkset = body.get("linkset")
+    if not isinstance(linkset, list):
+        return []
+    hrefs: list[str] = []
+    for entry in linkset:
+        if not isinstance(entry, dict):
+            continue
+        for rel in ("service-desc", "service-doc"):
+            links = entry.get(rel)
+            if not isinstance(links, list):
+                continue
+            for item in links:
+                if not isinstance(item, dict):
+                    continue
+                href = item.get("href")
+                if not isinstance(href, str) or not href.strip():
+                    continue
+                host = (urllib.parse.urlsplit(href).hostname or "").lower()
+                if host in _OWNED_CATALOG_HOSTS:
+                    hrefs.append(href)
+    return hrefs
+
+
+def _probe_pages_once(claimed: str, base_url: str) -> dict[str, str]:
+    base = base_url.rstrip("/")
+    failures: dict[str, str] = {}
+
+    llms_ver, llms_err = site_llms_has_version(claimed, f"{base}/llms.txt")
+    print(f"pages_llms={llms_ver or 'stale'}")
+    if llms_ver != claimed:
+        failures["pages_llms"] = f"pages_llms: {llms_err or f'expected {claimed}'}"
+
+    server_ver, server_err = _version(f"{base}/server.json", lambda body: body["version"])
+    print(f"pages_server_json={server_ver or 'unresolved'}")
+    if server_ver != claimed:
+        failures["pages_server_json"] = f"pages_server_json: {server_err or f'expected {claimed}, got {server_ver}'}"
+
+    mcp_status, mcp_body, mcp_err = _get_json(f"{base}/.well-known/mcp.json")
+    mcp_ok = mcp_status == 200 and mcp_body is not None
+    print(f"pages_mcp_json={'ok' if mcp_ok else 'fail'}")
+    if not mcp_ok:
+        failures["pages_mcp_json"] = f"pages_mcp_json: {mcp_err or f'HTTP {mcp_status}'}"
+
+    cat_status, cat_body, cat_err = _get_json(f"{base}/.well-known/api-catalog")
+    cat_linkset = cat_body.get("linkset") if cat_body is not None else None
+    if cat_status != 200 or cat_body is None or not isinstance(cat_linkset, list) or not cat_linkset:
+        print("pages_api_catalog=fail")
+        failures["pages_api_catalog"] = f"pages_api_catalog: {cat_err or f'HTTP {cat_status} or missing linkset'}"
+    else:
+        bad_hrefs: list[str] = []
+        for href in _api_catalog_owned_hrefs(cat_body):
+            ok, err = _check_http_ok(href, method="HEAD")
+            if not ok:
+                bad_hrefs.append(f"{href} ({err})")
+        print(f"pages_api_catalog={'ok' if not bad_hrefs else 'fail'}")
+        if bad_hrefs:
+            failures["pages_api_catalog"] = f"pages_api_catalog: {', '.join(bad_hrefs)}"
+
+    zip_ok, zip_err = _check_http_ok(f"{base}/downloads/kinocut-chrome-companion-latest.zip", method="HEAD")
+    print(f"pages_chrome_zip={'ok' if zip_ok else 'fail'}")
+    if not zip_ok:
+        failures["pages_chrome_zip"] = f"pages_chrome_zip: {zip_err}"
+
+    return failures
+
+
+def verify_pages_surface(
+    claimed: str,
+    base_url: str = PAGES_BASE_URL,
+    settle_seconds: float = 0,
+    interval: float = 15,
+    sleep: Callable[[float], None] = time.sleep,
+    clock: Callable[[], float] = time.monotonic,
+) -> list[str]:
+    """Probe live GitHub Pages discovery assets and owned api-catalog targets."""
+    deadline = clock() + settle_seconds
+    failures = _probe_pages_once(claimed, base_url)
+    while failures and clock() + interval <= deadline:
+        print(f"waiting {interval:g}s for pages: {', '.join(failures)}")
+        sleep(interval)
+        failures = _probe_pages_once(claimed, base_url)
+    return list(failures.values())
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--claims", type=Path, default=CLAIMS)
@@ -158,6 +262,11 @@ def main(argv: list[str] | None = None) -> int:
         action="store_true",
         help="also confirm https://kinocut.dev/llms.txt advertises published_version",
     )
+    parser.add_argument(
+        "--check-pages",
+        action="store_true",
+        help="also confirm live GitHub Pages discovery files, owned api-catalog hrefs, and Chrome Companion ZIP",
+    )
     args = parser.parse_args(argv)
     claimed = load_claimed_published(args.claims)
     print(f"claimed_published={claimed}")
@@ -167,6 +276,8 @@ def main(argv: list[str] | None = None) -> int:
         print(f"site_llms={site_ver or 'stale'}")
         if site_ver != claimed:
             failures.append(f"site_llms: {site_err or f'expected {claimed}'}")
+    if args.check_pages:
+        failures.extend(verify_pages_surface(claimed, settle_seconds=args.settle_seconds))
     if failures:
         print("FAIL: " + "; ".join(failures), file=sys.stderr)
         return 1

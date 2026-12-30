@@ -279,27 +279,27 @@ class _ContractMCPServer(MCPServer):
         arguments: dict[str, Any],
         context: Context[Any, Any] | None,
         result: Any,
-    ) -> Any:
+    ) -> tuple[Any, dict[str, Any]]:
         props = (getattr(tool, "parameters", None) or {}).get("properties") or {}
         if "overwrite" not in props or not client_supports_elicitation(context):
-            return result
+            return result, arguments
         params = (
             arguments.get("params")
             if name in _FAMILY_TOOL_NAMES and isinstance(arguments.get("params"), dict)
             else None
         )
         if arguments.get("overwrite") is True or (params is not None and params.get("overwrite") is True):
-            return result
+            return result, arguments
         payload = result.structured_content if isinstance(result, CallToolResult) else result
         error = payload.get("error") if isinstance(payload, dict) else None
         if not isinstance(error, dict) or error.get("code") != "output_exists":
-            return result
+            return result, arguments
         if await request_approval(context, "Target output file already exists. Overwrite it?") != "accepted":
-            return result
+            return result, arguments
         retry_args = {**arguments, "overwrite": True}
         if params is not None and "overwrite" in params:
             retry_args["params"] = {**params, "overwrite": True}
-        return _flag_failure(await super().call_tool(name, retry_args, context))
+        return _flag_failure(await super().call_tool(name, retry_args, context)), retry_args
 
     @staticmethod
     def _with_result_field(result: Any, key: str, value: Any) -> Any:
@@ -320,12 +320,12 @@ class _ContractMCPServer(MCPServer):
         arguments: dict[str, Any],
         context: Context[Any, Any] | None,
         result: Any,
-    ) -> Any:
+    ) -> tuple[Any, dict[str, Any]]:
         is_family = (
             name == FAMILY_OF_OPERATION.get("video_direct_apply") and arguments.get("operation") == "video_direct_apply"
         )
         if (name != "video_direct_apply" and not is_family) or not client_supports_elicitation(context):
-            return result
+            return result, arguments
         inner_params = arguments.get("params") if is_family and isinstance(arguments.get("params"), dict) else None
         confirmed = (
             inner_params.get("confirm") is True
@@ -333,10 +333,10 @@ class _ContractMCPServer(MCPServer):
             else arguments.get("confirm") is True
         )
         if confirmed:
-            return result
+            return result, arguments
         payload = result.structured_content if isinstance(result, CallToolResult) else result
         if not isinstance(payload, dict) or payload.get("success") is not True or payload.get("dry_run") is not True:
-            return result
+            return result, arguments
         target_name = Path(str(payload.get("output_path") or "")).name or "output"
         step_count = payload.get("step_count", 0)
         decision = await request_approval(
@@ -351,11 +351,11 @@ class _ContractMCPServer(MCPServer):
             applied = _flag_failure(await super().call_tool(name, retry_args, context))
             applied_payload = applied.structured_content if isinstance(applied, CallToolResult) else applied
             if isinstance(applied_payload, dict) and applied_payload.get("success") is True:
-                return self._with_result_field(applied, "elicited_confirmation", True)
-            return applied
+                return self._with_result_field(applied, "elicited_confirmation", True), retry_args
+            return applied, retry_args
         if decision in ("declined", "cancelled"):
-            return self._with_result_field(result, "elicitation_action", decision)
-        return result
+            return self._with_result_field(result, "elicitation_action", decision), arguments
+        return result, arguments
 
     async def call_tool(self, name: str, arguments: dict[str, Any], context: Context[Any, Any] | None = None) -> Any:
         tool = self._tool_manager.get_tool(name)
@@ -374,8 +374,11 @@ class _ContractMCPServer(MCPServer):
                 structured_content=payload,
             )
         result = _flag_failure(await super().call_tool(name, arguments, context))
-        result = await self._maybe_elicit_direct_apply(name, arguments, context, result)
-        return await self._maybe_elicit_overwrite(name, tool, arguments, context, result)
+        result, arguments = await self._maybe_elicit_overwrite(name, tool, arguments, context, result)
+        result, next_arguments = await self._maybe_elicit_direct_apply(name, arguments, context, result)
+        if next_arguments is not arguments:
+            result, _ = await self._maybe_elicit_overwrite(name, tool, next_arguments, context, result)
+        return result
 
     def _raise_if_unlisted_operation(self, name: str) -> None:
         """Point a by-name call of a family-served operation at its family.

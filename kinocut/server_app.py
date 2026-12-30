@@ -175,6 +175,35 @@ async def _emit_progress(ctx: Any, percent: float, message: str) -> None:
         await coro
 
 
+def _wrap_delegated_tool(fn: Any) -> Any:
+    """Wrap a family dispatcher with error handling without duplicating progress/review envelopes."""
+    if inspect.iscoroutinefunction(fn):
+
+        @functools.wraps(fn, assigned=(*functools.WRAPPER_ASSIGNMENTS, "__annotations__"))
+        async def async_delegated(*args: Any, **kwargs: Any) -> dict[str, Any]:
+            with retry_context(fn.__name__, kwargs):
+                try:
+                    return await fn(*args, **kwargs)
+                except MCPVideoError as e:
+                    return _error_result(e)
+                except Exception as e:
+                    return _error_result(e)
+
+        return async_delegated
+
+    @functools.wraps(fn, assigned=(*functools.WRAPPER_ASSIGNMENTS, "__annotations__"))
+    def sync_delegated(*args: Any, **kwargs: Any) -> dict[str, Any]:
+        with retry_context(fn.__name__, kwargs):
+            try:
+                return fn(*args, **kwargs)
+            except MCPVideoError as e:
+                return _error_result(e)
+            except Exception as e:
+                return _error_result(e)
+
+    return sync_delegated
+
+
 def _safe_tool(fn: Any) -> Any:
     """Decorator that wraps an MCP tool handler with standard error handling.
 
@@ -195,8 +224,11 @@ def _safe_tool(fn: Any) -> Any:
 
     from .output_policy import with_output_policy
 
+    delegates_envelope = bool(getattr(fn, "_kinocut_delegates_envelope", False))
     is_read_only = bool(getattr(fn, "_kinocut_read_only", False))
     fn = with_output_policy(fn)
+    if delegates_envelope:
+        return _wrap_delegated_tool(fn)
     if inspect.iscoroutinefunction(fn):
 
         @functools.wraps(fn, assigned=(*functools.WRAPPER_ASSIGNMENTS, "__annotations__"))

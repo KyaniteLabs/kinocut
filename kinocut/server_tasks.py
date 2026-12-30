@@ -4,14 +4,20 @@ from __future__ import annotations
 
 import asyncio
 import json
+import threading
 import time
 import uuid
+import weakref
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any
 
+from mcp.server.elicitation import elicit_with_validation
+from mcp.server.mcpserver import Context
 from mcp.shared.exceptions import MCPError
+
+from .process_tree import cancellation_scope
 from mcp.types import (
     INTERNAL_ERROR,
     INVALID_PARAMS,
@@ -86,6 +92,8 @@ class _TaskRecord:
     last_updated_at: str
     ttl_ms: int
     expires_monotonic: float
+    session_key: str = "default"
+    cancel_event: threading.Event = field(default_factory=threading.Event)
     status_message: str | None = None
     asyncio_task: asyncio.Task[None] | None = None
     done_event: asyncio.Event = field(default_factory=asyncio.Event)
@@ -110,6 +118,26 @@ class _TaskStore:
 
     def __init__(self) -> None:
         self._records: dict[str, _TaskRecord] = {}
+        self._session_ids: weakref.WeakKeyDictionary[Any, str] = weakref.WeakKeyDictionary()
+
+    def session_key_for(self, session: Any, request: Any = None) -> str:
+        headers = getattr(request, "headers", None)
+        header_sid = headers.get("mcp-session-id") if headers is not None and hasattr(headers, "get") else None
+        if isinstance(header_sid, str) and header_sid.strip():
+            return f"http:{header_sid.strip()}"
+        if session is None:
+            return "default"
+        anchor = getattr(session, "_connection", None)
+        if anchor is None:
+            anchor = session
+        try:
+            key = self._session_ids.get(anchor)
+            if key is None:
+                key = uuid.uuid4().hex
+                self._session_ids[anchor] = key
+            return key
+        except TypeError:
+            return f"id:{id(anchor)}"
 
     def _prune_expired(self) -> None:
         now = time.monotonic()
@@ -132,10 +160,10 @@ class _TaskStore:
     def _active_count(self) -> int:
         return sum(1 for rec in self._records.values() if rec.status not in _TERMINAL_STATUSES)
 
-    def _get_record(self, task_id: str) -> _TaskRecord:
+    def _get_record(self, task_id: str, session_key: str = "default") -> _TaskRecord:
         self._prune_expired()
         record = self._records.get(task_id)
-        if record is None:
+        if record is None or record.session_key != session_key:
             raise MCPError(INVALID_PARAMS, "Unknown task")
         return record
 
@@ -146,6 +174,9 @@ class _TaskStore:
         arguments: dict[str, Any],
         ttl_ms: Any,
         result_formatter: Callable[[str], str | None] | None = None,
+        *,
+        context: Any = None,
+        session_key: str = "default",
     ) -> Task:
         self._prune_expired()
         if self._active_count() >= MAX_ACTIVE_TASKS:
@@ -160,9 +191,12 @@ class _TaskStore:
             last_updated_at=now_iso,
             ttl_ms=clamped_ttl,
             expires_monotonic=time.monotonic() + clamped_ttl / 1000.0,
+            session_key=session_key,
         )
         self._records[task_id] = record
-        record.asyncio_task = asyncio.create_task(self._run_record(record, server, name, arguments, result_formatter))
+        record.asyncio_task = asyncio.create_task(
+            self._run_record(record, server, name, arguments, context, result_formatter)
+        )
         return record.to_task()
 
     async def _run_record(
@@ -171,10 +205,12 @@ class _TaskStore:
         server: Any,
         name: str,
         arguments: dict[str, Any],
+        context: Any,
         result_formatter: Callable[[str], str | None] | None,
     ) -> None:
         try:
-            raw = await server.call_tool(name, arguments)
+            with cancellation_scope(record.cancel_event):
+                raw = await server.call_tool(name, arguments, context=context)
             if record.status != "cancelled":
                 record.result_payload = _format_task_result(raw, record.task_id, result_formatter)
                 record.status = "completed"
@@ -190,27 +226,30 @@ class _TaskStore:
             record.expires_monotonic = time.monotonic() + record.ttl_ms / 1000.0
             record.done_event.set()
 
-    def get_task(self, task_id: str) -> GetTaskResult:
-        return GetTaskResult(**self._get_record(task_id).to_task().model_dump())
+    def get_task(self, task_id: str, *, session_key: str = "default") -> GetTaskResult:
+        return GetTaskResult(**self._get_record(task_id, session_key).to_task().model_dump())
 
-    def list_tasks(self) -> ListTasksResult:
+    def list_tasks(self, *, session_key: str = "default") -> ListTasksResult:
         self._prune_expired()
-        return ListTasksResult(tasks=[rec.to_task() for rec in self._records.values()])
+        return ListTasksResult(
+            tasks=[rec.to_task() for rec in self._records.values() if rec.session_key == session_key]
+        )
 
-    def cancel_task(self, task_id: str) -> CancelTaskResult:
-        record = self._get_record(task_id)
+    def cancel_task(self, task_id: str, *, session_key: str = "default") -> CancelTaskResult:
+        record = self._get_record(task_id, session_key)
         if record.status in _TERMINAL_STATUSES:
             raise MCPError(INVALID_PARAMS, "Task is already terminal")
         record.status = "cancelled"
         record.last_updated_at = _utc_now_iso()
         record.expires_monotonic = time.monotonic() + record.ttl_ms / 1000.0
+        record.cancel_event.set()
         if record.asyncio_task is not None and not record.asyncio_task.done():
             record.asyncio_task.cancel()
         record.done_event.set()
         return CancelTaskResult(**record.to_task().model_dump())
 
-    async def await_result(self, task_id: str) -> dict[str, Any]:
-        record = self._get_record(task_id)
+    async def await_result(self, task_id: str, *, session_key: str = "default") -> dict[str, Any]:
+        record = self._get_record(task_id, session_key)
         await record.done_event.wait()
         if record.status == "cancelled":
             raise MCPError(INVALID_PARAMS, "Task was cancelled")
@@ -222,9 +261,61 @@ class _TaskStore:
 
     def reset(self) -> None:
         for record in self._records.values():
+            record.cancel_event.set()
             if record.asyncio_task is not None and not record.asyncio_task.done():
                 record.asyncio_task.cancel()
         self._records.clear()
+        self._session_ids.clear()
+
+
+class _BackgroundTaskContext(Context[Any, Any]):
+    """MCP Context using the standalone connection channel after tools/call returns CreateTaskResult."""
+
+    def __init__(
+        self,
+        *,
+        request_context: Any = None,
+        mcp_server: Any = None,
+        input_params: Any = None,
+        subscriptions: Any = None,
+        **kwargs: Any,
+    ) -> None:
+        super().__init__(
+            request_context=request_context,
+            mcp_server=mcp_server,
+            input_params=input_params,
+            subscriptions=subscriptions,
+            **kwargs,
+        )
+
+    async def elicit(self, message: str, schema: Any) -> Any:
+        return await elicit_with_validation(
+            session=self.request_context.session,
+            message=message,
+            schema=schema,
+            related_request_id=None,
+        )
+
+    async def report_progress(
+        self,
+        progress: float,
+        total: float | None = None,
+        message: str | None = None,
+    ) -> None:
+        meta = self.request_context.meta
+        if isinstance(meta, dict):
+            token = meta.get("progress_token") or meta.get("progressToken")
+        else:
+            token = getattr(meta, "progress_token", None) if meta is not None else None
+        if token is None:
+            return
+        await self.request_context.session.send_progress_notification(
+            progress_token=token,
+            progress=progress,
+            total=total,
+            message=message,
+            related_request_id=None,
+        )
 
 
 class _TaskMiddleware:
@@ -254,12 +345,25 @@ class _TaskMiddleware:
         tool_manager = getattr(self._server, "_tool_manager", None)
         if tool_manager is not None and tool_manager.get_tool(name) is None:
             return await call_next(ctx)
+        session = getattr(ctx, "session", None)
+        session_key = self._store.session_key_for(session, getattr(ctx, "request", None))
+        task_context = (
+            _BackgroundTaskContext(
+                request_context=ctx,
+                mcp_server=self._server,
+                subscriptions=getattr(self._server, "_subscriptions", None),
+            )
+            if session is not None
+            else None
+        )
         task = self._store.start_tool_task(
             self._server,
             name,
             arguments,
             task_spec.get("ttl"),
             result_formatter=self._result_formatter,
+            context=task_context,
+            session_key=session_key,
         )
         return CreateTaskResult(task=task).model_dump(by_alias=True, exclude_none=True)
 
@@ -274,12 +378,17 @@ class _TaskMiddleware:
             return result
         if method == "tools/call" and isinstance(ctx.params, dict) and ctx.params.get("task") is not None:
             return await self._start_task(ctx, call_next)
+        session_key = self._store.session_key_for(getattr(ctx, "session", None), getattr(ctx, "request", None))
         if method == "tasks/get":
-            return self._store.get_task(_require_task_id(ctx.params)).model_dump(by_alias=True, exclude_none=True)
+            return self._store.get_task(_require_task_id(ctx.params), session_key=session_key).model_dump(
+                by_alias=True, exclude_none=True
+            )
         if method == "tasks/list":
-            return self._store.list_tasks().model_dump(by_alias=True, exclude_none=True)
+            return self._store.list_tasks(session_key=session_key).model_dump(by_alias=True, exclude_none=True)
         if method == "tasks/cancel":
-            return self._store.cancel_task(_require_task_id(ctx.params)).model_dump(by_alias=True, exclude_none=True)
+            return self._store.cancel_task(_require_task_id(ctx.params), session_key=session_key).model_dump(
+                by_alias=True, exclude_none=True
+            )
         if method == "tasks/result":
-            return await self._store.await_result(_require_task_id(ctx.params))
+            return await self._store.await_result(_require_task_id(ctx.params), session_key=session_key)
         return await call_next(ctx)

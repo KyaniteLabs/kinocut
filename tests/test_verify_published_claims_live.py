@@ -147,3 +147,89 @@ def test_github_token_is_sent_only_to_the_github_api(monkeypatch):
     assert "Authorization" not in live._headers("https://api.github.com.evil.example/x")
     monkeypatch.delenv("GITHUB_TOKEN")
     assert "Authorization" not in live._headers("https://api.github.com/repos/o/r/releases/latest")
+
+
+def test_verify_pages_surface_happy_and_failure_modes(monkeypatch) -> None:
+    good_catalog = {
+        "linkset": [
+            {
+                "anchor": "https://kinocut.dev/",
+                "service-desc": [
+                    {"href": "https://kinocut.dev/llms.txt"},
+                    {"href": "https://kyanitelabs.github.io/kinocut/server.json"},
+                ],
+                "service-doc": [
+                    {"href": "https://kyanitelabs.github.io/kinocut/llms-full.txt"},
+                    {"href": "https://github.com/KyaniteLabs/kinocut#readme"},
+                ],
+            }
+        ]
+    }
+    monkeypatch.setattr(live, "site_llms_has_version", lambda v, url="": (v, ""))
+
+    def _ok_json(url: str):
+        if url.endswith("/server.json"):
+            return 200, {"version": "2.6.0"}, ""
+        if url.endswith("/.well-known/mcp.json"):
+            return 200, {"name": "tech.kyanitelabs/kinocut"}, ""
+        if url.endswith("/.well-known/api-catalog"):
+            return 200, good_catalog, ""
+        raise AssertionError(url)
+
+    monkeypatch.setattr(live, "_get_json", _ok_json)
+    monkeypatch.setattr(live, "_check_http_ok", lambda url, method="HEAD": (True, "HTTP 200"))
+    assert live.verify_pages_surface("2.6.0") == []
+
+    # Missing .well-known/mcp.json fails closed.
+    monkeypatch.setattr(
+        live,
+        "_get_json",
+        lambda url: (404, None, "HTTP 404") if url.endswith("/mcp.json") else _ok_json(url),
+    )
+    assert any("pages_mcp_json" in msg for msg in live.verify_pages_surface("2.6.0"))
+
+    # Stale server.json fails closed.
+    monkeypatch.setattr(
+        live,
+        "_get_json",
+        lambda url: (200, {"version": "2.5.0"}, "") if url.endswith("/server.json") else _ok_json(url),
+    )
+    assert any("pages_server_json" in msg and "2.5.0" in msg for msg in live.verify_pages_surface("2.6.0"))
+
+    # Dead owned api-catalog href fails closed.
+    monkeypatch.setattr(live, "_get_json", _ok_json)
+    monkeypatch.setattr(
+        live,
+        "_check_http_ok",
+        lambda url, method="HEAD": (False, "HTTP 404") if "llms-full.txt" in url else (True, "HTTP 200"),
+    )
+    assert any("pages_api_catalog" in msg and "llms-full.txt" in msg for msg in live.verify_pages_surface("2.6.0"))
+
+
+def test_verify_pages_surface_settle_window_and_cli_flag(monkeypatch, tmp_path: Path) -> None:
+    calls = {"n": 0}
+    now = [0.0]
+
+    def _probe(claimed: str, base_url: str) -> dict[str, str]:
+        calls["n"] += 1
+        return {} if calls["n"] >= 2 else {"pages_mcp_json": "pages_mcp_json: HTTP 404"}
+
+    monkeypatch.setattr(live, "_probe_pages_once", _probe)
+    assert (
+        live.verify_pages_surface(
+            "2.6.0",
+            settle_seconds=30,
+            interval=15,
+            sleep=lambda s: now.__setitem__(0, now[0] + s),
+            clock=lambda: now[0],
+        )
+        == []
+    )
+    assert calls["n"] == 2
+    assert now[0] == 15
+
+    claims = tmp_path / "claims.json"
+    claims.write_text(json.dumps({"published_version": "2.6.0"}), encoding="utf-8")
+    monkeypatch.setattr(live, "PROVIDERS", (("pypi", lambda: ("2.6.0", "")),))
+    monkeypatch.setattr(live, "verify_pages_surface", lambda claimed, settle_seconds=0: ["pages_mcp_json: HTTP 404"])
+    assert live.main(["--claims", str(claims), "--check-pages"]) == 1

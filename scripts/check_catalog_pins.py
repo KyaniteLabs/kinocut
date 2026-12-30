@@ -19,10 +19,13 @@ import urllib.request
 from pathlib import Path
 
 PYPI_URL = "https://pypi.org/pypi/kinocut/json"
-CATALOGS = {
-    "Hermes Agent catalog": "https://raw.githubusercontent.com/NousResearch/hermes-agent/main/plugin-catalog/kinocut.yaml",
+OWNED_REMOTE_CATALOGS = {
     "Homebrew tap": "https://raw.githubusercontent.com/KyaniteLabs/homebrew-tap/main/Formula/kinocut.rb",
 }
+EXTERNAL_CATALOGS = {
+    "Hermes Agent catalog": "https://raw.githubusercontent.com/NousResearch/hermes-agent/main/plugin-catalog/kinocut.yaml",
+}
+CATALOGS = {**OWNED_REMOTE_CATALOGS, **EXTERNAL_CATALOGS}
 REPO_MCP = Path(__file__).resolve().parents[1] / "plugins" / "kinocut" / "mcp.json"
 PIN = re.compile(r"kinocut==([0-9][0-9A-Za-z.+-]*)")
 BREW_VERSION = re.compile(r'^\s*version\s+"([0-9][0-9A-Za-z.+-]*)"', re.MULTILINE)
@@ -57,8 +60,11 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     latest = args.latest or json.loads(_get(PYPI_URL))["info"]["version"]
 
-    internal = {"plugins/kinocut/mcp.json": REPO_MCP.read_text(encoding="utf-8")}
-    external = {name: _get(url) for name, url in CATALOGS.items()}
+    internal = {
+        "plugins/kinocut/mcp.json": REPO_MCP.read_text(encoding="utf-8"),
+        **{name: _get(url) for name, url in OWNED_REMOTE_CATALOGS.items()},
+    }
+    external = {name: _get(url) for name, url in EXTERNAL_CATALOGS.items()}
 
     stale = 0
     advisory = 0

@@ -602,6 +602,13 @@ class RevideoRenderError(MCPVideoError):
         self.full_stderr = stderr
 
 
+class OperationCancelledError(MCPVideoError):
+    """An in-flight media operation was cancelled by the caller."""
+
+    def __init__(self, detail: str = "Operation was cancelled") -> None:
+        super().__init__(detail, error_type="cancelled", code="operation_cancelled")
+
+
 #: Register every error class this module defines by identity, so
 #: ``exception_kind`` may publish its name. A subclass defined elsewhere —
 #: a plugin's, a caller's — is a different type object and stays
