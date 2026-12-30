@@ -173,3 +173,11 @@ def test_probe_many_real_parallel_timing_is_bounded(sample_video: str, tmp_path:
     infos = engine_probe.probe_many(clips)
     assert len(infos) == 4
     assert (time.perf_counter() - t0) < 5.0
+
+
+def test_probe_many_handles_monkeypatched_module_probe_with_simple_namespace(monkeypatch: pytest.MonkeyPatch) -> None:
+    from types import SimpleNamespace
+
+    monkeypatch.setattr(engine_probe, "probe", lambda p: SimpleNamespace(path=p, duration=1.0))
+    res = engine_probe.probe_many(["/a.mp4", "/b.mp4", "/a.mp4"])
+    assert [r.path for r in res] == ["/a.mp4", "/b.mp4", "/a.mp4"]

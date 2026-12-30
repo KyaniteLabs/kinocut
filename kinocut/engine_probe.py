@@ -371,6 +371,9 @@ def invalidate_probe_cache(path: str | None = None) -> None:
                 del _probe_cache[k]
 
 
+_REAL_PROBE = probe
+
+
 def probe_many(
     paths: Sequence[str],
     *,
@@ -379,16 +382,20 @@ def probe_many(
 ) -> list[VideoInfo]:
     """Probe multiple media paths in order using bounded threads and deduplication."""
     fn = probe if probe_fn is None else probe_fn
-    if fn is not probe or len(paths) <= 1:
+    if fn is not _REAL_PROBE or len(paths) <= 1:
         return [fn(p) for p in paths]
+
+    def _copy(info: Any) -> Any:
+        return info.model_copy(deep=True) if hasattr(info, "model_copy") else info
+
     unique = list(dict.fromkeys(paths))
     if len(unique) == 1:
         info = fn(unique[0])
-        return [info.model_copy(deep=True) for _ in paths]
+        return [_copy(info) for _ in paths]
     with ThreadPoolExecutor(max_workers=min(max_workers, len(unique))) as pool:
         futs = [pool.submit(contextvars.copy_context().run, fn, p) for p in unique]
         by_path = {p: fut.result() for p, fut in zip(unique, futs, strict=True)}
-    return [by_path[p].model_copy(deep=True) for p in paths]
+    return [_copy(by_path[p]) for p in paths]
 
 
 def get_duration(path: str) -> float:
