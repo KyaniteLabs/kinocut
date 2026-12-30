@@ -19,7 +19,7 @@ Canonical facts: [`public_claims.json`](public_claims.json).
 | Docker MCP Catalog | Catalog | PR #4387 closed 2026-10-21 (stale pin) | Track in rebrand ledger |
 | Hermes Agent Catalog | Plugin catalog | PR #179504 open (`2.6.0` @ `def4f368`); upstream serves `1.16.7` | Track in rebrand ledger |
 | Grok Plugin Marketplace | Plugin catalog | PR #1591 open (rebased & pinned `2.6.0` @ `def4f368`) | Track in rebrand ledger |
-| Homebrew Tap | macOS / Linux package | Live `kyanitelabs/tap/kinocut` `2.6.0` | https://github.com/KyaniteLabs/homebrew-tap |
+| Homebrew Tap | macOS / Linux package | Live `kyanitelabs/tap/kinocut` `2.6.1` | https://github.com/KyaniteLabs/homebrew-tap |
 | Chrome Companion ZIP | Browser extension archive | Automated via GitHub Pages `downloads/` | https://kyanitelabs.github.io/kinocut/downloads/kinocut-chrome-companion-latest.zip |
 | Smithery | MCPB-style | Blocked on native runtime gates | See MCPB.md |
 | MCP.so / others | Aggregators | MCP.so #3098 closed; Protodex #26 closed; Agent-CoreX #2 open | Track in rebrand ledger |

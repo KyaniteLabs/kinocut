@@ -4,7 +4,7 @@
 # python-mcp; a release older than the mcp 2.x port (2.5.0 and earlier) fails it. Do not weaken
 # check() to get past it; see packaging/aur/README.md.
 pkgname=kinocut
-pkgver=2.6.0
+pkgver=2.6.1
 pkgrel=1
 pkgdesc='Guardrailed local video editing MCP server, Python library, and kino CLI for AI agents'
 arch=('any')
@@ -32,7 +32,7 @@ makedepends=(
 provides=('kinocut' 'python-kinocut')
 conflicts=('python-kinocut')
 source=("https://files.pythonhosted.org/packages/source/k/${pkgname}/${pkgname}-${pkgver}.tar.gz")
-sha256sums=('d2fe69553429f08b8fdd18acce0682664cf8183a8c1a565c0f4e553b5aa7a097')
+sha256sums=('7aa93b8ff194e9c541685ebe089e325733204fe4563fe1c3ce68e6950626d11a')
 
 build() {
   cd "${srcdir}/${pkgname}-${pkgver}"
