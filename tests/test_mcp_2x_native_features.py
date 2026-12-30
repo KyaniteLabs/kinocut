@@ -841,7 +841,7 @@ def test_async_task_cancel_terminates_live_ffmpeg_and_leaves_no_output(tmp_path:
             "-f",
             "lavfi",
             "-i",
-            "testsrc=size=320x240:rate=24:duration=20",
+            "testsrc=size=640x360:rate=24:duration=45",
             "-c:v",
             "libx264",
             "-preset",
@@ -855,7 +855,20 @@ def test_async_task_cancel_terminates_live_ffmpeg_and_leaves_no_output(tmp_path:
     )
 
     def _active_ffmpeg_pids(needle: str) -> list[str]:
-        ps = subprocess.run(["ps", "-ax", "-o", "pid=,command="], check=True, capture_output=True, text=True)
+        proc_dir = Path("/proc")
+        if proc_dir.is_dir():
+            pids: list[str] = []
+            for entry in proc_dir.iterdir():
+                if not entry.name.isdigit():
+                    continue
+                try:
+                    cmdline = (entry / "cmdline").read_bytes().replace(b"\x00", b" ").decode("utf-8", errors="replace")
+                except OSError:
+                    continue
+                if needle in cmdline and ("ffmpeg" in cmdline or "process_guardian" in cmdline):
+                    pids.append(entry.name)
+            return pids
+        ps = subprocess.run(["ps", "-axww", "-o", "pid=,command="], check=True, capture_output=True, text=True)
         return [
             line.strip().split()[0]
             for line in ps.stdout.splitlines()
@@ -901,8 +914,12 @@ def test_async_task_cancel_terminates_live_ffmpeg_and_leaves_no_output(tmp_path:
                 while time.monotonic() < deadline and not _active_ffmpeg_pids(str(long_clip)):
                     await asyncio.sleep(0.05)
 
+                active_before = _active_ffmpeg_pids(str(long_clip))
+                assert active_before, "expected live ffmpeg/process_guardian before cancel"
+
                 t0 = time.monotonic()
                 cancelled = await _rpc(3, "tasks/cancel", {"taskId": tid})
+                assert not isinstance(cancelled, t.JSONRPCError), f"unexpected tasks/cancel error: {cancelled}"
                 rec = server_app._task_store._records[tid]
                 assert rec.asyncio_task is not None
                 await asyncio.wait_for(asyncio.shield(rec.asyncio_task), timeout=3.0)
