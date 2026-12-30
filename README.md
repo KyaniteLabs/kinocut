@@ -269,6 +269,7 @@ benchmark is 64 synthetic clips, not a full episode and not human listening appr
 | | Version | Surface |
 | --- | --- | --- |
 | **Published** on PyPI, npm, GHCR, Homebrew, and the MCP Registry | **2.6.0** (2026-12-29) | 210 MCP tools with `KINOCUT_TOOLS=all`, 18 by default, 180 CLI commands (native MCP 2.x elicitation, stage-named progress, async tasks, `cache_hints`, `serverInfo` metadata, plus #1042/#1046/#1048; [2.6.0 notes](docs/status/2026-12-29-2.6.0-release-notes.md)), plus Chrome Companion ZIP and T3 Code setup |
+| **Release candidate** (preparing) | **2.6.1** | 210 MCP tools / 18 default / 180 CLI (shim `mcp-video==1.6.32`; MCP 2.x task cancellation/context, session isolation, family elicitation/progress, `.well-known` discovery, live claims, plus 5 zero-loss optimizations; [2.6.1 notes](docs/status/2026-12-29-2.6.1-release-notes.md)) |
 | **Previous release** | **2.5.2** (2026-12-29) | 210 MCP tools / 18 default / 180 CLI (post-2.5.1 clock, zero-extra, snapshot, and release-guardrail fixes; [2.5.2 notes](docs/status/2026-12-29-2.5.2-release-notes.md)) |
 | **Prior release** | **2.5.1** (2026-12-29) | 210 MCP tools / 18 default / 180 CLI (`kino theme omarchy --install`, `mcp>=2.3,<3`, frame-cut/merge/body-swap/ownership fixes, Edit-Bay Cinema-Glass UI) |
 | **Compatibility package** | `mcp-video==1.6.31` | Published compatibility release installs `kinocut==2.6.0` for anyone still on the old name |

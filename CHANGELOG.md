@@ -9,6 +9,62 @@ This project follows a simple release-note style:
 - `Fixed` for bug fixes.
 - `Security` for vulnerability fixes.
 
+## 2.6.1 - 2026-12-29
+
+Kinocut 2.6.1 fixes the runtime, family-dispatch, discovery, and live-verification gaps found during
+post-2.6.0 end-to-end verification and comorbidity probes (`#1057`/`#1058`, `#1059`/`#1060`), and ships
+five zero-quality-loss internal optimizations (`#1061`). No MCP/CLI schemas or tool counts change.
+
+Full release notes: [2.6.1 release notes](docs/status/2026-12-29-2.6.1-release-notes.md).
+
+### Agent-facing release summary
+
+- **What agents can do now:** Elicit `video_direct_apply` and `output_exists` approvals consistently
+  across both the default 18-tool family surface (`core`) and `KINOCUT_TOOLS=all`, including
+  existing-target plans (overwrite then confirm) and task-augmented background calls (`tasks/call` with
+  elicitation and stage-named progress over the standalone connection channel), while getting 105× faster
+  warm `list_operations()`, O(1) family dispatch, and faster `video_doctor`, `release_checkpoint`, and
+  multi-clip merges with zero quality tradeoffs.
+- **What got safer:** `tasks/cancel` cooperatively stops live `process_guardian` and `ffmpeg` subprocesses
+  promptly with no orphaned encoders or partial output files (`#1059`, `#1060`); `_TaskStore` isolates tasks
+  per MCP session (`mcp-session-id` header or weak-referenced connection) so concurrent clients cannot
+  inspect or cancel each other's tasks; family dispatch emits a single `starting`/`complete` envelope on
+  mutating ops and zero progress notifications on read-only ops; GitHub Pages publishes
+  `.well-known/mcp.json` and `.well-known/api-catalog` (`#1057`, `#1058`) with live HTTP 200 targets and
+  full path triggers; and `claims-live.yml` fails closed on live GitHub Pages discovery assets and owned
+  Homebrew tap drift (`#1060`).
+- **Compat note:** MCP tool count stays **210** (`all`) / **18** (default) with byte-identical tool input
+  schemas, CLI command count stays **180**, all five internal optimizations preserve exact
+  output/error/check parity without compression or quality tradeoffs (`#1061`), and compatibility shim
+  `mcp-video` advances to `1.6.32` pinning `kinocut==2.6.1`.
+
+### Fixed
+
+- **Pages discovery and family-dispatched elicitation (`#1057`, `#1058`, `4e0d72c4`).** Enabled
+  `include-hidden-files: true` in `pages.yml` so `.well-known/mcp.json` and `.well-known/api-catalog`
+  deploy to GitHub Pages, and intercepted family-dispatched `video_direct_apply` and `overwrite` calls in
+  `_ContractMCPServer`.
+- **Cooperative task cancellation and standalone MCP `Context` (`#1059`, `#1060`, `15dffc85`).** Added
+  `OperationCancelledError` and a `ContextVar`-bound cancel event polled in `run_bounded()` and
+  `ProcessTree.wait()`, wired `_BackgroundTaskContext` to route elicitation and progress over the live
+  standalone channel (`related_request_id=None`), and scoped `_TaskStore` per session.
+- **Family progress, `video_direct_apply` overwrite ordering, `.well-known/api-catalog`, and live claims
+  (`#1059`, `#1060`, `15dffc85`).** Extracted `_wrap_delegated_tool()` so family dispatch delegates progress
+  and review envelopes strictly to the member tool; ordered `_maybe_elicit_overwrite` before
+  `_maybe_elicit_direct_apply` on both `core` and `all`; updated `.well-known/api-catalog` hrefs to live
+  GitHub Pages URLs and expanded `pages.yml` path triggers; and extended `claims-live.yml` with
+  `--check-pages` and fail-closed owned Homebrew tap pin checks.
+
+### Changed
+
+- **Zero-loss performance optimizations (`#1061`, `8876e01c`).** Eliminated quadratic `SURFACE._sync()` in
+  `tool_registry.py` (`list_operations()` warm `52.6 → 0.5 ms`, `load_operation_tool()` ×20
+  `37.8 → 0.0 ms`); parallelized independent doctor probes (`run_diagnostics()` warm `212.5 → 159.9 ms`);
+  reused `_FFPROBE_JSON_CACHE` on hits in `_get_video_duration()` and ran `release_checkpoint` review
+  artifacts concurrently (`405.8 → 342.9 ms`, 6 → 5 spawns); skipped unnecessary Pydantic model subclassing
+  for non-numeric tools (`add_tool()` ×210 `213.1 → 196.3 ms`); and added deduplicated bounded parallel
+  `probe_many()` in `engine_merge` (`_resolve_merge_infos()` ×6 clips `251.5 → 96.2 ms`).
+
 ## 2.6.0 - 2026-12-29
 
 Kinocut 2.6.0 brings native MCP 2.x capabilities to the server without changing existing tool schemas or the
