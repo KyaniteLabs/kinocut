@@ -281,7 +281,14 @@ class _ContractMCPServer(MCPServer):
         result: Any,
     ) -> Any:
         props = (getattr(tool, "parameters", None) or {}).get("properties") or {}
-        if "overwrite" not in props or arguments.get("overwrite") is True or not client_supports_elicitation(context):
+        if "overwrite" not in props or not client_supports_elicitation(context):
+            return result
+        params = (
+            arguments.get("params")
+            if name in _FAMILY_TOOL_NAMES and isinstance(arguments.get("params"), dict)
+            else None
+        )
+        if arguments.get("overwrite") is True or (params is not None and params.get("overwrite") is True):
             return result
         payload = result.structured_content if isinstance(result, CallToolResult) else result
         error = payload.get("error") if isinstance(payload, dict) else None
@@ -289,7 +296,10 @@ class _ContractMCPServer(MCPServer):
             return result
         if await request_approval(context, "Target output file already exists. Overwrite it?") != "accepted":
             return result
-        return _flag_failure(await super().call_tool(name, {**arguments, "overwrite": True}, context))
+        retry_args = {**arguments, "overwrite": True}
+        if params is not None and "overwrite" in params:
+            retry_args["params"] = {**params, "overwrite": True}
+        return _flag_failure(await super().call_tool(name, retry_args, context))
 
     @staticmethod
     def _with_result_field(result: Any, key: str, value: Any) -> Any:
@@ -311,7 +321,18 @@ class _ContractMCPServer(MCPServer):
         context: Context[Any, Any] | None,
         result: Any,
     ) -> Any:
-        if name != "video_direct_apply" or arguments.get("confirm") is True or not client_supports_elicitation(context):
+        is_family = (
+            name == FAMILY_OF_OPERATION.get("video_direct_apply") and arguments.get("operation") == "video_direct_apply"
+        )
+        if (name != "video_direct_apply" and not is_family) or not client_supports_elicitation(context):
+            return result
+        inner_params = arguments.get("params") if is_family and isinstance(arguments.get("params"), dict) else None
+        confirmed = (
+            inner_params.get("confirm") is True
+            if is_family and inner_params is not None
+            else arguments.get("confirm") is True
+        )
+        if confirmed:
             return result
         payload = result.structured_content if isinstance(result, CallToolResult) else result
         if not isinstance(payload, dict) or payload.get("success") is not True or payload.get("dry_run") is not True:
@@ -322,7 +343,12 @@ class _ContractMCPServer(MCPServer):
             context, f"Apply reviewed Kinocut plan ({step_count} step(s)) and render {target_name}?"
         )
         if decision == "accepted":
-            applied = _flag_failure(await super().call_tool(name, {**arguments, "confirm": True}, context))
+            retry_args = (
+                {**arguments, "params": {**(inner_params or {}), "confirm": True}}
+                if is_family
+                else {**arguments, "confirm": True}
+            )
+            applied = _flag_failure(await super().call_tool(name, retry_args, context))
             applied_payload = applied.structured_content if isinstance(applied, CallToolResult) else applied
             if isinstance(applied_payload, dict) and applied_payload.get("success") is True:
                 return self._with_result_field(applied, "elicited_confirmation", True)

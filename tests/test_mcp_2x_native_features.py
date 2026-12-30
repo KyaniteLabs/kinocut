@@ -416,3 +416,131 @@ def test_async_task_lifecycle_and_cancellation(sample_video: str, tmp_path: Path
     caps = asyncio.run(_exercise())
     assert caps["tasks"] == {"list": {}, "cancel": {}, "requests": {"tools": {"call": {}}}}
     assert out_trim.is_file() and out_trim.stat().st_size > 0
+
+
+def test_default_surface_family_elicitation_direct_apply_and_overwrite(sample_video: str, tmp_path: Path):
+    """Default 18-tool family dispatch elicits video_direct_apply and overwrite consent (#1057)."""
+    configure_tool_surface("core")
+
+    out_accept = tmp_path / "family_accept.mp4"
+    plan_accept = server_tools_direct.video_direct(sample_video, "trim the first 1 second", output_path=str(out_accept))
+    assert plan_accept["success"] is True
+
+    accept_ctx = _ElicitCtx(SimpleNamespace(action="accept", data=SimpleNamespace(approve=True)))
+    accepted = asyncio.run(
+        server_app.mcp.call_tool(
+            "video_plan_ops",
+            {"operation": "video_direct_apply", "params": {"plan": plan_accept["plan"], "confirm": False}},
+            context=accept_ctx,  # type: ignore[arg-type]
+        )
+    ).structured_content
+    assert accepted["success"] is True
+    assert accepted["elicited_confirmation"] is True
+    assert out_accept.is_file() and out_accept.stat().st_size > 0
+    assert accept_ctx.messages
+
+    out_decline = tmp_path / "family_decline.mp4"
+    plan_decline = server_tools_direct.video_direct(
+        sample_video, "trim the first 1 second", output_path=str(out_decline)
+    )
+    decline_ctx = _ElicitCtx(SimpleNamespace(action="decline"))
+    declined = asyncio.run(
+        server_app.mcp.call_tool(
+            "video_plan_ops",
+            {"operation": "video_direct_apply", "params": {"plan": plan_decline["plan"], "confirm": False}},
+            context=decline_ctx,  # type: ignore[arg-type]
+        )
+    ).structured_content
+    assert declined["dry_run"] is True
+    assert declined["elicitation_action"] == "declined"
+    assert not out_decline.exists()
+
+    out_cancel = tmp_path / "family_cancel.mp4"
+    plan_cancel = server_tools_direct.video_direct(sample_video, "trim the first 1 second", output_path=str(out_cancel))
+    cancel_ctx = _ElicitCtx(SimpleNamespace(action="cancel"))
+    cancelled = asyncio.run(
+        server_app.mcp.call_tool(
+            "video_plan_ops",
+            {"operation": "video_direct_apply", "params": {"plan": plan_cancel["plan"], "confirm": False}},
+            context=cancel_ctx,  # type: ignore[arg-type]
+        )
+    ).structured_content
+    assert cancelled["dry_run"] is True
+    assert cancelled["elicitation_action"] == "cancelled"
+    assert not out_cancel.exists()
+
+    out_unsup = tmp_path / "family_unsup.mp4"
+    plan_unsup = server_tools_direct.video_direct(sample_video, "trim the first 1 second", output_path=str(out_unsup))
+    unsup_ctx = _ElicitCtx(supported=False)
+    unsupported = asyncio.run(
+        server_app.mcp.call_tool(
+            "video_plan_ops",
+            {"operation": "video_direct_apply", "params": {"plan": plan_unsup["plan"], "confirm": False}},
+            context=unsup_ctx,  # type: ignore[arg-type]
+        )
+    ).structured_content
+    assert unsupported["dry_run"] is True
+    assert "elicitation_action" not in unsupported
+    assert not out_unsup.exists()
+
+    existing = tmp_path / "family_overwrite.mp4"
+    existing.write_bytes(b"original-bytes")
+    ow_decline_ctx = _ElicitCtx(SimpleNamespace(action="decline"))
+    ow_decl = asyncio.run(
+        server_app.mcp.call_tool(
+            "video_edit_ops",
+            {
+                "operation": "video_resize",
+                "params": {
+                    "input_path": sample_video,
+                    "output_path": str(existing),
+                    "aspect_ratio": "9:16",
+                    "overwrite": False,
+                },
+            },
+            context=ow_decline_ctx,  # type: ignore[arg-type]
+        )
+    ).structured_content
+    assert ow_decl["success"] is False
+    assert ow_decl["error"]["code"] == "output_exists"
+    assert existing.read_bytes() == b"original-bytes"
+
+    ow_accept_ctx = _ElicitCtx(SimpleNamespace(action="accept", data=SimpleNamespace(approve=True)))
+    ow_acc = asyncio.run(
+        server_app.mcp.call_tool(
+            "video_edit_ops",
+            {
+                "operation": "video_resize",
+                "params": {
+                    "input_path": sample_video,
+                    "output_path": str(existing),
+                    "aspect_ratio": "9:16",
+                    "overwrite": False,
+                },
+            },
+            context=ow_accept_ctx,  # type: ignore[arg-type]
+        )
+    ).structured_content
+    assert ow_acc["success"] is True
+    assert ow_accept_ctx.messages
+    assert existing.read_bytes() != b"original-bytes"
+
+    existing.write_bytes(b"original-bytes-2")
+    ow_implicit_ctx = _ElicitCtx(SimpleNamespace(action="accept", data=SimpleNamespace(approve=True)))
+    ow_imp = asyncio.run(
+        server_app.mcp.call_tool(
+            "video_edit_ops",
+            {
+                "operation": "video_resize",
+                "params": {
+                    "input_path": sample_video,
+                    "output_path": str(existing),
+                    "aspect_ratio": "9:16",
+                },
+            },
+            context=ow_implicit_ctx,  # type: ignore[arg-type]
+        )
+    ).structured_content
+    assert ow_imp["success"] is True
+    assert ow_implicit_ctx.messages
+    assert existing.read_bytes() != b"original-bytes-2"
