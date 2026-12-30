@@ -441,16 +441,18 @@ class ToolSurface:
 
         self.mode, self.profiles = parse_tool_mode(raw)
         allowed = _allowed_names(self.mode, self.profiles)
-        for module, names in TOOL_NAMES_BY_MODULE.items():
-            if not allowed.isdisjoint(names):
-                _import_tool_module(module)
-                self._loaded_modules.add(module)
-        if self.mode != "all":
-            # Default and profile modes carry the compact family dispatchers;
-            # the legacy ``all`` surface stays exactly the registry.
-            _import_tool_module("server_tools_families")
-            self._loaded_modules.add("server_tools_families")
-        self._sync()
+        try:
+            for module, names in TOOL_NAMES_BY_MODULE.items():
+                if not allowed.isdisjoint(names):
+                    _import_tool_module(module)
+                    self._loaded_modules.add(module)
+            if self.mode != "all":
+                # Default and profile modes carry the compact family dispatchers;
+                # the legacy ``all`` surface stays exactly the registry.
+                _import_tool_module("server_tools_families")
+                self._loaded_modules.add("server_tools_families")
+        finally:
+            self._sync()
 
     def load(self, module: str, *, sync: bool = True) -> Any:
         """Import one tool module, keeping the selected surface unchanged."""
@@ -565,12 +567,14 @@ def discovery_catalog(modules: Iterable[str] = TOOL_NAMES_BY_MODULE) -> list[dic
 
     modules_tuple = tuple(modules)
     loaded_any = False
-    for module in modules_tuple:
-        if module not in SURFACE._loaded_modules:
-            loaded_any = True
-        SURFACE.load(module, sync=False)
-    if loaded_any or SURFACE._sync_signature != SURFACE._current_sync_signature():
-        SURFACE._sync()
+    try:
+        for module in modules_tuple:
+            if module not in SURFACE._loaded_modules:
+                loaded_any = True
+            SURFACE.load(module, sync=False)
+    finally:
+        if loaded_any or SURFACE._sync_signature != SURFACE._current_sync_signature():
+            SURFACE._sync()
     return [
         SURFACE.catalog[name]
         for module in modules_tuple
