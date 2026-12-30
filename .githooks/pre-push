@@ -17,20 +17,32 @@ else
 fi
 BASE_REMOTE="${BASE_REF%%/*}"
 
-echo "[pre-push] 1/4 Checking dev environment parity with CI..."
+mapfile -t changed_all < <(git diff --name-only "${BASE_REF}...HEAD" || true)
+has_prefix() {
+  local prefix="$1" f
+  for f in "${changed_all[@]+"${changed_all[@]}"}"; do
+    [[ "$f" == "$prefix"* ]] && return 0
+  done
+  return 1
+}
+
+echo "[pre-push] 1/6 Checking dev environment parity with CI..."
 "$PYTHON" scripts/check_dev_env.py
 
-echo "[pre-push] 2/4 Checking ruff lint & format on changed Python files..."
+echo "[pre-push] 2/6 Checking ruff lint & format on changed Python files..."
 changed_py=()
-while IFS= read -r path; do
-  [[ -n "$path" && -f "$path" ]] && changed_py+=("$path")
-done < <(git diff --name-only "${BASE_REF}...HEAD" -- '*.py' || true)
+for path in "${changed_all[@]+"${changed_all[@]}"}"; do
+  [[ "$path" == *.py && -f "$path" ]] && changed_py+=("$path")
+done
+if has_prefix ".github/"; then
+  changed_py+=(".github/scripts/")
+fi
 if (( ${#changed_py[@]} > 0 )); then
   ruff check "${changed_py[@]}"
   ruff format --check "${changed_py[@]}"
 fi
 
-echo "[pre-push] 3/4 Checking release docs consistency & CHANGELOG anchor policy..."
+echo "[pre-push] 3/6 Checking release docs consistency & CHANGELOG anchor policy..."
 "$PYTHON" scripts/check_release_docs.py
 branch="$(git rev-parse --abbrev-ref HEAD)"
 if [[ "$branch" != release/* && "$branch" != "master" ]]; then
@@ -39,11 +51,55 @@ if [[ "$branch" != release/* && "$branch" != "master" ]]; then
   fi
 fi
 
-echo "[pre-push] 4/4 Running fast CI parity & doc consistency tests..."
-env -u GIT_DIR -u GIT_WORK_TREE -u GIT_INDEX_FILE -u GIT_COMMON_DIR \
-  "$PYTHON" -m pytest -q --tb=short \
-  tests/test_ci_env_parity.py \
-  tests/test_release_docs_consistency.py \
+echo "[pre-push] 4/6 Checking zero-extra core imports (when core or pyproject changed)..."
+if has_prefix "kinocut/" || has_prefix "kinocut_sound/" || has_prefix "pyproject.toml"; then
+  "$PYTHON" -c '
+import sys
+for mod in ("numpy", "PIL", "yaml"):
+    sys.modules[mod] = None
+import kinocut
+import kinocut_sound
+print("zero-extra import ok:", kinocut.__name__, kinocut_sound.__name__)
+'
+else
+  echo "  skipped (no core package or pyproject change)"
+fi
+
+echo "[pre-push] 5/6 Running CI parity, doc consistency & path-triggered contract tests..."
+contract_tests=(
+  tests/test_ci_env_parity.py
+  tests/test_release_docs_consistency.py
   tests/test_changelog_collision.py
+)
+if has_prefix ".github/" || has_prefix "scripts/" || has_prefix "docs/" || has_prefix "AGENTS.md" || has_prefix "ROADMAP.md" || has_prefix "llms.txt" || has_prefix "plugins/"; then
+  contract_tests+=(
+    tests/test_check_built_artifacts.py
+    tests/test_distribution_packaging.py
+    tests/test_sound_ci_coverage.py
+    tests/test_mcpb_staged_artifact.py
+    tests/test_docs_drift.py
+    tests/test_public_claims.py
+    tests/test_public_error_value_guard.py
+  )
+fi
+env -u GIT_DIR -u GIT_WORK_TREE -u GIT_INDEX_FILE -u GIT_COMMON_DIR \
+  "$PYTHON" -m pytest -q --tb=short "${contract_tests[@]}"
+
+echo "[pre-push] 6/6 Running cold-cache process_timing tests (when timing paths changed)..."
+timing_tests=()
+if has_prefix "kinocut/process_guardian" || has_prefix "kinocut/ffmpeg_progress.py" || has_prefix "kinocut/server_tasks.py" || has_prefix "tests/test_ffmpeg_progress.py" || has_prefix "tests/test_mcp_2x_native_features.py"; then
+  timing_tests=(tests/test_ffmpeg_progress.py tests/test_mcp_2x_native_features.py)
+fi
+if (( ${#timing_tests[@]} > 0 )); then
+  tmp_root="$(mktemp -d)"
+  trap 'rm -rf "$tmp_root"' EXIT
+  mkdir -p "$tmp_root/data" "$tmp_root/state"
+  env -u GIT_DIR -u GIT_WORK_TREE -u GIT_INDEX_FILE -u GIT_COMMON_DIR \
+    KINOCUT_DATA_DIR="$tmp_root/data" \
+    KINOCUT_STATE_DIR="$tmp_root/state" \
+    "$PYTHON" -m pytest -q --tb=short -m process_timing "${timing_tests[@]}"
+else
+  echo "  skipped (no timing-sensitive path changed)"
+fi
 
 echo "[pre-push] All fast shift-left checks passed."

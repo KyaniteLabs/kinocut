@@ -1,0 +1,20 @@
+#!/usr/bin/env bash
+# Opt-in pre-commit guard against throwaway-HOME unsigned or .local commits.
+# Install once per clone:  git config core.hooksPath .githooks
+set -euo pipefail
+
+email="$(git config user.email || true)"
+if [[ -z "$email" ]]; then
+  echo "[pre-commit] FAIL: git user.email is unset (did a throwaway HOME leak into git?)." >&2
+  exit 1
+fi
+if [[ "$email" == *.local ]]; then
+  echo "[pre-commit] FAIL: git user.email ($email) ends in .local (set real author identity)." >&2
+  exit 1
+fi
+
+gpgsign="$(git config commit.gpgsign || true)"
+if [[ "$gpgsign" == "false" ]]; then
+  echo "[pre-commit] FAIL: commit.gpgsign is false; keep commit signing enabled." >&2
+  exit 1
+fi
