@@ -9,7 +9,7 @@ Kinocut 2.6.0 is published with 210 MCP tools (18-tool curated default; `KINOCUT
 **Excellence program (snapshot):** [`docs/status/2026-08-07-kinocut-excellence-audit.md`](docs/status/2026-08-07-kinocut-excellence-audit.md) · handoff [`docs/handoffs/2026-08-07/kinocut-excellence-campaign.md`](docs/handoffs/2026-08-07/kinocut-excellence-campaign.md)  
 **Earlier tip snapshot:** [post-campaign tip status](docs/status/2026-07-27-post-campaign-tip-status.md) (evidence only)
 
-This file is **planning truth for after 1.16.2**. July 2026 status notes and pre-1.3 history live under **Archive** — they are evidence, not current claims. Prefer the **2026-08-12 residual matrix** over any July “S5–S15 incomplete / missing packages” language.
+This file is **planning truth for after 2.6.0**. July 2026 status notes and pre-1.3 history live under **Archive** — they are evidence, not current claims. Prefer the **2026-08-12 residual matrix** over any July “S5–S15 incomplete / missing packages” language.
 
 ---
 
@@ -75,7 +75,7 @@ Ordered per residual matrix + excellence audit. Prefer one work package per PR. 
 | CI `light` vs `heavy` runner topology | Ops | Partial |
 | First-10 users (#92) | — | **Closed 2026-08-12** — adoption already past gate (107 GitHub stars; ~23k PyPI downloads last month). See `docs/HUMAN_GATES.md` |
 
-Product phases 1–4 + Track E are **GO** on tip (shipped since 1.15.3; current published release is 2.5.1). Agents must not invent third-party directory approvals. Do **not** re-open #92 as incomplete.
+Product phases 1–4 + Track E are **GO** on tip (shipped since 1.15.3; current published release is 2.6.0). Agents must not invent third-party directory approvals. Do **not** re-open #92 as incomplete.
 
 ---
 

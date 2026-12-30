@@ -22,6 +22,22 @@ name and `KINOCUT_TOOLS=all` lists all 210.
 `video_review_card` turns a finished cut into a review card with a contact sheet
 and Approve, Dig in and Try another range buttons for Hermes Desktop chat.
 
+## Native MCP 2.x
+
+Kinocut 2.6.0 uses MCP 2.x natively across stdio and Streamable HTTP (`mcp>=2.3,<3`,
+verified on `2.3.0` and `2.4.1`) with unchanged tool input schemas:
+
+- **Form elicitation:** Elicitation-capable clients prompt before `video_direct_apply(confirm=False)`
+  runs or an `output_exists` overwrite replaces a file; declines, cancels, and transport errors fail closed.
+- **Stage-named progress:** Emits `starting`, `palettegen`, `normalize`, `filtergraph`, `encode`,
+  `render`, and `complete` stage names without breaking 1-arg or 2-arg callbacks.
+- **Async task lifecycle:** Task-augmented `tools/call` jobs run in a bounded in-memory store
+  (`MAX_ACTIVE_TASKS=8`, `MAX_STORED_TASKS=64`) with `tasks/get`, `tasks/list`, `tasks/result`,
+  and `tasks/cancel`.
+- **Metadata and cache hints:** `serverInfo` declares `websiteUrl` (`https://kinocut.dev/`) and
+  PNG/SVG `icons`; `2026-07-28` list responses carry `cache_hints` (`300_000 ms` public for
+  tools/prompts/templates, `60_000 ms` private for resources).
+
 ## Edit-Bay Cinema-Glass review & `kino theme`
 
 Six offline, zero-network review surfaces share one optical theme engine (`kino theme`):
@@ -51,17 +67,20 @@ without dropping pure-Python fallbacks (measured on Apple Silicon, Python 3.14.6
   **`2.57x`**, cold `import kinocut.client` **`2.07x`**.
 - **Lean agent context:** 18-tool default listing is `22,928 B` of JSON;
   `KINOCUT_COMPACT_SCHEMAS=1` trims the full 210-tool `tools/list` from `165,959 B` to
-  `117,526 B` (**`-29.2%`**, about `12k` fewer tokens a turn; measured on 2.5.1 with mcp 2.4.1).
+  `117,526 B` (**`-29.2%`**, about `12k` fewer tokens a turn; measured with `mcp 2.4.1`).
 - **Media fidelity:** stream-copy AAC concat joins that open at `start_time=0.000000`, automatic
   10-bit HLG/PQ HDR → `bt709` SDR tone-mapping where FFmpeg has the `zscale` and `tonemap` filters
-  (`KINOCUT_PRESERVE_10BIT=1` keeps 10-bit HEVC; a file FFmpeg cannot tone-map keeps its HDR tags),
-  and `-aac_tns 0` FFmpeg 9.1 true-peak compliance.
+  (`KINOCUT_PRESERVE_10BIT=1` keeps 10-bit HEVC; files FFmpeg cannot tone-map keep their HDR tags),
+  coarse-time-base frame cuts with Display-Matrix JSON decoding, zero-extra core safety without
+  `numpy`/`Pillow`/`PyYAML`, and `-aac_tns 0` FFmpeg 9.1 true-peak compliance.
 
 ## Install and inspect
 
 Requires Python 3.11 or newer, plus FFmpeg and ffprobe on `PATH`.
 
 ```bash
+brew install kyanitelabs/tap/kinocut   # macOS/Linux Homebrew tap
+# or
 pip install kinocut==2.6.0
 kino doctor
 kino info input.mp4

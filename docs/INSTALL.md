@@ -15,6 +15,7 @@
 
 | Goal | Command |
 | --- | --- |
+| Homebrew (macOS/Linux) | `brew install kyanitelabs/tap/kinocut` (pulls `ffmpeg` and `uv`) |
 | Stable publish | `pip install kinocut==2.6.0` |
 | Upgrade | `pip install -U kinocut==2.6.0` |
 | From former name | `pip install -U "mcp-video==1.6.31"` (shim → current Kinocut) |
@@ -66,6 +67,13 @@ Same shape works for other MCP clients that launch a local stdio server.
 Local package under `mcpb/` — launches an existing Python env with Kinocut; still needs FFmpeg.  
 Native self-contained bundles are **not** published yet. See [MCPB.md](MCPB.md).
 
+### Other hosts, Chrome Companion, and Omarchy
+
+See [INSTALL_PLATFORMS.md](INSTALL_PLATFORMS.md) for T3 Code, Codex CLI, Windsurf, Zed, Cline/Roo
+Code, OpenCode, Hermes Agent & Desktop Studio, Gemini CLI, Omarchy (`kino theme omarchy --install`),
+and the [Chrome Companion ZIP](https://kyanitelabs.github.io/kinocut/downloads/kinocut-chrome-companion-latest.zip)
+published via GitHub Pages (with `.sha256`).
+
 ## Optional extras
 
 | You want | Install | Notes |
@@ -80,7 +88,7 @@ Native self-contained bundles are **not** published yet. See [MCPB.md](MCPB.md).
 | Python client image helpers | `pip install "kinocut[client]==2.6.0"` | Pillow |
 | Procedural audio | `pip install "kinocut[audio]==2.6.0"` | numpy (`audio-ai` and `audio-midi` are aliases) |
 | Audio effects | `pip install "kinocut[audio-enhanced]==2.6.0"` | scipy + soundfile |
-| Beat and tempo analysis | `pip install "kinocut[audio-analysis]==2.6.0"` | librosa |
+| Beat and tempo analysis | `pip install "kinocut[audio-analysis]==2.6.0"` | numpy (alias for `audio`) |
 | All audio | `pip install "kinocut[audio-all]==2.6.0"` | `audio-enhanced` + `audio-analysis` |
 | Everything AI | `pip install "kinocut[ai]==2.6.0"` | several GB; `all-ai` adds the `audio-all` set |
 
@@ -95,7 +103,7 @@ Install the Hyperframes CLI and the Node.js version it requires, then put `hyper
 PATH or set `MCP_VIDEO_HYPERFRAMES_COMMAND` to its command. Not required for FFmpeg tools
 or the golden path.
 
-## Revideo bridge (optional, since 1.15.2)
+## Revideo bridge (optional)
 
 The four Revideo surfaces require Node.js 18 or newer, npm, FFmpeg/ffprobe, and
 a Chromium-family browser. `revideo-install` runs `npm ci --no-audit --no-fund`
@@ -104,7 +112,7 @@ stays local. If Puppeteer's downloaded browser cannot execute, point
 `KINOCUT_REVIDEO_EXECUTABLE_PATH` at a verified local Chrome or Chromium binary.
 Caller-provided scene files are trusted executable TypeScript.
 Each install or render entry point checks the Node.js floor before npm runs.
-In `2.5.0+`, `revideo-install` links verified warm installs from a content-addressed local `node_modules` cache (`kinocut/revideo_deps_cache.py`, keyed by `package.json`, `package-lock.json`, Node major, and platform/arch) after online preflight (`KINOCUT_OFFLINE=1` still fails closed).
+`revideo-install` links verified warm installs from a content-addressed local `node_modules` cache (`kinocut/revideo_deps_cache.py`, keyed by `package.json`, `package-lock.json`, Node major, and platform/arch) after online preflight (`KINOCUT_OFFLINE=1` still fails closed).
 
 ## Python client
 
