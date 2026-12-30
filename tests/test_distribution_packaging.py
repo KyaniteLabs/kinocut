@@ -103,6 +103,7 @@ def test_publish_distribution_assets_job_enforces_verdict_and_binding() -> None:
     pages_raw = (ROOT / ".github" / "workflows" / "pages.yml").read_text(encoding="utf-8")
     assert "extensions/chrome/**" in pages_raw
     assert "scripts/build_chrome_extension.py --output-dir _site/downloads --latest-alias" in pages_raw
+    assert "include-hidden-files: true" in pages_raw
 
 
 def test_check_catalog_pins_extracts_version_from_generated_homebrew_formula() -> None:
