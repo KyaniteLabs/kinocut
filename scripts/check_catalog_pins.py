@@ -21,9 +21,11 @@ from pathlib import Path
 PYPI_URL = "https://pypi.org/pypi/kinocut/json"
 CATALOGS = {
     "Hermes Agent catalog": "https://raw.githubusercontent.com/NousResearch/hermes-agent/main/plugin-catalog/kinocut.yaml",
+    "Homebrew tap": "https://raw.githubusercontent.com/KyaniteLabs/homebrew-tap/main/Formula/kinocut.rb",
 }
 REPO_MCP = Path(__file__).resolve().parents[1] / "plugins" / "kinocut" / "mcp.json"
 PIN = re.compile(r"kinocut==([0-9][0-9A-Za-z.+-]*)")
+BREW_VERSION = re.compile(r'^\s*version\s+"([0-9][0-9A-Za-z.+-]*)"', re.MULTILINE)
 
 
 def _get(url: str) -> str:
@@ -37,11 +39,14 @@ def _key(version: str) -> tuple[int, ...]:
 
 
 def pins_in(text: str) -> set[str]:
-    return set(PIN.findall(text))
+    pins = set(PIN.findall(text))
+    if not pins:
+        pins = set(BREW_VERSION.findall(text))
+    return pins
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser = argparse.ArgumentParser(description=(__doc__ or "").splitlines()[0])
     parser.add_argument("--latest", help="Compare against this version instead of PyPI's latest")
     parser.add_argument(
         "--external-advisory",

@@ -166,12 +166,21 @@ Add Kinocut to `~/.gemini/settings.json` (or install via the repository's [gemin
 
 ## Chrome Companion Extension
 
-The local Chrome Companion MV3 extension lives under [extensions/chrome/](../extensions/chrome/README.md) and talks to your local Kinocut installation over Chrome Native Messaging (`tech.kyanitelabs.kinocut`) with zero remote server or account.
+The local Chrome Companion MV3 extension lives under [extensions/chrome/](../extensions/chrome/README.md) (and is published as a deterministic archive at [`kinocut-chrome-companion-latest.zip`](https://kyanitelabs.github.io/kinocut/downloads/kinocut-chrome-companion-latest.zip) with [`.sha256`](https://kyanitelabs.github.io/kinocut/downloads/kinocut-chrome-companion-latest.zip.sha256)) and talks to your local Kinocut installation over Chrome Native Messaging (`tech.kyanitelabs.kinocut`) with zero remote server or account.
 
-1. Install the local CLI: `pip install kinocut==2.6.0` (or `pip install -e .` from this checkout).
-2. Load `extensions/chrome/` as an unpacked extension at `chrome://extensions` (Developer mode) and copy its 32-character extension ID.
+1. Install the local CLI: `pip install kinocut==2.6.0` (or `brew install kyanitelabs/tap/kinocut`, or `pip install -e .` from this checkout).
+2. Download and unzip [`kinocut-chrome-companion-latest.zip`](https://kyanitelabs.github.io/kinocut/downloads/kinocut-chrome-companion-latest.zip) (or use `extensions/chrome/` from this checkout), load it as an unpacked extension at `chrome://extensions` (Developer mode), and copy its 32-character extension ID.
 3. Register the local Native Messaging host manifest: `python -m kinocut.native_messaging --install --extension-id <EXTENSION_ID>`.
    - On Windows, `--install` and `--uninstall` automatically register and remove `HKCU\Software\<Browser>\NativeMessagingHosts\tech.kyanitelabs.kinocut` for Chrome, Chromium, Brave, and Edge (skipped when `--target-dir` is explicitly overridden unless requested programmatically).
+
+## Homebrew (macOS & Linux)
+
+Install via the official KyaniteLabs Homebrew tap (depends on `ffmpeg` and `uv`; invokes `uvx --from kinocut==2.6.0` so Python packages stay isolated):
+
+```bash
+brew install kyanitelabs/tap/kinocut
+kino doctor
+```
 
 ## Nix & Arch Linux (AUR)
 
