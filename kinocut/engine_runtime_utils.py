@@ -12,7 +12,7 @@ import subprocess
 import tempfile
 import threading
 import time
-from collections.abc import Callable, Generator
+from collections.abc import Callable, Generator, Sequence
 from contextlib import contextmanager, suppress
 from contextvars import ContextVar
 from pathlib import Path
@@ -327,11 +327,20 @@ def _transactional_edit(
 class StagedProgress:
     """Map local 0-100 percentages onto weighted parts of an operation."""
 
-    def __init__(self, callback: Callable[[float], None] | None, *weights: float):
+    def __init__(
+        self,
+        callback: Callable[..., None] | None,
+        *weights: float,
+        names: Sequence[str] | None = None,
+    ):
         total = sum(weights)
         if not weights or not math.isfinite(total) or any(weight <= 0 for weight in weights):
             raise ValueError("Progress stages need positive, finite weights")
+        if names is not None and len(names) != len(weights):
+            raise ValueError("Progress stage names must match stage weights")
         self._callback = callback
+        self._accepts_message = bool(getattr(callback, "_kinocut_accepts_message", False))
+        self._names = tuple(names) if names is not None else None
         self._bounds = [0.0]
         self._highest = 0.0
         cumulative = 0.0
@@ -339,13 +348,15 @@ class StagedProgress:
             cumulative += weight
             self._bounds.append(100 * (cumulative / total))
 
-    def stage(self, index: int) -> Callable[[float], None] | None:
+    def stage(self, index: int, name: str | None = None) -> Callable[[float], None] | None:
         if not 0 <= index < len(self._bounds) - 1:
             raise IndexError("Progress stage out of range")
         callback = self._callback
         if callback is None:
             return None
         start, end = self._bounds[index : index + 2]
+        stage_name = name if name is not None else (self._names[index] if self._names is not None else None)
+        pass_message = stage_name is not None and self._accepts_message
 
         def report(percent: float) -> None:
             mapped = end if percent >= 100 else start + (end - start) * max(0.0, percent) / 100
@@ -353,7 +364,10 @@ class StagedProgress:
                 mapped = self._highest
             else:
                 self._highest = mapped
-            callback(mapped)
+            if pass_message:
+                callback(mapped, stage_name)
+            else:
+                callback(mapped)
 
         return report
 

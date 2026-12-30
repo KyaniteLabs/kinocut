@@ -8,10 +8,19 @@ This document is the short, explicit discovery map for agents, answer engines, a
 video editing by AI agents. It wraps FFmpeg in typed, preflight-checked tools that write
 new files, run quality gates and record Video Receipts.
 
-- **Published 2.5.2:** 210 MCP tools / 180 CLI commands with `KINOCUT_TOOLS=all`;
+- **Published 2.6.0:** 210 MCP tools / 180 CLI commands with `KINOCUT_TOOLS=all`;
   18 tools listed by default: an 8-tool hot path, eight operation families, and
   `list_operations` / `describe_operation`, which reach every other operation.
-- **Published in 2.5.2:** 210 MCP tools / 180 CLI commands (closes post-2.5.1 clock, Display-Matrix JSON frame-read, coarse-time-base `frame_cut`, zero-extra optional dependency, `mcp_video.te.init_project` shadowing, body-swap/snapshot handle safety, `py.typed`, built-artifact pin check, and CI/security lockfile guardrail gaps, on top of 2.5.1's one-command Omarchy integration and `mcp>=2.3,<3`, and 2.5.0's Edit-Bay Cinema-Glass UI and streaming/vectorized engine). Pass spoken edit direction verbatim to `video_direct`; review assumptions and any question, then call `video_direct_apply` with `confirm=true` after user approval.
+- **Native MCP 2.x & hardening:** Kinocut 2.6.0 runs on `mcp>=2.3,<3` (verified on `2.3.0` and
+  `2.4.1`) with capability-gated form elicitation (`video_direct_apply`, `output_exists`),
+  stage-named progress notifications, a bounded async task store (`tasks/get`, `tasks/list`,
+  `tasks/result`, `tasks/cancel`), `2026-07-28` `cache_hints`, and `serverInfo`
+  `websiteUrl`/PNG/SVG `icons`. It also ships hardened `.json` timeline loading (`#1044`),
+  atomic `audio-waveform -o`, dimension-preflighted transitions, coarse-time-base frame cuts,
+  zero-extra core safety without `numpy`/`Pillow`/`PyYAML`, one-command Omarchy integration
+  (`kino theme omarchy --install`), and the offline six-surface Edit-Bay Cinema-Glass UI. Pass
+  spoken edit direction verbatim to `video_direct`; review assumptions and any question, then
+  call `video_direct_apply` with `confirm=true` after user approval.
 
 Beyond core editing it covers Shorts and Reels repurposing, a resumable workflow engine,
 video rescue, AI-video review and salvage, 360 dual-cam assembly (through `video_intent`,
@@ -40,10 +49,11 @@ and a `video_review_card` for approving a cut in Hermes Desktop chat.
 
 - `README.md` - install, tool surface, review, capabilities, releases.
 - `docs/status/NOW.md` - current published-versus-development truth and remaining human gates.
+- `docs/status/2026-12-29-2.6.0-release-notes.md` - 2.6.0 release notes (native MCP 2.x capabilities and post-2.5.2 hardening).
 - `docs/MCP_TOOL_FAMILIES.md` - the default surface: hot path, families and discovery calls.
 - `docs/DESIGN-SYSTEM.md` - Edit-Bay Basalt × Resonant Thin-Membrane Cinema-Glass UI tokens, contrast matrix, and `kino theme` CLI.
-- `docs/status/2026-12-29-2.5.2-release-notes.md` - 2.5.2 release notes (clock, zero-extra, snapshot, and release-guardrail fixes).
-- `docs/status/2026-12-27-2.5.1-release-notes.md` - 2.5.1 release notes (Omarchy, mcp 2.x, frame-cut/merge/ownership fixes).
+- `docs/status/2026-12-29-2.5.2-release-notes.md` - historical 2.5.2 release notes (clock, zero-extra, snapshot, and release-guardrail fixes).
+- `docs/status/2026-12-27-2.5.1-release-notes.md` - historical 2.5.1 release notes (Omarchy, mcp 2.x, frame-cut/merge/ownership fixes).
 - `docs/TOOLS.md` - every MCP tool by name.
 - `docs/WORKFLOWS.md` - workflow engine: job-spec schema, `@ref` grammar, op allowlist, variants, resume, cleanup and privacy.
 - `docs/VIDEO_RECEIPT.md` - receipt kinds, `schema_version` policy and the `receipt_kind` discriminator.
@@ -66,10 +76,17 @@ and a `video_review_card` for approving a cut in Hermes Desktop chat.
 
 ## Agent-Friendly Install Snippets
 
+Homebrew (macOS and Linux):
+
+```bash
+brew install kyanitelabs/tap/kinocut
+kino doctor
+```
+
 Claude Code:
 
 ```bash
-claude mcp add kinocut -- uvx --from kinocut==2.5.2 kino --mcp
+claude mcp add kinocut -- uvx --from kinocut==2.6.0 kino --mcp
 ```
 
 Claude Desktop:
@@ -79,7 +96,7 @@ Claude Desktop:
   "mcpServers": {
     "kinocut": {
       "command": "uvx",
-      "args": ["--from", "kinocut==2.5.2", "kino", "--mcp"]
+      "args": ["--from", "kinocut==2.6.0", "kino", "--mcp"]
     }
   }
 }
@@ -92,7 +109,7 @@ Cursor:
   "mcpServers": {
     "kinocut": {
       "command": "uvx",
-      "args": ["--from", "kinocut==2.5.2", "kino", "--mcp"]
+      "args": ["--from", "kinocut==2.6.0", "kino", "--mcp"]
     }
   }
 }
@@ -120,12 +137,16 @@ Use $kinocut to inspect this media, plan guarded edits, produce release artifact
 
 High-leverage listing targets:
 
-- [Official MCP Registry](https://registry.modelcontextprotocol.io/v0/servers/tech.kyanitelabs%2Fkinocut/versions/latest) - the December 29, 2026 release verification confirmed `tech.kyanitelabs/kinocut` 2.5.1 as a local stdio package.
-- [Directory rebrand status](DIRECTORY_REBRAND_STATUS.md) - live reconciliation ledger for stale former-name listings and downstream mirrors.
-- [Glama MCP Registry](https://glama.ai/mcp/servers) — Submit via GitHub repo URL.
-- [Smithery](https://smithery.ai) — Submit via GitHub repo URL once the official registry and Glama listings are fresh.
+- [Official MCP Registry](https://registry.modelcontextprotocol.io/v0/servers/tech.kyanitelabs%2Fkinocut/versions/latest) - verified live for `tech.kyanitelabs/kinocut` **2.6.0** (`mcp-video==1.6.31` shim) as a local stdio package.
+- [Homebrew tap](https://github.com/KyaniteLabs/homebrew-tap) - `kyanitelabs/tap/kinocut` pinned to `2.6.0`.
+- [Chrome Companion archive](https://kyanitelabs.github.io/kinocut/downloads/kinocut-chrome-companion-latest.zip) - deterministic MV3 extension ZIP published via GitHub Pages (with `.sha256`).
+- [Directory status](DIRECTORY_STATUS.md) and [directory rebrand status](DIRECTORY_REBRAND_STATUS.md) - live reconciliation ledger for downstream catalogs and former-name listings.
+- [Hermes Agent plugin catalog PR #179504](https://github.com/NousResearch/hermes-agent/pull/179504) - open PR pinning `2.6.0`.
+- [Grok plugin marketplace PR #1591](https://github.com/xai-org/plugin-marketplace/pull/1591) - open PR adding `2.6.0` listing.
+- [Glama MCP Registry](https://glama.ai/mcp/servers) — Submit or recrawl via GitHub repo URL.
+- [Smithery](https://smithery.ai) — Submit via GitHub repo URL once native runtime gates close.
 - [MCP.so](https://mcp.so) — Submit via GitHub repo URL.
-- [Awesome MCP Servers](https://github.com/punkpeye/awesome-mcp-servers) — Submit via PR.
+- [Awesome MCP Servers](https://github.com/punkpeye/awesome-mcp-servers) — Already listed with version-agnostic copy.
 - GitHub topics for `mcp`, `mcp-server`, `ffmpeg`, `video-editing`, `ai-agents`.
 
 ## Measurement

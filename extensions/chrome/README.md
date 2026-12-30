@@ -9,16 +9,21 @@ A local-first Chrome Manifest V3 extension that talks exclusively to your local 
 Ensure Python 3.11+, FFmpeg, and Kinocut are installed in the Python environment you want Chrome to launch:
 
 ```bash
-pip install kinocut==2.5.2
+pip install kinocut==2.6.0
 ```
 
 (When testing from a local checkout, use that checkout's virtual environment Python executable in step 4.)
 
 ### 2. Load the Unpacked Extension in Chrome
 
+- **Option A — Release archive (recommended):** Download [`kinocut-chrome-companion-latest.zip`](https://kyanitelabs.github.io/kinocut/downloads/kinocut-chrome-companion-latest.zip) and [`kinocut-chrome-companion-latest.zip.sha256`](https://kyanitelabs.github.io/kinocut/downloads/kinocut-chrome-companion-latest.zip.sha256), verify the checksum (`shasum -a 256 -c kinocut-chrome-companion-latest.zip.sha256`), and unzip it.
+- **Option B — Repository checkout:** Use this `extensions/chrome/` directory directly.
+
+Then:
+
 1. Open `chrome://extensions` (or `brave://extensions`, `edge://extensions`).
 2. Enable **Developer mode** in the top-right corner.
-3. Click **Load unpacked** and select this `extensions/chrome/` directory.
+3. Click **Load unpacked** and select the unzipped folder (Option A) or `extensions/chrome/` (Option B).
 4. Copy the generated **32-character Extension ID** (lowercase letters `a`–`p`).
 
 ### 3. Register the Local Native Messaging Host

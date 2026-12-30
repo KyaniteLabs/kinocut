@@ -35,10 +35,11 @@ FOREIGN = "foreign-file-reusing-freed-inode\n"
 _TICK_SLEEP_S = 0.02
 
 
-def _recreate_until_inode_reused(path: Path, payload: str, *, max_attempts: int = 256) -> bool:
+def _recreate_until_inode_reused(path: Path, payload: str, *, max_attempts: int = 8) -> bool:
     """Unlink ``path`` and recreate it in place until Linux hands back the exact same ``st_ino``.
 
-    Returns True iff real kernel inode reuse was observed.
+    Returns True iff real kernel inode reuse was observed. Keep ``max_attempts`` small so callers
+    can retry with a fresh inode if a parallel ``pytest-xdist`` worker claims the freed one.
     """
     original_ino = path.lstat().st_ino
     for _ in range(max_attempts):
@@ -79,11 +80,9 @@ def test_linux_reused_inode_during_replacing_write_is_refused_and_spared(
 ) -> None:
     """When Linux hands a recreated foreign hook the exact freed inode, write_planned refuses."""
     hook = on.hook_path(linux_omarchy.home)
-    on.install_hook(linux_omarchy.home, linux_omarchy.which)
-    original_stat = hook.lstat()
-
-    reused_observed = False
     original_mkstemp = tempfile.mkstemp
+    original_stat: os.stat_result | None = None
+    reused_observed = False
 
     def plant_reused_inode(**kw: object):
         nonlocal reused_observed
@@ -92,32 +91,52 @@ def test_linux_reused_inode_during_replacing_write_is_refused_and_spared(
             reused_observed = _recreate_until_inode_reused(hook, FOREIGN)
         return original_mkstemp(**kw)  # type: ignore[arg-type]
 
-    monkeypatch.setattr(tempfile, "mkstemp", plant_reused_inode)
-    with pytest.raises(MCPVideoError) as refused:
+    for _ in range(16):
+        if hook.exists():
+            hook.unlink()
         on.install_hook(linux_omarchy.home, linux_omarchy.which)
+        original_stat = hook.lstat()
+        reused_observed = False
+        with monkeypatch.context() as mp:
+            mp.setattr(tempfile, "mkstemp", plant_reused_inode)
+            with pytest.raises(MCPVideoError) as refused:
+                on.install_hook(linux_omarchy.home, linux_omarchy.which)
+        assert refused.value.code == "hook_name_taken"
+        assert hook.read_text(encoding="utf-8") == FOREIGN
+        assert [p.name for p in hook.parent.glob(".*")] == [], "no temporary file left behind"
+        if reused_observed:
+            break
 
-    assert refused.value.code == "hook_name_taken"
-    assert hook.read_text(encoding="utf-8") == FOREIGN
+    assert original_stat is not None
     assert reused_observed, (
-        f"Linux filesystem at {hook.parent} did not reuse inode {original_stat.st_ino} within 256 attempts; "
+        f"Linux filesystem at {hook.parent} did not reuse inode {original_stat.st_ino} across 16 fresh files; "
         "verify runner tmpdir filesystem"
     )
     assert hook.lstat().st_ino == original_stat.st_ino
     assert hook.lstat().st_ctime_ns > original_stat.st_ctime_ns
-    assert [p.name for p in hook.parent.glob(".*")] == [], "no temporary file left behind"
 
 
 @pytest.mark.skipif(sys.platform != "linux", reason="Real kernel inode reuse is verified on Linux filesystems")
 def test_linux_reused_inode_is_never_unlinked_by_omarchy_unlink_identity(tmp_path: Path) -> None:
     """``omarchy_ownership.unlink_identity`` spares a foreign file occupying a reused Linux inode."""
-    target = tmp_path / "piece.txt"
-    target.write_text("kinocut-original\n", encoding="utf-8")
-    judged = own.identity(target)
-    assert judged is not None
-    original_ino = target.lstat().st_ino
+    target: Path | None = None
+    judged = None
+    original_ino = -1
+    reused = False
 
-    time.sleep(_TICK_SLEEP_S)
-    reused = _recreate_until_inode_reused(target, FOREIGN)
+    for attempt in range(32):
+        target = tmp_path / f"piece-{attempt}.txt"
+        target.write_text("kinocut-original\n", encoding="utf-8")
+        judged = own.identity(target)
+        assert judged is not None
+        original_ino = target.lstat().st_ino
+
+        time.sleep(_TICK_SLEEP_S)
+        reused = _recreate_until_inode_reused(target, FOREIGN)
+        if reused:
+            break
+
+    assert target is not None and judged is not None
     assert reused, f"expected Linux inode reuse on {tmp_path}"
     assert target.lstat().st_ino == original_ino
 

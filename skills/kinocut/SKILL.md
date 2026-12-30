@@ -5,7 +5,7 @@ description: Use when agents edit local video safely with Kinocut. MCP, Python, 
 
 # Kinocut
 
-Use Kinocut when an agent needs a structured video-editing surface instead of hand-writing FFmpeg commands. Published 2.5.2 serves **210 MCP tools / 180 CLI commands** with `KINOCUT_TOOLS=all`; the default registration is an 18-tool default (an 8-tool hot path, eight operation families, and `list_operations` / `describe_operation`, which reach every operation). `KINOCUT_TOOLS=profile:editor` selects the editor profile. `list_operations` finds an operation without reading this manual.
+Use Kinocut when an agent needs a structured video-editing surface instead of hand-writing FFmpeg commands. Published 2.6.0 serves **210 MCP tools / 180 CLI commands** with `KINOCUT_TOOLS=all`; the default registration is an 18-tool default (an 8-tool hot path, eight operation families, and `list_operations` / `describe_operation`, which reach every operation). `KINOCUT_TOOLS=profile:editor` selects the editor profile. `list_operations` finds an operation without reading this manual.
 
 Inspect the installed schemas before using newer additions.
 
@@ -38,7 +38,7 @@ work is described in `docs/PLATFORM_PARITY.md`.
 1. `kino doctor` then `kino --format json info <file>`.
 2. For an unfamiliar task, call `list_operations` with a short query from the user's task (for example, "silence" or "face"), then `describe_operation` for the required inputs. Plan with `video_intent` for supported intents (optional `goal=` compiles a cutfile; a 360/desk/table/`x4` goal also proposes a `360_assembly_plan`). Check that the proposal actually satisfies the request before rendering.
 3. Render (`video_cutfile_render`, `video_edit`, workflow, or a single engine tool). For 360: `video_review_decide` approve/reject on that plan, then render — never render a `proposed` plan. `.insv` is rejected; need a stitched 360 MP4. Guide: `docs/360_ASSEMBLY.md`.
-4. `video-quality-check` / `assert_quality`. Sync `repurpose` and `shorts-package` fail-closed at score 80 unless skipped/`allow_fail`. Sync `repurpose` also refuses the package when its burned captions fail caption QA (`caption_qa_failed`: safe area, reading speed, timing); no flag skips that gate. When needed (`2.3.0+`), `kino repurpose --legacy-captions` keeps the old caption placement on 16:9 and 1:1 variants, and their verdict then reports the captions as outside the safe area.
+4. `video-quality-check` / `assert_quality`. Sync `repurpose` and `shorts-package` fail-closed at score 80 unless skipped/`allow_fail`. Sync `repurpose` also refuses the package when its burned captions fail caption QA (`caption_qa_failed`: safe area, reading speed, timing); no flag skips that gate. When needed, `kino repurpose --legacy-captions` keeps the old caption placement on 16:9 and 1:1 variants, and their verdict then reports the captions as outside the safe area.
 5. Human visual/audio review. Never treat a receipt as published. In Hermes, deliver every rendered clip by putting its `media_line` (`MEDIA:<abs_path>`) alone on its own line in your reply; Hermes Desktop renders it inline with full audio, QC facts, a safe-zone overlay toggle, and Approve/QC/Re-cut buttons (other channels send the video natively). When an HTML contact-sheet fallback is needed, call `video_review_card` (family `video_edit_ops`) and put its `preview_directive` (`::preview{file="<abs_path>"}`) alone on its own paragraph without bold or code formatting. Approve & export asks you to run `video_release_checkpoint` on the cut and, only if it passes, `video_export` it to `<name>-final.mp4`; if the gate fails, report the failed checks instead.
 
 Always keep paths as exact absolute paths (never rewrite them to `~/`): Hermes resolves `~/` relative to the session working directory, which breaks media attachments and preview directives.
@@ -85,7 +85,16 @@ own line.
 - Theme selection is shared via `kino theme` (`list`, `status`, `set`, `mode`, `solid`, `css`, `omarchy`), supporting `silver-halide`, `ecn2-bath`, `safelight-fixer`, and `omarchy` (live Arch/Hyprland follow with `ecn2-bath`/`dark` fallback).
 - On Omarchy, `kino theme omarchy --install` hooks the theme switch so open pages follow the desktop theme, adds the `Kinocut Studio` launcher entry and links this skill into every agent skill directory (`kino theme omarchy --remove` undoes it). `kino review-ui --open --media <clip>` opens the Edit Bay on a clip; `--latest-recording` takes the newest screen recording.
 
-## Vision review and network permission (1.16.5)
+## Native MCP 2.x
+
+Kinocut 2.6.0 runs on `mcp>=2.3,<3` and supports MCP 2.x natively across stdio and Streamable HTTP:
+
+- **Form elicitation:** Elicitation-capable clients prompt before `video_direct_apply(confirm=False)` runs or an `output_exists` overwrite replaces a file; declines, cancels, and transport errors fail closed. Other clients retain dry-run and refusal responses.
+- **Stage-named progress:** Emits `starting`, `palettegen`, `normalize`, `filtergraph`, `encode`, `render`, and `complete` without breaking 1-arg or 2-arg callbacks.
+- **Async task lifecycle:** Task-augmented `tools/call` jobs run in a bounded in-memory store (`MAX_ACTIVE_TASKS=8`, `MAX_STORED_TASKS=64`) exposing `tasks/get`, `tasks/list`, `tasks/result`, and `tasks/cancel`.
+- **Metadata and cache hints:** `serverInfo` declares `websiteUrl` (`https://kinocut.dev/`) and PNG/SVG `icons`; `2026-07-28` list responses include `cache_hints`.
+
+## Vision review and network permission
 
 Keep `KINOCUT_VISION_MODE=off` (the default). Prepare images with `video_thumbnail`
 or `video_qc_vision`, then use the host's configured vision model to inspect them.
@@ -107,13 +116,13 @@ Docker rendering and other preview versions require explicit operator telemetry 
 do not enable consent on the operator's behalf. These controls do not sandbox project
 assets or requested network access. See the vision/network policy for the limits.
 
-## Revideo local code-video flow (published 1.16.5)
+## Revideo local code-video flow
 
 Use `revideo_materialize`, `revideo_install`, and `revideo_render` when the
 caller needs an inspectable staged project. Use `revideo_render_job` for the
 same guarded steps in one call. A supplied scene is trusted executable
 TypeScript: inspect it before use and never run untrusted scene code. Dependency
-installation may access npm. From 1.16.4, telemetry defaults off; only explicit
+installation may access npm. Telemetry defaults off; only explicit
 operator `KINOCUT_REVIDEO_TELEMETRY=true` enables it. Rendering runs locally against Kinocut's pinned
 template. The render receipt binds observed media and output bytes to the exact
 bounded on-disk job-file digest. `.mp4`, `.webm`, and `.mov` select pinned MP4,
@@ -127,11 +136,11 @@ and `video_release_checkpoint`, then require human visual review.
 
 ## Choose A Surface
 
-- MCP: best for Claude Code, Cursor, Codex-style clients, and other agent hosts. Run `uvx kinocut==2.5.2`. Do not edit another host's configuration from this skill.
+- MCP: best for Claude Code, Cursor, Codex-style clients, and other agent hosts. Run `uvx kinocut==2.6.0`. Do not edit another host's configuration from this skill.
 - CLI: best for direct local edits, quick diagnostics, `composite-layers --dry-run`, batch jobs, and CI-friendly JSON output.
 - Python client: best for repeatable pipelines that need structured results, output paths, and saved layer-plan receipts.
 
-## 360 dual-cam assembly (published 1.14.0)
+## 360 dual-cam assembly
 
 Use when the source is a **stitched equirect 360 MP4** from any camera (Insta360, Ricoh Theta, GoPro MAX, DJI Osmo 360, …) and the ask is two virtual cameras as split / switch / PiP / single.
 
@@ -140,7 +149,7 @@ Use when the source is a **stitched equirect 360 MP4** from any camera (Insta360
 3. `video_review_decide` / `Client.decide_360_assembly` with `approve` or `reject`.
 4. Render only an approved plan (`Client.render_360_assembly` or `video_review_decide` + `output_path`).
 
-There is no `video_360_*` MCP tool and no `kino 360` command. In published 2.2.0, `kino intent reformat_vertical --goal "desk 360 split 9:16" --source PATH`
+There is no `video_360_*` MCP tool and no `kino 360` command. `kino intent reformat_vertical --goal "desk 360 split 9:16" --source PATH`
 also proposes a nested `sphere_plan`. Save that plan as its own JSON artifact;
 after actual human review, `kino review-decide PLAN.json accept --output OUTPUT`
 approves and renders it. `reject` never renders; changed source identity blocks
@@ -148,7 +157,7 @@ rendering. Director hooks accept an injected JSON proposer; a configured model
 name alone does not execute a model. Cloud proposals require `allow_cloud`;
 directors never write pixels.
 
-## Published 1.16.5 operator parity
+## Operator parity
 
 - Timed audio: `video_mix_audio`, CLI `mix-audio --sounds JSON`, and
   `Client.mix_audio` use one AAC encode and copy the picture. Gains can clip;
@@ -168,12 +177,12 @@ directors never write pixels.
   `Client.estimate_operation` return local heuristics, dimensionless cost units,
   and no billing currency. Do not present them as measured cloud latency/cost.
 
-## Product / object matte (published in 1.15.1; current in 2.5.2)
+## Product / object matte (published in 1.15.1; current in 2.6.0)
 
-The optional object-matte extra is available in published 2.5.2. Use the **existing** `hyperframes-remove-background` / `hyperframes_remove_background` command. Default model is people. For catalog SKUs, jewelry, bottles, shoes, packaging, or anything that is not a person:
+The optional object-matte extra is available in published 2.6.0. Use the **existing** `hyperframes-remove-background` / `hyperframes_remove_background` command. Default model is people. For catalog SKUs, jewelry, bottles, shoes, packaging, or anything that is not a person:
 
 1. `hyperframes_remove_background(info=true)` — lists models, no download.
-2. `pip install "kinocut[object-matte]==2.5.2"` then `model="birefnet-general"`.
+2. `pip install "kinocut[object-matte]==2.6.0"` then `model="birefnet-general"`.
 3. Optional `--mask-interval 3` on product video. Optional equipment overlay for leftover turntable/stand/tripod/sweep.
 4. Composite onto a shop plate with `composite-layers`. Keep every `src` inside the spec directory.
 
@@ -331,7 +340,7 @@ kino trim interview.mp4 -s 00:02:15 -d 45
 kino video-ai-transcribe clip.mp4 --output captions.srt
 kino subtitles clip.mp4 captions.srt
 # subtitles accept .srt, .vtt, or authored .ass; SRT/VTT render dimension-aware.
-# (2.3.0+ / master only) --caption-profile vertical|horizontal|square lays captions out for the safe area and
+# --caption-profile vertical|horizontal|square lays captions out for the safe area and
 # reports the caption verdict; the default style and placement stay otherwise.
 # Add --style "FontSize=24,PrimaryColour=&H00FFFFFF&" to override force_style;
 # omit --style to preserve an authored .ass file's PlayRes, styles, and positions.
@@ -372,7 +381,7 @@ plan = video.composite_layers(
 Run the pinned server. Do not edit another host's configuration from this skill.
 
 ```bash
-uvx kinocut==2.5.2
+uvx kinocut==2.6.0
 ```
 
 ## Guardrails

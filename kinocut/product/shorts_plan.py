@@ -249,6 +249,13 @@ def _candidate_plan_paths(root: str) -> list[str]:
 
 
 def _resolve_plan_path(plan_path_or_dir: str) -> str:
+    if not isinstance(plan_path_or_dir, str) or not plan_path_or_dir.strip() or "\x00" in plan_path_or_dir:
+        raise _plan_error(
+            "The saved shorts plan path must be a non-empty string.",
+            code="shorts_plan_malformed",
+            cause=own_reason("The requested path is empty or contains invalid characters."),
+            recovery="Pass an exact plan path or a directory containing one plan.",
+        )
     if os.path.isfile(plan_path_or_dir):
         return _validate_artifact_input_path(plan_path_or_dir)
     if os.path.isdir(plan_path_or_dir):
@@ -620,10 +627,16 @@ def load_shorts_plan(plan_path_or_dir: str) -> ShortsPlan:
     try:
         with open(plan_path, encoding="utf-8") as handle:
             raw = handle.read()
-    except OSError as exc:
+    except (OSError, UnicodeDecodeError) as exc:
+        code = "shorts_plan_malformed" if isinstance(exc, UnicodeDecodeError) else "shorts_plan_not_found"
+        msg = (
+            "The saved shorts plan is not valid UTF-8 text."
+            if isinstance(exc, UnicodeDecodeError)
+            else "The saved shorts plan could not be read."
+        )
         raise _plan_error(
-            "The saved shorts plan could not be read.",
-            code="shorts_plan_not_found",
+            msg,
+            code=code,
             cause=own_reason(exception_kind(exc)),
             recovery="Restore the plan file or re-run discovery to regenerate it.",
         ) from exc

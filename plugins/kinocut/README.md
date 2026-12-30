@@ -5,13 +5,13 @@
 Guarded local video editing for AI agents. The plugin adds the Kinocut MCP
 server and two skills (`kinocut`, `kinocut-repurpose`) to your agent.
 
-Plugin bundle **2.5.2** pins the separately versioned Kinocut runtime
-**2.5.2** (210 MCP tools / 180 CLI; 18-tool default registration). The legacy
-`mcp-video` compatibility package **1.6.30** installs that same runtime.
+Plugin bundle **2.6.0** pins the separately versioned Kinocut runtime
+**2.6.0** (210 MCP tools / 180 CLI; 18-tool default registration). The legacy
+`mcp-video` compatibility package **1.6.31** installs that same runtime.
 Catalog entries use the bundle version; launchers use the runtime version.
 
 The Hermes catalog listing is a separate pin: `scripts/repin_marketplaces.sh`
-updates it to launch `kinocut==2.5.2` through uvx (210 MCP tools / 180 CLI).
+updates it to launch `kinocut==2.6.0` through uvx (210 MCP tools / 180 CLI).
 Check the live catalog entry before quoting its currently served version.
 
 Local FFmpeg editing and color grading need no account or API key. Network use
@@ -51,7 +51,7 @@ chosen provider, prepare local frames with `video_thumbnail` or `video_qc_vision
 and inspect them through Hermes's image tools. Local product colors
 (`image_analyze_product(use_ai=false)`) need the `image` extra, which this plugin's
 launcher does not install; to use them, change the launcher to
-`uvx --from 'kinocut[image]==2.5.2' kinocut`. Hermes owns its model selection, credentials
+`uvx --from 'kinocut[image]==2.6.0' kinocut`. Hermes owns its model selection, credentials
 and fallback policy; Kinocut's MCP process does not automatically inherit them.
 
 The optional product adapter supports explicit `local` and `remote` modes and
@@ -61,7 +61,7 @@ fallback; there, semantic QC uses a loopback OpenAI-compatible endpoint and neve
 the Anthropic cloud worker.
 Missing model support must be reported as unavailable; host observations do not
 turn an unevaluated Kinocut assessment into a scored pass. See the
-[vision and network policy](https://github.com/KyaniteLabs/kinocut/blob/v2.5.2/docs/VISION_PRIVACY.md) for configuration and limits.
+[vision and network policy](https://github.com/KyaniteLabs/kinocut/blob/v2.6.0/docs/VISION_PRIVACY.md) for configuration and limits.
 
 Prefer new output paths, and give them as absolute paths: Hermes runs the server
 inside the plugin's install folder, so relative paths are refused. Never target
@@ -73,11 +73,11 @@ credentials, session files, the Hermes home or agent configuration directories.
 - FFmpeg and ffprobe on `PATH`
 - Python 3.11 or newer (uv installs it if needed)
 
-Check your setup with `uvx kinocut==2.5.2 doctor`.
+Check your setup with `uvx kinocut==2.6.0 doctor`.
 
 ## Claude installation
 
-Claude Code and Cowork run the pinned `uvx kinocut==2.5.2` launcher.
+Claude Code and Cowork run the pinned `uvx kinocut==2.6.0` launcher.
 The Python project and `uv.lock` in the repository's `packaging/claude-plugin/`
 directory record exact core dependency versions, public PyPI sources and artifact
 hashes for directory review. They live outside this folder, so hosts that read a
@@ -92,7 +92,7 @@ snapshot. uv caches the environment outside the installed plugin files.
 The first launch downloads the dependencies from PyPI. Later launches
 reuse that environment. This does not bundle FFmpeg or optional AI packages.
 Cursor, MiniMax, Kimi and Agent Plugins hosts retain the pinned
-`uvx kinocut==2.5.2` launcher below.
+`uvx kinocut==2.6.0` launcher below.
 
 Claude's directory still requires manual review for registry package launchers,
 including locked ones. The lock documents a dependency snapshot; it does not guarantee
@@ -141,15 +141,15 @@ The same package ships a Hermes Desktop half, `desktop/plugin.js`, beside
 `mcp.json`. Hermes copies it to its desktop plugin folder when the package is
 installed; there is no separate install.
 
-For Hermes Desktop Tier 2, upgrade a 1.x catalog install with
-`hermes plugins update kinocut` once the catalog offers the unified v2.2.0+
+For Hermes Desktop Tier 2, upgrade an older catalog install with
+`hermes plugins update kinocut` once the catalog offers the unified `2.6.0`
 bundle. Reopen Desktop and enable the pane. Updating a standalone MCP
 server alone does not install the Desktop plugin.
 
 It is opt-in. Turn it on under Capabilities > Plugins > Kinocut. Once on, it shows:
 
 - an inline `TOOL_MEDIA_RENDERER_AREA` video QC card with audio, safe-zone overlay toggle, and Approve & export / Run QC / Re-cut buttons;
-- a `tool-panel` Studio drawer with `9:16` safe-zone and caption-band guides, QC badges, and Edit-Bay `01 Calcite` / `02 Edit Bay` / `03 Safelight` theme controls (`2.5.0+`);
+- a `tool-panel` Studio drawer with `9:16` safe-zone and caption-band guides, QC badges, and Edit-Bay `01 Calcite` / `02 Edit Bay` / `03 Safelight` theme controls;
 - a status bar item with live render progress (`Kinocut video_trim 42%`, then a
   brief check mark or cross when the call finishes); and
 - a "Kinocut renders" pane with active renders, the last ten outcomes and
@@ -173,7 +173,7 @@ Across MCP hosts, CLI, and Desktop panes, Kinocut's HTML review surfaces
 `write_review_surface` / `write_blinded_review_surface` with shared
 `kinocut-fonts.css`, and `build_ab_audition`) share the same Edit-Bay
 cinema-glass themes (`01 silver-halide`, `02 ecn2-bath`, `03 safelight-fixer`).
-Manage the persisted theme (`2.5.0+`) from any shell with:
+Manage the persisted theme from any shell with:
 
 ```bash
 kino theme list
@@ -181,12 +181,15 @@ kino theme set ecn2-bath --mode auto
 kino theme set omarchy   # follow ~/.local/state/omarchy/current (legacy: ~/.config/omarchy/current)
 ```
 
-On `2.5.0+`, every plugin host also picks up the streaming/vectorized engine
-(`186.76x` aggregate FFmpeg peak heap drop up to `1,716.79x`, `45.20x`
-9-kernel DSP speedup, `300.20x` warm Revideo cache, `2.07x` faster lazy
-`Client` import) and optional `KINOCUT_COMPACT_SCHEMAS=1` (`-35.2%` full
-`tools/list` bytes, `~17.3k` fewer tokens per turn). See the
-[2.5.2 release notes](../../docs/status/2026-12-29-2.5.2-release-notes.md).
+Every plugin host runs **Kinocut 2.6.0** on `mcp>=2.3,<3` with native MCP 2.x features
+(capability-gated form elicitation on `video_direct_apply` and `output_exists` overwrites,
+stage-named progress notifications, bounded async tasks via `tasks/get`/`list`/`result`/`cancel`,
+`cache_hints`, and `serverInfo` `websiteUrl`/`icons`), the streaming/vectorized engine
+(`186.76x` aggregate FFmpeg peak heap drop up to `1,716.79x`, `45.20x` 9-kernel DSP speedup,
+`300.20x` warm Revideo cache, `2.07x` faster lazy `Client` import), and optional
+`KINOCUT_COMPACT_SCHEMAS=1` (`-29.2%` full `tools/list` bytes, `165,959 -> 117,526 B`,
+`~12k` fewer tokens per turn on `mcp 2.4.1`). See the
+[2.6.0 release notes](../../docs/status/2026-12-29-2.6.0-release-notes.md).
 
 ## Manual setup for any MCP client
 
@@ -195,7 +198,7 @@ Clients can also use the pinned configuration directly:
 ```json
 {
   "mcpServers": {
-    "kinocut": { "command": "uvx", "args": ["kinocut==2.5.2"] }
+    "kinocut": { "command": "uvx", "args": ["kinocut==2.6.0"] }
   }
 }
 ```
@@ -212,7 +215,7 @@ goes in `mcp_servers` in your Hermes `config.yaml`:
 mcp_servers:
   kinocut:
     command: uvx
-    args: ["kinocut==2.5.2"]
+    args: ["kinocut==2.6.0"]
     # video_thumbnail (below) is a profile tool, not part of the default
     # 18 tools: select the editor profile explicitly (117 tools).
     # The plugin's own .mcp.json launch deliberately stays on the

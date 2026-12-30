@@ -7,6 +7,7 @@ import functools
 import inspect
 import json
 from collections.abc import Callable
+from pathlib import Path
 from typing import Any, get_args
 
 import anyio
@@ -20,6 +21,7 @@ from pydantic_core import PydanticCustomError
 
 from .errors import MCPVideoError
 from .request_log import log_invocation
+from .server_elicitation import client_supports_elicitation, request_approval
 from .tool_docstrings import fold_args
 from .tool_families import DESCRIBE_TOOL_NAME, FAMILY_OF_OPERATION
 
@@ -270,6 +272,65 @@ class _ContractMCPServer(MCPServer):
         tool.description = fold_args(tool.description, tool.parameters) or ""
         _compact_tool_metadata(tool)
 
+    async def _maybe_elicit_overwrite(
+        self,
+        name: str,
+        tool: Any,
+        arguments: dict[str, Any],
+        context: Context[Any, Any] | None,
+        result: Any,
+    ) -> Any:
+        props = (getattr(tool, "parameters", None) or {}).get("properties") or {}
+        if "overwrite" not in props or arguments.get("overwrite") is True or not client_supports_elicitation(context):
+            return result
+        payload = result.structured_content if isinstance(result, CallToolResult) else result
+        error = payload.get("error") if isinstance(payload, dict) else None
+        if not isinstance(error, dict) or error.get("code") != "output_exists":
+            return result
+        if await request_approval(context, "Target output file already exists. Overwrite it?") != "accepted":
+            return result
+        return _flag_failure(await super().call_tool(name, {**arguments, "overwrite": True}, context))
+
+    @staticmethod
+    def _with_result_field(result: Any, key: str, value: Any) -> Any:
+        if isinstance(result, CallToolResult) and isinstance(result.structured_content, dict):
+            updated = {**result.structured_content, key: value}
+            return CallToolResult(
+                is_error=result.is_error,
+                content=[TextContent(type="text", text=json.dumps(updated))],
+                structured_content=updated,
+            )
+        if isinstance(result, dict):
+            return {**result, key: value}
+        return result
+
+    async def _maybe_elicit_direct_apply(
+        self,
+        name: str,
+        arguments: dict[str, Any],
+        context: Context[Any, Any] | None,
+        result: Any,
+    ) -> Any:
+        if name != "video_direct_apply" or arguments.get("confirm") is True or not client_supports_elicitation(context):
+            return result
+        payload = result.structured_content if isinstance(result, CallToolResult) else result
+        if not isinstance(payload, dict) or payload.get("success") is not True or payload.get("dry_run") is not True:
+            return result
+        target_name = Path(str(payload.get("output_path") or "")).name or "output"
+        step_count = payload.get("step_count", 0)
+        decision = await request_approval(
+            context, f"Apply reviewed Kinocut plan ({step_count} step(s)) and render {target_name}?"
+        )
+        if decision == "accepted":
+            applied = _flag_failure(await super().call_tool(name, {**arguments, "confirm": True}, context))
+            applied_payload = applied.structured_content if isinstance(applied, CallToolResult) else applied
+            if isinstance(applied_payload, dict) and applied_payload.get("success") is True:
+                return self._with_result_field(applied, "elicited_confirmation", True)
+            return applied
+        if decision in ("declined", "cancelled"):
+            return self._with_result_field(result, "elicitation_action", decision)
+        return result
+
     async def call_tool(self, name: str, arguments: dict[str, Any], context: Context[Any, Any] | None = None) -> Any:
         tool = self._tool_manager.get_tool(name)
         if tool is None:
@@ -286,7 +347,9 @@ class _ContractMCPServer(MCPServer):
                 content=[TextContent(type="text", text=json.dumps(payload))],
                 structured_content=payload,
             )
-        return _flag_failure(await super().call_tool(name, arguments, context))
+        result = _flag_failure(await super().call_tool(name, arguments, context))
+        result = await self._maybe_elicit_direct_apply(name, arguments, context, result)
+        return await self._maybe_elicit_overwrite(name, tool, arguments, context, result)
 
     def _raise_if_unlisted_operation(self, name: str) -> None:
         """Point a by-name call of a family-served operation at its family.

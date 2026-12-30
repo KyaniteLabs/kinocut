@@ -5,6 +5,7 @@ from __future__ import annotations
 from .validation_errors import reason, rejected_value
 import math
 import os
+from pathlib import Path
 from typing import Annotated, Any
 
 from mcp.server.mcpserver import Context
@@ -557,15 +558,21 @@ def video_edit(
         try:
             parsed_timeline = _json.loads(timeline_str)
         except _json.JSONDecodeError:
-            # Try reading as a file path
-            if os.path.isfile(timeline_str):
-                try:
-                    with open(timeline_str, encoding="utf-8") as f:
-                        parsed_timeline = _json.load(f)
-                except (_json.JSONDecodeError, OSError) as exc:
-                    return _validation_error(f"Invalid timeline JSON file ({exception_kind(exc)})", code="invalid_json")
-            else:
-                return _validation_error("timeline must be a dict, valid JSON string, or path to a .json file")
+            # Try reading as a local .json file path (bounded size, validated path).
+            if Path(timeline_str).suffix.lower() != ".json":
+                return _validation_error(
+                    "timeline must be a dict, valid JSON string, or path to a .json file", code="invalid_json"
+                )
+            try:
+                safe_path = _validate_input_path(timeline_str)
+                if os.path.getsize(safe_path) > 2 * 1024 * 1024:
+                    return _validation_error("Timeline JSON file exceeds 2 MiB limit", code="invalid_json")
+                with open(safe_path, encoding="utf-8") as f:
+                    parsed_timeline = _json.load(f)
+            except MCPVideoError as exc:
+                return _error_result(exc)
+            except (_json.JSONDecodeError, UnicodeDecodeError, OSError) as exc:
+                return _validation_error(f"Invalid timeline JSON file ({exception_kind(exc)})", code="invalid_json")
     if not isinstance(parsed_timeline, dict):
         return _validation_error(f"timeline must be a dict or JSON object. Got: {rejected_value(parsed_timeline)}")
     return _result(edit_timeline(parsed_timeline, output_path=output_path))

@@ -457,7 +457,7 @@ def _convert_gif(
     gif_fps = {"low": 10, "medium": 12, "high": 15, "ultra": 20}
     width = gif_scale.get(quality, 480)
     target_fps = f"{float(fps):g}" if fps is not None else str(gif_fps.get(quality, 15))
-    progress = StagedProgress(on_progress, 1, 3)
+    progress = StagedProgress(on_progress, 1, 3, names=("palettegen", "encode"))
     tmpdir = tempfile.mkdtemp(prefix="mcp_video_gif_")
     try:
         palette = os.path.join(tmpdir, "palette.png")

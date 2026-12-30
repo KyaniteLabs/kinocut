@@ -8,6 +8,8 @@ on:
       - "docs/public_claims.json"
       - "server.json"
       - "docs/llms-full.txt"
+      - "extensions/chrome/**"
+      - "scripts/build_chrome_extension.py"
       - ".github/workflows/pages.yml"
   workflow_dispatch:
 
@@ -35,6 +37,9 @@ jobs:
       - name: Check forbidden tracked artifacts
         run: python3 .github/scripts/check-forbidden-artifacts.py
       - uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d # v6
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.14"
       # Upload only the public static pages. The repository root also holds
       # source, tests and research dumps that must never be served.
       - name: Stage public pages files
@@ -62,15 +67,13 @@ jobs:
             fi
             cp ".well-known/$name" "_site/.well-known/$name"
           done
-          ls -la _site _site/.well-known _site/docs
+          python3 scripts/build_chrome_extension.py --output-dir _site/downloads --latest-alias
+          ls -la _site _site/.well-known _site/docs _site/downloads
       # Fail-closed claims gate (SOP 5-Checkpoint item 8): nothing is uploaded or
       # deployed unless the repo's existing claims suite passes on the staged files.
       # Reuse, not a second gate: tests/test_public_claims.py is the same offline
       # suite that .forgejo/workflows/claims-live.yml runs after publish; the live
       # registry half of that mechanism stays in claims-live.yml.
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version: "3.14"
       - name: Public claims gate (fail-closed)
         run: |
           set -euo pipefail

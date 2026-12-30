@@ -48,7 +48,7 @@ Kinocut needs [FFmpeg](https://ffmpeg.org/) on your `PATH` (`brew install ffmpeg
 Add it to Claude Code:
 
 ```bash
-claude mcp add kinocut -- uvx --from kinocut==2.5.2 kino --mcp
+claude mcp add kinocut -- uvx --from kinocut==2.6.0 kino --mcp
 ```
 
 Or to any MCP client that reads a JSON config (Claude Desktop, Cursor, Windsurf, Zed):
@@ -58,23 +58,30 @@ Or to any MCP client that reads a JSON config (Claude Desktop, Cursor, Windsurf,
   "mcpServers": {
     "kinocut": {
       "command": "uvx",
-      "args": ["--from", "kinocut==2.5.2", "kino", "--mcp"]
+      "args": ["--from", "kinocut==2.6.0", "kino", "--mcp"]
     }
   }
 }
 ```
 
-Or install the package and check your machine:
+Or install with Homebrew (macOS and Linux):
 
 ```bash
-pip install kinocut==2.5.2
+brew install kyanitelabs/tap/kinocut
+kino doctor
+```
+
+Or install the package from PyPI and check your machine:
+
+```bash
+pip install kinocut==2.6.0
 kino doctor
 ```
 
 `kino doctor` lists which features are ready and what each missing one needs. Optional
 features install as extras; the [install matrix](docs/INSTALL.md) lists them all.
 
-- **One-click & multi-platform setup:** <a href="vscode:mcp/install?%7B%22name%22%3A%22kinocut%22%2C%22command%22%3A%22uvx%22%2C%22args%22%3A%5B%22--from%22%2C%22kinocut%3D%3D2.5.2%22%2C%22kino%22%2C%22--mcp%22%5D%7D">Install in VS Code</a> · <a href="cursor://anysphere.cursor-deeplink/mcp/install?name=kinocut&config=eyJjb21tYW5kIjoidXZ4IiwiYXJncyI6WyItLWZyb20iLCJraW5vY3V0PT0yLjUuMiIsImtpbm8iLCItLW1jcCJdfQ%3D%3D">Install in Cursor</a> · [All platforms](docs/INSTALL_PLATFORMS.md) (Codex CLI, Windsurf, Zed, Cline/Roo Code, OpenCode, Hermes, Gemini CLI, Chrome Companion).
+- **One-click & multi-platform setup:** <a href="vscode:mcp/install?%7B%22name%22%3A%22kinocut%22%2C%22command%22%3A%22uvx%22%2C%22args%22%3A%5B%22--from%22%2C%22kinocut%3D%3D2.6.0%22%2C%22kino%22%2C%22--mcp%22%5D%7D">Install in VS Code</a> · <a href="cursor://anysphere.cursor-deeplink/mcp/install?name=kinocut&config=eyJjb21tYW5kIjoidXZ4IiwiYXJncyI6WyItLWZyb20iLCJraW5vY3V0PT0yLjYuMCIsImtpbm8iLCItLW1jcCJdfQ%3D%3D">Install in Cursor</a> · [Chrome Companion ZIP](https://kyanitelabs.github.io/kinocut/downloads/kinocut-chrome-companion-latest.zip) · [All platforms](docs/INSTALL_PLATFORMS.md) (T3 Code, Codex CLI, Windsurf, Zed, Cline/Roo Code, OpenCode, Hermes, Gemini CLI, Omarchy).
 
 For Claude Desktop extension installs, `python3 scripts/build-mcpb.py` builds a local `.mcpb`
 from `mcpb/`. It is unsigned and labeled **user-configured-local-access**: it launches your
@@ -102,11 +109,20 @@ in the catalog. The agent calls `list_operations` to see what a family can do an
 code as the named tool, so the results are identical. See
 [MCP operation families](docs/MCP_TOOL_FAMILIES.md).
 
-The 18-tool default listing is 22,928 bytes of JSON. The full 210-tool catalog is 165,959 bytes, and 117,526 with `KINOCUT_COMPACT_SCHEMAS=1` (`-29.2%`, about `12k` fewer tokens a turn at four bytes a token; measured on 2.5.1 with mcp 2.4.1).
+The 18-tool default listing is 22,928 bytes of JSON. The full 210-tool catalog is 165,959 bytes, and 117,526 with `KINOCUT_COMPACT_SCHEMAS=1` (`-29.2%`, about `12k` fewer tokens a turn at four bytes a token; measured with `mcp 2.4.1`).
 
-## Fast, lean and built for real media (`2.5.0`)
+## Native MCP 2.x
 
-The `2.5.0` engine replaces buffered FFmpeg/Python loops with `O(1)` streaming sinks,
+Kinocut 2.6.0 uses MCP 2.x natively across stdio and Streamable HTTP (`mcp>=2.3,<3`, verified on `2.3.0` and `2.4.1`) without changing any tool input schema or synchronous Python call:
+
+- **Form elicitation:** Elicitation-capable clients prompt you directly before `video_direct_apply(confirm=False)` runs or before an `output_exists` overwrite replaces a file. Declines, cancellations, and transport errors fail closed; older clients keep dry-run and refusal behavior unchanged.
+- **Stage-named progress:** Long tools emit `starting`, `palettegen`, `normalize`, `filtergraph`, `encode`, `render`, and `complete` progress notifications while keeping existing 1-arg and 2-arg callbacks compatible.
+- **Async task lifecycle:** Task-augmented `tools/call` jobs run inside a bounded in-memory store (`MAX_ACTIVE_TASKS=8`, `MAX_STORED_TASKS=64`) exposing `tasks/get`, `tasks/list`, `tasks/result`, and `tasks/cancel` with `io.modelcontextprotocol/related-task` metadata.
+- **Discovery and cache hints:** `serverInfo` declares `websiteUrl` (`https://kinocut.dev/`) and PNG/SVG `icons`. List responses emit `cache_hints` on `2026-07-28` (`tools/list`, `prompts/list`, and `resources/templates/list` at `300_000 ms` public; `resources/list` at `60_000 ms` private).
+
+## Fast, lean and built for real media
+
+The engine replaces buffered FFmpeg/Python loops with `O(1)` streaming sinks,
 vectorized NumPy/SciPy DSP, disk-cached probes, and lazy imports — keeping full quality and
 pure-Python fallbacks intact (measured on Apple Silicon, Python 3.14.6, FFmpeg 9.1):
 
@@ -124,8 +140,10 @@ pure-Python fallbacks intact (measured on Apple Silicon, Python 3.14.6, FFmpeg 9
 
 Plus stream-copy AAC concat joins that open at `start_time=0.000000`, automatic 10-bit HLG/PQ HDR → `bt709`
 SDR tone-mapping where FFmpeg has the `zscale` and `tonemap` filters (`KINOCUT_PRESERVE_10BIT=1` keeps 10-bit
-HEVC; since the 2.5.1 release, a file FFmpeg cannot tone-map keeps its HDR tags), and `-aac_tns 0`
-FFmpeg 9.1 true-peak compliance. Full benchmarks: [2.5.0 release notes](docs/status/2026-12-26-2.5.0-release-notes.md).
+HEVC; files FFmpeg cannot tone-map keep their HDR tags), coarse-time-base frame cuts with Display-Matrix JSON
+decoding, zero-extra core safety without `numpy`/`Pillow`/`PyYAML`, and `-aac_tns 0` FFmpeg 9.1 true-peak
+compliance. Current release details: [2.6.0 release notes](docs/status/2026-12-29-2.6.0-release-notes.md) ·
+[engine benchmarks](docs/status/2026-12-26-2.5.0-release-notes.md).
 
 ## Review a cut where you already are
 
@@ -141,23 +159,22 @@ FFmpeg 9.1 true-peak compliance. Full benchmarks: [2.5.0 release notes](docs/sta
   it can fetch; Kinocut does not serve one.
 - **Anywhere else.** `kino release-checkpoint clip.mp4` writes a thumbnail, a storyboard
   and a pass/fail quality report next to the clip.
-- **Edit-Bay Cinema-Glass GUI (`2.5.0`).** Six offline surfaces share one
+- **Edit-Bay Cinema-Glass GUI.** Six offline surfaces share one
   zero-network optical theme system (`kino theme`):
   - **Projection-gate `review.html` & blinded A/B split-wipe** (`kino review-ui`) — live `<canvas>`
     video-bleed backlight, sprocket-rail gates (`1.85:1` / `16:9` / `9:16`), interactive wipe seam,
-    and `B` to switch bays (`Shift+B` opens the Bay Inspector; the 2.5.1 release gave `B`
-    to bay switching, where 2.5.0 opened the Bay Inspector with it).
+    and `B` to switch bays (`Shift+B` opens the Bay Inspector).
   - **Audio audition deck** (`kinocut.audio_sync.build_ab_audition`) — per-stem procedural waveforms
     and equal-step LUFS meters.
-  - **Inline review card** (`video_review_card`) — `13 KB` of CSS, `62 KB` with its fonts; complete long-path approval bindings require the separate [#946](https://github.com/KyaniteLabs/kinocut/pull/946) fix.
+  - **Inline review card** (`video_review_card`) — `13 KB` of CSS, `62 KB` with its fonts.
   - **Hermes Desktop Studio** (`plugins/kinocut/desktop/plugin.js`) — host-token glass, `9:16`
     safe-zone + `78% / 90% / 92%` caption guides, and live render ETA pane.
-  - **Chrome / Chromium / Brave MV3 Companion** (`extensions/chrome/`) — toolbar popup with
+  - **Chrome / Chromium / Brave MV3 Companion** ([download ZIP](https://kyanitelabs.github.io/kinocut/downloads/kinocut-chrome-companion-latest.zip) · `extensions/chrome/`) — toolbar popup with
     `B` bay switching, Bay Inspector (`Shift+B`) and live bidirectional `theme` Native Messaging sync.
   Pick from three darkroom-calibrated bay grades (**`01 Calcite`**, **`02 Edit Bay`** default,
   **`03 Safelight`**), Light/Dark polarities, `.kc-solid` opaque mode, or live **`omarchy`**
-  follow on Omarchy (the 2.5.1 release adds `kino theme omarchy --install`, which hooks
-  the theme switch, adds the launcher entry and links the skill) — all with bundled OFL WOFF2 fonts (`-49.7 KB/page` shared stylesheet) and
+  follow on Omarchy (`kino theme omarchy --install` hooks the theme switch, adds the launcher entry
+  and links the skill) — all with bundled OFL WOFF2 fonts (`-49.7 KB/page` shared stylesheet) and
   verified `6×11` optical contrast over `#000000` and `#ffffff` frames (`D1..D3 >= 11.75:1`,
   `D4` glass `>= 5.21:1`). See [design system](docs/DESIGN-SYSTEM.md).
 
@@ -251,24 +268,27 @@ benchmark is 64 synthetic clips, not a full episode and not human listening appr
 
 | | Version | Surface |
 | --- | --- | --- |
-| **Published** on PyPI, npm and the MCP Registry | **2.5.2** (2026-12-29) | 210 MCP tools with `KINOCUT_TOOLS=all`, 18 by default, 180 CLI commands (post-2.5.1 clock, zero-extra, snapshot, and release-guardrail fixes; [2.5.2 notes](docs/status/2026-12-29-2.5.2-release-notes.md)), plus Chrome Companion extension and T3 Code plugin |
-| **Previous release** | **2.5.1** (2026-12-29) | 210 MCP tools / 18 default / 180 CLI (`kino theme omarchy --install`, `mcp>=2.3,<3`, frame-cut/merge/body-swap/ownership fixes, Edit-Bay Cinema-Glass UI) |
-| **Compatibility package** | `mcp-video==1.6.30` | Published compatibility release installs `kinocut==2.5.2` for anyone still on the old name |
+| **Published** on PyPI, npm, GHCR, Homebrew, and the MCP Registry | **2.6.0** (2026-12-29) | 210 MCP tools with `KINOCUT_TOOLS=all`, 18 by default, 180 CLI commands (native MCP 2.x elicitation, stage-named progress, async tasks, `cache_hints`, `serverInfo` metadata, plus #1042/#1046/#1048; [2.6.0 notes](docs/status/2026-12-29-2.6.0-release-notes.md)), plus Chrome Companion ZIP and T3 Code setup |
+| **Previous release** | **2.5.2** (2026-12-29) | 210 MCP tools / 18 default / 180 CLI (post-2.5.1 clock, zero-extra, snapshot, and release-guardrail fixes; [2.5.2 notes](docs/status/2026-12-29-2.5.2-release-notes.md)) |
+| **Prior release** | **2.5.1** (2026-12-29) | 210 MCP tools / 18 default / 180 CLI (`kino theme omarchy --install`, `mcp>=2.3,<3`, frame-cut/merge/body-swap/ownership fixes, Edit-Bay Cinema-Glass UI) |
+| **Compatibility package** | `mcp-video==1.6.31` | Published compatibility release installs `kinocut==2.6.0` for anyone still on the old name |
 
-Install from PyPI: the published 2.5.2 package includes the optional object-matte extra
-(`kinocut[object-matte]==2.5.2`), which adds no new MCP tool.
+Install from PyPI: the published 2.6.0 package includes the optional object-matte extra
+(`kinocut[object-matte]==2.6.0`), which adds no new MCP tool.
 
 **Releases up to 1.11.1 need `mcp<2`.** They do not cap the `mcp` package, so installed today they
 pull mcp 2.x, which removed the module they import, and they cannot start. Pin `mcp<2` beside them.
 1.12.0 and later cap it themselves, and 2.5.1+ run on mcp 2.x.
 
-Full notes: [CHANGELOG.md](CHANGELOG.md) · [2.5.2 release notes](docs/status/2026-12-29-2.5.2-release-notes.md) · published [2.5.2 on PyPI](https://pypi.org/project/kinocut/2.5.2/)
+Full notes: [CHANGELOG.md](CHANGELOG.md) · [2.6.0 release notes](docs/status/2026-12-29-2.6.0-release-notes.md) · published [2.6.0 on PyPI](https://pypi.org/project/kinocut/2.6.0/)
 
 | | |
 | --- | --- |
 | **Source** | [GitHub](https://github.com/KyaniteLabs/kinocut) (canonical) · [Forgejo](https://git.kyanitelabs.tech/KyaniteLabs/kinocut) (downstream mirror) |
 | **MCP Registry** | [`tech.kyanitelabs/kinocut`](https://registry.modelcontextprotocol.io/v0/servers/tech.kyanitelabs%2Fkinocut/versions/latest) |
 | **PyPI** | [`kinocut`](https://pypi.org/project/kinocut/) |
+| **Homebrew** | [`kyanitelabs/tap/kinocut`](https://github.com/KyaniteLabs/homebrew-tap) |
+| **Chrome Companion** | [`kinocut-chrome-companion-latest.zip`](https://kyanitelabs.github.io/kinocut/downloads/kinocut-chrome-companion-latest.zip) |
 | **Site** | [kinocut.dev](https://kinocut.dev/) |
 | **Runs on** | macOS, Linux, Windows, with Python 3.11+ and FFmpeg |
 
@@ -284,19 +304,20 @@ setups should use `kinocut`, `from kinocut import Client` and `kino`. See
 Kinocut es un servidor MCP local para que tu agente de IA edite video con barreras de
 seguridad: recorta, une, subtitula, mezcla audio, crea Shorts y revisa la calidad antes de
 entregarte el corte. Nunca sobrescribe tus archivos sin permiso y no sube nada a la nube.
-La versión publicada es **2.5.2**, con cortes precisos bajo rotación y bases de tiempo gruesas,
-seguridad sin extras opcionales (`numpy`/`Pillow`/`PyYAML`), integración nativa para Omarchy,
-soporte para `mcp>=2.3,<3` y la interfaz offline **Edit-Bay Cinema-Glass**
-(`kino theme`: `01 Calcite`, `02 Edit Bay`, `03 Safelight` y sincronización `omarchy`), reducción de
-hasta `1,716.79x` en RAM con streaming FFmpeg y aceleración de `45.20x` en DSP vectorizado.
-Necesitas [FFmpeg](https://ffmpeg.org/) en el `PATH`. La versión **2.5.1** añade la
-instalación en Omarchy con un comando (`kino theme omarchy --install`) y ejecuta el servidor MCP
-sobre mcp 2.x.
+La versión publicada es **2.6.0**. Usa MCP 2.x de forma nativa (`mcp>=2.3,<3`: confirmación por
+formulario con *elicitation*, progreso con nombre de etapa, tareas asíncronas, `cache_hints` y
+metadatos de servidor), incluye instalación en Omarchy con un comando (`kino theme omarchy --install`),
+cortes precisos bajo rotación y bases de tiempo gruesas, núcleo seguro sin extras opcionales
+(`numpy`/`Pillow`/`PyYAML`), la interfaz offline **Edit-Bay Cinema-Glass**
+(`kino theme`: `01 Calcite`, `02 Edit Bay`, `03 Safelight` y sincronización `omarchy`),
+paquete Homebrew (`brew install kyanitelabs/tap/kinocut`), extensión Chrome Companion en ZIP,
+reducción de hasta `1,716.79x` en RAM con streaming FFmpeg y aceleración de `45.20x` en DSP vectorizado.
+Necesitas [FFmpeg](https://ffmpeg.org/) en el `PATH`.
 
 ```bash
-pip install kinocut==2.5.2
+brew install kyanitelabs/tap/kinocut   # o: pip install kinocut==2.6.0
 kino doctor
-claude mcp add kinocut -- uvx --from kinocut==2.5.2 kino --mcp
+claude mcp add kinocut -- uvx --from kinocut==2.6.0 kino --mcp
 ```
 
 `kino doctor` te dice qué funciones están listas y qué falta instalar. La documentación

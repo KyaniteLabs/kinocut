@@ -3,14 +3,14 @@
 Run Kinocut's guarded local video editing, Edit-Bay cinema-glass review UIs, and
 live Omarchy theme follow on Arch / Hyprland with zero cloud account or API key.
 
-All published launch pins below stay on **`kinocut==2.5.2`**.
+All published launch pins below stay on **`kinocut==2.6.0`**.
 
 ## 1. Install
 
 ```bash
 sudo pacman -S ffmpeg uv
-uv tool install kinocut==2.5.2
-uvx --from kinocut==2.5.2 kino doctor
+uv tool install kinocut==2.6.0
+uvx --from kinocut==2.6.0 kino doctor
 ```
 
 `uv tool` keeps Kinocut, and the `mcp` package it needs, in an environment of its
@@ -81,8 +81,8 @@ execution, falls back to `ecn2-bath` / `dark` when Omarchy is absent):
 
 ```bash
 ./packaging/omarchy/install-omarchy.sh --browser chromium --extension-id <EXTENSION_ID>
-# or directly:
-python3 -m kinocut.native_messaging --install --browser brave --extension-id <EXTENSION_ID>
+# or directly (using kino's own interpreter so uv tool installs resolve kinocut):
+"$(head -n1 "$(command -v kino)" | sed 's/^#!//')" -m kinocut.native_messaging --install --browser brave --extension-id <EXTENSION_ID>
 ```
 
 When connected, the popup syncs Edit-Bay theme state with the local host via the
@@ -93,9 +93,9 @@ resolution. When disconnected, it continues offline using `chrome.storage.local`
 
 Use the same published stdio launcher across hosts on Omarchy:
 
-- **Claude Code:** `claude mcp add kinocut -- uvx --from kinocut==2.5.2 kino --mcp`
-- **Codex CLI (`~/.codex/config.toml`):** `command = "uvx"`, `args = ["--from", "kinocut==2.5.2", "kino", "--mcp"]`
-- **OpenCode (`~/.config/opencode/opencode.json`):** `command: ["uvx", "kinocut==2.5.2"]`
+- **Claude Code:** `claude mcp add kinocut -- uvx --from kinocut==2.6.0 kino --mcp`
+- **Codex CLI (`~/.codex/config.toml`):** `command = "uvx"`, `args = ["--from", "kinocut==2.6.0", "kino", "--mcp"]`
+- **OpenCode (`~/.config/opencode/opencode.json`):** `command: ["uvx", "kinocut==2.6.0"]`
 - **T3 Code:** copy `plugins/kinocut/t3-code/.mcp.json` into the environment's MCP settings
 - **Hermes Agent & Desktop:** `hermes plugins install kinocut`
 

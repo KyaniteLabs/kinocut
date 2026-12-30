@@ -115,16 +115,20 @@ def _register_audio_commands(runner: CommandRunner) -> None:
         )
 
     runner.register("normalize-audio", _normalize)
-    runner.register(
-        "audio-waveform",
-        engine_cmd(
-            "mcp_video.engine:audio_waveform",
-            "Extracting waveform...",
-            "input",
-            formatter=_format_audio_waveform,
-            bins="bins",
-        ),
-    )
+
+    def _audio_waveform(a, j):
+        from ..engine import audio_waveform
+        from ..ffmpeg_helpers import _atomic_artifact, _open_staged_writer
+
+        res = _with_spinner("Extracting waveform...", audio_waveform, a.input, bins=a.bins)
+        if a.output:
+            payload = res.model_dump(mode="json") if hasattr(res, "model_dump") else res
+            encoded = (_json.dumps(payload, indent=2) + "\n").encode("utf-8")
+            with _atomic_artifact(a.output) as staged, _open_staged_writer(staged) as stream:
+                stream.write(encoded)
+        _out(res, j, _format_audio_waveform)
+
+    runner.register("audio-waveform", _audio_waveform)
 
     def _gen_subs(a, j):
         _out(

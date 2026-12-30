@@ -120,6 +120,14 @@ def translate_caption_file(
     translator: Callable[[str, str, str], str] | None = None,
 ) -> TranslateResult:
     """Translate an SRT file. Never claims unsupported pairs as done."""
+    if not isinstance(source_lang, str) or not source_lang.strip():
+        raise MCPVideoError(
+            "source_lang must be a non-empty string", error_type="validation_error", code="invalid_parameter"
+        )
+    if not isinstance(target_lang, str) or not target_lang.strip():
+        raise MCPVideoError(
+            "target_lang must be a non-empty string", error_type="validation_error", code="invalid_parameter"
+        )
     src = Path(_validate_input_path(input_path))
     src_l = source_lang.lower().strip()
     tgt_l = target_lang.lower().strip()
@@ -132,7 +140,15 @@ def translate_caption_file(
             error_type="validation_error",
             code="unsupported_translate_pair",
         )
-    cues = _parse_srt(src.read_text(encoding="utf-8"))
+    try:
+        raw_srt = src.read_text(encoding="utf-8")
+    except (UnicodeDecodeError, OSError) as exc:
+        raise MCPVideoError(
+            "caption file must be readable UTF-8 SRT text",
+            error_type="validation_error",
+            code="invalid_srt",
+        ) from exc
+    cues = _parse_srt(raw_srt)
     if not cues:
         raise MCPVideoError(
             "no SRT cues found",
