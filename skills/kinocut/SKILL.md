@@ -5,12 +5,11 @@ description: Use when agents edit local video safely with Kinocut. MCP, Python, 
 
 # Kinocut
 
-Use Kinocut when an agent needs a structured video-editing surface instead of hand-writing FFmpeg commands. Published 2.6.1 serves **210 MCP tools / 180 CLI commands** with `KINOCUT_TOOLS=all`; the default registration is an 18-tool default (an 8-tool hot path, eight operation families, and `list_operations` / `describe_operation`, which reach every operation). `KINOCUT_TOOLS=profile:editor` selects the editor profile. `list_operations` finds an operation without reading this manual.
+Use Kinocut when an agent needs a structured video-editing surface instead of hand-writing FFmpeg commands. With `KINOCUT_TOOLS=all`, Kinocut serves **210 MCP tools / 180 CLI commands**; the default registration is an 18-tool curated core (an 8-tool hot path, eight operation families, and `list_operations` / `describe_operation`, which reach every operation). `KINOCUT_TOOLS=profile:editor` selects the editor profile. `list_operations` finds an operation without reading this manual.
 
 Inspect the installed schemas before using newer additions.
 
-**Tool surface.** The default registration is the 18-tool default.
-A tool named below that is not in the default 18 is still reachable as an
+**Tool surface.** A tool named below that is not in the default 18 is still reachable as an
 operation: find it with `list_operations`, read its arguments with
 `describe_operation` (`operation=<name>`), then call its family tool, for example
 `video_ai_ops` with `operation="video_quality_check"` and `params={...}`. A tool

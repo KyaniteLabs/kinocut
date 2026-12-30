@@ -135,9 +135,9 @@ jobs:
         # pin deliberately together with the pyproject floor.
         run: .venv/bin/pip install "ruff==0.15.13"
       - name: Ruff check
-        run: .venv/bin/ruff check kinocut/ kinocut_sound/ mcp_video.py tests/ scripts/ qa/ .github/scripts/check-hyperframes-results.py .github/scripts/merged_tree_tested.py .github/scripts/check_changelog_collision.py
+        run: .venv/bin/ruff check kinocut/ kinocut_sound/ mcp_video.py tests/ scripts/ qa/ .github/scripts/
       - name: Ruff format check
-        run: .venv/bin/ruff format --check kinocut/ kinocut_sound/ mcp_video.py tests/ scripts/ qa/ .github/scripts/check-hyperframes-results.py .github/scripts/merged_tree_tested.py .github/scripts/check_changelog_collision.py
+        run: .venv/bin/ruff format --check kinocut/ kinocut_sound/ mcp_video.py tests/ scripts/ qa/ .github/scripts/
       - name: Type check core modules
         run: |
           .venv/bin/pip install -e . pyright==1.1.414
@@ -350,21 +350,14 @@ jobs:
           - check: Golden path (render + quality gate)
             work: golden-path
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - name: Report the work job's outcome
         env:
           NO_WORK: ${{ needs.changes.result == 'success' && needs.changes.outputs.code != 'true' }}
           WORK_RESULT: ${{ needs.golden-path.result }}
-        run: |
-          set -euo pipefail
-          echo "work job: ${{ matrix.work }}  outcome: $WORK_RESULT  no code work requested: $NO_WORK"
-          if [ "$WORK_RESULT" = "success" ]; then
-            echo "passed: the work job succeeded"
-          elif [ "$NO_WORK" = "true" ] && [ "$WORK_RESULT" = "skipped" ]; then
-            echo "satisfied with no work: the change touches no code"
-          else
-            echo "::error::this check cannot pass while ${{ matrix.work }} is $WORK_RESULT"
-            exit 1
-          fi
+        run: python3 .github/scripts/report_required_check.py --work-name "${{ matrix.work }}" --work-result "$WORK_RESULT" --no-work "$NO_WORK"
 
   compatibility-shard:
     name: Compatibility shard ${{ matrix.shard }} (Python ${{ matrix.python-version }})

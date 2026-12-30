@@ -174,6 +174,8 @@ def test_verify_pages_surface_happy_and_failure_modes(monkeypatch) -> None:
             return 200, {"name": "tech.kyanitelabs/kinocut"}, ""
         if url.endswith("/.well-known/api-catalog"):
             return 200, good_catalog, ""
+        if url.endswith("/downloads/latest.json"):
+            return 200, {"version": "2.6.0"}, ""
         raise AssertionError(url)
 
     monkeypatch.setattr(live, "_get_json", _ok_json)
@@ -205,16 +207,33 @@ def test_verify_pages_surface_happy_and_failure_modes(monkeypatch) -> None:
     )
     assert any("pages_api_catalog" in msg and "llms-full.txt" in msg for msg in live.verify_pages_surface("2.6.0"))
 
+    # Absent latest.json (404) is tolerated while the transition ships.
+    monkeypatch.setattr(live, "_check_http_ok", lambda url, method="HEAD": (True, "HTTP 200"))
+    monkeypatch.setattr(
+        live,
+        "_get_json",
+        lambda url: (404, None, "HTTP 404") if url.endswith("/downloads/latest.json") else _ok_json(url),
+    )
+    assert live.verify_pages_surface("2.6.0") == []
+
+    # Stale latest.json fails closed.
+    monkeypatch.setattr(
+        live,
+        "_get_json",
+        lambda url: (200, {"version": "2.5.0"}, "") if url.endswith("/downloads/latest.json") else _ok_json(url),
+    )
+    assert any("pages_chrome_zip" in msg and "2.5.0" in msg for msg in live.verify_pages_surface("2.6.0"))
+
 
 def test_verify_pages_surface_settle_window_and_cli_flag(monkeypatch, tmp_path: Path) -> None:
-    calls = {"n": 0}
+    calls: list[set[str] | None] = []
     now = [0.0]
 
-    def _probe(claimed: str, base_url: str) -> dict[str, str]:
-        calls["n"] += 1
-        return {} if calls["n"] >= 2 else {"pages_mcp_json": "pages_mcp_json: HTTP 404"}
+    def _probe(claimed: str, base_url: str, *, only: set[str] | None = None) -> dict[str, str]:
+        calls.append(only)
+        return {} if len(calls) >= 2 else {"pages_mcp_json": "pages_mcp_json: HTTP 404"}
 
-    monkeypatch.setattr(live, "_probe_pages_once", _probe)
+    monkeypatch.setattr(live, "_probe_pages_checks", _probe)
     assert (
         live.verify_pages_surface(
             "2.6.0",
@@ -225,7 +244,7 @@ def test_verify_pages_surface_settle_window_and_cli_flag(monkeypatch, tmp_path: 
         )
         == []
     )
-    assert calls["n"] == 2
+    assert calls == [None, {"pages_mcp_json"}]
     assert now[0] == 15
 
     claims = tmp_path / "claims.json"

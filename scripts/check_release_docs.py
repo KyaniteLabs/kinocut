@@ -148,9 +148,9 @@ def check_docs_consistency(root: Path = ROOT, release_notes_path: Path | None = 
     fixes_rows = count_fixes_table_rows(notes_text)
     if claims and claims.get("published_version") == version and claims.get("release_candidate_version") == version:
         status_match = re.search(r"(?m)^\*\*Status:\*\*\s*(.+)$", notes_text)
-        if status_match and "release candidate" in status_match.group(1).lower():
+        if not status_match or not status_match.group(1).lstrip().startswith("Published"):
             failures.append(
-                f"{notes_path.relative_to(root)}: **Status:** still says 'Release candidate' "
+                f"{notes_path.relative_to(root)}: **Status:** must start with 'Published' "
                 f"while published_version == release_candidate_version == {version}"
             )
 
@@ -202,8 +202,11 @@ def check_docs_consistency(root: Path = ROOT, release_notes_path: Path | None = 
     # 5. Check cited commit SHAs in Test and CI reliability exist in git or are explicitly marked superseded.
     test_ci = markdown_section(notes_text, "## Test and CI reliability")
     if test_ci and (root / ".git").exists():
-        for match in re.finditer(r"`([0-9a-f]{7,40})`", test_ci):
-            sha = match.group(1)
+        for match in re.finditer(r"(?P<ctx>(?:commit|sha)\s+|@)?`(?P<sha>[0-9a-f]{7,40})`", test_ci, re.IGNORECASE):
+            sha = match.group("sha")
+            # Ignore pure-decimal tokens (e.g. GitHub Actions run IDs like `52681833417`) unless introduced as a commit.
+            if not match.group("ctx") and not re.search(r"[a-f]", sha, re.IGNORECASE):
+                continue
             line_start = test_ci.rfind("\n", 0, match.start()) + 1
             line_end = test_ci.find("\n", match.end())
             line = test_ci[line_start : len(test_ci) if line_end == -1 else line_end].lower()

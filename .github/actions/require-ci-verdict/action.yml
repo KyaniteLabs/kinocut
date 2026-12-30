@@ -1,0 +1,38 @@
+name: Require CI verdict
+description: Verify that the target commit passed real execution runs of the named workflows before publishing.
+
+inputs:
+  repository:
+    description: GitHub owner/repo slug
+    required: true
+  sha:
+    description: Exact commit SHA to verify
+    required: true
+  token:
+    description: GitHub token with actions:read
+    required: true
+  workflows:
+    description: Space-separated workflow filenames (default "ci.yml mcpb.yml")
+    required: false
+    default: "ci.yml mcpb.yml"
+
+runs:
+  using: composite
+  steps:
+    - name: Verify real CI execution verdict
+      shell: bash
+      env:
+        GITHUB_TOKEN: ${{ inputs.token }}
+        VERDICT_REPOSITORY: ${{ inputs.repository }}
+        VERDICT_SHA: ${{ inputs.sha }}
+        VERDICT_WORKFLOWS: ${{ inputs.workflows }}
+      run: |
+        set -euo pipefail
+        wf_args=()
+        for wf in $VERDICT_WORKFLOWS; do
+          wf_args+=(--workflow "$wf")
+        done
+        python3 .github/scripts/require_ci_verdict.py \
+          --repository "$VERDICT_REPOSITORY" \
+          --sha "$VERDICT_SHA" \
+          "${wf_args[@]}"

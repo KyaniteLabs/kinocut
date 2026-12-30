@@ -8,6 +8,7 @@ import ctypes
 import importlib.util
 import json
 import os
+import shlex
 import shutil
 import stat
 import subprocess
@@ -884,18 +885,24 @@ def test_required_checks_report_the_required_names_only_for_real_outcomes() -> N
 
     bash = shutil.which("bash")
     assert bash is not None
-    script = gate["steps"][0]["run"].replace("${{ matrix.work }}", "clean-runtime")
+    report_step = next(s for s in gate["steps"] if "run" in s)
+    assert "report_required_check.py" in report_step["run"]
+    script = (
+        report_step["run"]
+        .replace("${{ matrix.work }}", "clean-runtime")
+        .replace("python3 ", f"{shlex.quote(sys.executable)} ")
+    )
 
-    def outcome(rebuild: str, work_result: str) -> int:
-        env = {**os.environ, "REBUILD": rebuild, "WORK_RESULT": work_result}
+    def outcome(no_work: str, work_result: str) -> int:
+        env = {**os.environ, "NO_WORK": no_work, "WORK_RESULT": work_result}
         return subprocess.run(  # runs the repository's own gate script
-            [bash, "-c", script], env=env, check=False, capture_output=True, text=True, timeout=20
+            [bash, "-c", script], cwd=ROOT, env=env, check=False, capture_output=True, text=True, timeout=20
         ).returncode
 
-    assert outcome("true", "success") == 0
     assert outcome("false", "success") == 0
-    assert outcome("false", "skipped") == 0  # prose-only change: nothing was asked of the work job
-    assert outcome("true", "skipped") == 1  # work was asked for and did not run
-    assert outcome("true", "failure") == 1
+    assert outcome("true", "success") == 0
+    assert outcome("true", "skipped") == 0  # prose-only change: nothing was asked of the work job
+    assert outcome("false", "skipped") == 1  # work was asked for and did not run
     assert outcome("false", "failure") == 1
-    assert outcome("true", "cancelled") == 1
+    assert outcome("true", "failure") == 1
+    assert outcome("false", "cancelled") == 1

@@ -3,18 +3,6 @@ name: Deploy to GitHub Pages
 on:
   push:
     branches: [master]
-    paths:
-      - "index.html"
-      - "robots.txt"
-      - "sitemap.xml"
-      - "llms.txt"
-      - "docs/public_claims.json"
-      - "server.json"
-      - "docs/llms-full.txt"
-      - ".well-known/**"
-      - "extensions/chrome/**"
-      - "scripts/build_chrome_extension.py"
-      - ".github/workflows/pages.yml"
   workflow_dispatch:
 
 permissions:
@@ -34,6 +22,7 @@ jobs:
       pages: write
       id-token: write
     runs-on: ubuntu-24.04
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -76,8 +65,8 @@ jobs:
       # Fail-closed claims gate (SOP 5-Checkpoint item 8): nothing is uploaded or
       # deployed unless the repo's existing claims suite passes on the staged files.
       # Reuse, not a second gate: tests/test_public_claims.py is the same offline
-      # suite that .forgejo/workflows/claims-live.yml runs after publish; the live
-      # registry half of that mechanism stays in claims-live.yml.
+      # claims suite that runs before deployment; live registry checks live in
+      # .github/workflows/claims-live.yml.
       - name: Public claims gate (fail-closed)
         run: |
           set -euo pipefail
@@ -95,7 +84,7 @@ jobs:
           # which this job does not install; the claims suite uses none of its fixtures
           # and imports only the standard library plus pytest.
           python3 -m venv .venv-claims
-          .venv-claims/bin/pip install --disable-pip-version-check --quiet pytest
+          .venv-claims/bin/pip install --disable-pip-version-check --quiet "pytest==9.0.3"
           .venv-claims/bin/python -m pytest tests/test_public_claims.py --noconftest
       - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5
         with:

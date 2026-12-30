@@ -124,7 +124,9 @@ SURFACES: tuple[Surface, ...] = (
     Surface("mcpb/manifest.json", "pins", CANDIDATE, "kinocut=="),
     Surface("npm/bin/kinocut.js", "pins", CANDIDATE, "kinocut=="),
     Surface("compat/mcp-video-shim/pyproject.toml", "toml_pin", CANDIDATE, "kinocut=="),
+    Surface("compat/mcp-video-shim/README.md", "pins", CANDIDATE, "kinocut=="),
     Surface("README-PYPI.md", "pins", CANDIDATE, "kinocut=="),
+    Surface("skills/kinocut/SKILL.md", "pins", CANDIDATE, "kinocut=="),
     # -- published: the release a reader can install today --------------
     Surface("docs/public_claims.json", "claims_version", PUBLISHED, "published_version"),
     Surface("plugins/kinocut/plugin.json", "json_version", PUBLISHED, "version"),

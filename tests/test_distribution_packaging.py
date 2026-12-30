@@ -101,23 +101,13 @@ def test_publish_distribution_assets_job_enforces_verdict_and_binding() -> None:
     )
 
     pages_raw = (ROOT / ".github" / "workflows" / "pages.yml").read_text(encoding="utf-8")
-    assert "extensions/chrome/**" in pages_raw
     assert "scripts/build_chrome_extension.py --output-dir _site/downloads --latest-alias" in pages_raw
     assert "include-hidden-files: true" in pages_raw
     pages_cfg = yaml.safe_load(pages_raw)
     # PyYAML parses bare `on:` as boolean True.
-    pages_paths = set(pages_cfg.get("on", pages_cfg.get(True, {}))["push"]["paths"])
-    for expected_path in (
-        "index.html",
-        "robots.txt",
-        "sitemap.xml",
-        "llms.txt",
-        "server.json",
-        "docs/llms-full.txt",
-        ".well-known/**",
-        "extensions/chrome/**",
-    ):
-        assert expected_path in pages_paths
+    push_cfg = pages_cfg.get("on", pages_cfg.get(True, {}))["push"]
+    assert push_cfg.get("branches") == ["master"]
+    assert "paths" not in push_cfg
 
 
 def test_api_catalog_links_use_live_pages_hosts() -> None:

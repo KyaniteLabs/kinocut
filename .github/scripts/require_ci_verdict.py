@@ -14,15 +14,17 @@ with the same tree SHA and verifies those jobs succeeded there.
 from __future__ import annotations
 
 import argparse
-import json
 import os
 import sys
 import urllib.parse
-import urllib.request
-from collections.abc import Callable
+from pathlib import Path
 from typing import Any
 
-Fetch = Callable[[str], Any]
+_SCRIPTS_DIR = str(Path(__file__).resolve().parent)
+if _SCRIPTS_DIR not in sys.path:
+    sys.path.insert(0, _SCRIPTS_DIR)
+
+from _gh import Fetch, fetch_with, newest_run, owning_merged_prs, tree_sha  # noqa: E402
 
 REQUIRED_CI_JOBS = (
     "Test shard 1/2 (Python 3.14)",
@@ -31,29 +33,6 @@ REQUIRED_CI_JOBS = (
     "Lint",
     "Package surface",
 )
-
-
-def _fetch_with(api_url: str, token: str) -> Fetch:
-    if not api_url.startswith("https://"):
-        raise ValueError(f"refusing non-HTTPS API URL {api_url!r}")
-
-    def fetch(path: str) -> Any:
-        request = urllib.request.Request(  # noqa: S310 - HTTPS enforced above
-            api_url.rstrip("/") + path,
-            headers={
-                "Accept": "application/vnd.github+json",
-                "Authorization": f"Bearer {token}",
-                "X-GitHub-Api-Version": "2022-11-28",
-            },
-        )
-        with urllib.request.urlopen(request, timeout=20) as response:  # noqa: S310 - HTTPS enforced above
-            return json.load(response)
-
-    return fetch
-
-
-def _newest(runs: list[dict[str, Any]]) -> dict[str, Any]:
-    return max(runs, key=lambda run: (run.get("run_number", 0), run.get("run_attempt", 0), run.get("id", 0)))
 
 
 def _missing_real_jobs(fetch: Fetch, repository: str, run_id: Any) -> list[str]:
@@ -75,29 +54,16 @@ def _missing_real_jobs(fetch: Fetch, repository: str, run_id: Any) -> list[str]:
     return missing
 
 
-def _tree_sha(fetch: Fetch, repository: str, sha: str) -> str | None:
-    commit = fetch(f"/repos/{repository}/git/commits/{sha}")
-    tree = commit.get("tree") if isinstance(commit, dict) else None
-    return tree.get("sha") if isinstance(tree, dict) else None
-
-
 def _trace_owning_pr_ci(fetch: Fetch, repository: str, sha: str, workflow: str) -> tuple[bool, str]:
-    pulls = fetch(f"/repos/{repository}/commits/{sha}/pulls")
-    merged = [
-        pull
-        for pull in (pulls if isinstance(pulls, list) else [])
-        if isinstance(pull, dict)
-        and pull.get("merged_at")
-        and pull.get("merge_commit_sha") == sha
-        and isinstance(pull.get("base"), dict)
-        and pull["base"].get("ref") == "master"
-    ]
+    merged = owning_merged_prs(fetch, repository, sha)
     if len(merged) != 1:
         return False, f"skipped ci.yml jobs on {sha} cannot be traced ({len(merged)} owning merged PRs)"
     head = merged[0].get("head", {}).get("sha") if isinstance(merged[0].get("head"), dict) else None
     if not isinstance(head, str) or len(head) != 40:
         return False, f"owning PR #{merged[0].get('number')} has no head SHA"
-    if not _tree_sha(fetch, repository, sha) or _tree_sha(fetch, repository, sha) != _tree_sha(fetch, repository, head):
+    pushed_tree = tree_sha(fetch, repository, sha)
+    head_tree = tree_sha(fetch, repository, head)
+    if not pushed_tree or pushed_tree != head_tree:
         return False, f"tree of {sha} differs from owning PR #{merged[0].get('number')} head {head}"
     query = urllib.parse.urlencode({"head_sha": head, "event": "pull_request", "per_page": 100})
     data = fetch(f"/repos/{repository}/actions/workflows/{urllib.parse.quote(workflow)}/runs?{query}")
@@ -108,7 +74,7 @@ def _trace_owning_pr_ci(fetch: Fetch, repository: str, sha: str, workflow: str) 
     ]
     if not runs:
         return False, f"no pull_request {workflow} run recorded for owning PR head {head}"
-    pr_run = _newest(runs)
+    pr_run = newest_run(runs)
     if pr_run.get("status") != "completed" or pr_run.get("conclusion") != "success":
         return (
             False,
@@ -132,7 +98,7 @@ def verdict(fetch: Fetch, repository: str, sha: str, workflow: str) -> tuple[boo
     ]
     if not runs:
         return False, f"no {workflow} run is recorded for {sha}"
-    newest = _newest(runs)
+    newest = newest_run(runs)
     status = newest.get("status")
     if status != "completed":
         return False, f"the newest {workflow} run for {sha} ({newest.get('id')}) is still {status}"
@@ -159,7 +125,7 @@ def main(argv: list[str] | None = None, fetch: Fetch | None = None) -> int:
     parser.add_argument("--workflow", required=True, action="append", help="workflow file name; repeat per workflow")
     args = parser.parse_args(argv)
     if fetch is None:
-        fetch = _fetch_with(os.environ.get("GITHUB_API_URL", "https://api.github.com"), os.environ["GITHUB_TOKEN"])
+        fetch = fetch_with(os.environ.get("GITHUB_API_URL", "https://api.github.com"), os.environ["GITHUB_TOKEN"])
     failures: list[str] = []
     for workflow in args.workflow:
         try:

@@ -108,6 +108,27 @@ def classify(paths: list[str]) -> tuple[bool, bool]:
     return code, docker
 
 
+INTEGRATION_SMOKE_GLOBS = (
+    "kinocut/*",
+    "kinocut_sound/*",
+    "mcp_video.py",
+    "scripts/verify_onboarding_release.py",
+    "tests/fixtures/onboarding-captions.srt",
+    "tests/test_onboarding_release.py",
+    "tests/test_kinocut_distribution.py",
+    "pyproject.toml",
+    "uv.lock",
+    ".github/scripts/install-ffmpeg-ubuntu.sh",
+    ".github/workflows/integration-smoke.yml",
+    ".github/workflows/publish.yml",
+)
+
+
+def classify_integration_smoke(paths: list[str]) -> bool:
+    """Return True when any path affects the integration-smoke matrix."""
+    return any(fnmatch.fnmatch(path, pattern) for path in paths for pattern in INTEGRATION_SMOKE_GLOBS)
+
+
 def _read_nul(stream) -> list[str]:
     """Split a NUL-delimited ``git diff -z`` stream; never splits a pathname."""
     data = stream.buffer.read()
@@ -118,14 +139,25 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument(
         "--github-output",
-        help="append code=/docker= to this file instead of printing a boolean",
+        help="append classification outputs to this file instead of printing a boolean",
+    )
+    parser.add_argument(
+        "--profile",
+        choices=("ci", "integration-smoke"),
+        default="ci",
+        help="classification profile to emit with --github-output",
     )
     args = parser.parse_args(argv)
     if args.github_output:
         paths = _read_nul(sys.stdin)
-        code, docker = classify(paths)
         for path in paths:
             print(f"changed: {path!r}")
+        if args.profile == "integration-smoke":
+            relevant = classify_integration_smoke(paths)
+            with open(args.github_output, "a", encoding="utf-8") as handle:
+                handle.write(f"relevant={'true' if relevant else 'false'}\n")
+            return 0
+        code, docker = classify(paths)
         with open(args.github_output, "a", encoding="utf-8") as handle:
             handle.write(f"code={'true' if code else 'false'}\n")
             handle.write(f"docker={'true' if docker else 'false'}\n")

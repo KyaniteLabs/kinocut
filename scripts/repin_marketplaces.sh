@@ -38,14 +38,8 @@ echo "Pinning kinocut $VERSION @ $SHA (dry_run=$DRY_RUN)"
 
 find_fork() {
   local parent="$1"
-  gh api "users/$ME/repos?per_page=100" --paginate -q ".[].name" | while read -r name; do
-    local p
-    p="$(gh api "repos/$ME/$name" -q '.parent.full_name // empty' 2>/dev/null || true)"
-    if [ "$p" = "$parent" ]; then
-      echo "$ME/$name"
-      return 0
-    fi
-  done
+  gh api "repos/$parent/forks?per_page=100" --paginate \
+    -q ".[] | select(.owner.login == \"$ME\") | .full_name" 2>/dev/null || true
 }
 
 # ---------- Grok (xai-org/plugin-marketplace) ----------
@@ -59,7 +53,7 @@ grok() {
   fi
   fork="$(find_fork "$up" | head -n 1 || true)"
   if [ -z "$fork" ]; then
-    echo "Grok: could not locate $ME fork of $up. Skipping." >&2; return 1
+    echo "Grok: could not locate $ME fork of $up. Skipping." >&2; return 0
   fi
   cd "$WORK" && gh repo clone "$fork" grok -- -q --branch "$branch" && cd grok
   python3 - "$SHA" "$VERSION" <<'PY'
@@ -76,7 +70,7 @@ s = re.sub(r"uvx kinocut==[0-9.]+", f"uvx kinocut=={ver}", s)
 json.loads(s)
 open(p, "w", encoding="utf-8").write(s)
 PY
-  python3 scripts/generate-plugin-index.py && python3 scripts/validate-catalog.py && python3 scripts/generate-plugin-index.py --check
+  env -i PATH="$PATH" python3 scripts/generate-plugin-index.py && env -i PATH="$PATH" python3 scripts/validate-catalog.py && env -i PATH="$PATH" python3 scripts/generate-plugin-index.py --check
   if git diff --quiet; then echo "Grok: already pinned."; return; fi
   if [ "$DRY_RUN" = "1" ]; then
     echo "Grok (dry-run): would commit and push $branch to $fork at $SHA"
@@ -91,7 +85,7 @@ hermes() {
   local up=NousResearch/hermes-agent sub=plugin-catalog-kinocut branch fork
   fork="$(find_fork "$up" | head -n 1 || true)"
   if [ -z "$fork" ]; then
-    echo "Hermes: could not locate $ME fork of $up. Skipping." >&2; return 1
+    echo "Hermes: could not locate $ME fork of $up. Skipping." >&2; return 0
   fi
   if [ "$DRY_RUN" != "1" ]; then
     gh repo sync "$fork" --source "$up" --force >/dev/null 2>&1 || true
@@ -131,7 +125,7 @@ if "kino doctor" not in text:
 p.write_text(text, encoding="utf-8")
 PY
   if python3 -c "import ruamel.yaml" >/dev/null 2>&1; then
-    python3 scripts/validate_plugin_catalog.py plugin-catalog/
+    env -i PATH="$PATH" python3 scripts/validate_plugin_catalog.py plugin-catalog/
   else
     echo "Hermes: ruamel.yaml not installed locally; skipping structural pre-check (CI will enforce it)."
   fi

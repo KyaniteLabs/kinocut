@@ -18,7 +18,7 @@ GitHub (`KyaniteLabs/kinocut`) is the canonical repository for code, issues, PRs
 
 - Public MCP surface uses a 18-tool curated default (`core`), 8 operation families plus `list_operations`/`describe_operation`, and `KINOCUT_TOOLS=all` (210 tools) or `profile:editor` (117 tools). Verify changes against `tests/fixtures/mcp_tool_surface_baseline.json`.
 - CLI entry point `kino` exposes 180 commands independently of MCP registration.
-- Compatibility shim `compat/mcp-video-shim` (`mcp-video`) is versioned separately from `kinocut` and pins the published `kinocut` version.
+- Compatibility shim `compat/mcp-video-shim` (`mcp-video`) is versioned separately from `kinocut` and pins the candidate `kinocut` version in `pyproject.toml`.
 - Runtime requires `mcp>=2.3,<3`. Zero-extra core imports (`kinocut`, `kinocut_sound`) must work without optional extras (`numpy`, `PIL`, `yaml`).
 - Error messages returned to users/agents must pass `tests/test_public_error_value_guard.py`.
 - `mcpb.yml` enforces strict platform skip budgets (`21` Linux / `21` macOS / `87` Windows); branch per platform instead of skipping new tests unconditionally.
