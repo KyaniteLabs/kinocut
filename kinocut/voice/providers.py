@@ -162,11 +162,13 @@ class TranscriptFinalizer:
         if not self._final_parts:
             return None
         raw = " ".join(self._final_parts)
-        text, corrected = after_last_correction(raw)
+        # The grammar resolves the correction (it re-attaches the verb that preceded the marker);
+        # the finalizer only reports that one occurred, so the pre-correction text never mutates.
+        _, corrected = after_last_correction(raw)
         segments = len(self._final_parts)
         self._final_parts = []
         self._final_at = None
-        return Transcript(text=text.strip(), segments=segments, corrected=corrected)
+        return Transcript(text=raw.strip(), segments=segments, corrected=corrected)
 
 
 # -- Echo guard --------------------------------------------------------------------------------------
@@ -197,6 +199,12 @@ class EchoGuard:
             self._recent = [item for item in self._recent if at - item[0] <= self.tail_s]
 
     def is_echo(self, text: str, at: float) -> bool:
+        """True when the transcript repeats a spoken line.
+
+        The overlap is measured against the longer of the two token sets, so a transcript that
+        merely *contains* part of a line (an answer that repeats the option a question suggested)
+        is kept, while a verbatim or near-verbatim echo of the speaker is dropped.
+        """
         heard = _tokens(text)
         if not heard:
             return False
@@ -204,7 +212,7 @@ class EchoGuard:
         candidates = [*self._active.values(), *(tokens for _, tokens in self._recent)]
         for spoken in candidates:
             overlap = len(heard & spoken)
-            if overlap and overlap / len(heard) >= self.threshold:
+            if overlap and overlap / max(len(heard), len(spoken)) >= self.threshold:
                 self.dropped += 1
                 return True
         return False

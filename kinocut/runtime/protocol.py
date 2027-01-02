@@ -40,6 +40,7 @@ class RecordDecodeError(ValueError):
 
 def canonical_json(value: Any) -> str:
     """The one JSON encoding: sorted keys, compact separators, non-ASCII kept, floats forbidden."""
+    _reject_floats(value)
     return json.dumps(
         value,
         sort_keys=True,
@@ -89,6 +90,7 @@ def wire_to_record(payload: Any) -> BaseModel:
     model = RECORD_TYPES.get(payload["record_type"])
     if model is None:
         raise RecordDecodeError(f"unknown record type {payload['record_type']!r}")
+    _reject_floats(payload["record"])  # before validation: a lax `int` field would otherwise accept 1.0
     try:
         return model.model_validate(payload["record"])
     except ValidationError as exc:

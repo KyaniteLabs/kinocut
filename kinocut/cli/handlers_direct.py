@@ -19,7 +19,12 @@ def handle_direct_command(args, *, use_json: bool) -> bool:
     with retry_context("direct", cli=True):
         try:
             result = executor.review(args.input, args.direction, output_path=args.output)
-            if args.apply and result.get("success") and not result.get("question"):
+            if (
+                args.apply
+                and result.get("success")
+                and not result.get("question")
+                and not result.get("conversation_proposal")
+            ):
                 with output_operation(args.overwrite or getattr(args, "allow_existing_output", False)):
                     result = executor.apply(result["plan"], confirm=True)
         except Exception as exc:

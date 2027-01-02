@@ -123,7 +123,7 @@ def test_cli_registers_all_public_commands():
     actions = build_parser()._actions
     commands = next(action.choices for action in actions if isinstance(action, argparse._SubParsersAction))
     assert set(commands) == EXPECTED_CLI_COMMANDS
-    assert len(EXPECTED_CLI_COMMANDS) == 180
+    assert len(EXPECTED_CLI_COMMANDS) == 181
 
 
 def test_agent_cookbook_dry_run():
@@ -310,7 +310,7 @@ def test_default_server_lists_at_most_20_tools_and_all_restores_full_catalog():
 
     assert len(asyncio.run(list_names(None))) <= 20
     all_names = asyncio.run(list_names("all"))
-    assert len(all_names) == 210
+    assert len(all_names) == 212
     assert all_names >= DEFAULT_SERVER_TOOLS
 
 

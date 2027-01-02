@@ -5,6 +5,7 @@ PARSER_COMMANDS: dict[str, tuple[str, ...]] = {
     "core": (
         "blur",
         "color-grade",
+        "conversation",
         "direct",
         "doctor",
         "edit",

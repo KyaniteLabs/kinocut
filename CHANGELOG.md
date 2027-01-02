@@ -9,6 +9,31 @@ This project follows a simple release-note style:
 - `Fixed` for bug fixes.
 - `Security` for vulnerability fixes.
 
+## Unreleased
+
+### Added
+
+- Voice conversation adapters over the conversation controller (KinoCut voice V03): the
+  `video_conversation` and `video_conversation_capabilities` MCP tools, the `kino conversation`
+  CLI command and the in-process `kinocut.client.conversation.ConversationClient` return
+  byte-identical canonical records (`TurnResult`, `CommandReceipt`, `SessionSnapshot`) for the same
+  command stream (`turn` / `control` / `interrupt` / `state`). `KINOCUT_TOOLS=all` lists 212 tools;
+  the CLI has 181 commands. The capability report names ASR/TTS/AEC/model availability on the host
+  and never claims offline readiness without a speech runtime.
+- `kino direct` and `video_direct` now answer an interior removal (`remove seconds six through
+  eight`) with a `conversation_proposal` instead of a zero-step clarification.
+- `kinocut.web.voice`: a loopback-only desktop web service for the hands-free client (per-service
+  bearer token, same-origin check, 64 KiB JSON bodies, no request-line logging).
+
+### Fixed
+
+- The conversation controller asks a focused question instead of raising when an adjustment would
+  move a cut's start past its end, and closes an open question once its answer commits.
+- Error messages no longer echo a caller's operation name (`video_*_ops` argument failures,
+  post-rescue dispatch): the allowed set and the value's type are named instead.
+- The MCP tool-surface baseline hashes schema content with sorted keys, so regeneration under the
+  pinned `mcp` range reproduces the committed fixture.
+
 ## 2.6.1 - 2026-12-29
 
 Kinocut 2.6.1 fixes the runtime, family-dispatch, discovery, and live-verification gaps found during

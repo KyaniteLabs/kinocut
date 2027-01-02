@@ -24,6 +24,29 @@ def _add_core_edit_parsers(subparsers: argparse._SubParsersAction) -> None:
         help="Apply this direction after reviewing its defaults; questions still require review",
     )
 
+    # conversation (voice V03 adapter): one canonical record per command line
+    conversation = subparsers.add_parser(
+        "conversation",
+        help="Run a voice conversation command stream (one canonical record per line); --capabilities prints the voice_session report",
+    )
+    conversation.add_argument(
+        "--capabilities", action="store_true", help="Print this host's voice_session capability report and exit"
+    )
+    conversation.add_argument("-i", "--input", help="Clip to open the session on")
+    conversation.add_argument("--session-id", help="Conversation session id (required with --input)")
+    conversation.add_argument(
+        "--project-dir", default=None, help="Project store directory (default: the kinocut state dir /conversation)"
+    )
+    conversation.add_argument(
+        "--edit-project-id", default=None, help="Pin the kernel edit project id (deterministic stores)"
+    )
+    conversation.add_argument(
+        "--commands", default="-", help="JSON array or JSON-lines file of commands, or - for stdin (default)"
+    )
+    conversation.add_argument(
+        "--no-strict-profile", action="store_true", help="Accept a source outside the strict kernel profile"
+    )
+
     # doctor
     doctor_p = subparsers.add_parser("doctor", help="Diagnose core and optional integration dependencies")
     doctor_p.add_argument("--json", action="store_true", help="Output diagnostics as JSON")

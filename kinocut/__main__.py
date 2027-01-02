@@ -51,6 +51,7 @@ _HANDLER_SPECS: tuple[tuple[str, str, tuple[str, ...]], ...] = (
         ),
     ),
     ("handlers_direct", "handle_direct_command", ("direct",)),
+    ("handlers_conversation", "handle_conversation_command", ("conversation",)),
     (
         "handlers_aivideo",
         "handle_aivideo_commands",

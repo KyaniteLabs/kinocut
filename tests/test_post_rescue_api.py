@@ -158,5 +158,6 @@ def test_public_surface_translates_invalid_contracts_and_does_not_echo_paths(tmp
 
 
 def test_unsupported_operation_fails_closed() -> None:
-    with pytest.raises(MCPVideoError, match="Unsupported operation"):
+    # The refusal names the allowed set and the rejected value's type, never the caller's string.
+    with pytest.raises(MCPVideoError, match=r"operation must be one of: .* \(got str\)"):
         Client().visual_transform_plan({"operation": "render", "payload": {}})

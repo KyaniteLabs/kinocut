@@ -163,6 +163,11 @@ _EDITED_TIME_RE = re.compile(
 )
 _UNCERTAIN_TWO_TO_RE = re.compile(rf"\b(?:seconds?|secs?)\s+(?:to|too|two|2)\s+{_ATOM}")
 _BARE_RANGE_RE = re.compile(r"\b(?P<a>\d+(?:\.\d+)?)\s+(?P<b>\d+(?:\.\d+)?)\b")
+# Two adjacent ones-words ("two four") are ambiguous before the shared grammar composes them: the
+# ASR may have lost a connector ("two to four") or the speaker said a compound ("twenty four").
+# The shared normalizer adds adjacent number words (so "two four" would read as 6); the surface asks.
+_ONES_WORD = r"(?:one|two|three|four|five|six|seven|eight|nine)"
+_TWO_ONES_RE = re.compile(rf"\b{_ONES_WORD}[ -]+{_ONES_WORD}\b")
 _UNIT_RE = re.compile(r"\b(?:seconds?|secs?|s|minutes?|mins?|hours?|hrs?)\b|\d:\d{2}")
 
 HELP_LINE = (
@@ -324,6 +329,15 @@ def interpret(
         if not _has_unit(match.group(0)):
             return _uncertain_unit("remove seconds six through eight")
         return _seconds_proposal(normalized, {"seconds": _range_seconds(match.group("a"), match.group("b"))})
+    # "seconds two four": the connector is missing and the shared normalizer would compose the two
+    # number words into one number, so the question is asked on the raw words first.
+    if _LEADING_REMOVE_RE.match(re.sub(_FILLER_RE, "", (text or "").lower())) and _TWO_ONES_RE.search(text or ""):
+        return _clarification(
+            "uncertain_numeral",
+            "Did you mean a range, like seconds two to four, or one number, like twenty four seconds? Say it with the connector.",
+            "remove seconds two to four",
+            "remove 24 seconds",
+        )
     # "remove 6 and 8 seconds": two numbers joined by "and" without "between" is an ambiguous junction.
     if re.match(rf"^{_PLEASE}(?:{REMOVE_VERB})\s+(?:the\s+)?{_ATOM}\s+and\s+{_ATOM}", normalized):
         return _clarification(

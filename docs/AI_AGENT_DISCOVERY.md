@@ -11,6 +11,11 @@ new files, run quality gates and record Video Receipts.
 - **Published 2.6.1:** 210 MCP tools / 180 CLI commands with `KINOCUT_TOOLS=all`;
   18 tools listed by default: an 8-tool hot path, eight operation families, and
   `list_operations` / `describe_operation`, which reach every other operation.
+- **Development tip (unreleased, on `main`):** 212 MCP tools / 181 CLI commands —
+  the voice conversation adapters (`video_conversation`, `video_conversation_capabilities`,
+  `kino conversation`) run a finalized utterance through the conversation controller and
+  return one canonical record per command; `video_conversation_capabilities` reports ASR/TTS
+  unavailable on a host without a speech runtime and never claims offline readiness.
 - **Native MCP 2.x & hardening:** Kinocut 2.6.1 runs on `mcp>=2.3,<3` (verified on `2.3.0` and
   `2.4.1`) with capability-gated form elicitation (`video_direct_apply`, `output_exists`),
   stage-named progress notifications, a bounded async task store (`tasks/get`, `tasks/list`,

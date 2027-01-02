@@ -377,15 +377,15 @@ class VoiceSession:
         self._active_speech.append((utterance_id, now + _speech_seconds(line)))
 
     def _settle_speech(self, now: float) -> None:
-        """Lines whose estimated end has passed leave the active set (the echo tail then covers them)."""
+        """Lines whose estimated end has passed leave the active set; their echo tail runs from that end."""
         settled = [item for item in self._active_speech if item[1] <= now]
         self._active_speech = [item for item in self._active_speech if item[1] > now]
-        for utterance_id, _ in settled:
-            self.echo_guard.end_utterance(utterance_id, now)
+        for utterance_id, ends_at in settled:
+            self.echo_guard.end_utterance(utterance_id, ends_at)
 
     # -- the adapter path (contract D12): explicit envelopes, identical records -----------------------------------
 
-    def run(self, commands: Iterable[Mapping[str, Any]]) -> list[TurnResult | CommandReceipt | SessionSnapshot]:
+    def run_stream(self, commands: Iterable[Mapping[str, Any]]) -> list[TurnResult | CommandReceipt | SessionSnapshot]:
         """Run a command stream in order; one record per entry, deterministic in the ids the stream carries."""
         return [self.run_command(command) for command in commands]
 

@@ -63,7 +63,7 @@ class ConversationClient:
 
     # -- lifecycle ---------------------------------------------------------------------------------------------
 
-    def open(self, media: Path | str) -> ConversationOpen:
+    def open_clip(self, media: Path | str) -> ConversationOpen:
         """Import the clip (content-addressed, idempotent) and bind the session to it."""
         if self.controller is not None:
             raise ValueError("the client is already open on a clip")
@@ -107,13 +107,13 @@ class ConversationClient:
 
     # -- the adapter surface -----------------------------------------------------------------------------------
 
-    def run(self, commands: Iterable[Mapping[str, Any]]) -> list[bytes]:
+    def run_stream(self, commands: Iterable[Mapping[str, Any]]) -> list[bytes]:
         """One canonical wire envelope (UTF-8 bytes) per command, in order."""
         return [envelope_bytes(record) for record in self.run_records(commands)]
 
     def run_records(self, commands: Iterable[Mapping[str, Any]]) -> list[ConversationRecord]:
         """The typed records a command stream produces (what the bytes encode)."""
-        return list(self._bound().run(commands))
+        return list(self._bound().run_stream(commands))
 
     def turn(self, text: str, *, at: float | None = None, speak: bool = False) -> TurnResult | None:
         """One finalized utterance through the live loop (None = dropped as TTS echo)."""

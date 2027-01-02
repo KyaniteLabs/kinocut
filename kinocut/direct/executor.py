@@ -144,7 +144,38 @@ def review(
     _check_captions_dependency(plan, update_assumptions=True)
     plan_id = hashlib.sha256(json.dumps(plan, sort_keys=True, allow_nan=False).encode()).hexdigest()
     response.update(plan=plan, assumptions=plan["assumptions"], question=plan["question"], plan_id=plan_id)
+    proposal = _conversation_proposal(direction or "", plan, metadata)
+    if proposal is not None:
+        # F-V01-5: direct cannot render an interior removal; the conversation grammar can express it.
+        response["conversation_proposal"] = proposal
+        response["question"] = None
+        response["assumptions"] = [
+            *plan["assumptions"],
+            "Direct cannot render an interior removal; this is a conversation proposal (kino conversation or "
+            "video_conversation). Reviewing it changed nothing.",
+        ]
     return response
+
+
+def _conversation_proposal(direction: str, plan: dict, metadata: dict[str, Any]) -> dict[str, Any] | None:
+    """When the direct plan expresses nothing, read the words with the conversation grammar (no fork)."""
+    if plan.get("steps"):
+        return None
+    from ..conversation import grammar
+
+    read = grammar.interpret(direction, clip_seconds=float(metadata.get("duration") or 0.0) or None)
+    if read.kind != "proposal" or read.operation != "set_removal":
+        return None
+    duration = float(metadata.get("duration") or 0.0)
+    seconds = read.args.get("seconds") or (read.args.get("head_seconds"), read.args.get("tail_seconds"))
+    if duration and any(float(value) > duration for value in seconds if value is not None):
+        return None  # beyond the source: the controller would reject it, so direct does not propose it
+    return {
+        "operation": read.operation,
+        "args": {key: (list(value) if isinstance(value, tuple) else value) for key, value in read.args.items()},
+        "time_domain": "original",
+        "applies_to": "conversation",
+    }
 
 
 def _run_step(tool: str, args: dict) -> dict:
