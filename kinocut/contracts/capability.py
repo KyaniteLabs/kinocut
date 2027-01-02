@@ -15,8 +15,9 @@ from __future__ import annotations
 
 import re
 from enum import StrEnum
+from typing import Literal
 
-from pydantic import StrictBool, field_validator, model_validator
+from pydantic import Field, StrictBool, field_validator, model_validator
 
 from kinocut.contracts._common import Sha256, ValueObject
 
@@ -156,3 +157,126 @@ class NextAction(ValueObject):
             if "<" not in value:  # a concrete runnable command is not a template
                 raise ValueError("command_template must contain at least one <placeholder>")
         return value
+
+
+# -- voice_session (V01 contract D8 / D9) --------------------------------------------------------
+
+SpeechComponentKind = Literal["microphone", "asr", "tts", "echo_cancellation", "reasoning_model", "preview"]
+ComponentAvailability = Literal["available", "unavailable", "unverified"]
+# Why a component is not available; a component that is available carries no reason.
+COMPONENT_REASONS: frozenset[str] = frozenset(
+    {"runtime_missing", "weights_missing", "device_missing", "device_unverified", "not_in_build"}
+)
+# Why the session is not offline-ready as a whole (closed set, like ``CapabilityReport``).
+VOICE_SESSION_REASONS: frozenset[str] = frozenset(
+    {"speech_runtime_missing", "reasoning_runtime_missing", "preview_not_in_build", "device_unverified"}
+)
+# The order every report lists its components in, so two reports of one host compare equal.
+SPEECH_COMPONENT_ORDER: tuple[str, ...] = (
+    "microphone",
+    "asr",
+    "tts",
+    "echo_cancellation",
+    "reasoning_model",
+    "preview",
+)
+
+
+class SpeechComponent(ValueObject):
+    """One component of the hands-free loop and whether it exists on this host (measured, never assumed)."""
+
+    component: SpeechComponentKind
+    availability: ComponentAvailability
+    reason_code: str | None = None
+    provider: str | None = None
+    detail: str | None = None
+
+    @field_validator("reason_code")
+    @classmethod
+    def _reason_is_closed(cls, value: str | None) -> str | None:
+        if value is not None and value not in COMPONENT_REASONS:
+            raise ValueError("unknown component reason code")
+        return value
+
+    @field_validator("provider")
+    @classmethod
+    def _provider_is_code(cls, value: str | None) -> str | None:
+        return None if value is None else _reject_non_code(value)
+
+    @field_validator("detail")
+    @classmethod
+    def _detail_is_advisory(cls, value: str | None) -> str | None:
+        return None if value is None else _reject_unsafe_advisory(value)
+
+    @model_validator(mode="after")
+    def _reason_iff_unavailable(self) -> SpeechComponent:
+        if (self.availability == "available") != (self.reason_code is None):
+            raise ValueError("an available component carries no reason; anything else carries one")
+        if self.provider is not None and self.availability != "available":
+            raise ValueError("a provider is named only for an available component")
+        return self
+
+
+class VoiceResourceLimits(ValueObject):
+    """The hard ceilings the voice controller runs under (contract D9): a small model, bounded work."""
+
+    input_tokens_max: int = Field(default=4096, ge=1)
+    generated_tokens_max: int = Field(default=1024, ge=1)
+    allowlisted_operations: int = Field(default=13, ge=1)
+    repair_attempts_per_turn: int = Field(default=1, ge=0)
+    clarifications_per_request: int = Field(default=2, ge=0)
+    clarifications_per_episode: int = Field(default=3, ge=0)
+    retries_per_operation: int = Field(default=1, ge=0)
+    retries_per_episode: int = Field(default=2, ge=0)
+    working_memory_mib: int = Field(default=4096, ge=1)
+    vram_mib: int = Field(default=1024, ge=0)
+
+
+class VoiceSessionReport(ValueObject):
+    """``voice_session`` capability (contract D8): truthful on the host it was measured on.
+
+    ``offline_ready`` is true only when every component is available and the model runs on the
+    desktop; a report may never claim offline readiness without the runtime (validator-enforced).
+    """
+
+    contract_version: Literal[1] = 1
+    capability_id: Literal["voice_session"] = "voice_session"
+    surfaces: tuple[Literal["python", "cli", "mcp"], ...] = ("python", "cli", "mcp")
+    components: tuple[SpeechComponent, ...]
+    model_execution_location: Literal["desktop_local", "none"] = "none"
+    offline_ready: StrictBool = False
+    resource_limits: VoiceResourceLimits = Field(default_factory=VoiceResourceLimits)
+    reason_code: str | None = None
+    remediation: str | None = None
+
+    @field_validator("components")
+    @classmethod
+    def _one_component_per_kind_in_order(cls, value: tuple[SpeechComponent, ...]) -> tuple[SpeechComponent, ...]:
+        kinds = tuple(item.component for item in value)
+        if kinds != SPEECH_COMPONENT_ORDER:
+            raise ValueError("the report carries exactly one component per kind, in the canonical order")
+        return value
+
+    @field_validator("reason_code")
+    @classmethod
+    def _reason_is_closed(cls, value: str | None) -> str | None:
+        if value is not None and value not in VOICE_SESSION_REASONS:
+            raise ValueError("unknown voice_session reason code")
+        return value
+
+    @field_validator("remediation")
+    @classmethod
+    def _remediation_is_advisory(cls, value: str | None) -> str | None:
+        return None if value is None else _reject_unsafe_advisory(value)
+
+    @model_validator(mode="after")
+    def _readiness_is_truthful(self) -> VoiceSessionReport:
+        everything_available = all(item.availability == "available" for item in self.components)
+        local_model = self.model_execution_location == "desktop_local"
+        if self.offline_ready and not (everything_available and local_model):
+            raise ValueError("offline readiness requires every component available and a desktop-local model")
+        if not self.offline_ready and self.reason_code is None:
+            raise ValueError("a report that is not offline-ready names its reason")
+        if self.offline_ready and (self.reason_code is not None or self.remediation is not None):
+            raise ValueError("an offline-ready report carries no reason or remediation")
+        return self
