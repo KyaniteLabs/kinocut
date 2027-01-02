@@ -144,16 +144,23 @@ def review(
     _check_captions_dependency(plan, update_assumptions=True)
     plan_id = hashlib.sha256(json.dumps(plan, sort_keys=True, allow_nan=False).encode()).hexdigest()
     response.update(plan=plan, assumptions=plan["assumptions"], question=plan["question"], plan_id=plan_id)
-    proposal = _conversation_proposal(direction or "", plan, metadata)
-    if proposal is not None:
-        # F-V01-5: direct cannot render an interior removal; the conversation grammar can express it.
-        response["conversation_proposal"] = proposal
-        response["question"] = None
-        response["assumptions"] = [
-            *plan["assumptions"],
-            "Direct cannot render an interior removal; this is a conversation proposal (kino conversation or "
-            "video_conversation). Reviewing it changed nothing.",
-        ]
+    return _with_conversation_proposal(response, direction or "", plan, metadata)
+
+
+def _with_conversation_proposal(
+    response: dict[str, Any], direction: str, plan: dict, metadata: dict[str, Any]
+) -> dict[str, Any]:
+    """F-V01-5: when direct cannot render an interior removal, answer with the conversation proposal instead."""
+    proposal = _conversation_proposal(direction, plan, metadata)
+    if proposal is None:
+        return response
+    response["conversation_proposal"] = proposal
+    response["question"] = None
+    response["assumptions"] = [
+        *plan["assumptions"],
+        "Direct cannot render an interior removal; this is a conversation proposal (kino conversation or "
+        "video_conversation). Reviewing it changed nothing.",
+    ]
     return response
 
 

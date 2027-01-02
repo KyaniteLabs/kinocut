@@ -41,6 +41,7 @@ def video_conversation_capabilities() -> dict[str, Any]:
     report = voice_session_report()
     components = {item.component: item.availability for item in report.components}
     return {
+        "success": True,
         "record": envelope_bytes(report).decode("utf-8"),
         "offline_ready": report.offline_ready,
         "asr": components.get("asr"),
@@ -78,6 +79,7 @@ def video_conversation(
     )
     opened = client.open_clip(input_path)
     return {
+        "success": True,
         "records": [line.decode("utf-8") for line in client.run_stream(commands)],
         "session": {
             "session_id": opened.session_id,

@@ -308,6 +308,7 @@ class EspeakTts:
         target = out_dir / f"{utterance_id}-{self._counter}.wav"
         subprocess.run(  # noqa: S603 - a resolved local synthesizer, text as one argv element, never a shell
             [self.binary, "-v", self.voice, "-s", str(self.wpm), "-w", str(target), text[:512]],
+            stdin=subprocess.DEVNULL,
             check=True,
             capture_output=True,
             timeout=30,
@@ -349,7 +350,11 @@ def _microphone() -> tuple[str, str | None]:
     if pactl:
         try:
             listing = subprocess.run(  # noqa: S603 - a resolved local mixer binary, fixed arguments
-                [pactl, "list", "short", "sources"], capture_output=True, text=True, timeout=5
+                [pactl, "list", "short", "sources"],
+                stdin=subprocess.DEVNULL,
+                capture_output=True,
+                text=True,
+                timeout=5,
             )
         except (OSError, subprocess.SubprocessError):
             listing = None
@@ -362,7 +367,11 @@ def _microphone() -> tuple[str, str | None]:
     if arecord:
         try:
             listing = subprocess.run(  # noqa: S603 - a resolved local recorder binary, fixed arguments
-                [arecord, "-l"], capture_output=True, text=True, timeout=5
+                [arecord, "-l"],
+                stdin=subprocess.DEVNULL,
+                capture_output=True,
+                text=True,
+                timeout=5,
             )
             if listing.returncode == 0 and re.search(r"^\s*card \d+", listing.stdout, re.MULTILINE):
                 return ("available", "alsa")

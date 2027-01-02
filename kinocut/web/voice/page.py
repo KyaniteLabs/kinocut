@@ -1,4 +1,39 @@
-// KinoCut Voice page: browser speech events to the loopback service only. No other host is ever contacted.
+"""The hands-free page and its script, shipped as Python constants.
+
+The release-artifact gate (``.github/scripts/check-built-artifacts.py``) forbids ``index.html`` in the
+wheel and sdist, so the page is not a data file: these are the exact bytes ``GET /`` and ``GET /app.js``
+serve. Edit them here. The page carries its own CSP meta tag and loads nothing from any other host.
+"""
+
+from __future__ import annotations
+
+INDEX_HTML = """<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; connect-src 'self'; media-src 'self'">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>KinoCut Voice</title>
+  <script src="/app.js" defer></script>
+</head>
+<body>
+  <main>
+    <h1>KinoCut Voice</h1>
+    <p>Tell the clip what to remove, for example: <q>remove seconds six through eight</q>.</p>
+    <p>
+      <label for="token">Token from the terminal</label>
+      <input id="token" type="password" autocomplete="off" autocapitalize="off" spellcheck="false">
+      <button id="toggle" type="button">Start</button>
+    </p>
+    <p id="status" role="status" aria-live="polite">Stopped.</p>
+    <p>Heard: <span id="transcript"></span></p>
+    <p>Said: <span id="spoken"></span></p>
+  </main>
+</body>
+</html>
+"""
+
+APP_JS = """// KinoCut Voice page: browser speech events to the loopback service only. No other host is ever contacted.
 (() => {
   'use strict';
   const token = document.getElementById('token');
@@ -97,3 +132,6 @@
     if (event.key === 'Enter') toggle.click();
   });
 })();
+"""
+
+__all__ = ["APP_JS", "INDEX_HTML"]

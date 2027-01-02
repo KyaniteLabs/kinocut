@@ -257,6 +257,18 @@ def _uncertain_unit(example: str) -> Interpretation:
     )
 
 
+def _prepared(text: str) -> str:
+    """Normalized text with fillers dropped and a self-correction resolved (verb re-attached)."""
+    normalized, _ = _normalize(text or "")
+    normalized = _FILLER_RE.sub("", normalized).strip()
+    tail, prefix = _after_correction(normalized)
+    if tail != normalized:
+        normalized = tail
+        if prefix and not _LEADING_REMOVE_RE.match(tail) and _LEADING_REMOVE_RE.match(prefix):
+            normalized = f"{prefix} {tail}".strip()
+    return normalized
+
+
 def interpret(
     text: str,
     *,
@@ -271,13 +283,7 @@ def interpret(
     an observable code and the state preserved. ``clip_seconds`` only decides whether a bare amount
     ("remove twenty minutes") can fit anywhere in the clip; without it the surface asks.
     """
-    normalized, _ = _normalize(text or "")
-    normalized = _FILLER_RE.sub("", normalized).strip()
-    tail, prefix = _after_correction(normalized)
-    if tail != normalized:
-        normalized = tail
-        if prefix and not _LEADING_REMOVE_RE.match(tail) and _LEADING_REMOVE_RE.match(prefix):
-            normalized = f"{prefix} {tail}".strip()
+    normalized = _prepared(text)
     if not normalized:
         return _clarification("unsupported_scope", "I did not catch a command. " + HELP_LINE)
     if len(normalized) > 400:
@@ -293,10 +299,11 @@ def interpret(
             kind="proposal", operation="clear_removal", args={"cut_ref": _cut_ref(normalized)}, consumed_text=normalized
         )
 
-    edited = bool(_EDITED_TIME_RE.search(normalized))
-    if edited:
+    edited_mention = bool(_EDITED_TIME_RE.search(normalized))
+    if edited_mention:
         normalized = _EDITED_TIME_RE.sub("", normalized).strip()
-        edited = time_domain == "original"  # in edited time the controller maps the range itself
+    # In edited time the controller maps the range and judges the junction itself.
+    edited = edited_mention and time_domain == "original"
 
     # S1: a described moment is refused before any range is read.
     if _SEMANTIC_RE.search(normalized) and _LEADING_REMOVE_RE.match(normalized):
@@ -320,7 +327,17 @@ def interpret(
             "Which seconds do you mean? Say the range, like seconds six through eight.",
             "seconds six through eight",
         )
+    removal = _read_removal(normalized, edited=edited, clip_seconds=clip_seconds, raw_text=text or "")
+    if removal is not None:
+        return removal
+    adjustment = _read_adjustment(normalized)
+    if adjustment is not None:
+        return adjustment
+    return _clarification("unsupported_scope", "That is outside voice editing in this build. " + HELP_LINE)
 
+
+def _read_removal(normalized: str, *, edited: bool, clip_seconds: float | None, raw_text: str) -> Interpretation | None:
+    """A removal request read from normalized text; None when the words are not a removal request."""
     # F-V01-5: an interior removal in one utterance.
     match = _REMOVE_RANGE_RE.match(normalized) or _REMOVE_BETWEEN_RE.match(normalized)
     if match:
@@ -331,7 +348,7 @@ def interpret(
         return _seconds_proposal(normalized, {"seconds": _range_seconds(match.group("a"), match.group("b"))})
     # "seconds two four": the connector is missing and the shared normalizer would compose the two
     # number words into one number, so the question is asked on the raw words first.
-    if _LEADING_REMOVE_RE.match(re.sub(_FILLER_RE, "", (text or "").lower())) and _TWO_ONES_RE.search(text or ""):
+    if _LEADING_REMOVE_RE.match(re.sub(_FILLER_RE, "", raw_text.lower())) and _TWO_ONES_RE.search(raw_text):
         return _clarification(
             "uncertain_numeral",
             "Did you mean a range, like seconds two to four, or one number, like twenty four seconds? Say it with the connector.",
@@ -345,20 +362,17 @@ def interpret(
             "Did you mean one range, seconds six to eight, or two separate cuts? Say the range with 'to'.",
             "remove seconds six to eight",
         )
-    match = _REMOVE_FIRST_RE.match(normalized)
-    if match:
-        if edited:
-            return _seconds_proposal(normalized, {}, edited=True)
-        if not _has_unit(match.group(0)):
-            return _uncertain_unit("remove the first six seconds")
-        return _seconds_proposal(normalized, {"head_seconds": _to_seconds(match.group("a"))})
-    match = _REMOVE_LAST_RE.match(normalized)
-    if match:
-        if edited:
-            return _seconds_proposal(normalized, {}, edited=True)
-        if not _has_unit(match.group(0)):
-            return _uncertain_unit("remove the last ten seconds")
-        return _seconds_proposal(normalized, {"tail_seconds": _to_seconds(match.group("a"))})
+    for pattern, key, example in (
+        (_REMOVE_FIRST_RE, "head_seconds", "remove the first six seconds"),
+        (_REMOVE_LAST_RE, "tail_seconds", "remove the last ten seconds"),
+    ):
+        match = pattern.match(normalized)
+        if match:
+            if edited:
+                return _seconds_proposal(normalized, {}, edited=True)
+            if not _has_unit(match.group(0)):
+                return _uncertain_unit(example)
+            return _seconds_proposal(normalized, {key: _to_seconds(match.group("a"))})
     if _UNCERTAIN_TWO_TO_RE.search(normalized):
         return _clarification(
             "uncertain_numeral",
@@ -386,7 +400,11 @@ def interpret(
         return _uncertain_unit("remove seconds six through eight")
     if _LEADING_REMOVE_RE.match(normalized):
         return _clarification("unsupported_scope", "I could not find a time range in that. " + HELP_LINE)
+    return None
 
+
+def _read_adjustment(normalized: str) -> Interpretation | None:
+    """A cut adjustment (move or shorten an end, shift the cut); None when the words are not one."""
     for patterns, side, example in (
         (_ADJUST_START_RES, "start", "move the start to five seconds"),
         (_ADJUST_END_RES, "end", "move the end to eight seconds"),
@@ -422,8 +440,7 @@ def interpret(
             "Say which end and where, like move the end to eight seconds.",
             "move the end to eight seconds",
         )
-
-    return _clarification("unsupported_scope", "That is outside voice editing in this build. " + HELP_LINE)
+    return None
 
 
 def frames_for(

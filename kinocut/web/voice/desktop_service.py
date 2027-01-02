@@ -45,7 +45,6 @@ import secrets
 import threading
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from pathlib import Path
 from typing import Any, cast
 from urllib.parse import urlsplit
 
@@ -54,6 +53,8 @@ from kinocut.contracts.conversation import TurnResult
 from kinocut.errors import MCPVideoError
 from kinocut.runtime.protocol import envelope_bytes
 from kinocut.voice.providers import AsrEvent, EspeakTts
+
+from . import page
 from kinocut.voice.session import ConversationCommandError
 
 HOST = "127.0.0.1"  # the only address this module can bind; it is never a parameter
@@ -64,7 +65,6 @@ CONTENT_SECURITY_POLICY = (
 _AUTH_HEADER = "Authorization"
 _JSON = "application/json"
 
-_STATIC_DIR = Path(__file__).resolve().parent / "static"
 _DRAIN_BYTES = 1024 * 1024  # the most a refused POST body is read and discarded, so the peer sees the refusal
 _ROUTES: dict[str, frozenset[str]] = {
     "/": frozenset({"GET"}),
@@ -76,9 +76,9 @@ _ROUTES: dict[str, frozenset[str]] = {
     "/state": frozenset({"GET"}),
     "/capabilities": frozenset({"GET"}),
 }
-_STATIC: dict[str, tuple[str, str]] = {
-    "/": ("index.html", "text/html; charset=utf-8"),
-    "/app.js": ("app.js", "application/javascript"),
+_STATIC: dict[str, tuple[bytes, str]] = {
+    "/": (page.INDEX_HTML.encode("utf-8"), "text/html; charset=utf-8"),
+    "/app.js": (page.APP_JS.encode("utf-8"), "application/javascript"),
 }
 _PUBLIC_ROUTES = frozenset({"/health", "/", "/app.js", "/favicon.ico"})  # no token
 _EVENT_KINDS = frozenset({"speech_started", "partial", "final", "speech_stopped"})
@@ -329,11 +329,7 @@ class _Handler(BaseHTTPRequestHandler):
         return 200, _json(record), _JSON, None
 
     def _static(self, path: str) -> tuple[int, bytes, str, None]:
-        name, content_type = _STATIC[path]
-        try:
-            body = (_STATIC_DIR / name).read_bytes()  # a fixed name: no request input reaches the path
-        except OSError:
-            return 500, _error_body("static_missing"), _JSON, None
+        body, content_type = _STATIC[path]  # shipped Python constants; no request input reaches a path
         return 200, body, content_type, None
 
     def _post(self, path: str) -> tuple[int, bytes, str, str | None]:

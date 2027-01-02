@@ -206,6 +206,7 @@ def test_mcp_capabilities_report_the_host_truthfully() -> None:
     assert isinstance(report, VoiceSessionReport)
     by_kind = {item.component: item.availability for item in report.components}
     assert result == {
+        "success": True,
         "record": result["record"],
         "offline_ready": False,
         "asr": "unavailable",
