@@ -18,10 +18,9 @@ from typing import Literal
 from pydantic import Field, model_validator
 
 from kinocut.contracts._common import RecordBase, Sha256, ValueObject
-from kinocut.contracts.conversation import SessionId, SourceIdentity
+from kinocut.contracts.conversation import OUTPUT_PROFILE_VERSION, SessionId, SourceIdentity
 from kinocut.contracts.trusted_execution import EditProjectId, JobId
 
-OUTPUT_PROFILE_VERSION = "v1.0-1080p-crf23-aac128"
 OutputProfileVersion = Literal["v1.0-1080p-crf23-aac128"]
 
 PublicationState = Literal["staged", "verifying", "published", "reconciliation_needed"]
