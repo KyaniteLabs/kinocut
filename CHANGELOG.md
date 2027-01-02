@@ -9,6 +9,36 @@ This project follows a simple release-note style:
 - `Fixed` for bug fixes.
 - `Security` for vulnerability fixes.
 
+## Unreleased
+
+### Added
+
+- **Voice-editing previews, exports and receipts (V04 of the KLH-278 epic).** `kinocut.conversation.previews` binds every
+  preview to the revision it was asked for: a late preview of an older revision never replaces the current one, and a
+  preview shown before an edit reads `stale` afterwards. `kinocut.conversation.exports` journals a revision-bound
+  export authorization (source identity, revision, removal ranges, output profile version, and the preview identity
+  only when the user saw one); an edit that lands while the preview is preparing cannot retarget it. Publication goes
+  through the existing staged writers, so cancel/complete races, worker death, disk exhaustion and a lost receipt
+  after publication reconcile from the observed state before any retry and never publish twice.
+  `kinocut.contracts.export_receipt` is the `ExportReceipt` v1 record of what an export was bound to and produced,
+  kept separate from the human-only review decision. No public CLI/MCP tool changed.
+- **I7 objective checks and the seeded protocol sequences (`benchmarks/voice/`).** `objective_checks.py` exports each
+  fixture cut through the kernel path and judges the published file: full decode, H.264/yuv420p at the source
+  dimensions, CFR equal to the source, one video and one AAC stream at the source's rate and channels, and on a
+  frame-ID fixture the exact retained frame ids with audio onset within one output frame. `protocol_sequences.py`
+  generates the frozen cohort (seed 20261222, 10,000 sequences) and checks seven per-step invariants; a failing
+  sequence id replays alone. `make_fixture.py`, `frame_ids.py` and `tracer.py` are the V01 oracle harness.
+- **Voice contract documents.** `docs/voice/V01_CONTRACT.md`, `docs/voice/VERIFIER_PROTOCOL.md`,
+  `docs/voice/RUNTIME_MANIFEST.json`, ADR `0010-voice-desktop-local-then-native-phone.md` and its sequencing
+  section in `docs/PLATFORM_PARITY.md`.
+
+### Fixed
+
+- **`kinocut edit` accepts the documented `{"clips": [...]}` sequence shortcut.** The CLI used to validate the payload
+  as a full `Timeline` before the engine could expand the shortcut, so the shortcut was unreachable from the CLI; a
+  dict payload now reaches `edit_timeline`, which expands and validates it. An invalid shortcut is still reported as
+  a validation error.
+
 ## 2.6.1 - 2026-12-29
 
 Kinocut 2.6.1 fixes the runtime, family-dispatch, discovery, and live-verification gaps found during
