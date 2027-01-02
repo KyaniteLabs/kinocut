@@ -97,7 +97,7 @@ list small and puts the rest one call away.
 | --- | --- | ---: | --- |
 | Default | nothing | 18 | 8 hot-path tools, 8 operation families, `list_operations`, `describe_operation` |
 | Profile | `KINOCUT_TOOLS=profile:editor` (19 profiles) | varies | One job's tools by name, plus the families |
-| Everything | `KINOCUT_TOOLS=all` | 210 | Every tool by its own name |
+| Everything | `KINOCUT_TOOLS=all` | 212 | Every tool by its own name |
 
 The hot path is `video_info`, `video_trim`, `video_merge`, `video_add_text`,
 `video_add_audio`, `video_extract_frame`, `video_shorts` and `video_doctor`.
@@ -109,7 +109,9 @@ in the catalog. The agent calls `list_operations` to see what a family can do an
 code as the named tool, so the results are identical. See
 [MCP operation families](docs/MCP_TOOL_FAMILIES.md).
 
-The 18-tool default listing is 22,928 bytes of JSON. The full 210-tool catalog is 165,959 bytes, and 117,526 with `KINOCUT_COMPACT_SCHEMAS=1` (`-29.2%`, about `12k` fewer tokens a turn at four bytes a token; measured with `mcp 2.4.1`).
+The 18-tool default listing is 22,983 bytes of JSON. The full 212-tool catalog is 167,483 bytes
+(measured with `python scripts/mcp_surface_baseline.py`; the published catalog is 165,959 bytes,
+117,526 with `KINOCUT_COMPACT_SCHEMAS=1`, `-29.2%`, about `12k` fewer tokens a turn at four bytes a token).
 
 ## Native MCP 2.x
 
@@ -268,6 +270,7 @@ benchmark is 64 synthetic clips, not a full episode and not human listening appr
 
 | | Version | Surface |
 | --- | --- | --- |
+| **Development tip** (unreleased, on `main`) | — | 212 MCP tools / 181 CLI commands: the voice conversation adapters (`video_conversation`, `video_conversation_capabilities`, `kino conversation`) over the V02 controller |
 | **Published** on PyPI, npm, GHCR, Homebrew, and the MCP Registry | **2.6.1** (2026-12-29) | 210 MCP tools with `KINOCUT_TOOLS=all`, 18 by default, 180 CLI commands (MCP 2.x task cancellation/context, session isolation, family elicitation/progress, `.well-known` discovery, live claims, plus 5 zero-loss optimizations; [2.6.1 notes](docs/status/2026-12-29-2.6.1-release-notes.md)), plus Chrome Companion ZIP and T3 Code setup |
 | **Previous release** | **2.6.0** (2026-12-29) | 210 MCP tools / 18 default / 180 CLI (native MCP 2.x elicitation, stage-named progress, async tasks, `cache_hints`, `serverInfo` metadata, plus #1042/#1046/#1048; [2.6.0 notes](docs/status/2026-12-29-2.6.0-release-notes.md)) |
 | **Prior release** | **2.5.2** (2026-12-29) | 210 MCP tools / 18 default / 180 CLI (post-2.5.1 clock, zero-extra, snapshot, and release-guardrail fixes; [2.5.2 notes](docs/status/2026-12-29-2.5.2-release-notes.md)) |

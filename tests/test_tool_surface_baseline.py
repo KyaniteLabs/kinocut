@@ -9,10 +9,10 @@ three independent re-derivations:
 3. the declarative registry tables in ``kinocut.tool_registry``.
 
 Serialization contract shared with the capture script: per tool,
-``len(json.dumps(input_schema, ensure_ascii=False, separators=(',', ':')).encode('utf-8'))``
-summed per mode. Verified byte-identical for mcp SDK 2.3.0 and 2.4.1 (the
-pinned range is ``mcp>=2.3,<3``) and identical between the server's internal
-``parameters`` and the wire ``inputSchema``.
+``len(json.dumps(input_schema, ensure_ascii=False, separators=(',', ':'), sort_keys=True).encode('utf-8'))``
+summed per mode. Keys are sorted so the pin is about schema *content*: the server's
+internal ``parameters`` dict and the wire ``inputSchema`` carry the same content and
+may differ only in key order across SDK versions (verified for mcp SDK 2.3.0 and 2.4.1).
 
 If these tests fail after an *intentional* schema change, regenerate the
 fixture with ``python scripts/mcp_surface_baseline.py --regenerate-baseline``
@@ -45,7 +45,8 @@ MODES = ("default", "all", "profile:editor")
 
 
 def canonical_schema_bytes(schema: dict) -> bytes:
-    return json.dumps(schema, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+    # Sorted keys, shared with the capture script: content is pinned, key order is not.
+    return json.dumps(schema, ensure_ascii=False, separators=(",", ":"), sort_keys=True).encode("utf-8")
 
 
 @pytest.fixture(autouse=True)

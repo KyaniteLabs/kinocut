@@ -11,6 +11,7 @@ from pydantic import BaseModel, ValidationError
 from .errors import MCPVideoError
 from .json_artifacts import load_json_artifact
 from .limits import MAX_POST_RESCUE_REQUEST_BYTES
+from .validation_errors import invalid_parameter
 
 JsonObject = dict[str, Any]
 
@@ -52,7 +53,7 @@ def _dispatch(request: JsonObject, operations: Mapping[str, Callable[..., Any]],
         function = operations[operation]
     except KeyError as exc:
         allowed = ", ".join(sorted(operations))
-        raise _invalid(f"Unsupported operation '{operation}'. Expected one of: {allowed}.") from exc
+        raise _invalid(invalid_parameter("operation", f"must be one of: {allowed}.", operation)) from exc
     return function(**_payload(request))
 
 

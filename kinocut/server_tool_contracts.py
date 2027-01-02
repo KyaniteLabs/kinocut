@@ -22,7 +22,7 @@ from .errors import MCPVideoError
 from .request_log import log_invocation
 from .server_elicitation import client_supports_elicitation, request_approval
 from .tool_docstrings import fold_args
-from .tool_families import DESCRIBE_TOOL_NAME, FAMILY_OF_OPERATION
+from .tool_families import DESCRIBE_TOOL_NAME, FAMILY_MODULES, FAMILY_OF_OPERATION
 
 _FAMILY_TOOL_NAMES = frozenset(FAMILY_OF_OPERATION.values())
 
@@ -97,16 +97,22 @@ def _fold_family_arguments(name: str, arguments: dict[str, Any]) -> dict[str, An
     return {**{key: arguments[key] for key in envelope if key in arguments}, "params": params}
 
 
-def call_shape(tool_name: str, tool: Any, *, operation: str | None = None) -> str:
-    """One line showing a correct call, built from the schema's required names only."""
+def call_shape(tool: Any, *, family: str | None = None) -> str:
+    """One line showing a correct call, built from the registered tool's own name and its schema's required names.
+
+    ``tool`` is the registered tool object, so ``tool.name`` is the registry's spelling and never the
+    caller's string; ``family`` is kept only when it names a registered family.
+    """
 
     schema = getattr(tool, "parameters", None) or {}
     accepted = (schema.get("properties") or {}).keys()
     required = [name for name in schema.get("required") or () if name in accepted]
     args = ", ".join(f"{name}=..." for name in required)
-    if operation is None:
+    tool_name = getattr(tool, "name", "")
+    if family is None:
         return f" Call: {tool_name}({args})."
-    return f' Call: {tool_name}(operation="{operation}", params={{{args}}}).'
+    known = family if family in FAMILY_MODULES else ""
+    return f' Call: {known}(operation="{tool_name}", params={{{args}}}).'
 
 
 def parameter_names_hint(tool: Any) -> str:
@@ -151,7 +157,7 @@ def validate_tool_arguments(name: str, tool: Any, arguments: dict[str, Any]) -> 
         raise MCPVideoError(
             "Invalid MCP tool parameters. Use tools/list to inspect the accepted parameters."
             + parameter_names_hint(tool)
-            + call_shape(name, tool),
+            + call_shape(tool),
             error_type="validation_error",
             code="invalid_parameter",
         ) from None

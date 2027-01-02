@@ -145,6 +145,8 @@ class ConversationController:
             base_revision_id=envelope.base_revision_id,
         )
         self._request_clarifications = 0
+        if receipt.outcome == "committed":
+            self._active_clarification = None  # the question was answered by a committed edit
         return TurnResult(
             turn_ref=envelope.turn_ref,
             outcome="proposal" if receipt.outcome == "committed" else "error",
@@ -187,6 +189,14 @@ class ConversationController:
         if self._active_clarification is None:
             return self._unsupported(envelope, "there is no open clarification to answer")
         return self.submit_turn(envelope, proposal)
+
+    def clarify(
+        self, envelope: TurnEnvelope, reason: str, question: str, options: list[str] | None = None
+    ) -> TurnResult:
+        """Ask a clarification found before any proposal exists (surface grammar), under the same caps."""
+        if envelope.session_id != self.session_id:
+            raise CommandRejected("source_changed", "the envelope belongs to another session")
+        return self._clarify(envelope, self._question(reason, question, options))
 
     def interrupt(self, *, epoch: int, command_id: str) -> CommandReceipt:
         """A new interpretive turn supersedes earlier ones: lower epochs can no longer commit."""
@@ -233,10 +243,17 @@ class ConversationController:
                 frames: FrameRange | str = proposal.range  # type: ignore[assignment]
             else:
                 current = active.range if active is not None else FrameRange(start_frame=0, end_frame=1)
-                frames = FrameRange(
-                    start_frame=proposal.start_frame if proposal.start_frame is not None else current.start_frame,
-                    end_frame=proposal.end_frame if proposal.end_frame is not None else current.end_frame,
-                )
+                try:
+                    frames = FrameRange(
+                        start_frame=proposal.start_frame if proposal.start_frame is not None else current.start_frame,
+                        end_frame=proposal.end_frame if proposal.end_frame is not None else current.end_frame,
+                    )
+                except ValidationError:
+                    # An adjustment that would invert or empty the cut is a conflict to ask about, never a crash.
+                    return {}, self._question(
+                        "conflicting_instructions",
+                        "That would place the start after the end of the cut. Say where the start should be, before the current end.",
+                    )
             if proposal.time_domain == "edited" or envelope.time_domain == "edited":
                 mapped = context.map_edited_to_original(frames, active, self.source.frame_count)  # type: ignore[arg-type]
                 if isinstance(mapped, str):

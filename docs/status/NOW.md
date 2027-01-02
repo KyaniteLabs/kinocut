@@ -8,7 +8,7 @@
 
 **Historical 2.5.1:** 2026-12-29 · shim 1.6.29 · one-command Omarchy integration, `mcp>=2.3,<3`, frame-cut/merge/body-swap/ownership fixes.
 
-**Development candidate:** 2.6.1 · **210 MCP / 180 CLI** (holding at published 2.6.1, shim 1.6.32; post-release hardening on master: #1064 runtime deslop, #1065 release/CI/docs parity, #1066 shift-left `.githooks`).
+**Development candidate:** 2.6.1 · **212 MCP / 181 CLI** (holding at published 2.6.1, shim 1.6.32; post-release work on master: #1064 runtime deslop, #1065 release/CI/docs parity, #1066 shift-left `.githooks`, and the voice conversation adapters `video_conversation` / `video_conversation_capabilities` / `kino conversation`).
 
 Historical audit and backlog records: [September 30 report](../research/github-backlog/2026-09-30/REPORT.md) · [debt closure ledger](../research/DEBT_CLOSURE.md) ([PR #588](https://github.com/KyaniteLabs/kinocut/pull/588), [PR #596](https://github.com/KyaniteLabs/kinocut/pull/596), [PR #587](https://github.com/KyaniteLabs/kinocut/pull/587)). Paid accuracy, representative listening, human desktop review and external owner gates remain explicitly separate.
 

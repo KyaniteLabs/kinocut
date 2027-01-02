@@ -249,10 +249,10 @@ def test_flat_command_set_remains_authoritative():
     """Flat surface stays authoritative; namespaces only rewrite to flat commands.
 
     7 aivideo + 9 audio + 5 qa + 10 edit + 4 shorts + 7 sound aliases = 42 grouped paths
-    over the 172-command development-tip flat parser.
+    over the development-tip flat parser (181 commands, voice conversation included).
     """
 
-    assert len(EXPECTED_CLI_COMMANDS) == 180
+    assert len(EXPECTED_CLI_COMMANDS) == 181
     assert len(NAMESPACED_ALIASES) == 42
     groups = namespaced_groups()
     assert set(groups) == {"aivideo", "audio", "qa", "edit", "shorts", "sound"}
