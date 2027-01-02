@@ -2,6 +2,7 @@
 
 EXPECTED_CLI_COMMANDS = {
     "direct",
+    "conversation",
     "mix-audio",
     "duck-audio",
     "record-motion-acceptance",
@@ -186,6 +187,8 @@ EXPECTED_CLI_COMMANDS = {
 EXPECTED_SERVER_TOOLS = {
     "video_direct",
     "video_direct_apply",
+    "video_conversation",
+    "video_conversation_capabilities",
     "video_mix_audio",
     "video_record_motion_acceptance",
     "revideo_materialize",

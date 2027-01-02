@@ -108,10 +108,10 @@ async def _dispatch_family_operation(
             validate_tool_arguments(operation, tool, arguments)
         except MCPVideoError:
             return _validation_error(
-                f"Invalid MCP tool parameters for operation '{operation}'. "
+                f"Invalid MCP tool parameters for the requested operation. "
                 f"Use {DESCRIBE_TOOL_NAME} to inspect its accepted parameters."
                 + parameter_names_hint(tool)
-                + call_shape(family, tool, operation=operation)
+                + call_shape(tool, family=family)
             )
         return await tool.run(arguments, context=ctx, convert_result=False)
 

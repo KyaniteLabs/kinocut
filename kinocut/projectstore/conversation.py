@@ -288,7 +288,7 @@ def _superseding(entry: ConversationCommandRecord, **changes: Any) -> dict[str, 
     """
     target = changes.get("status")
     if isinstance(target, CommandStatus) and not command_status_transition(entry.status, target):
-        raise contract_error(f"a {entry.status} journal entry cannot become {target}", INVALID_RECORD)
+        raise contract_error("that journal status transition is not allowed", INVALID_RECORD)
     excluded = {"record_id", "supersedes", "created_at", "schema_version", "record_kind", "project_id", "created_by"}
     return {**entry.model_dump(mode="json", exclude=excluded), **changes}
 

@@ -178,6 +178,9 @@ ERROR_BUILDERS = frozenset(
         "_creation_error",
         "_clamp_error",
         "_route_error",
+        # Private per-module builders with the same shape: ``message`` is the finished
+        # text a validator in that module wrote; the call site is where a leak is checked.
+        "_invalid",
     }
 )
 
@@ -215,6 +218,11 @@ SANITIZERS = frozenset(
         "location_violation",
         # A bounded, privacy-safe summary of our own validation error.
         "_summary",
+        # Names the tool's schema-declared parameters only, never the caller's keys or values.
+        "parameter_names_hint",
+        # A call hint built from the registered tool object's own name, a validated family name
+        # and schema-required parameter names; nothing the caller passed can reach it.
+        "call_shape",
     }
 )
 

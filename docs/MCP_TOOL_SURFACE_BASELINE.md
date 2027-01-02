@@ -14,9 +14,9 @@ stdio, MCP initialize + tools/list):
 
 | Mode (`KINOCUT_TOOLS`) | Tools | Input-schema bytes (pinned) | Full `tools/list` JSON |
 | --- | --- | --- | --- |
-| default / `core` (unset) | 18 | 15,915 | 22,918 |
-| `all` | 210 | 123,350 | 165,949 |
-| `profile:editor` | 117 | 84,982 | 112,057 |
+| default / `core` (unset) | 18 | 15,970 | 22,983 |
+| `all` | 212 | 124,193 | 167,483 |
+| `profile:editor` | 117 | 85,037 | 112,122 |
 
 The fixture pins input-schema bytes. The last column is the whole `tools/list`
 payload (names, descriptions, annotations and schemas) in the same compact

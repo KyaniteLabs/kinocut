@@ -57,7 +57,9 @@ LISTING_BYTES: dict[str, int] = {}
 
 
 def canonical_schema_bytes(schema: dict[str, Any]) -> bytes:
-    return json.dumps(schema, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+    # Sorted keys: the baseline pins schema content, not the key order a given SDK
+    # happens to serialize (the server's internal dict and the wire differ in order).
+    return json.dumps(schema, ensure_ascii=False, separators=(",", ":"), sort_keys=True).encode("utf-8")
 
 
 def _git_commit() -> str:

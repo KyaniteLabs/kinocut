@@ -312,9 +312,11 @@ def test_family_dispatch_rejects_bad_arguments_like_the_direct_wire():
     assert _error_core(_payload(family))["code"] == _error_core(_payload(direct))["code"] == "invalid_parameter"
     family_message = _payload(family)["error"]["message"]
     assert (
-        "Invalid MCP tool parameters for operation 'video_audio_waveform'. "
+        "Invalid MCP tool parameters for the requested operation. "
         "Use describe_operation to inspect its accepted parameters." in family_message
     )
+    # The operation is named by the registry in the call hint, never by echoing the caller's string.
+    assert 'Call: video_edit_ops(operation="video_audio_waveform"' in family_message
     # The full emitted hint — asserted, not stripped: usable MCP context plus a
     # CLI route that really exists (audio-waveform is a kino subcommand).
     assert (
@@ -346,7 +348,7 @@ def test_family_dispatch_enforces_policy_booleans_identically():
     assert _error_core(_payload(family))["type"] == _error_core(_payload(direct))["type"]
     assert _error_core(_payload(family))["code"] == _error_core(_payload(direct))["code"]
     assert (
-        "Invalid MCP tool parameters for operation 'video_mix_audio'. "
+        "Invalid MCP tool parameters for the requested operation. "
         "Use describe_operation to inspect its accepted parameters." in _payload(family)["error"]["message"]
     ), "the shared wire-path policy rejection answered under the family surface"
 
@@ -796,9 +798,9 @@ def test_list_operations_is_on_demand_and_total():
     result = asyncio.run(_call(DISCOVERY_TOOL_NAME, {}))
     payload = _payload(result)
     assert payload["success"] is True
-    assert payload["count"] == len(TOOL_REGISTRY) - 1 == 209
+    assert payload["count"] == len(TOOL_REGISTRY) - 1 == 211
     assert [family["name"] for family in payload["families"]] == list(FAMILY_MODULES)
-    assert sum(family["operations"] for family in payload["families"]) == 209
+    assert sum(family["operations"] for family in payload["families"]) == 211
     for row in payload["operations"]:
         assert row["verb"] == operation_verb(row["name"])
         assert row["family"] == FAMILY_OF_OPERATION[row["name"]]
@@ -908,7 +910,7 @@ def test_model_learns_and_exercises_an_optional_input_purely_from_discovery(samp
     assert bad["success"] is False
     assert bad["error"]["type"] == "validation_error"
     message = bad["error"]["message"]
-    assert "operation 'video_ai_remove_silence'" in message
+    assert 'operation="video_ai_remove_silence"' in message, "the registry names the operation in the call hint"
     assert "kino video-ai-remove-silence" in message
     assert "ai-ops" not in message
 
@@ -1083,7 +1085,8 @@ def test_common_dispatch_aliases_are_forgiven():
         asyncio.run(_call("video_edit_ops", {"op": "video_audio_waveform", "args": {"zz_injected_key": 1}}))
     )
     assert family["error"]["code"] == "invalid_parameter", "the alias reached the operation's own validation"
-    assert "for operation 'video_audio_waveform'" in family["error"]["message"]
+    assert "for the requested operation" in family["error"]["message"]
+    assert 'operation="video_audio_waveform"' in family["error"]["message"], "the registry names the operation"
 
 
 def test_an_alias_never_overrides_the_declared_argument():

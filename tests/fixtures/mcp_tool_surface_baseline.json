@@ -1,12 +1,12 @@
 {
  "captured": {
-  "git_commit": "146f62111c24b8aec2feaa7e3529a1fea9c23f9d",
+  "git_commit": "d720eb38c02cfa8896f5c046330f3330e879440e",
   "kind": "repo-modes",
-  "kinocut_metadata_version": "2.3.0",
-  "kinocut_source_version": "2.3.0",
-  "mcp_sdk_version": "1.30.0",
-  "platform": "Linux-7.0.0-43-generic-x86_64-with-glibc2.39",
-  "python_version": "3.12.13"
+  "kinocut_metadata_version": "2.6.1",
+  "kinocut_source_version": "2.6.1",
+  "mcp_sdk_version": "2.4.1",
+  "platform": "Linux-7.0.0-56-generic-x86_64-with-glibc2.39",
+  "python_version": "3.14.10"
  },
  "modes": {
   "all": {
@@ -22,14 +22,14 @@
    "mode": "all",
    "server_info": {
     "name": "kinocut",
-    "version": "2.5.0"
+    "version": "2.6.1"
    },
-   "tool_count": 210,
-   "tool_names_sha256": "8467d8c432c65fef2b9bdd82916ab63c9bfdf536c89155b9ef66fc1b2a5eb114",
+   "tool_count": 212,
+   "tool_names_sha256": "f08dd947ac5f183b4b30e80a4b5cd72020494354229055d59f780473b95fe505",
    "tools": [
     {
      "input_schema_bytes": 653,
-     "input_schema_sha256": "e9dc230bf0fe8cd989f2ad1de43a50550dc9010f1d447554835b3c656a4239a4",
+     "input_schema_sha256": "ece929be624a9a72384f534b50f2dd870f463fb4d464a26d8c673899383dabbc",
      "module": "server_tools_audio",
      "name": "audio_compose",
      "profiles": [
@@ -50,7 +50,7 @@
     },
     {
      "input_schema_bytes": 594,
-     "input_schema_sha256": "3f604b3f57fb87f1c4388c07a4dcc8e00ffdb4746cb58e8eb1f326d84c5f6a62",
+     "input_schema_sha256": "54a17802aaa46806c1d0082b2bf9fff838daa021a39ae0623a732a0736080370",
      "module": "server_tools_audio",
      "name": "audio_effects",
      "profiles": [
@@ -71,7 +71,7 @@
     },
     {
      "input_schema_bytes": 821,
-     "input_schema_sha256": "e157edbe15e1e5b00f7321edbb102655107fa90f0260c2192bbe0c09abaa935f",
+     "input_schema_sha256": "00950a82d7e84a918c6c10e025fb6ecd6f8dfc80695dfc554edcb09ed21ab926",
      "module": "server_tools_audio",
      "name": "audio_preset",
      "profiles": [
@@ -92,7 +92,7 @@
     },
     {
      "input_schema_bytes": 662,
-     "input_schema_sha256": "edc353de2d609f43298aa529bc892b01bbd0640afeb00e8a306fe6a615427003",
+     "input_schema_sha256": "748a66830152e8c5deaf8bc63a402133a95430f6165e4fdfe2a9ccb39ca5cd8b",
      "module": "server_tools_audio",
      "name": "audio_sequence",
      "profiles": [
@@ -111,7 +111,7 @@
     },
     {
      "input_schema_bytes": 1691,
-     "input_schema_sha256": "64ec8568ae3424dc9e6fb46f98df4d195c05fd29618d246919fec3b08b5d4d62",
+     "input_schema_sha256": "73a44630e22c2c7a700e079194d1c96c1c469c4b2606ec7b1df21aa4173f894e",
      "module": "server_tools_audio",
      "name": "audio_synthesize",
      "profiles": [
@@ -131,7 +131,7 @@
     },
     {
      "input_schema_bytes": 564,
-     "input_schema_sha256": "0602fc67be4c1c07ad3fdb38f230863501ed29b296ad139d03b58cb468498266",
+     "input_schema_sha256": "448f4505c958cba8236a0902f3f208dc9b0b1bb30d92eeb981f3688560e6c0e1",
      "module": "server_tools_effects",
      "name": "effect_chromatic_aberration",
      "profiles": [
@@ -152,7 +152,7 @@
     },
     {
      "input_schema_bytes": 642,
-     "input_schema_sha256": "0ec70b734190863853722da8f3dde244f321a357dede970bb4e38d4ff03eea45",
+     "input_schema_sha256": "60d3c21d086a3017508fd95628ab1194e07e605eea91d301bcc6ae2935f4c0a6",
      "module": "server_tools_effects",
      "name": "effect_glow",
      "profiles": [
@@ -174,7 +174,7 @@
     },
     {
      "input_schema_bytes": 667,
-     "input_schema_sha256": "cebdff7988acd53ff7c5d5d52b697a130ac3a4547c9cae9957d407d9f38ef712",
+     "input_schema_sha256": "b32a2776eb63ab9e5cf46da222d4daae4ef239ad2fde50411c59b24ee8b40fcc",
      "module": "server_tools_effects",
      "name": "effect_noise",
      "profiles": [
@@ -196,7 +196,7 @@
     },
     {
      "input_schema_bytes": 638,
-     "input_schema_sha256": "d6575a11bb76afdb0e0de331a61aa366b3203fe1e2a61f10c5564a2bfa19da67",
+     "input_schema_sha256": "654dc6786d676b3e2430749f0930bf86de30d577389d9ac5455037e58197ef2c",
      "module": "server_tools_effects",
      "name": "effect_scanlines",
      "profiles": [
@@ -218,7 +218,7 @@
     },
     {
      "input_schema_bytes": 686,
-     "input_schema_sha256": "457975e3ccc02a2a57ece9c379e7671db6f1cf0ea283d598ca40c1a20783da69",
+     "input_schema_sha256": "f592b4f66cf5bf5b8fecec23ade12373975b28e4b612163b2f674f6fbb8c0aab",
      "module": "server_tools_effects",
      "name": "effect_vignette",
      "profiles": [
@@ -239,7 +239,7 @@
     },
     {
      "input_schema_bytes": 672,
-     "input_schema_sha256": "2e328c7cdca8b03630577544a930a10dce639108a9ba72ea79f462f09c6f9122",
+     "input_schema_sha256": "0d987aeb4b9b90b20469fa3627b088c49b69c8124ef80cd6267ff751c3c70225",
      "module": "server_tools_glitch",
      "name": "glitch_cmyk_split",
      "profiles": [
@@ -260,7 +260,7 @@
     },
     {
      "input_schema_bytes": 609,
-     "input_schema_sha256": "101be9f49bdeb394cc5a26e8a4294118df298dfc2019967f83d9e4f808891602",
+     "input_schema_sha256": "1d941e53bb4d3c345e9f49b5c9e471a07dc03f12dad9ff72948ab9acc949a5fc",
      "module": "server_tools_glitch",
      "name": "glitch_datamoshing",
      "profiles": [
@@ -280,7 +280,7 @@
     },
     {
      "input_schema_bytes": 802,
-     "input_schema_sha256": "ca174c786df4f8390d81e7e3f9fab01db14aa5df8c90e4f7b9b08023a94ac2d7",
+     "input_schema_sha256": "4af9ccb9986ed2c7bf1269331f0b62a41934dbd013a9afec661a6ddf496cedc5",
      "module": "server_tools_glitch_shader",
      "name": "glitch_depth_splatting",
      "profiles": [
@@ -302,7 +302,7 @@
     },
     {
      "input_schema_bytes": 793,
-     "input_schema_sha256": "7f11edb6f8fa798a064da094950314abbaafac283acbe2493bfb2e46cea80c0a",
+     "input_schema_sha256": "005e1764aedd334bbf3429656e7f681d8528c9c6f2b6f82b3bd36cc682adce23",
      "module": "server_tools_glitch_shader",
      "name": "glitch_digital_feedback",
      "profiles": [
@@ -324,7 +324,7 @@
     },
     {
      "input_schema_bytes": 691,
-     "input_schema_sha256": "a08f7ce09ce059cf207b4f1b054db41e5aac1eadb827c5bed31bd10cae76edbf",
+     "input_schema_sha256": "b2bd3a07608128d2d3bb07406a118fbdae5895f4d2ab2129bd0d94a3ac743a22",
      "module": "server_tools_glitch",
      "name": "glitch_macroblocking",
      "profiles": [
@@ -345,7 +345,7 @@
     },
     {
      "input_schema_bytes": 784,
-     "input_schema_sha256": "d45f296ae02210d7d003fa9e4cdde685e096f583cf6f25e536619574b617ba42",
+     "input_schema_sha256": "b77c98cb2c43034bd61b843a14e61cd4564388d8d585c89aee81c59f3467caa7",
      "module": "server_tools_glitch_shader",
      "name": "glitch_point_cloud",
      "profiles": [
@@ -367,7 +367,7 @@
     },
     {
      "input_schema_bytes": 694,
-     "input_schema_sha256": "948df54c2f5cba12ef6f691cc0dfe44d67c81263e04de8b0036a938ecb9dc6ae",
+     "input_schema_sha256": "66f8caa0548aa0483309fc4d8c3b6a9e1c259239bb7040c6c412574843d0aee4",
      "module": "server_tools_glitch",
      "name": "glitch_rgb_shift",
      "profiles": [
@@ -388,7 +388,7 @@
     },
     {
      "input_schema_bytes": 814,
-     "input_schema_sha256": "39042bbaa6757d0d62d80bd2b18ba8736882e0c0f13fb22a44668fa11d9cc43e",
+     "input_schema_sha256": "f1bb36d3fc98a4bf2ad5be91d7a381066175719d513a2bb0ad0499e5d4f7443d",
      "module": "server_tools_glitch",
      "name": "glitch_scanline_jitter",
      "profiles": [
@@ -410,7 +410,7 @@
     },
     {
      "input_schema_bytes": 674,
-     "input_schema_sha256": "eb42c7872dad9fcee7fed08bcd0999f574a23aedad3ad628d676d1006871cf00",
+     "input_schema_sha256": "f0608dbffd59fb4b3d95f3774f0d2fb6c8ad356d62feac8655dd8de2e1b1d218",
      "module": "server_tools_glitch",
      "name": "glitch_screen_tearing",
      "profiles": [
@@ -431,7 +431,7 @@
     },
     {
      "input_schema_bytes": 620,
-     "input_schema_sha256": "cbd9e226ea66c06a82c634f7de866a6285668c74e19092080575b0c446ca9599",
+     "input_schema_sha256": "04903aee59d8e79d0543a0e764e015bf96ec0575f7aeb7980c5df5cea790cbf9",
      "module": "server_tools_glitch_shader",
      "name": "glitch_slit_scan",
      "profiles": [
@@ -451,7 +451,7 @@
     },
     {
      "input_schema_bytes": 768,
-     "input_schema_sha256": "19d962180b0f5ed8fa76753acb442f5cbe808d6e4dcbffd8de908a858cb89838",
+     "input_schema_sha256": "d06010956b64e3127e3368d845d5dc6f599c2c695b88c259d335d9f14df331d6",
      "module": "server_tools_glitch",
      "name": "glitch_turbulent_displacement",
      "profiles": [
@@ -473,7 +473,7 @@
     },
     {
      "input_schema_bytes": 792,
-     "input_schema_sha256": "c6621e19c78b69344d541958e1f65a7d80dbe2ea22f3e9eedbe2f6c76d086c56",
+     "input_schema_sha256": "490bfddf1732b35adca9b3c1d05ab67bb55a7aa107694a8730a5d32e14f9fd3e",
      "module": "server_tools_glitch",
      "name": "glitch_vhs_tracking",
      "profiles": [
@@ -495,7 +495,7 @@
     },
     {
      "input_schema_bytes": 460,
-     "input_schema_sha256": "563cc180d2c5e845b71485958276d78e94f62b027f5662eec5ea51f7035c6003",
+     "input_schema_sha256": "87435a6cd04d9e736d75d470d629e1285e0dbf104615d88583a94b4e3e4ad541",
      "module": "server_tools_hyperframes",
      "name": "hyperframes_add_block",
      "profiles": [
@@ -514,7 +514,7 @@
     },
     {
      "input_schema_bytes": 415,
-     "input_schema_sha256": "928ccf16c00a3f40c54fbfd36ad4a9ce2fb77e13e9325dd29cfb0134eb7414b7",
+     "input_schema_sha256": "6ffc629ceb1e903244056611bc317654df524574dee2e90b12407495a5076c63",
      "module": "server_tools_hyperframes",
      "name": "hyperframes_benchmark",
      "profiles": [
@@ -533,7 +533,7 @@
     },
     {
      "input_schema_bytes": 479,
-     "input_schema_sha256": "522e41416ce55189916bded3f28933f0b5fe72b9023645b6baec13c1155382ba",
+     "input_schema_sha256": "e65a651724415320553dfe8fa46a8851c180b460663e8d8e7952620854a8d2e6",
      "module": "server_tools_hyperframes",
      "name": "hyperframes_capture",
      "profiles": [
@@ -553,7 +553,7 @@
     },
     {
      "input_schema_bytes": 302,
-     "input_schema_sha256": "3d72e6baaa0aa92bd645f70383ddc12eb14a4cdcf25cde068bab3996075560a9",
+     "input_schema_sha256": "dc495f001baf51545b81217652d0326aef3f863bc466566fa29ee049aebdea3b",
      "module": "server_tools_hyperframes",
      "name": "hyperframes_catalog",
      "profiles": [
@@ -568,7 +568,7 @@
     },
     {
      "input_schema_bytes": 291,
-     "input_schema_sha256": "1e912e80401cb52dc6ca2e39d7b459180399ed46d0f74a647dff0cffd2ecca9c",
+     "input_schema_sha256": "00c8f8b60ae959d24bbb6fa4f7b7c1b62917bf544eae40e8cd970d539d4c8588",
      "module": "server_tools_hyperframes",
      "name": "hyperframes_compositions",
      "profiles": [
@@ -597,7 +597,7 @@
     },
     {
      "input_schema_bytes": 223,
-     "input_schema_sha256": "c74bb0d45550dbd3ad1e7538b9750500ea5044c25d6f1fbd86f787c9641f836e",
+     "input_schema_sha256": "3c5cb7e054f0ba261bfc221ae2c16d377099a5d1147e689c620b73002f037d76",
      "module": "server_tools_hyperframes",
      "name": "hyperframes_info",
      "profiles": [
@@ -613,7 +613,7 @@
     },
     {
      "input_schema_bytes": 1373,
-     "input_schema_sha256": "780c61378c59d598079117a281078095bad9f509bc15e3e0ea12ddbae1344359",
+     "input_schema_sha256": "9aa9f310e84822bbc67922e63e8d499f8b023ee36cb0e28fc0ae92c81f7340be",
      "module": "server_tools_hyperframes",
      "name": "hyperframes_init",
      "profiles": [
@@ -638,7 +638,7 @@
     },
     {
      "input_schema_bytes": 562,
-     "input_schema_sha256": "7ea7023b6e062b902676757eeaf00db62309c46e154e2ea4c18021889bcab0e3",
+     "input_schema_sha256": "c04f814acdf4789f0a0e75b90f88e61dd2457e55a92366c75ee7f517bec69fc5",
      "module": "server_tools_hyperframes",
      "name": "hyperframes_inspect",
      "profiles": [
@@ -660,7 +660,7 @@
     },
     {
      "input_schema_bytes": 392,
-     "input_schema_sha256": "f0a7d631d07e10c8ab8b47347a7fcae83c652c594c8aa0e5de0ad024421eb344",
+     "input_schema_sha256": "771fa0f25dfdbd2f0ecabd270702d272e78fcff7f5f1b0bb24e4cb353a0d5c57",
      "module": "server_tools_hyperframes",
      "name": "hyperframes_preview",
      "profiles": [
@@ -677,7 +677,7 @@
     },
     {
      "input_schema_bytes": 795,
-     "input_schema_sha256": "99b7b7aef1a132e0a32837bc3abf7438c7e8dae4f2001d59ec70f5f808bb7cce",
+     "input_schema_sha256": "0504743b86533b37cb800056e7fb33503d90bf64a81b187a97671f827a2214d5",
      "module": "server_tools_hyperframes",
      "name": "hyperframes_remove_background",
      "profiles": [
@@ -700,7 +700,7 @@
     },
     {
      "input_schema_bytes": 2598,
-     "input_schema_sha256": "e78b5e73738bfd9a37a29476460409870e3fa67f3e1d510f4ec0b3cb4a35b43d",
+     "input_schema_sha256": "7f8ba4b7940e1e61af39e5e131c91b968da992fd9f2d40e6e93f3af96790aba7",
      "module": "server_tools_hyperframes",
      "name": "hyperframes_render",
      "profiles": [
@@ -740,7 +740,7 @@
     },
     {
      "input_schema_bytes": 565,
-     "input_schema_sha256": "fba8c5a7a32cd32403829bb12a0fabab5344d6760fbab9501829e3334281776f",
+     "input_schema_sha256": "31a7f352f31495370f8ec9a129e48fb57015a94d6b80ffed21295c3b1480f6df",
      "module": "server_tools_hyperframes",
      "name": "hyperframes_snapshot",
      "profiles": [
@@ -761,7 +761,7 @@
     },
     {
      "input_schema_bytes": 817,
-     "input_schema_sha256": "56dc7425b2df51d5f39d5bbac9e118d57d5a955f26ad039e65275a701997ba6b",
+     "input_schema_sha256": "e4b8f93ee78e700fbe35c07111581ceff33c47930b813329fa742ec856d9a23f",
      "module": "server_tools_hyperframes",
      "name": "hyperframes_still",
      "profiles": [
@@ -781,7 +781,7 @@
     },
     {
      "input_schema_bytes": 702,
-     "input_schema_sha256": "6bd879326ee363446611741c1781e45efd806a3e38aee08ba4a52be9c03b3c21",
+     "input_schema_sha256": "ea7f00580914f7ec466d93bf2c4f0a0d2501736521c94a2aea49b7a34ffb545e",
      "module": "server_tools_hyperframes",
      "name": "hyperframes_to_mcpvideo",
      "profiles": [
@@ -800,7 +800,7 @@
     },
     {
      "input_schema_bytes": 436,
-     "input_schema_sha256": "d153b5a7934d3f65a02de1496adbfd1b1107329401005889c2add00220918f8e",
+     "input_schema_sha256": "fbb55a3d13b076747f82b58ab5d083bcec4a8266d9fbf241765f09adc7685e74",
      "module": "server_tools_hyperframes",
      "name": "hyperframes_transcribe",
      "profiles": [
@@ -819,7 +819,7 @@
     },
     {
      "input_schema_bytes": 572,
-     "input_schema_sha256": "a3c0f5ba80010fd58d6784fb2dc3c223e2d6738489fc73cac8606a007895117f",
+     "input_schema_sha256": "dd90859d9ac9d4148ab2488f75c26d9befdc2e70f700c9705eac9c055c7bde38",
      "module": "server_tools_hyperframes",
      "name": "hyperframes_tts",
      "profiles": [
@@ -838,7 +838,7 @@
     },
     {
      "input_schema_bytes": 291,
-     "input_schema_sha256": "1e912e80401cb52dc6ca2e39d7b459180399ed46d0f74a647dff0cffd2ecca9c",
+     "input_schema_sha256": "00c8f8b60ae959d24bbb6fa4f7b7c1b62917bf544eae40e8cd970d539d4c8588",
      "module": "server_tools_hyperframes",
      "name": "hyperframes_validate",
      "profiles": [
@@ -854,7 +854,7 @@
     },
     {
      "input_schema_bytes": 776,
-     "input_schema_sha256": "a22129bd56c2b735835e985a1cc040eb7b3b464d4019863a38b3c903b69e13a6",
+     "input_schema_sha256": "119297769b7a3b4961accb9940613eed9051d2371158fa0a319732c6fd9841ce",
      "module": "server_tools_image",
      "name": "image_analyze_product",
      "profiles": [
@@ -872,7 +872,7 @@
     },
     {
      "input_schema_bytes": 852,
-     "input_schema_sha256": "9b329cfb2af71bef1ce41ac57008cddfa69d77a089917b19cdff575954143fa1",
+     "input_schema_sha256": "2e84da200c484a43fec515de5cbf379a3fad1bee1682dd96b30862f517a6367e",
      "module": "server_tools_image",
      "name": "image_edit",
      "profiles": [
@@ -897,7 +897,7 @@
     },
     {
      "input_schema_bytes": 434,
-     "input_schema_sha256": "5361fffd69cbf783a59fb7ddf9774ddbf9f0e6e3f28acababea480a2107a55b4",
+     "input_schema_sha256": "77c7d6d8cd85d7bbccc7dea38cdede811c4f157c09bf1fa3d61aad4cf54f013d",
      "module": "server_tools_image",
      "name": "image_extract_colors",
      "profiles": [
@@ -914,7 +914,7 @@
     },
     {
      "input_schema_bytes": 577,
-     "input_schema_sha256": "9508e5b082ae65b369791099eaeca6f79aac1760adbda29fe34da7d373c7e472",
+     "input_schema_sha256": "f2c69aa91e6d39f69ada125b4dc9bbaca429229be24d4c84474dd09a145ba2fb",
      "module": "server_tools_image",
      "name": "image_generate_palette",
      "profiles": [
@@ -932,7 +932,7 @@
     },
     {
      "input_schema_bytes": 264,
-     "input_schema_sha256": "02b26a5aba1d1e915273486073e8050e9341b9f8dae687de5d6ec6fb19f3193a",
+     "input_schema_sha256": "da124638b62cf185fe4dbdaf4b8ba5dc76120ee056a81fd73ffe015db4197b35",
      "module": "server_tools_revideo",
      "name": "revideo_install",
      "profiles": [
@@ -949,7 +949,7 @@
     },
     {
      "input_schema_bytes": 341,
-     "input_schema_sha256": "e5e0334065fdc0bd15e37bd44f2e3ca8a8f681c94cfd2cb48a88d4ccff67a011",
+     "input_schema_sha256": "f81b148a3e225e7660d12f8e6842eae07142e0e3d5a9e721201daaf6167adeaf",
      "module": "server_tools_revideo",
      "name": "revideo_materialize",
      "profiles": [
@@ -968,7 +968,7 @@
     },
     {
      "input_schema_bytes": 310,
-     "input_schema_sha256": "941fbec4873e4f213471fe53d4cf8dcfe5a2dd50738d4fff76e6fe2c71420133",
+     "input_schema_sha256": "74d33ca64126213579f6961665eea050cccb3aa769f9614746c3de117f9510a6",
      "module": "server_tools_revideo",
      "name": "revideo_render",
      "profiles": [
@@ -987,7 +987,7 @@
     },
     {
      "input_schema_bytes": 528,
-     "input_schema_sha256": "e5606f97d9bf6d5f080b8ffe87358dd6af32cddb13a5912e4a87093bbbbef12b",
+     "input_schema_sha256": "50eb843bc60205abb56fe1b1326ebd2fe5fda84f81363120de5f7d699fb60338",
      "module": "server_tools_revideo",
      "name": "revideo_render_job",
      "profiles": [
@@ -1009,7 +1009,7 @@
     },
     {
      "input_schema_bytes": 202,
-     "input_schema_sha256": "29577de9b934e4a370cea5ad1d0221201f8ec2dcc81c6cea356ea10ddbb11363",
+     "input_schema_sha256": "061fcf222263f259037ff04feca56b3ad7e010b676a08752a6eb78d686426a22",
      "module": "server_tools_basic",
      "name": "search_tools",
      "profiles": [
@@ -1024,7 +1024,7 @@
     },
     {
      "input_schema_bytes": 355,
-     "input_schema_sha256": "67286362e3c03f0308924e917e2f58cc2885e0b4ff2ca7f8811809efcf63efbd",
+     "input_schema_sha256": "905039c632cfc84aa6917500b611099463c3d51188a8379522af710506a4aeee",
      "module": "server_tools_shorts",
      "name": "shorts_package",
      "profiles": [
@@ -1044,7 +1044,7 @@
     },
     {
      "input_schema_bytes": 663,
-     "input_schema_sha256": "1f7ecc2ea737e5075502411baa52d66affc6aff416ec0d77440a6553ef8e7f86",
+     "input_schema_sha256": "0293130ae74cbe0e95f96c0a7de4027d67c332c9ead4e14841b38a27c02cdffb",
      "module": "server_tools_shorts",
      "name": "shorts_plan_create",
      "profiles": [
@@ -1066,7 +1066,7 @@
     },
     {
      "input_schema_bytes": 231,
-     "input_schema_sha256": "b975a8b7d4b8482a9cde0b29f745328c108ec850ad633de9bbe4bf56ef8a3cca",
+     "input_schema_sha256": "4a083958f7f7237d0cdf78b845f87d74018a8e2bea5716d5244a2a1593055c6f",
      "module": "server_tools_shorts",
      "name": "shorts_plan_show",
      "profiles": [
@@ -1083,7 +1083,7 @@
     },
     {
      "input_schema_bytes": 354,
-     "input_schema_sha256": "106b79871d3696e6603ab295ac7d842da3b614cb380e115b43b332d5f307685e",
+     "input_schema_sha256": "228af7851628ac394ff5ec085d88d27c4bb6f936de5977c8a3b15aebb0eca7d5",
      "module": "server_tools_shorts",
      "name": "shorts_render",
      "profiles": [
@@ -1103,7 +1103,7 @@
     },
     {
      "input_schema_bytes": 453,
-     "input_schema_sha256": "e2580078edff93a06d00fc94fd504d6f9a7331201e3cc79f2eb38a0a8b3a6772",
+     "input_schema_sha256": "9dd2bbdc2f7155f4e62633c9ee4cc39b3a03c5dead3de80ebf22701a1a228948",
      "module": "server_tools_shorts",
      "name": "shorts_review",
      "profiles": [
@@ -1125,7 +1125,7 @@
     },
     {
      "input_schema_bytes": 413,
-     "input_schema_sha256": "bd9f74050f23a2551451949ecb1528f5b8d8556a5f1660e5eb57f1c36f5be1a4",
+     "input_schema_sha256": "3bfd358fdeef9efcca7d8ab04faa35a57411ce0b90579e9169cc9a9d42f25e7e",
      "module": "server_tools_creation",
      "name": "shot_prompt_render",
      "profiles": [
@@ -1157,7 +1157,7 @@
     },
     {
      "input_schema_bytes": 289,
-     "input_schema_sha256": "897b942429b22e9b4df714f4837d5c42a3017b715c9cb3236e3cba1f720bd5db",
+     "input_schema_sha256": "bfea7ede78fcf3e7fd1a86757c0779c8ca5abe36a7adb403b2858af217ecf224",
      "module": "server_tools_sound",
      "name": "sound_master_render",
      "profiles": [
@@ -1175,7 +1175,7 @@
     },
     {
      "input_schema_bytes": 337,
-     "input_schema_sha256": "1cc38a59a49b9e1df97bbf07b71ae1c69b9cf1bd2c0788cca0ca8bc6612ea8e4",
+     "input_schema_sha256": "5f296622f82ee022af064f28c071d893b29fa51f64c6f297768e4f4596d0e957",
      "module": "server_tools_sound",
      "name": "sound_mix_render",
      "profiles": [
@@ -1190,7 +1190,7 @@
     },
     {
      "input_schema_bytes": 258,
-     "input_schema_sha256": "b2c575c0614294788ecbfd895b1a00390fedcfd94c13f676de7b418e97487d83",
+     "input_schema_sha256": "90d0282378cac3d8c22d8729cd0ae6b3bd9d0befd7deb590a79ab19a10e97836",
      "module": "server_tools_sound",
      "name": "sound_plan_validate",
      "profiles": [
@@ -1204,7 +1204,7 @@
     },
     {
      "input_schema_bytes": 319,
-     "input_schema_sha256": "580091e5d490065e9f30b238421cb08b7a55bc624abb0cc38360714049c3fcc5",
+     "input_schema_sha256": "827f53a0818beffa9fe9ceeead0f50262f499402ba79a23d7fc4afd8de3d645e",
      "module": "server_tools_sound",
      "name": "sound_qa_asr",
      "profiles": [
@@ -1222,7 +1222,7 @@
     },
     {
      "input_schema_bytes": 337,
-     "input_schema_sha256": "1cc38a59a49b9e1df97bbf07b71ae1c69b9cf1bd2c0788cca0ca8bc6612ea8e4",
+     "input_schema_sha256": "5f296622f82ee022af064f28c071d893b29fa51f64c6f297768e4f4596d0e957",
      "module": "server_tools_sound",
      "name": "sound_qa_loudness",
      "profiles": [
@@ -1237,7 +1237,7 @@
     },
     {
      "input_schema_bytes": 433,
-     "input_schema_sha256": "50bab5ef98904675db4d0e33f3ca84cf8ce8b776f124580c367b21289101bce0",
+     "input_schema_sha256": "3f9e2072b8be47582d02be2752bd0de13c53809fd521d8783cdbc33932f7851e",
      "module": "server_tools_sound",
      "name": "sound_voice_batch",
      "profiles": [
@@ -1253,7 +1253,7 @@
     },
     {
      "input_schema_bytes": 399,
-     "input_schema_sha256": "c9f3b8d436540d203e2b917e8eebffe5112529243050f26d9804d912eb142ff7",
+     "input_schema_sha256": "929578fb1158bb6ecb79669f0545a5673f5c4a144616a951d0dec0fe0bf137dd",
      "module": "server_tools_image",
      "name": "still_gate",
      "profiles": [
@@ -1271,7 +1271,7 @@
     },
     {
      "input_schema_bytes": 714,
-     "input_schema_sha256": "62bad73c9914803c72f678f141d7144aacd04e27e22d80f7a0e6aa0f8bf1ce8d",
+     "input_schema_sha256": "4461ad610de7827178d701fd0640c6de490b481b235e1b8c3171818d281d3d5e",
      "module": "server_tools_image",
      "name": "still_grade",
      "profiles": [
@@ -1292,7 +1292,7 @@
     },
     {
      "input_schema_bytes": 481,
-     "input_schema_sha256": "b81b624a3e559ef66e4a23fe5fc02d576d81b0ee04bd65e84625a138d19bc9a5",
+     "input_schema_sha256": "739ef45dde701ca24c4aa117f7fde2d155a95e4b31ba4c0e44ecf5e8d1aa8de1",
      "module": "server_tools_image",
      "name": "still_match",
      "profiles": [
@@ -1312,7 +1312,7 @@
     },
     {
      "input_schema_bytes": 890,
-     "input_schema_sha256": "f2160eea445a393b8f43860f063daf3c2714faa944e7cf31c552d9f6af2bde1d",
+     "input_schema_sha256": "17ba028dacaa50449137a520a4d32907757415a91d47cbef36970a2fe7b449b3",
      "module": "server_tools_image",
      "name": "still_package",
      "profiles": [
@@ -1336,7 +1336,7 @@
     },
     {
      "input_schema_bytes": 306,
-     "input_schema_sha256": "41d67c76260139fe07a8664b28a0fd62e153db4714639be4e2c4d5ab37bd269e",
+     "input_schema_sha256": "5d0e3380a3a1fa3cc3b74513f27cd997f1dedde4e9a4bfa7c8da50a7c3c77ccb",
      "module": "server_tools_creation",
      "name": "storyboard_read",
      "profiles": [
@@ -1353,7 +1353,7 @@
     },
     {
      "input_schema_bytes": 296,
-     "input_schema_sha256": "c25eb29f2b06ea870eac71687091f0a5f1653f9fcd37a27755af5d19df1adc0f",
+     "input_schema_sha256": "676e66cd0ecb4608d43fd7a0661b6f87c0852afb7b515b1af0b6c045e5f69051",
      "module": "server_tools_creation",
      "name": "style_pack_read",
      "profiles": [
@@ -1370,7 +1370,7 @@
     },
     {
      "input_schema_bytes": 690,
-     "input_schema_sha256": "a85ea03fb63812428161c64424a6c0c349d2110da2a74845bd93138ed7e89982",
+     "input_schema_sha256": "724a8f6b52ca5f070153b788a6bf3d424a39a34beeb483678d302ad2e3147538",
      "module": "server_tools_effects",
      "name": "transition_glitch",
      "profiles": [
@@ -1392,7 +1392,7 @@
     },
     {
      "input_schema_bytes": 396,
-     "input_schema_sha256": "49ffad75ea360d08b69b1272c75b71a83e92a7ca8d6523a52e2904da5f8da908",
+     "input_schema_sha256": "c3f8add0fe33fc53f668f945445fd28a96a2f9ffa525dc629b2f0f6e1c7b5f56",
      "module": "server_tools_effects",
      "name": "transition_morph",
      "profiles": [
@@ -1415,7 +1415,7 @@
     },
     {
      "input_schema_bytes": 397,
-     "input_schema_sha256": "c704915022a60ff9e48c890f7d2de09e9457cdf48ebe873cc30c99bd02efdfb8",
+     "input_schema_sha256": "2d3b18ea0fe9ed15fd66b796f2e1045381b73a57d31842fbd1cd1c34be0b71a6",
      "module": "server_tools_effects",
      "name": "transition_pixelate",
      "profiles": [
@@ -1438,7 +1438,7 @@
     },
     {
      "input_schema_bytes": 352,
-     "input_schema_sha256": "bc6c50899b8be574d5e37041a0cdcd73646e74a373b64b5e6bd6571519b701de",
+     "input_schema_sha256": "5ae5cc614b4162dffdb6c99a2dbb88855ae0bd930b2006faca2bc0069879042f",
      "module": "server_tools_aivideo",
      "name": "video_acceptance_eval",
      "profiles": [
@@ -1458,7 +1458,7 @@
     },
     {
      "input_schema_bytes": 1575,
-     "input_schema_sha256": "2b8402db7443296944cf4837e33a0b944598c84501a9cc0a96ad0aa4997bb9aa",
+     "input_schema_sha256": "cc08804dcb92039605d2a1482f235f743ed17d45282de167d25bb6451e3711d9",
      "module": "server_tools_basic",
      "name": "video_add_audio",
      "profiles": [
@@ -1484,7 +1484,7 @@
     },
     {
      "input_schema_bytes": 571,
-     "input_schema_sha256": "f11aa53aec602430588b1c4c7a421188b24c5fb9b2671164efe5d9d61d97ea5d",
+     "input_schema_sha256": "c00c2ddf6ea8070c238196dea6e29eecea55916d7d51f1c648fe59d8c4134cec",
      "module": "server_tools_audio",
      "name": "video_add_generated_audio",
      "profiles": [
@@ -1505,7 +1505,7 @@
     },
     {
      "input_schema_bytes": 1716,
-     "input_schema_sha256": "443cd50e4cfb340e78013ced147767d68ae1ea7b7c8b9f40c670a798b098355e",
+     "input_schema_sha256": "7cf8fb725ac287840b5587ac69c9eaec66b9a6729aff16023940f27abbcdd010",
      "module": "server_tools_basic",
      "name": "video_add_text",
      "profiles": [
@@ -1534,7 +1534,7 @@
     },
     {
      "input_schema_bytes": 1267,
-     "input_schema_sha256": "a0f7a279cf491e2a88d0ccbdac07cf03a0e1d100712462c6a1960adf5d691969",
+     "input_schema_sha256": "895e0fc3f76063085dcd776f9da9146fef9b5042cb0a5e9c8450a01280c635c4",
      "module": "server_tools_basic",
      "name": "video_add_texts",
      "profiles": [
@@ -1556,7 +1556,7 @@
     },
     {
      "input_schema_bytes": 967,
-     "input_schema_sha256": "42333c04404b722e4954833ced5cf540e9322dc59e58a1457ea119f0b7099ac7",
+     "input_schema_sha256": "fc13bb5a03c173c06b375fc1b8c67b58462c62d5fe5389ef104d0af1c788c10e",
      "module": "server_tools_ai",
      "name": "video_ai_color_grade",
      "profiles": [
@@ -1577,7 +1577,7 @@
     },
     {
      "input_schema_bytes": 418,
-     "input_schema_sha256": "2a8a037ab64173c26223411cb67395c29526610f98c4037da470b9cfb06d5a4d",
+     "input_schema_sha256": "5f4b551d0dfb8b36d9bfb34289f37ad2a7d61b38224645ec8943419ab864b3d9",
      "module": "server_tools_ai",
      "name": "video_ai_remove_silence",
      "profiles": [
@@ -1598,7 +1598,7 @@
     },
     {
      "input_schema_bytes": 307,
-     "input_schema_sha256": "b1903da85e32a7e5571357bfded530b5179d5dbf87b715d87a9a217dc54247a8",
+     "input_schema_sha256": "65345d430ed6f6b7403c583a0f13976bd3e298b5c7033e22bea82fbdea634dc4",
      "module": "server_tools_ai",
      "name": "video_ai_scene_detect",
      "profiles": [
@@ -1616,7 +1616,7 @@
     },
     {
      "input_schema_bytes": 404,
-     "input_schema_sha256": "bafa7bad502dcb95289b802ae1dbae42055662a3c2d0d5fb874d41221b532738",
+     "input_schema_sha256": "9d84d8797b82dc7b5ee605c4f7b17e7e72140ca4df8a75899f6fbfd48d189052",
      "module": "server_tools_ai",
      "name": "video_ai_stem_separation",
      "profiles": [
@@ -1636,7 +1636,7 @@
     },
     {
      "input_schema_bytes": 408,
-     "input_schema_sha256": "6e85b136a25064552b0f6d394eb80c95deef5ae3bd6a94a88619c70060043c12",
+     "input_schema_sha256": "f606af93d73facfaa6d3b8419e797c7c5869210dce186a33af3c0c76c45df23a",
      "module": "server_tools_ai",
      "name": "video_ai_transcribe",
      "profiles": [
@@ -1655,7 +1655,7 @@
     },
     {
      "input_schema_bytes": 353,
-     "input_schema_sha256": "5df9e6d4a93e61e94e088183c4ca6ae8923753cd62d48757758bf9550d9b4ae0",
+     "input_schema_sha256": "fd4b27029d287594ae19b7281b1fb27d6c6a314040301a30a7bd9d771fdff2e0",
      "module": "server_tools_ai",
      "name": "video_ai_upscale",
      "profiles": [
@@ -1675,7 +1675,7 @@
     },
     {
      "input_schema_bytes": 1886,
-     "input_schema_sha256": "516d96cb660d71f63207b4070fafc21842d7206fedb93a1199fa786af4b62e95",
+     "input_schema_sha256": "675d3e36131fffccbfe3d26867268f68f0754cf5b28af4f2880d4a21cd2336b6",
      "module": "server_tools_ai",
      "name": "video_analyze",
      "profiles": [
@@ -1704,7 +1704,7 @@
     },
     {
      "input_schema_bytes": 657,
-     "input_schema_sha256": "3167ed580505f630b29257634507eaa58e466d5f46fe4a67385abaada9136564",
+     "input_schema_sha256": "98087046088cd82eafb03f9ffa9091527157e63f66a320b26f66cf2028a20d06",
      "module": "server_tools_advanced",
      "name": "video_apply_mask",
      "profiles": [
@@ -1725,7 +1725,7 @@
     },
     {
      "input_schema_bytes": 1853,
-     "input_schema_sha256": "22378b10cf9a8e39853e3b78162bbd8880e21db3ceef0d3e15f12d651ee8ee87",
+     "input_schema_sha256": "e9d810bad27a8aa7cee485e0dde036a2f1bf1f168748a4aaf53829b7268c3aba",
      "module": "server_tools_audio",
      "name": "video_audio_bed",
      "profiles": [
@@ -1757,7 +1757,7 @@
     },
     {
      "input_schema_bytes": 404,
-     "input_schema_sha256": "a2e90615c2404f9209c6d2cf81fdaefaf47eb8512d35ddf8cca91d89b20f17aa",
+     "input_schema_sha256": "26d9fef4884701d167d5c98275f872d37b25a51f236d5753de4c2bd189adfa3a",
      "module": "server_tools_audio",
      "name": "video_audio_spatial",
      "profiles": [
@@ -1779,7 +1779,7 @@
     },
     {
      "input_schema_bytes": 384,
-     "input_schema_sha256": "e695ae9dae92297d064c9b330e6361bc251b8233df76b87a7b8870680f62afb7",
+     "input_schema_sha256": "02b6a4f497679530edd5971fa5cd171581e1b83df02c0caefd69847f1288da41",
      "module": "server_tools_advanced",
      "name": "video_audio_waveform",
      "profiles": [
@@ -1797,7 +1797,7 @@
     },
     {
      "input_schema_bytes": 406,
-     "input_schema_sha256": "7531efea1b5c12c7ff39076f805f8aed1ce890b8d0b21b44502f0595d5d5af8a",
+     "input_schema_sha256": "43e38f62617edb146dd59a2928aa6b4c38fcba9946dd4f7845ff0f2b6ae5f151",
      "module": "server_tools_intent",
      "name": "video_audiogram_plan",
      "profiles": [
@@ -1816,7 +1816,7 @@
     },
     {
      "input_schema_bytes": 369,
-     "input_schema_sha256": "e2604dbffd402afaf075b8934c47349d85fd406da841648b2a2d068d62b8de88",
+     "input_schema_sha256": "ef1c9ec6dfb3ca1624692d7069026ddae0beea046541792728020ed1f8f65b6d",
      "module": "server_tools_effects",
      "name": "video_auto_chapters",
      "profiles": [
@@ -1834,7 +1834,7 @@
     },
     {
      "input_schema_bytes": 752,
-     "input_schema_sha256": "98ac644613b81f63eb4c7c0ab7890ec7980b445e9bcb6595fdc5a44ad6f10e84",
+     "input_schema_sha256": "bc1dc30fe273a5e31fe9a40164827f9430ea8f4c196b86590eaba856735182f1",
      "module": "server_tools_advanced",
      "name": "video_batch",
      "profiles": [
@@ -1868,7 +1868,7 @@
     },
     {
      "input_schema_bytes": 557,
-     "input_schema_sha256": "a9cd2292f9d6cd59dced5d66b23ad185f8027f917023c335315c7902ba1c835c",
+     "input_schema_sha256": "bb553975d180d4514c8296281caa688966360c8f7876deef88fd9ace932623fd",
      "module": "server_tools_aivideo",
      "name": "video_body_swap",
      "profiles": [
@@ -1892,7 +1892,7 @@
     },
     {
      "input_schema_bytes": 338,
-     "input_schema_sha256": "3e3f94c36035045104812e7f6cb0741786e274c4b3972baf192c6acbbdf056b6",
+     "input_schema_sha256": "90eb8fddf2ef80033b4f7c43d20947b599318d1015646443aa982dfac71b8103",
      "module": "server_tools_intent",
      "name": "video_brand_kit",
      "profiles": [
@@ -1924,7 +1924,7 @@
     },
     {
      "input_schema_bytes": 781,
-     "input_schema_sha256": "92c4be9e6daa62bdc389cd041141e90dbc66ddd12060da9b0983cea2256e931c",
+     "input_schema_sha256": "531cb82bb3e2a43d4f2e87fb227332c28b2b0430868b3e9a5970fe2293bc08f8",
      "module": "server_tools_advanced",
      "name": "video_chroma_key",
      "profiles": [
@@ -1945,7 +1945,7 @@
     },
     {
      "input_schema_bytes": 440,
-     "input_schema_sha256": "55455ebd839dc42f8781a43fe8e15855f17234c433682f70ff70b23d01092b6a",
+     "input_schema_sha256": "98453bc790d947f990259e949c7c8d866bb912368af591104cbbd226fd1025eb",
      "module": "server_tools_advanced",
      "name": "video_cleanup",
      "profiles": [
@@ -1963,7 +1963,7 @@
     },
     {
      "input_schema_bytes": 564,
-     "input_schema_sha256": "99f2f950af2c73180293b40fdd6aa8b4c886bfff1686041cf6f20f97440b94d4",
+     "input_schema_sha256": "23e7d7beb824bd335f9639a63fa444f13008a50e5966cf41d50f1d1fc7f0d851",
      "module": "server_tools_advanced",
      "name": "video_compare_quality",
      "profiles": [
@@ -1983,7 +1983,7 @@
     },
     {
      "input_schema_bytes": 665,
-     "input_schema_sha256": "1f432c983b81037c50ba42c37b22d726f29eafaab7f7790b3468884a9fb6fb59",
+     "input_schema_sha256": "2c8ba42e39297b5aeb50c242f6dfc0ed51a0006a4e19c9d3ab6fe34af254f11e",
      "module": "server_tools_advanced",
      "name": "video_composite_layers",
      "profiles": [
@@ -2003,7 +2003,7 @@
     },
     {
      "input_schema_bytes": 241,
-     "input_schema_sha256": "22cd6151e668468ab02da2426354419cc53d53a023180032980f20c1d2a302ed",
+     "input_schema_sha256": "5ce5a96fe4a6127feedb493c8921aa18ca79d727083ac57f8743972c7f795c44",
      "module": "server_tools_postrescue",
      "name": "video_composition_plan",
      "profiles": [
@@ -2018,8 +2018,41 @@
      ]
     },
     {
+     "input_schema_bytes": 781,
+     "input_schema_sha256": "2e7584304c756bd410c38cc0608efc1185087afb3681f83712c555cdf5366574",
+     "module": "server_tools_conversation",
+     "name": "video_conversation",
+     "profiles": [
+      "intent"
+     ],
+     "properties": [
+      "commands",
+      "edit_project_id",
+      "input_path",
+      "project_dir",
+      "session_id",
+      "strict_profile"
+     ],
+     "required_params": [
+      "commands",
+      "input_path",
+      "session_id"
+     ]
+    },
+    {
+     "input_schema_bytes": 62,
+     "input_schema_sha256": "99334726611ccf58a148b0814696bfa6fe08c1b2d027e946beccf5a74331c9aa",
+     "module": "server_tools_conversation",
+     "name": "video_conversation_capabilities",
+     "profiles": [
+      "intent"
+     ],
+     "properties": [],
+     "required_params": []
+    },
+    {
      "input_schema_bytes": 1269,
-     "input_schema_sha256": "7aeb31e8fb66a3eb45327c86523e8ec50d3bf3adc0383cf8f7c76dd2943c10e1",
+     "input_schema_sha256": "68311464f980c9bafbbcbabf0a07704505d529e656f254ea5f42263e178bd19e",
      "module": "server_tools_basic",
      "name": "video_convert",
      "profiles": [
@@ -2042,7 +2075,7 @@
     },
     {
      "input_schema_bytes": 221,
-     "input_schema_sha256": "0f71d643cf3505f34e4bfd5a66f2b061b71de6227b0e69e5848a964a3e599ca2",
+     "input_schema_sha256": "3e8c51277da01be875f94bc47d6afda2d52c805ab26a863710e90d7f7d0a021a",
      "module": "server_tools_release",
      "name": "video_cost_ledger",
      "profiles": [
@@ -2058,7 +2091,7 @@
     },
     {
      "input_schema_bytes": 1045,
-     "input_schema_sha256": "5e8a90ff23ef98c39c5afbf3ae7f470331dd2033c73ea488cd531cd4eb59e6de",
+     "input_schema_sha256": "c213e9d0fb36f6a10b1342f9a191bb6983ae7764260c86404948b9a24a36d9b9",
      "module": "server_tools_advanced",
      "name": "video_create_from_images",
      "profiles": [
@@ -2076,7 +2109,7 @@
     },
     {
      "input_schema_bytes": 241,
-     "input_schema_sha256": "22cd6151e668468ab02da2426354419cc53d53a023180032980f20c1d2a302ed",
+     "input_schema_sha256": "5ce5a96fe4a6127feedb493c8921aa18ca79d727083ac57f8743972c7f795c44",
      "module": "server_tools_postrescue",
      "name": "video_creative_autopilot_plan",
      "profiles": [
@@ -2092,7 +2125,7 @@
     },
     {
      "input_schema_bytes": 1298,
-     "input_schema_sha256": "5d850f0d0f066efbe2e620da06bb39f840a0549b84c90ee3981ce4bf30a512e7",
+     "input_schema_sha256": "cdbe8ccc76cb9e518105e6f4ac0f8ebd37000b3794bb861e7d5600a195bae1bd",
      "module": "server_tools_media",
      "name": "video_crop",
      "profiles": [
@@ -2115,7 +2148,7 @@
     },
     {
      "input_schema_bytes": 414,
-     "input_schema_sha256": "36441c0146ed976a92df7b5d2cca7bfda90817fc9bd2527b0797b9ba73863916",
+     "input_schema_sha256": "a2b2c0896d130359ba73a6380dc0b3a1c6097744f1514d3dedb678c213513c54",
      "module": "server_tools_intent",
      "name": "video_cutfile_render",
      "profiles": [
@@ -2134,7 +2167,7 @@
     },
     {
      "input_schema_bytes": 440,
-     "input_schema_sha256": "5e25360fdeaf5721845b0fd8fa44bf68fc18798b0364add39e39f2cfbe769157",
+     "input_schema_sha256": "3f463019765ed0eafdcfb1cd11c0eacca154ae820a6897387b2202d37dd598c4",
      "module": "server_tools_intent",
      "name": "video_cutfile_validate",
      "profiles": [
@@ -2151,7 +2184,7 @@
     },
     {
      "input_schema_bytes": 454,
-     "input_schema_sha256": "fa5584a80a6bd1f5ecc9270fb17b7ba741a22a8a905fb8693e041c1aaf27c48f",
+     "input_schema_sha256": "bbdc0810961f31d2e9d32ae41aab37134c1ab077339dbb6f8911d794c31a3503",
      "module": "server_tools_qc",
      "name": "video_design_quality_check",
      "profiles": [
@@ -2170,7 +2203,7 @@
     },
     {
      "input_schema_bytes": 523,
-     "input_schema_sha256": "871f7f33a43991408214ce61f4c3ad230b1c2a72cbcb7929caf06efa614b3d96",
+     "input_schema_sha256": "cc794fbc00264f78732d1d37e040bd662be75cf36e5d5a239dff318d84e7f6ce",
      "module": "server_tools_advanced",
      "name": "video_detect_scenes",
      "profiles": [
@@ -2189,7 +2222,7 @@
     },
     {
      "input_schema_bytes": 340,
-     "input_schema_sha256": "54040a8331a8b18286f414b62d32ce4a1a7e9c8719730928a7706082ffdb5224",
+     "input_schema_sha256": "a263eac67bbbbaf21256f89794aab7ddcaad0ab51d054680053881b68a7fdc2b",
      "module": "server_tools_direct",
      "name": "video_direct",
      "profiles": [
@@ -2207,7 +2240,7 @@
     },
     {
      "input_schema_bytes": 280,
-     "input_schema_sha256": "ffef55b4825905ed636e9910e80f1da34ba8850e2e0a7c8cce85fab302cdfe95",
+     "input_schema_sha256": "42880a3f7bf34829f4ebd3df7f6836381497fd1471f1197cbfb4e3fe359b6ee1",
      "module": "server_tools_direct",
      "name": "video_direct_apply",
      "profiles": [
@@ -2224,7 +2257,7 @@
     },
     {
      "input_schema_bytes": 397,
-     "input_schema_sha256": "e89106805ab8e395c192b07263d44c14fdcdc3b098f68da67c8c80cbd36b99af",
+     "input_schema_sha256": "22fd6d105b4a9b90b992e48a80d7a8c7e2ed8411eb88c09fcdb7e3570647fdaa",
      "module": "server_tools_doctor",
      "name": "video_doctor",
      "profiles": [
@@ -2239,7 +2272,7 @@
     },
     {
      "input_schema_bytes": 339,
-     "input_schema_sha256": "6f60d45d0512e915ab0312a62cac41cf75792ae29f77d416a2170e1dff01b95f",
+     "input_schema_sha256": "f3ae637497f20a73b7578b5a41014c11af0f03e47de679485052a1fe17ec7ab9",
      "module": "server_tools_intent",
      "name": "video_dub_plan",
      "profiles": [
@@ -2257,7 +2290,7 @@
     },
     {
      "input_schema_bytes": 1093,
-     "input_schema_sha256": "6e62c3004d057a2f11f3df9962b713d63107decd74334e7bb915d616a15cd63f",
+     "input_schema_sha256": "cc6da951f7cb43fe70dd92ca0dc2ff9c16c94bde46ae5036c5de178436f0bb1f",
      "module": "server_tools_audio",
      "name": "video_duck_audio",
      "profiles": [
@@ -2282,7 +2315,7 @@
     },
     {
      "input_schema_bytes": 728,
-     "input_schema_sha256": "40c973b406331676168c5bc40f1ad266149cd28b16212be07e095ded31df7ead",
+     "input_schema_sha256": "0ec5d1f48b87fbd95a27eef9fa045d8953f07260735ffdb3cc4b56e2f6c27715",
      "module": "server_tools_media",
      "name": "video_edit",
      "profiles": [
@@ -2300,7 +2333,7 @@
     },
     {
      "input_schema_bytes": 568,
-     "input_schema_sha256": "afb5a3c4d2213cd19f1c15ba632cb0df947bb9064c3069664d68c42e5ce52182",
+     "input_schema_sha256": "add2bae02f084983524ab169e53983493d114b5f2707d62c58297d12122ada15",
      "module": "server_tools_intent",
      "name": "video_edit_session",
      "profiles": [
@@ -2323,7 +2356,7 @@
     },
     {
      "input_schema_bytes": 318,
-     "input_schema_sha256": "35a9657e775494d5345521d87158e67a1a85ff4b062c095d3a2581b44823ad4e",
+     "input_schema_sha256": "2b51f5ab05fb6720e34500f826a3b75c8b65c669add9021b14670b3e23ff913c",
      "module": "server_tools_intent",
      "name": "video_estimate_operation",
      "profiles": [
@@ -2342,7 +2375,7 @@
     },
     {
      "input_schema_bytes": 959,
-     "input_schema_sha256": "7165ea737eed9efb6b4c1d8187b9cea0f8b40789649d9d8bfdef526ed24e7cdc",
+     "input_schema_sha256": "212d2f367319e3b17731047dcdb7351a7490e9f4d6f6c8cb37d804e3024a748c",
      "module": "server_tools_media",
      "name": "video_export",
      "profiles": [
@@ -2364,7 +2397,7 @@
     },
     {
      "input_schema_bytes": 648,
-     "input_schema_sha256": "0409d6ac92cb27ba4ed543b1034acbf2d79d15566abc98e2a31a13ec7cc3f6b2",
+     "input_schema_sha256": "817a13313a1837db82ca2acf604ac3d7b6faa8855bbac0e276a852ae7c8fcbe6",
      "module": "server_tools_advanced",
      "name": "video_export_frames",
      "profiles": [
@@ -2384,7 +2417,7 @@
     },
     {
      "input_schema_bytes": 517,
-     "input_schema_sha256": "3f14ae6043132de62d85348f26c599bed7e45c27faa128993f33c8cb3ea4c148",
+     "input_schema_sha256": "7038c35df334efcea5ed7e4940366f397331b2392e1a4ec90d3d82f1a84d9fab",
      "module": "server_tools_media",
      "name": "video_extract_audio",
      "profiles": [
@@ -2403,7 +2436,7 @@
     },
     {
      "input_schema_bytes": 553,
-     "input_schema_sha256": "799a9f9d33563c61592af57f1d1b335b05e5ae9a20ceb6d683c4a596bee91ce0",
+     "input_schema_sha256": "e316ceb7820e756a43af9ab86bf6889df2eed1b56b67fe755ff16597f2f64028",
      "module": "server_tools_guardrails",
      "name": "video_extract_frame",
      "profiles": [
@@ -2423,7 +2456,7 @@
     },
     {
      "input_schema_bytes": 1071,
-     "input_schema_sha256": "92fe1a2272a6b05be16626e45561ba5136af732ea19cf1e4ad8e8bea125c593b",
+     "input_schema_sha256": "3260a3022b0b15d6e092df69a187541a45970d4aa8cbea64aea7f590562913a3",
      "module": "server_tools_media",
      "name": "video_fade",
      "profiles": [
@@ -2445,7 +2478,7 @@
     },
     {
      "input_schema_bytes": 1184,
-     "input_schema_sha256": "80879b4bd0656395b2c76f386def98e8c019b255bb9f9598c8ddd193bc3b2828",
+     "input_schema_sha256": "a23af14fe8415463f025c7ae4f938112c17ba048d52adb8c96e589d77864b0ff",
      "module": "server_tools_advanced",
      "name": "video_filter",
      "profiles": [
@@ -2468,7 +2501,7 @@
     },
     {
      "input_schema_bytes": 977,
-     "input_schema_sha256": "12802e82af2f0eb7dade641ed8960b3e0d904c313bbfd0e9d3221b97a31ad80b",
+     "input_schema_sha256": "e19fdcda4eaafa4a5909bf5a499cad1fac7fdccef5cb8e0aa4b2f4408207bf41",
      "module": "server_tools_intent",
      "name": "video_find_moments",
      "profiles": [
@@ -2496,7 +2529,7 @@
     },
     {
      "input_schema_bytes": 408,
-     "input_schema_sha256": "4fa0835ff4be5e2ea29794ea63c7bd54b885a8bb24d02731905c25eb79c499be",
+     "input_schema_sha256": "fec732ce0b435b443dbaa03d3f892d98e15881e8856d7b2f6121d6a59c96d3b4",
      "module": "server_tools_ai",
      "name": "video_fix_design_issues",
      "profiles": [
@@ -2513,7 +2546,7 @@
     },
     {
      "input_schema_bytes": 566,
-     "input_schema_sha256": "c78129a455935c82a55b994837ccef3bbec802adef98de2daf55811ac7bb9821",
+     "input_schema_sha256": "22197b97da47e3a4b3b37b1f20df4f9ef456c56bfc484db3a23b7df39597308f",
      "module": "server_tools_advanced",
      "name": "video_generate_subtitles",
      "profiles": [
@@ -2533,7 +2566,7 @@
     },
     {
      "input_schema_bytes": 429,
-     "input_schema_sha256": "c29bd4d622aedbe15383207234b4caae5bb7ab81b045a6cc7c79b80eb202ffd1",
+     "input_schema_sha256": "dcb66f715a1ff939ce1e47a5ba95b218b10d7b7a26c74cdbf8b536044580f8f3",
      "module": "server_tools_intent",
      "name": "video_generative_plan",
      "profiles": [
@@ -2553,7 +2586,7 @@
     },
     {
      "input_schema_bytes": 815,
-     "input_schema_sha256": "87dd5189a8593c82e32456db495a72f647c197f50f1c0a43df7ef936f6c31c09",
+     "input_schema_sha256": "3019bf63d8787bc7a661a5b412c09a7be692ac8ab487f60989f29a91f47818a6",
      "module": "server_tools_advanced",
      "name": "video_hls_segment",
      "profiles": [
@@ -2574,7 +2607,7 @@
     },
     {
      "input_schema_bytes": 292,
-     "input_schema_sha256": "c54d274bb109c04e3a945e98f3da2aa4996be2816ac53683d86bcf5e8954777b",
+     "input_schema_sha256": "3a472198e4dfb0e9bf47a6080da8b2812b60c1e49e2b883ad805df58e7b56c26",
      "module": "server_tools_intent",
      "name": "video_hook_candidates",
      "profiles": [
@@ -2592,7 +2625,7 @@
     },
     {
      "input_schema_bytes": 373,
-     "input_schema_sha256": "c147ae3bb9ca82c4c60155c747734d9924450cd36ef36e1c6303e945a47adaa0",
+     "input_schema_sha256": "8971187ff40fabf6e7e9b2a834206ce0ae68eca5d6a78301369130f4ecf33137",
      "module": "server_tools_basic",
      "name": "video_info",
      "profiles": [
@@ -2609,7 +2642,7 @@
     },
     {
      "input_schema_bytes": 164,
-     "input_schema_sha256": "51951ed0e48179a7cd1a3692d3b5e01764b69d699c1c4fcb6235491dff12563d",
+     "input_schema_sha256": "664c4a2cb971e65013e7dfc915ab1c12d5d1f3217453fae0905f4d4a373ea344",
      "module": "server_tools_effects",
      "name": "video_info_detailed",
      "profiles": [
@@ -2625,7 +2658,7 @@
     },
     {
      "input_schema_bytes": 515,
-     "input_schema_sha256": "4adaa30208974490454567aeb8907773fe5612fbf62bd096d6dc9a53a214b327",
+     "input_schema_sha256": "7f0914427c233822587ddd4a2d9779f7e01bd84591c7b0b8a9ae397764228c2d",
      "module": "server_tools_inspection",
      "name": "video_ingest",
      "profiles": [
@@ -2647,7 +2680,7 @@
     },
     {
      "input_schema_bytes": 324,
-     "input_schema_sha256": "fc5adbac5dc0e5206b09bbae9c7b20012ee8524f30fc4524507aecf5e6274022",
+     "input_schema_sha256": "e27ebc82ad949ccb3e1620f68287137da6a4482707302d340f9fce7f3e375851",
      "module": "server_tools_intent",
      "name": "video_init_project",
      "profiles": [
@@ -2665,7 +2698,7 @@
     },
     {
      "input_schema_bytes": 394,
-     "input_schema_sha256": "3a875bdf78df924de5c2b3fdbffee806258a0fb71605436bde53e28233a4bfcd",
+     "input_schema_sha256": "63ea1a9124a0fc8595d4d47028d92052398c33519cd6b97c207b1a612acd4f3e",
      "module": "server_tools_inspection",
      "name": "video_inspect_temporal",
      "profiles": [
@@ -2685,7 +2718,7 @@
     },
     {
      "input_schema_bytes": 491,
-     "input_schema_sha256": "e5223ccfe5d9f2dc11585bfeda6b8b00e2e583d09e51c58f45132987f8bdb827",
+     "input_schema_sha256": "52dcb133f433b723731c05b2f23c03af7872df2d4deaa16e91de55100a0739be",
      "module": "server_tools_intent",
      "name": "video_intent",
      "profiles": [
@@ -2705,7 +2738,7 @@
     },
     {
      "input_schema_bytes": 206,
-     "input_schema_sha256": "5fe62f43a4eff12788b96364bae84665b65469def7e8f8c70f8cd1ff9b46b2a7",
+     "input_schema_sha256": "3ac9c87aec4c67f952b3b5ec48a85e39b137761c52ac77f089edd75085598f1b",
      "module": "server_tools_inspection",
      "name": "video_job_status",
      "profiles": [
@@ -2737,7 +2770,7 @@
     },
     {
      "input_schema_bytes": 754,
-     "input_schema_sha256": "78e288b9d6307730d63e5492a4f4e84a8da67b5a93a66d2f3863992172473379",
+     "input_schema_sha256": "fde6ace52c79dde0fe4d8469730d39af66ab2b9a0d0ca5f816d62e39f35081bf",
      "module": "server_tools_effects",
      "name": "video_layout_grid",
      "profiles": [
@@ -2761,7 +2794,7 @@
     },
     {
      "input_schema_bytes": 1213,
-     "input_schema_sha256": "c1413549f94251604b0f8934c24bb6d931836b438370e4e7a09b01efe624bf53",
+     "input_schema_sha256": "529c11c2ebaccc9fbd7dbdddf086c0eb5cc98b28796f6f42af5f8d830a0360ac",
      "module": "server_tools_effects",
      "name": "video_layout_pip",
      "profiles": [
@@ -2789,7 +2822,7 @@
     },
     {
      "input_schema_bytes": 221,
-     "input_schema_sha256": "0f71d643cf3505f34e4bfd5a66f2b061b71de6227b0e69e5848a964a3e599ca2",
+     "input_schema_sha256": "3e8c51277da01be875f94bc47d6afda2d52c805ab26a863710e90d7f7d0a021a",
      "module": "server_tools_release",
      "name": "video_learning_report",
      "profiles": [
@@ -2805,7 +2838,7 @@
     },
     {
      "input_schema_bytes": 548,
-     "input_schema_sha256": "f3a65e4536766989a6baa5ad77e6951e2942a2eab9503d21e5405763e27712a4",
+     "input_schema_sha256": "4acbdeaa7b4aa058b61b4b754a4145bbce00682a0617a493a2305011e51da8f8",
      "module": "server_tools_advanced",
      "name": "video_luma_key",
      "profiles": [
@@ -2824,7 +2857,7 @@
     },
     {
      "input_schema_bytes": 1114,
-     "input_schema_sha256": "6981a493f48a559a05d64b847e894cb5c219aede4e21c32d62c4fabe9156e6bf",
+     "input_schema_sha256": "644224c8aea9c57903092f818cd9ec4c141275c7cfbef79bad4b2121d6c10075",
      "module": "server_tools_basic",
      "name": "video_merge",
      "profiles": [
@@ -2846,7 +2879,7 @@
     },
     {
      "input_schema_bytes": 325,
-     "input_schema_sha256": "ea95eb1de968189016c41977c3035400e86d3a9e63254dd3df078ba4913af531",
+     "input_schema_sha256": "e38737d863c5ac31194301a5dbd7abdbccddf9ddd5eef393c74c16ea2553f2af",
      "module": "server_tools_intent",
      "name": "video_metric_qc",
      "profiles": [
@@ -2864,7 +2897,7 @@
     },
     {
      "input_schema_bytes": 512,
-     "input_schema_sha256": "e058813a9bfe80d3500fc84197fbb0586e596a12a026a0a291922c556da0de19",
+     "input_schema_sha256": "96551d4005d6b47abd3cefc49051db9b987dca18a3ae53b93611a5476c49ba07",
      "module": "server_tools_audio",
      "name": "video_mix_audio",
      "profiles": [
@@ -2886,7 +2919,7 @@
     },
     {
      "input_schema_bytes": 727,
-     "input_schema_sha256": "aa274e4b707fd14e78ddcf8e0c8a7344e53f88c9d09b439c364ca63b735ca854",
+     "input_schema_sha256": "33dfec525812ed4784d2d8e9b707f1e97b3cac61185a4e97af724337430d7916",
      "module": "server_tools_effects",
      "name": "video_mograph_count",
      "profiles": [
@@ -2911,7 +2944,7 @@
     },
     {
      "input_schema_bytes": 753,
-     "input_schema_sha256": "b12f4c470b47c5703a4d8dcf9a57837524b36c8308d0010d3087f76723bc8a27",
+     "input_schema_sha256": "1989130a3618a9b7b8bd29c797f35d13974db33998f730ccb0f2dc7927e399dd",
      "module": "server_tools_effects",
      "name": "video_mograph_progress",
      "profiles": [
@@ -2934,7 +2967,7 @@
     },
     {
      "input_schema_bytes": 926,
-     "input_schema_sha256": "350739f7cc3cc7d55658c0a9b31d0d5daf86e622d7540757505be1708a5d41e0",
+     "input_schema_sha256": "b486b0648f6a7508b7307c12bf5b4f3911aa73318697fc47fd718eddbaec6551",
      "module": "server_tools_advanced",
      "name": "video_normalize_audio",
      "profiles": [
@@ -2956,7 +2989,7 @@
     },
     {
      "input_schema_bytes": 289,
-     "input_schema_sha256": "c52f442ef3ed4d520128152f12110dd2d2439b76100ccb48a67f4612e86c846b",
+     "input_schema_sha256": "7b9bf3913a53a891028a71e0e20a9e1994b1b1926f9832a54c1c8f74cfa5935a",
      "module": "server_tools_intent",
      "name": "video_otio_export",
      "profiles": [
@@ -2974,7 +3007,7 @@
     },
     {
      "input_schema_bytes": 207,
-     "input_schema_sha256": "9364ff6bb515c72a1c7a3ce901a02e3e8138f2e59510152ca0883525ee6e828b",
+     "input_schema_sha256": "6f88f87dec9b06060038080501ba264c9e2ddd08fe3f68627d101961e9a456b5",
      "module": "server_tools_intent",
      "name": "video_otio_import",
      "profiles": [
@@ -2990,7 +3023,7 @@
     },
     {
      "input_schema_bytes": 1662,
-     "input_schema_sha256": "f21508e0ba26376b995266b685d9c14c4a43708c68a1da7210184b76caf1b44d",
+     "input_schema_sha256": "7d36817b0e7cec60e04e8d0ee9602611a82458e477f8a2b8e3cba0a2096ce9ff",
      "module": "server_tools_advanced",
      "name": "video_overlay",
      "profiles": [
@@ -3018,7 +3051,7 @@
     },
     {
      "input_schema_bytes": 261,
-     "input_schema_sha256": "df669f4fa2c45a9262f9ff8c80cf65ff7cf1387188c006de919cd5ec3a6b9e29",
+     "input_schema_sha256": "72f53968725bdff9189ad49c838229f173df814f7abdf8c71084d3ac34de56b3",
      "module": "server_tools_inspection",
      "name": "video_preflight",
      "profiles": [
@@ -3037,7 +3070,7 @@
     },
     {
      "input_schema_bytes": 515,
-     "input_schema_sha256": "54a06cbe0ebd32e21da6d6a130a0e45f25615fe9a399a99306d30b3b69197e01",
+     "input_schema_sha256": "beae9c719ced73f204aae4c246e5d7395aec608b89c67b028afaf98d9c44b619",
      "module": "server_tools_media",
      "name": "video_preview",
      "profiles": [
@@ -3056,7 +3089,7 @@
     },
     {
      "input_schema_bytes": 469,
-     "input_schema_sha256": "d21fbafc05ef5286b415b003c0e61500bbf7bf226891e3d40b5f50f95e9a237f",
+     "input_schema_sha256": "057a4e12b0d519eb6962c6f0ec63a81219de87c7f913b44017da2011c85a4194",
      "module": "server_tools_creation",
      "name": "video_project_create",
      "profiles": [
@@ -3074,7 +3107,7 @@
     },
     {
      "input_schema_bytes": 774,
-     "input_schema_sha256": "c407ada0d768c676a6df0436751762ac23c3783a946aadf82aea188563581d80",
+     "input_schema_sha256": "4f2786ee4d365a2228b6058a4f83cbdb2b1bc039eb24aca077ba48630ce0777c",
      "module": "server_tools_intent",
      "name": "video_project_recipe_export",
      "profiles": [
@@ -3100,7 +3133,7 @@
     },
     {
      "input_schema_bytes": 518,
-     "input_schema_sha256": "3339c7c08183955fcab03bec7f3f03d3bd9bcbfd6272c88e89ef48ed887d032d",
+     "input_schema_sha256": "38f8b1f9765b3e7fc1c2d7c9917d797cfba7168a2029b3f0fb850aaf3536cf52",
      "module": "server_tools_intent",
      "name": "video_project_recipe_replay",
      "profiles": [
@@ -3123,7 +3156,7 @@
     },
     {
      "input_schema_bytes": 472,
-     "input_schema_sha256": "fef02752b437a2f0ed302101546b3d98e37149b7c8f83243a8d583868532f18d",
+     "input_schema_sha256": "f871378f837819c837fa6f07c4f0875575887a53ec3aa7d52af514e07e0eac5e",
      "module": "server_tools_intent",
      "name": "video_propose_broll",
      "profiles": [
@@ -3158,7 +3191,7 @@
     },
     {
      "input_schema_bytes": 364,
-     "input_schema_sha256": "a5649583d792edfdd7f1ea34b483178dfa163663c8cb3ad77112f32bcae4697f",
+     "input_schema_sha256": "f0ae0d2d8070ed104fbe9b7ec5082b651fb7f8a83c3c1fded9f21deac29c6e97",
      "module": "server_tools_release",
      "name": "video_publish_gate",
      "profiles": [
@@ -3178,7 +3211,7 @@
     },
     {
      "input_schema_bytes": 548,
-     "input_schema_sha256": "1449e77225866f5eb06d5b8514c5acc091599818bbb1829df4af12d9b8738520",
+     "input_schema_sha256": "a7ffc0684d0b91d452938a9f634521508b9f7752cb4653ddb29872b8d6d98318",
      "module": "server_tools_intent",
      "name": "video_publish_validate",
      "profiles": [
@@ -3204,7 +3237,7 @@
     },
     {
      "input_schema_bytes": 334,
-     "input_schema_sha256": "64d5569d799b0c14ca837ec011288ae8e6cb216ddd271df07fa218bdefdeba22",
+     "input_schema_sha256": "46ac4da21c26672f0be23a1612e5adb9fab65e0356f6323853ecacc4d7a2c3cc",
      "module": "server_tools_intent",
      "name": "video_punch_zoom_plan",
      "profiles": [
@@ -3238,7 +3271,7 @@
     },
     {
      "input_schema_bytes": 268,
-     "input_schema_sha256": "bad2cc0f1dddb312ede8c3041029de0f4a4603bcce0466b9a64c20c7b994820e",
+     "input_schema_sha256": "e7d20d89b1d0c92f7c98d1de2625cb0d01b26516a38c57af96b73352bf865f52",
      "module": "server_tools_intent",
      "name": "video_qc_vision",
      "profiles": [
@@ -3255,7 +3288,7 @@
     },
     {
      "input_schema_bytes": 507,
-     "input_schema_sha256": "281533d083a03476b00bf89b5d8b315b8ffb754099c088389ceccc78f5f6e197",
+     "input_schema_sha256": "0f15cd89de3eff7ed94a66a3dd58c6ae4134f488a4eef6e65bb7b8c89e8c0fef",
      "module": "server_tools_qc",
      "name": "video_quality_check",
      "profiles": [
@@ -3273,7 +3306,7 @@
     },
     {
      "input_schema_bytes": 277,
-     "input_schema_sha256": "35208a938a5c40258976d7e955eb19237a18f5b73ae598ede917534caa1c49c0",
+     "input_schema_sha256": "a7d252369976884ef9caad292d336edf41047fe19d431cbe887c2cda37171a32",
      "module": "server_tools_advanced",
      "name": "video_read_metadata",
      "profiles": [
@@ -3290,7 +3323,7 @@
     },
     {
      "input_schema_bytes": 285,
-     "input_schema_sha256": "e4862a557db56f46f968d745729ce5c23e307e21251f40a8b82f1bdb91781bb0",
+     "input_schema_sha256": "3ceeca4d1e3d5e3d84661bd14666abd2dd1a6b40d9dfb3745e768b595cc6f790",
      "module": "server_tools_release",
      "name": "video_recipe_capture",
      "profiles": [
@@ -3308,7 +3341,7 @@
     },
     {
      "input_schema_bytes": 694,
-     "input_schema_sha256": "10d983004b35ee00052f4f0cb314483735f25ffb31d9a728bcbc1908fbcbf81f",
+     "input_schema_sha256": "db98f4734babd312713bdc2a98a385cd29b19c5380a3721564599edaeea30aed",
      "module": "server_tools_motion_acceptance",
      "name": "video_record_motion_acceptance",
      "profiles": [
@@ -3339,7 +3372,7 @@
     },
     {
      "input_schema_bytes": 559,
-     "input_schema_sha256": "af2529b7378ce6eaef7abc669035bfac81e301a84458f941f7adacc7389f3a3b",
+     "input_schema_sha256": "800a80f98a9555c4208a709062de01d5f8b54cac7b6873d195e112643954f00b",
      "module": "server_tools_qc",
      "name": "video_release_checkpoint",
      "profiles": [
@@ -3362,7 +3395,7 @@
     },
     {
      "input_schema_bytes": 241,
-     "input_schema_sha256": "22cd6151e668468ab02da2426354419cc53d53a023180032980f20c1d2a302ed",
+     "input_schema_sha256": "5ce5a96fe4a6127feedb493c8921aa18ca79d727083ac57f8743972c7f795c44",
      "module": "server_tools_postrescue",
      "name": "video_remote_egress_plan",
      "profiles": [
@@ -3378,7 +3411,7 @@
     },
     {
      "input_schema_bytes": 895,
-     "input_schema_sha256": "b18a9af12c3ad0487ce317e431566a969d6e9335e7ed70abca9a438cff017f79",
+     "input_schema_sha256": "4e9a28a311e45ae1b768c7f8f9d555633da4450d0c3108224ea7b2150edf8cb4",
      "module": "server_tools_repurpose",
      "name": "video_repurpose",
      "profiles": [
@@ -3405,7 +3438,7 @@
     },
     {
      "input_schema_bytes": 391,
-     "input_schema_sha256": "47d1011ccb8b491c753e3fd21eeb8d1008fb457706cd46a6ef9324c7576e89b6",
+     "input_schema_sha256": "5d60abd316fc9c2ad524d9899c68f4e870eed56831d5dd85787cae8941b94469",
      "module": "server_tools_repurpose",
      "name": "video_repurpose_plan",
      "profiles": [
@@ -3424,7 +3457,7 @@
     },
     {
      "input_schema_bytes": 213,
-     "input_schema_sha256": "f51ba82a232ffa9ff73e9c0e5394186d706f742bba6a6ee390059bcf6a71e2e9",
+     "input_schema_sha256": "6f44ab1cdfe800129ad0cfa1f173815a46cc267b555fb0bb943b73605c992362",
      "module": "server_tools_rescue",
      "name": "video_rescue_inspect",
      "profiles": [
@@ -3440,7 +3473,7 @@
     },
     {
      "input_schema_bytes": 392,
-     "input_schema_sha256": "c568e4b05ac467f43e77a653ca48c9b07a0ee8904bef3162e8391315abe9c4fc",
+     "input_schema_sha256": "f02c8406f3a0ab4203ccf1278706ed0484820812eb28945cf8d6f1a3b2c44f02",
      "module": "server_tools_rescue",
      "name": "video_rescue_plan",
      "profiles": [
@@ -3460,7 +3493,7 @@
     },
     {
      "input_schema_bytes": 600,
-     "input_schema_sha256": "4a4629af964be25520f68d8e9782d57af59b016ecb74901234e00c43fa28d86e",
+     "input_schema_sha256": "07ea10a2f383d3f2a58adb79666a0f25efcc45bd4040f7db072d4ebc8bdd1708",
      "module": "server_tools_rescue",
      "name": "video_rescue_render",
      "profiles": [
@@ -3481,7 +3514,7 @@
     },
     {
      "input_schema_bytes": 943,
-     "input_schema_sha256": "e0059f8912281a68bd1d0f25ce01a38010ff99e25d13efd60e288ebd9fd5cfa5",
+     "input_schema_sha256": "d4be91977fa763302d491fb640a91f27e946350907f11940be3d92c1575e1175",
      "module": "server_tools_basic",
      "name": "video_resize",
      "profiles": [
@@ -3502,7 +3535,7 @@
     },
     {
      "input_schema_bytes": 241,
-     "input_schema_sha256": "22cd6151e668468ab02da2426354419cc53d53a023180032980f20c1d2a302ed",
+     "input_schema_sha256": "5ce5a96fe4a6127feedb493c8921aa18ca79d727083ac57f8743972c7f795c44",
      "module": "server_tools_postrescue",
      "name": "video_restoration_plan",
      "profiles": [
@@ -3518,7 +3551,7 @@
     },
     {
      "input_schema_bytes": 413,
-     "input_schema_sha256": "79823873204a3025b46dbacb8e957a32bdabe73dab646c420061d869fe34a0e0",
+     "input_schema_sha256": "54e24e7488d6dced1a3eb183bf6b5589bec1b4a1bd7c236322ffda6ebf33f159",
      "module": "server_tools_advanced",
      "name": "video_reverse",
      "profiles": [
@@ -3536,7 +3569,7 @@
     },
     {
      "input_schema_bytes": 519,
-     "input_schema_sha256": "e5ca7047f22dab512af4807bf0346b70ee633b2d299a8eed3ddd7045a5d660c2",
+     "input_schema_sha256": "b7b9f53f9681c0b86262372263f7704c6465675fb0dfe92eb22af70989ce7620",
      "module": "server_tools_media",
      "name": "video_review_card",
      "profiles": [
@@ -3555,7 +3588,7 @@
     },
     {
      "input_schema_bytes": 671,
-     "input_schema_sha256": "902883f609ae5bbd54ea9e1c9cb3bd9d8c52ae0995502438484a6b1bc95c216f",
+     "input_schema_sha256": "5aac5cec03fa38985542661c41e2aacdb326be463d0218482d3d4fe6e45ffdac",
      "module": "server_tools_intent",
      "name": "video_review_decide",
      "profiles": [
@@ -3578,7 +3611,7 @@
     },
     {
      "input_schema_bytes": 289,
-     "input_schema_sha256": "7e3130788149dc13f599ebf6d0683299d3c647fece06e473ea4e8835d6bdf740",
+     "input_schema_sha256": "e8f8db1fe8ff1dcb796203c7eb7c3cac8413c3d1afb451f8f22299d070d28b0a",
      "module": "server_tools_release",
      "name": "video_review_decision",
      "profiles": [
@@ -3596,7 +3629,7 @@
     },
     {
      "input_schema_bytes": 387,
-     "input_schema_sha256": "decaf074221f38d0febab3f9e4bd5867e31136f0d922050e6c809bfada3e2b3f",
+     "input_schema_sha256": "6982c5e85a4553abec4addea45a68dc80c29db50e17efc09541780407e6df59c",
      "module": "server_tools_release",
      "name": "video_review_package",
      "profiles": [
@@ -3615,7 +3648,7 @@
     },
     {
      "input_schema_bytes": 317,
-     "input_schema_sha256": "146c137e827d113e49bfbdfaaac7acfc0fd27ef9511fc54f3b155e13dba8e8f2",
+     "input_schema_sha256": "a1cec54cbc13e35763a396547d0ee495d884e5d0b36febfdd7245c76d102963e",
      "module": "server_tools_intent",
      "name": "video_review_run",
      "profiles": [
@@ -3648,7 +3681,7 @@
     },
     {
      "input_schema_bytes": 881,
-     "input_schema_sha256": "e315797de4e27e1054f203b936ac77bbcf92be7ad9919131b23f37d9a7a06d87",
+     "input_schema_sha256": "6b25633c4b049a96621d5a3dfb56848efa96e0c9c2d1554ce5b709a2637683ee",
      "module": "server_tools_media",
      "name": "video_rotate",
      "profiles": [
@@ -3669,7 +3702,7 @@
     },
     {
      "input_schema_bytes": 550,
-     "input_schema_sha256": "18e3213482995eb5b601f43253d52a1424763f09151f7f1ce96ae32e96f4b3ef",
+     "input_schema_sha256": "9b6b1b1fd1f8f0d2211bfcd3bc3837fa46545b2b7435b5a13d9de17d153d6235",
      "module": "server_tools_aivideo",
      "name": "video_salvage",
      "profiles": [
@@ -3694,7 +3727,7 @@
     },
     {
      "input_schema_bytes": 342,
-     "input_schema_sha256": "a48a0a7dd0e28595c2631f6b53cfb97e812c7d9612f5471ed71e6b7e5a95dd3c",
+     "input_schema_sha256": "6b9c68ebc3b2119851a8eb7fab8182b652b422f6384e14197437322e616ee975",
      "module": "server_tools_intent",
      "name": "video_seek_frame",
      "profiles": [
@@ -3710,7 +3743,7 @@
     },
     {
      "input_schema_bytes": 241,
-     "input_schema_sha256": "22cd6151e668468ab02da2426354419cc53d53a023180032980f20c1d2a302ed",
+     "input_schema_sha256": "5ce5a96fe4a6127feedb493c8921aa18ca79d727083ac57f8743972c7f795c44",
      "module": "server_tools_postrescue",
      "name": "video_semantic_query",
      "profiles": [
@@ -3726,7 +3759,7 @@
     },
     {
      "input_schema_bytes": 241,
-     "input_schema_sha256": "22cd6151e668468ab02da2426354419cc53d53a023180032980f20c1d2a302ed",
+     "input_schema_sha256": "5ce5a96fe4a6127feedb493c8921aa18ca79d727083ac57f8743972c7f795c44",
      "module": "server_tools_postrescue",
      "name": "video_semantic_timeline",
      "profiles": [
@@ -3742,7 +3775,7 @@
     },
     {
      "input_schema_bytes": 635,
-     "input_schema_sha256": "7a46e1b77bc7810529b25311e061b5c545ef7bb1ed36a5ab44062be61c66da0b",
+     "input_schema_sha256": "e707e607fad0cc42515c21fa1a6d9a9c148105b893eaf64f7eba0e8d37ea390b",
      "module": "server_tools_advanced",
      "name": "video_shape_mask",
      "profiles": [
@@ -3762,7 +3795,7 @@
     },
     {
      "input_schema_bytes": 1050,
-     "input_schema_sha256": "9fb155c18850be2868a2af078546554f5ac5acc51f80ce207ce74e2a28ea240f",
+     "input_schema_sha256": "df1a87908b57fa884f2edc382b33a929f70d9060163f7039b9801dab477ee4ce",
      "module": "server_tools_shorts",
      "name": "video_shorts",
      "profiles": [
@@ -3785,7 +3818,7 @@
     },
     {
      "input_schema_bytes": 647,
-     "input_schema_sha256": "34b724e2dfd039a528e85ff05f5e98be4b13fd25800e4c1ef0d00af454719600",
+     "input_schema_sha256": "ca51c89ed65b9f33ba099e760fb0e13860e043917c447da5332b84a1f5d90ac2",
      "module": "server_tools_basic",
      "name": "video_speed",
      "profiles": [
@@ -3803,7 +3836,7 @@
     },
     {
      "input_schema_bytes": 616,
-     "input_schema_sha256": "79bc9691c0ea3b65f7691aed848736cd50ad11a0168e9854b4e70c701abf0f5f",
+     "input_schema_sha256": "39a4ada039f5a298825f1b070b0dc7c3664141a49262519876c9328b42fb4724",
      "module": "server_tools_advanced",
      "name": "video_split_screen",
      "profiles": [
@@ -3824,7 +3857,7 @@
     },
     {
      "input_schema_bytes": 635,
-     "input_schema_sha256": "fe4aa8d25c17e83f2fcbe8a90d74396588ed440f63ac98e1df04d1fe16694399",
+     "input_schema_sha256": "f2ef971c65c75086da9aa059efea50788d4c48e2d57044644692c3b95dd869e1",
      "module": "server_tools_advanced",
      "name": "video_stabilize",
      "profiles": [
@@ -3844,7 +3877,7 @@
     },
     {
      "input_schema_bytes": 506,
-     "input_schema_sha256": "5d0d029d84d38ed9b4c1bccb5a25429271bbb37bb9af6fd3ee7eea1610ac8dac",
+     "input_schema_sha256": "c37c1f7bf0e47c1aca3a554aaf00bf2783a61b1e3108e1a9e37cb9bbb1b14364",
      "module": "server_tools_media",
      "name": "video_storyboard",
      "profiles": [
@@ -3863,7 +3896,7 @@
     },
     {
      "input_schema_bytes": 1160,
-     "input_schema_sha256": "259f91edf5b345b46eac5f13cffc7327b8bf3c34cb2ff4703bffba4e0e57d147",
+     "input_schema_sha256": "29325f9c00a52c463759b814915c843b6dbbb26fc0afb8b68b84e1011712f975",
      "module": "server_tools_media",
      "name": "video_subtitles",
      "profiles": [
@@ -3885,7 +3918,7 @@
     },
     {
      "input_schema_bytes": 632,
-     "input_schema_sha256": "97006fb17e174e4ad910d05047e24d87b640e223720fb8e59163fb7e5bd4992f",
+     "input_schema_sha256": "b012f0085c5a877ff85fff11e90dcd3c65e7413e64ab3d0e7b5ac9c3092a40cb",
      "module": "server_tools_effects",
      "name": "video_subtitles_styled",
      "profiles": [
@@ -3907,7 +3940,7 @@
     },
     {
      "input_schema_bytes": 1183,
-     "input_schema_sha256": "7996fa86ed720bf25abe87df39b8385642e24da44deb9249ee4391d49c977004",
+     "input_schema_sha256": "7df5aa4aa157c4c8260a02f8f21c8dbb5ece111959c5d00a3ca1a1c92b3689c0",
      "module": "server_tools_media",
      "name": "video_template_preview",
      "profiles": [
@@ -3930,7 +3963,7 @@
     },
     {
      "input_schema_bytes": 1152,
-     "input_schema_sha256": "5897d00b5353c7408f572c6f991b6829f3565183c2a6f8ba1fa418952c981ef0",
+     "input_schema_sha256": "cd9235e77081ad9b9392df056c0247943ec70891ed7494b7228ee057665c98b0",
      "module": "server_tools_effects",
      "name": "video_text_animated",
      "profiles": [
@@ -3958,7 +3991,7 @@
     },
     {
      "input_schema_bytes": 594,
-     "input_schema_sha256": "817c040663eab24131f49b629a8a597f483d99da056cd7e958bdc5797500c046",
+     "input_schema_sha256": "010d807a22285b19b025a40969f133e6c4940054ee75425f370acbc84c89cc88",
      "module": "server_tools_media",
      "name": "video_thumbnail",
      "profiles": [
@@ -3977,7 +4010,7 @@
     },
     {
      "input_schema_bytes": 241,
-     "input_schema_sha256": "22cd6151e668468ab02da2426354419cc53d53a023180032980f20c1d2a302ed",
+     "input_schema_sha256": "5ce5a96fe4a6127feedb493c8921aa18ca79d727083ac57f8743972c7f795c44",
      "module": "server_tools_postrescue",
      "name": "video_timeline_edit_plan",
      "profiles": [
@@ -3993,7 +4026,7 @@
     },
     {
      "input_schema_bytes": 243,
-     "input_schema_sha256": "bc61354f1578c7faa6440f3bf5829b6a1ce76758634a482f12adb820a32e66c9",
+     "input_schema_sha256": "a600716edfe81ff7cdd6dc12e081f0eb9364acd042f886da570bd4a0d1f8158e",
      "module": "server_tools_intent",
      "name": "video_timeline_ir_validate",
      "profiles": [
@@ -4009,7 +4042,7 @@
     },
     {
      "input_schema_bytes": 388,
-     "input_schema_sha256": "3ad9b74aa9f911ab2db7d8612896530c83f4c1601f6deb6ec8222489f2475fd7",
+     "input_schema_sha256": "149d4e281e72214525192f54102be946d732ce76cd22545ea46267f1f36e2d09",
      "module": "server_tools_intent",
      "name": "video_translate_captions",
      "profiles": [
@@ -4028,7 +4061,7 @@
     },
     {
      "input_schema_bytes": 1208,
-     "input_schema_sha256": "d3233bc4cabcdcd1040ab862d74bc9d28864d972dc87b4eb765491773e87ae65",
+     "input_schema_sha256": "0f01bb126a962cb2436915f19f44a68d50289ba8f845cb247918daeff733a07c",
      "module": "server_tools_basic",
      "name": "video_trim",
      "profiles": [
@@ -4051,7 +4084,7 @@
     },
     {
      "input_schema_bytes": 702,
-     "input_schema_sha256": "7fb14a761b9fae3dca2a408f10979cc4fa8c126224f1ecc5f11fbe523fbcad20",
+     "input_schema_sha256": "8a403ebe08300e648c0b5a32e4eeaa0b242419ab5511d19dbb6aa00ecd5effc7",
      "module": "server_tools_guardrails",
      "name": "video_validate_text_layout",
      "profiles": [
@@ -4071,7 +4104,7 @@
     },
     {
      "input_schema_bytes": 287,
-     "input_schema_sha256": "1a5c67943c2aadeb3be052a3ca001c7e11be0cfa6ae5f34211cbf344773116e6",
+     "input_schema_sha256": "704d415a8c7a32029adcf37fd0a1c806fc50426fc898ddfea799e8276c11f675",
      "module": "server_tools_aivideo",
      "name": "video_verdict",
      "profiles": [
@@ -4089,7 +4122,7 @@
     },
     {
      "input_schema_bytes": 241,
-     "input_schema_sha256": "22cd6151e668468ab02da2426354419cc53d53a023180032980f20c1d2a302ed",
+     "input_schema_sha256": "5ce5a96fe4a6127feedb493c8921aa18ca79d727083ac57f8743972c7f795c44",
      "module": "server_tools_postrescue",
      "name": "video_visual_transform_plan",
      "profiles": [
@@ -4105,7 +4138,7 @@
     },
     {
      "input_schema_bytes": 1475,
-     "input_schema_sha256": "2525d97cd4bcdb15f0d3529bfc9d809a6b0f48c289abddf27d4bcc682b0cc12d",
+     "input_schema_sha256": "d105d0e8b1bcae13bb8f1550d2a4576a0b293f9c540af2013dbf0fbefee87e28",
      "module": "server_tools_media",
      "name": "video_watermark",
      "profiles": [
@@ -4130,7 +4163,7 @@
     },
     {
      "input_schema_bytes": 442,
-     "input_schema_sha256": "19ac619af15908f75516cd44057efd22c104608d09c6326f0c28656f05d23114",
+     "input_schema_sha256": "2a5b11c63422914c267e339662517fe82d5ec11f534bda5bb3678188dca2b6c1",
      "module": "server_tools_workflow",
      "name": "video_workflow_inspect",
      "profiles": [
@@ -4148,7 +4181,7 @@
     },
     {
      "input_schema_bytes": 567,
-     "input_schema_sha256": "35e6dbe8794989b6644c399cbfba529733d81a98d816770ae40a3dd5ce42cb28",
+     "input_schema_sha256": "190de7c0fba6cc560858792c92d082bc53fb598b019a4776e07889a8d6a2c0fd",
      "module": "server_tools_workflow",
      "name": "video_workflow_plan",
      "profiles": [
@@ -4167,7 +4200,7 @@
     },
     {
      "input_schema_bytes": 1113,
-     "input_schema_sha256": "63f2ee0e12908ddc18dffb11179546d77a4947b071b138830f4712bb17e172b6",
+     "input_schema_sha256": "9086fa72a2e5b438eab79a7e7243e6f069314365502dff2c8f487ab2f90b3cf5",
      "module": "server_tools_workflow",
      "name": "video_workflow_render",
      "profiles": [
@@ -4190,7 +4223,7 @@
     },
     {
      "input_schema_bytes": 283,
-     "input_schema_sha256": "a937c8f7892568d94e8e3a834de93de17d0113ef01a0824012c2dbd006eea058",
+     "input_schema_sha256": "5135f499fc22a552ee481e3a77ad0d8d4bd71293dcc2b963b9dfcdbdb0e211c6",
      "module": "server_tools_workflow",
      "name": "video_workflow_validate",
      "profiles": [
@@ -4207,7 +4240,7 @@
     },
     {
      "input_schema_bytes": 583,
-     "input_schema_sha256": "e7673c776747f2ac6341e218feaa7c31ce010bb6317d35deada8d1714ae2ce47",
+     "input_schema_sha256": "25804e1125d2885daea125586d3e1772c4e80260c78d2d3f90b04cd2e0da8208",
      "module": "server_tools_advanced",
      "name": "video_write_metadata",
      "profiles": [
@@ -4226,7 +4259,7 @@
      ]
     }
    ],
-   "total_input_schema_bytes": 123350
+   "total_input_schema_bytes": 124193
   },
   "default": {
    "launch": {
@@ -4241,14 +4274,14 @@
    "mode": "default",
    "server_info": {
     "name": "kinocut",
-    "version": "2.5.0"
+    "version": "2.6.1"
    },
    "tool_count": 18,
    "tool_names_sha256": "cc1aa4345b6c2745cf40873d1c21f74f71ef7c7e0b0a77b3d8870b1cc3864b3e",
    "tools": [
     {
      "input_schema_bytes": 693,
-     "input_schema_sha256": "fe27cb6c77c499afa3eb1aa21934e923661b2526dfb733233119f7a8b4e6037f",
+     "input_schema_sha256": "2ac1d903c72c7d0ea91f37f1786e8c41b11d6b940109617390002d40aa6cfeb8",
      "module": null,
      "name": "audio_ops",
      "profiles": [],
@@ -4276,7 +4309,7 @@
     },
     {
      "input_schema_bytes": 508,
-     "input_schema_sha256": "fbc274a18cdddd66eb3ca009f20403d5b6d4bbcd93562a9f10837c851e0b8c00",
+     "input_schema_sha256": "a37a374e35abe09afa4900acda22477fab699755ccde9c46274f21c98c7f1fec",
      "module": null,
      "name": "image_ops",
      "profiles": [],
@@ -4303,7 +4336,7 @@
     },
     {
      "input_schema_bytes": 958,
-     "input_schema_sha256": "f7fa2aea218f94855c84c089c260fb2cc07b19fc87cda2e216e240eded889064",
+     "input_schema_sha256": "9a2421be133d662b3d26f6c0c954797e5ce7d36030872da2d0bf559914dbb94f",
      "module": null,
      "name": "platform_ops",
      "profiles": [],
@@ -4318,7 +4351,7 @@
     },
     {
      "input_schema_bytes": 1575,
-     "input_schema_sha256": "2b8402db7443296944cf4837e33a0b944598c84501a9cc0a96ad0aa4997bb9aa",
+     "input_schema_sha256": "cc08804dcb92039605d2a1482f235f743ed17d45282de167d25bb6451e3711d9",
      "module": "server_tools_basic",
      "name": "video_add_audio",
      "profiles": [
@@ -4344,7 +4377,7 @@
     },
     {
      "input_schema_bytes": 1716,
-     "input_schema_sha256": "443cd50e4cfb340e78013ced147767d68ae1ea7b7c8b9f40c670a798b098355e",
+     "input_schema_sha256": "7cf8fb725ac287840b5587ac69c9eaec66b9a6729aff16023940f27abbcdd010",
      "module": "server_tools_basic",
      "name": "video_add_text",
      "profiles": [
@@ -4373,7 +4406,7 @@
     },
     {
      "input_schema_bytes": 623,
-     "input_schema_sha256": "a3dffa8645f16fbf4ac67bd3173b2907657bdc468859a8f14faf07751d7a556c",
+     "input_schema_sha256": "babbde550c301b2b3801ea3c6cdb6071064872401bb6a8327101e3ccd512c948",
      "module": null,
      "name": "video_ai_ops",
      "profiles": [],
@@ -4388,7 +4421,7 @@
     },
     {
      "input_schema_bytes": 397,
-     "input_schema_sha256": "e89106805ab8e395c192b07263d44c14fdcdc3b098f68da67c8c80cbd36b99af",
+     "input_schema_sha256": "22fd6d105b4a9b90b992e48a80d7a8c7e2ed8411eb88c09fcdb7e3570647fdaa",
      "module": "server_tools_doctor",
      "name": "video_doctor",
      "profiles": [
@@ -4403,7 +4436,7 @@
     },
     {
      "input_schema_bytes": 1178,
-     "input_schema_sha256": "2b2c4a7493ec9b8cc8cfeae6a92a96875f60d1e373fcc4adb0a20991883c83d8",
+     "input_schema_sha256": "9a67445a9ae20d45ef9c953cd003cc956796a1653b1bd749111b1514b96dcde5",
      "module": null,
      "name": "video_edit_ops",
      "profiles": [],
@@ -4418,7 +4451,7 @@
     },
     {
      "input_schema_bytes": 977,
-     "input_schema_sha256": "eefec9c2e92b2d7ec838b50f5dac285afb2bb93dcadc319fed68675263c62602",
+     "input_schema_sha256": "dc8bf0cb71c1322d8d742de1188a384a7da133a3736a7e7ed0939a771b084403",
      "module": null,
      "name": "video_effects_ops",
      "profiles": [],
@@ -4433,7 +4466,7 @@
     },
     {
      "input_schema_bytes": 553,
-     "input_schema_sha256": "799a9f9d33563c61592af57f1d1b335b05e5ae9a20ceb6d683c4a596bee91ce0",
+     "input_schema_sha256": "e316ceb7820e756a43af9ab86bf6889df2eed1b56b67fe755ff16597f2f64028",
      "module": "server_tools_guardrails",
      "name": "video_extract_frame",
      "profiles": [
@@ -4453,7 +4486,7 @@
     },
     {
      "input_schema_bytes": 373,
-     "input_schema_sha256": "c147ae3bb9ca82c4c60155c747734d9924450cd36ef36e1c6303e945a47adaa0",
+     "input_schema_sha256": "8971187ff40fabf6e7e9b2a834206ce0ae68eca5d6a78301369130f4ecf33137",
      "module": "server_tools_basic",
      "name": "video_info",
      "profiles": [
@@ -4470,7 +4503,7 @@
     },
     {
      "input_schema_bytes": 1114,
-     "input_schema_sha256": "6981a493f48a559a05d64b847e894cb5c219aede4e21c32d62c4fabe9156e6bf",
+     "input_schema_sha256": "644224c8aea9c57903092f818cd9ec4c141275c7cfbef79bad4b2121d6c10075",
      "module": "server_tools_basic",
      "name": "video_merge",
      "profiles": [
@@ -4491,8 +4524,8 @@
      ]
     },
     {
-     "input_schema_bytes": 1573,
-     "input_schema_sha256": "4ac3ba8657ab31c8f42ec28990b79b296dd137ab0c33e0420f8f523ea901b9d7",
+     "input_schema_bytes": 1628,
+     "input_schema_sha256": "2c6ffa4b8d6f0263e4cbcaa2b596dddec76da82fc0c6122bff234d2efe20d107",
      "module": null,
      "name": "video_plan_ops",
      "profiles": [],
@@ -4507,7 +4540,7 @@
     },
     {
      "input_schema_bytes": 798,
-     "input_schema_sha256": "189f64c2b46f6f3cff2662a3f9ed3ac3ce9a2bf9656f9da87e2a0e7c435533bf",
+     "input_schema_sha256": "c4091f309c0ccf1dd83c41ef8e1861660e0e89a16f8ed64e63cba6e5240e061d",
      "module": null,
      "name": "video_qc_ops",
      "profiles": [],
@@ -4522,7 +4555,7 @@
     },
     {
      "input_schema_bytes": 1050,
-     "input_schema_sha256": "9fb155c18850be2868a2af078546554f5ac5acc51f80ce207ce74e2a28ea240f",
+     "input_schema_sha256": "df1a87908b57fa884f2edc382b33a929f70d9060163f7039b9801dab477ee4ce",
      "module": "server_tools_shorts",
      "name": "video_shorts",
      "profiles": [
@@ -4545,7 +4578,7 @@
     },
     {
      "input_schema_bytes": 1208,
-     "input_schema_sha256": "d3233bc4cabcdcd1040ab862d74bc9d28864d972dc87b4eb765491773e87ae65",
+     "input_schema_sha256": "0f01bb126a962cb2436915f19f44a68d50289ba8f845cb247918daeff733a07c",
      "module": "server_tools_basic",
      "name": "video_trim",
      "profiles": [
@@ -4567,7 +4600,7 @@
      ]
     }
    ],
-   "total_input_schema_bytes": 15915
+   "total_input_schema_bytes": 15970
   },
   "profile:editor": {
    "launch": {
@@ -4582,14 +4615,14 @@
    "mode": "profile:editor",
    "server_info": {
     "name": "kinocut",
-    "version": "2.5.0"
+    "version": "2.6.1"
    },
    "tool_count": 117,
    "tool_names_sha256": "abf7f474a6f3ae1516fe676c6c206c9d9401fbc93eb0cb2fccea5d0aa3254f80",
    "tools": [
     {
      "input_schema_bytes": 653,
-     "input_schema_sha256": "e9dc230bf0fe8cd989f2ad1de43a50550dc9010f1d447554835b3c656a4239a4",
+     "input_schema_sha256": "ece929be624a9a72384f534b50f2dd870f463fb4d464a26d8c673899383dabbc",
      "module": "server_tools_audio",
      "name": "audio_compose",
      "profiles": [
@@ -4610,7 +4643,7 @@
     },
     {
      "input_schema_bytes": 594,
-     "input_schema_sha256": "3f604b3f57fb87f1c4388c07a4dcc8e00ffdb4746cb58e8eb1f326d84c5f6a62",
+     "input_schema_sha256": "54a17802aaa46806c1d0082b2bf9fff838daa021a39ae0623a732a0736080370",
      "module": "server_tools_audio",
      "name": "audio_effects",
      "profiles": [
@@ -4631,7 +4664,7 @@
     },
     {
      "input_schema_bytes": 693,
-     "input_schema_sha256": "fe27cb6c77c499afa3eb1aa21934e923661b2526dfb733233119f7a8b4e6037f",
+     "input_schema_sha256": "2ac1d903c72c7d0ea91f37f1786e8c41b11d6b940109617390002d40aa6cfeb8",
      "module": null,
      "name": "audio_ops",
      "profiles": [],
@@ -4646,7 +4679,7 @@
     },
     {
      "input_schema_bytes": 821,
-     "input_schema_sha256": "e157edbe15e1e5b00f7321edbb102655107fa90f0260c2192bbe0c09abaa935f",
+     "input_schema_sha256": "00950a82d7e84a918c6c10e025fb6ecd6f8dfc80695dfc554edcb09ed21ab926",
      "module": "server_tools_audio",
      "name": "audio_preset",
      "profiles": [
@@ -4667,7 +4700,7 @@
     },
     {
      "input_schema_bytes": 662,
-     "input_schema_sha256": "edc353de2d609f43298aa529bc892b01bbd0640afeb00e8a306fe6a615427003",
+     "input_schema_sha256": "748a66830152e8c5deaf8bc63a402133a95430f6165e4fdfe2a9ccb39ca5cd8b",
      "module": "server_tools_audio",
      "name": "audio_sequence",
      "profiles": [
@@ -4686,7 +4719,7 @@
     },
     {
      "input_schema_bytes": 1691,
-     "input_schema_sha256": "64ec8568ae3424dc9e6fb46f98df4d195c05fd29618d246919fec3b08b5d4d62",
+     "input_schema_sha256": "73a44630e22c2c7a700e079194d1c96c1c469c4b2606ec7b1df21aa4173f894e",
      "module": "server_tools_audio",
      "name": "audio_synthesize",
      "profiles": [
@@ -4719,7 +4752,7 @@
     },
     {
      "input_schema_bytes": 564,
-     "input_schema_sha256": "0602fc67be4c1c07ad3fdb38f230863501ed29b296ad139d03b58cb468498266",
+     "input_schema_sha256": "448f4505c958cba8236a0902f3f208dc9b0b1bb30d92eeb981f3688560e6c0e1",
      "module": "server_tools_effects",
      "name": "effect_chromatic_aberration",
      "profiles": [
@@ -4740,7 +4773,7 @@
     },
     {
      "input_schema_bytes": 642,
-     "input_schema_sha256": "0ec70b734190863853722da8f3dde244f321a357dede970bb4e38d4ff03eea45",
+     "input_schema_sha256": "60d3c21d086a3017508fd95628ab1194e07e605eea91d301bcc6ae2935f4c0a6",
      "module": "server_tools_effects",
      "name": "effect_glow",
      "profiles": [
@@ -4762,7 +4795,7 @@
     },
     {
      "input_schema_bytes": 667,
-     "input_schema_sha256": "cebdff7988acd53ff7c5d5d52b697a130ac3a4547c9cae9957d407d9f38ef712",
+     "input_schema_sha256": "b32a2776eb63ab9e5cf46da222d4daae4ef239ad2fde50411c59b24ee8b40fcc",
      "module": "server_tools_effects",
      "name": "effect_noise",
      "profiles": [
@@ -4784,7 +4817,7 @@
     },
     {
      "input_schema_bytes": 638,
-     "input_schema_sha256": "d6575a11bb76afdb0e0de331a61aa366b3203fe1e2a61f10c5564a2bfa19da67",
+     "input_schema_sha256": "654dc6786d676b3e2430749f0930bf86de30d577389d9ac5455037e58197ef2c",
      "module": "server_tools_effects",
      "name": "effect_scanlines",
      "profiles": [
@@ -4806,7 +4839,7 @@
     },
     {
      "input_schema_bytes": 686,
-     "input_schema_sha256": "457975e3ccc02a2a57ece9c379e7671db6f1cf0ea283d598ca40c1a20783da69",
+     "input_schema_sha256": "f592b4f66cf5bf5b8fecec23ade12373975b28e4b612163b2f674f6fbb8c0aab",
      "module": "server_tools_effects",
      "name": "effect_vignette",
      "profiles": [
@@ -4827,7 +4860,7 @@
     },
     {
      "input_schema_bytes": 672,
-     "input_schema_sha256": "2e328c7cdca8b03630577544a930a10dce639108a9ba72ea79f462f09c6f9122",
+     "input_schema_sha256": "0d987aeb4b9b90b20469fa3627b088c49b69c8124ef80cd6267ff751c3c70225",
      "module": "server_tools_glitch",
      "name": "glitch_cmyk_split",
      "profiles": [
@@ -4848,7 +4881,7 @@
     },
     {
      "input_schema_bytes": 609,
-     "input_schema_sha256": "101be9f49bdeb394cc5a26e8a4294118df298dfc2019967f83d9e4f808891602",
+     "input_schema_sha256": "1d941e53bb4d3c345e9f49b5c9e471a07dc03f12dad9ff72948ab9acc949a5fc",
      "module": "server_tools_glitch",
      "name": "glitch_datamoshing",
      "profiles": [
@@ -4868,7 +4901,7 @@
     },
     {
      "input_schema_bytes": 802,
-     "input_schema_sha256": "ca174c786df4f8390d81e7e3f9fab01db14aa5df8c90e4f7b9b08023a94ac2d7",
+     "input_schema_sha256": "4af9ccb9986ed2c7bf1269331f0b62a41934dbd013a9afec661a6ddf496cedc5",
      "module": "server_tools_glitch_shader",
      "name": "glitch_depth_splatting",
      "profiles": [
@@ -4890,7 +4923,7 @@
     },
     {
      "input_schema_bytes": 793,
-     "input_schema_sha256": "7f11edb6f8fa798a064da094950314abbaafac283acbe2493bfb2e46cea80c0a",
+     "input_schema_sha256": "005e1764aedd334bbf3429656e7f681d8528c9c6f2b6f82b3bd36cc682adce23",
      "module": "server_tools_glitch_shader",
      "name": "glitch_digital_feedback",
      "profiles": [
@@ -4912,7 +4945,7 @@
     },
     {
      "input_schema_bytes": 691,
-     "input_schema_sha256": "a08f7ce09ce059cf207b4f1b054db41e5aac1eadb827c5bed31bd10cae76edbf",
+     "input_schema_sha256": "b2bd3a07608128d2d3bb07406a118fbdae5895f4d2ab2129bd0d94a3ac743a22",
      "module": "server_tools_glitch",
      "name": "glitch_macroblocking",
      "profiles": [
@@ -4933,7 +4966,7 @@
     },
     {
      "input_schema_bytes": 784,
-     "input_schema_sha256": "d45f296ae02210d7d003fa9e4cdde685e096f583cf6f25e536619574b617ba42",
+     "input_schema_sha256": "b77c98cb2c43034bd61b843a14e61cd4564388d8d585c89aee81c59f3467caa7",
      "module": "server_tools_glitch_shader",
      "name": "glitch_point_cloud",
      "profiles": [
@@ -4955,7 +4988,7 @@
     },
     {
      "input_schema_bytes": 694,
-     "input_schema_sha256": "948df54c2f5cba12ef6f691cc0dfe44d67c81263e04de8b0036a938ecb9dc6ae",
+     "input_schema_sha256": "66f8caa0548aa0483309fc4d8c3b6a9e1c259239bb7040c6c412574843d0aee4",
      "module": "server_tools_glitch",
      "name": "glitch_rgb_shift",
      "profiles": [
@@ -4976,7 +5009,7 @@
     },
     {
      "input_schema_bytes": 814,
-     "input_schema_sha256": "39042bbaa6757d0d62d80bd2b18ba8736882e0c0f13fb22a44668fa11d9cc43e",
+     "input_schema_sha256": "f1bb36d3fc98a4bf2ad5be91d7a381066175719d513a2bb0ad0499e5d4f7443d",
      "module": "server_tools_glitch",
      "name": "glitch_scanline_jitter",
      "profiles": [
@@ -4998,7 +5031,7 @@
     },
     {
      "input_schema_bytes": 674,
-     "input_schema_sha256": "eb42c7872dad9fcee7fed08bcd0999f574a23aedad3ad628d676d1006871cf00",
+     "input_schema_sha256": "f0608dbffd59fb4b3d95f3774f0d2fb6c8ad356d62feac8655dd8de2e1b1d218",
      "module": "server_tools_glitch",
      "name": "glitch_screen_tearing",
      "profiles": [
@@ -5019,7 +5052,7 @@
     },
     {
      "input_schema_bytes": 620,
-     "input_schema_sha256": "cbd9e226ea66c06a82c634f7de866a6285668c74e19092080575b0c446ca9599",
+     "input_schema_sha256": "04903aee59d8e79d0543a0e764e015bf96ec0575f7aeb7980c5df5cea790cbf9",
      "module": "server_tools_glitch_shader",
      "name": "glitch_slit_scan",
      "profiles": [
@@ -5039,7 +5072,7 @@
     },
     {
      "input_schema_bytes": 768,
-     "input_schema_sha256": "19d962180b0f5ed8fa76753acb442f5cbe808d6e4dcbffd8de908a858cb89838",
+     "input_schema_sha256": "d06010956b64e3127e3368d845d5dc6f599c2c695b88c259d335d9f14df331d6",
      "module": "server_tools_glitch",
      "name": "glitch_turbulent_displacement",
      "profiles": [
@@ -5061,7 +5094,7 @@
     },
     {
      "input_schema_bytes": 792,
-     "input_schema_sha256": "c6621e19c78b69344d541958e1f65a7d80dbe2ea22f3e9eedbe2f6c76d086c56",
+     "input_schema_sha256": "490bfddf1732b35adca9b3c1d05ab67bb55a7aa107694a8730a5d32e14f9fd3e",
      "module": "server_tools_glitch",
      "name": "glitch_vhs_tracking",
      "profiles": [
@@ -5083,7 +5116,7 @@
     },
     {
      "input_schema_bytes": 508,
-     "input_schema_sha256": "fbc274a18cdddd66eb3ca009f20403d5b6d4bbcd93562a9f10837c851e0b8c00",
+     "input_schema_sha256": "a37a374e35abe09afa4900acda22477fab699755ccde9c46274f21c98c7f1fec",
      "module": null,
      "name": "image_ops",
      "profiles": [],
@@ -5110,7 +5143,7 @@
     },
     {
      "input_schema_bytes": 958,
-     "input_schema_sha256": "f7fa2aea218f94855c84c089c260fb2cc07b19fc87cda2e216e240eded889064",
+     "input_schema_sha256": "9a2421be133d662b3d26f6c0c954797e5ce7d36030872da2d0bf559914dbb94f",
      "module": null,
      "name": "platform_ops",
      "profiles": [],
@@ -5125,7 +5158,7 @@
     },
     {
      "input_schema_bytes": 202,
-     "input_schema_sha256": "29577de9b934e4a370cea5ad1d0221201f8ec2dcc81c6cea356ea10ddbb11363",
+     "input_schema_sha256": "061fcf222263f259037ff04feca56b3ad7e010b676a08752a6eb78d686426a22",
      "module": "server_tools_basic",
      "name": "search_tools",
      "profiles": [
@@ -5140,7 +5173,7 @@
     },
     {
      "input_schema_bytes": 355,
-     "input_schema_sha256": "67286362e3c03f0308924e917e2f58cc2885e0b4ff2ca7f8811809efcf63efbd",
+     "input_schema_sha256": "905039c632cfc84aa6917500b611099463c3d51188a8379522af710506a4aeee",
      "module": "server_tools_shorts",
      "name": "shorts_package",
      "profiles": [
@@ -5160,7 +5193,7 @@
     },
     {
      "input_schema_bytes": 663,
-     "input_schema_sha256": "1f7ecc2ea737e5075502411baa52d66affc6aff416ec0d77440a6553ef8e7f86",
+     "input_schema_sha256": "0293130ae74cbe0e95f96c0a7de4027d67c332c9ead4e14841b38a27c02cdffb",
      "module": "server_tools_shorts",
      "name": "shorts_plan_create",
      "profiles": [
@@ -5182,7 +5215,7 @@
     },
     {
      "input_schema_bytes": 231,
-     "input_schema_sha256": "b975a8b7d4b8482a9cde0b29f745328c108ec850ad633de9bbe4bf56ef8a3cca",
+     "input_schema_sha256": "4a083958f7f7237d0cdf78b845f87d74018a8e2bea5716d5244a2a1593055c6f",
      "module": "server_tools_shorts",
      "name": "shorts_plan_show",
      "profiles": [
@@ -5199,7 +5232,7 @@
     },
     {
      "input_schema_bytes": 354,
-     "input_schema_sha256": "106b79871d3696e6603ab295ac7d842da3b614cb380e115b43b332d5f307685e",
+     "input_schema_sha256": "228af7851628ac394ff5ec085d88d27c4bb6f936de5977c8a3b15aebb0eca7d5",
      "module": "server_tools_shorts",
      "name": "shorts_render",
      "profiles": [
@@ -5219,7 +5252,7 @@
     },
     {
      "input_schema_bytes": 453,
-     "input_schema_sha256": "e2580078edff93a06d00fc94fd504d6f9a7331201e3cc79f2eb38a0a8b3a6772",
+     "input_schema_sha256": "9dd2bbdc2f7155f4e62633c9ee4cc39b3a03c5dead3de80ebf22701a1a228948",
      "module": "server_tools_shorts",
      "name": "shorts_review",
      "profiles": [
@@ -5241,7 +5274,7 @@
     },
     {
      "input_schema_bytes": 413,
-     "input_schema_sha256": "bd9f74050f23a2551451949ecb1528f5b8d8556a5f1660e5eb57f1c36f5be1a4",
+     "input_schema_sha256": "3bfd358fdeef9efcca7d8ab04faa35a57411ce0b90579e9169cc9a9d42f25e7e",
      "module": "server_tools_creation",
      "name": "shot_prompt_render",
      "profiles": [
@@ -5260,7 +5293,7 @@
     },
     {
      "input_schema_bytes": 306,
-     "input_schema_sha256": "41d67c76260139fe07a8664b28a0fd62e153db4714639be4e2c4d5ab37bd269e",
+     "input_schema_sha256": "5d0e3380a3a1fa3cc3b74513f27cd997f1dedde4e9a4bfa7c8da50a7c3c77ccb",
      "module": "server_tools_creation",
      "name": "storyboard_read",
      "profiles": [
@@ -5277,7 +5310,7 @@
     },
     {
      "input_schema_bytes": 296,
-     "input_schema_sha256": "c25eb29f2b06ea870eac71687091f0a5f1653f9fcd37a27755af5d19df1adc0f",
+     "input_schema_sha256": "676e66cd0ecb4608d43fd7a0661b6f87c0852afb7b515b1af0b6c045e5f69051",
      "module": "server_tools_creation",
      "name": "style_pack_read",
      "profiles": [
@@ -5294,7 +5327,7 @@
     },
     {
      "input_schema_bytes": 690,
-     "input_schema_sha256": "a85ea03fb63812428161c64424a6c0c349d2110da2a74845bd93138ed7e89982",
+     "input_schema_sha256": "724a8f6b52ca5f070153b788a6bf3d424a39a34beeb483678d302ad2e3147538",
      "module": "server_tools_effects",
      "name": "transition_glitch",
      "profiles": [
@@ -5316,7 +5349,7 @@
     },
     {
      "input_schema_bytes": 396,
-     "input_schema_sha256": "49ffad75ea360d08b69b1272c75b71a83e92a7ca8d6523a52e2904da5f8da908",
+     "input_schema_sha256": "c3f8add0fe33fc53f668f945445fd28a96a2f9ffa525dc629b2f0f6e1c7b5f56",
      "module": "server_tools_effects",
      "name": "transition_morph",
      "profiles": [
@@ -5339,7 +5372,7 @@
     },
     {
      "input_schema_bytes": 397,
-     "input_schema_sha256": "c704915022a60ff9e48c890f7d2de09e9457cdf48ebe873cc30c99bd02efdfb8",
+     "input_schema_sha256": "2d3b18ea0fe9ed15fd66b796f2e1045381b73a57d31842fbd1cd1c34be0b71a6",
      "module": "server_tools_effects",
      "name": "transition_pixelate",
      "profiles": [
@@ -5362,7 +5395,7 @@
     },
     {
      "input_schema_bytes": 1575,
-     "input_schema_sha256": "2b8402db7443296944cf4837e33a0b944598c84501a9cc0a96ad0aa4997bb9aa",
+     "input_schema_sha256": "cc08804dcb92039605d2a1482f235f743ed17d45282de167d25bb6451e3711d9",
      "module": "server_tools_basic",
      "name": "video_add_audio",
      "profiles": [
@@ -5388,7 +5421,7 @@
     },
     {
      "input_schema_bytes": 571,
-     "input_schema_sha256": "f11aa53aec602430588b1c4c7a421188b24c5fb9b2671164efe5d9d61d97ea5d",
+     "input_schema_sha256": "c00c2ddf6ea8070c238196dea6e29eecea55916d7d51f1c648fe59d8c4134cec",
      "module": "server_tools_audio",
      "name": "video_add_generated_audio",
      "profiles": [
@@ -5409,7 +5442,7 @@
     },
     {
      "input_schema_bytes": 1716,
-     "input_schema_sha256": "443cd50e4cfb340e78013ced147767d68ae1ea7b7c8b9f40c670a798b098355e",
+     "input_schema_sha256": "7cf8fb725ac287840b5587ac69c9eaec66b9a6729aff16023940f27abbcdd010",
      "module": "server_tools_basic",
      "name": "video_add_text",
      "profiles": [
@@ -5438,7 +5471,7 @@
     },
     {
      "input_schema_bytes": 1267,
-     "input_schema_sha256": "a0f7a279cf491e2a88d0ccbdac07cf03a0e1d100712462c6a1960adf5d691969",
+     "input_schema_sha256": "895e0fc3f76063085dcd776f9da9146fef9b5042cb0a5e9c8450a01280c635c4",
      "module": "server_tools_basic",
      "name": "video_add_texts",
      "profiles": [
@@ -5460,7 +5493,7 @@
     },
     {
      "input_schema_bytes": 623,
-     "input_schema_sha256": "a3dffa8645f16fbf4ac67bd3173b2907657bdc468859a8f14faf07751d7a556c",
+     "input_schema_sha256": "babbde550c301b2b3801ea3c6cdb6071064872401bb6a8327101e3ccd512c948",
      "module": null,
      "name": "video_ai_ops",
      "profiles": [],
@@ -5475,7 +5508,7 @@
     },
     {
      "input_schema_bytes": 657,
-     "input_schema_sha256": "3167ed580505f630b29257634507eaa58e466d5f46fe4a67385abaada9136564",
+     "input_schema_sha256": "98087046088cd82eafb03f9ffa9091527157e63f66a320b26f66cf2028a20d06",
      "module": "server_tools_advanced",
      "name": "video_apply_mask",
      "profiles": [
@@ -5496,7 +5529,7 @@
     },
     {
      "input_schema_bytes": 1853,
-     "input_schema_sha256": "22378b10cf9a8e39853e3b78162bbd8880e21db3ceef0d3e15f12d651ee8ee87",
+     "input_schema_sha256": "e9d810bad27a8aa7cee485e0dde036a2f1bf1f168748a4aaf53829b7268c3aba",
      "module": "server_tools_audio",
      "name": "video_audio_bed",
      "profiles": [
@@ -5528,7 +5561,7 @@
     },
     {
      "input_schema_bytes": 404,
-     "input_schema_sha256": "a2e90615c2404f9209c6d2cf81fdaefaf47eb8512d35ddf8cca91d89b20f17aa",
+     "input_schema_sha256": "26d9fef4884701d167d5c98275f872d37b25a51f236d5753de4c2bd189adfa3a",
      "module": "server_tools_audio",
      "name": "video_audio_spatial",
      "profiles": [
@@ -5550,7 +5583,7 @@
     },
     {
      "input_schema_bytes": 384,
-     "input_schema_sha256": "e695ae9dae92297d064c9b330e6361bc251b8233df76b87a7b8870680f62afb7",
+     "input_schema_sha256": "02b6a4f497679530edd5971fa5cd171581e1b83df02c0caefd69847f1288da41",
      "module": "server_tools_advanced",
      "name": "video_audio_waveform",
      "profiles": [
@@ -5568,7 +5601,7 @@
     },
     {
      "input_schema_bytes": 369,
-     "input_schema_sha256": "e2604dbffd402afaf075b8934c47349d85fd406da841648b2a2d068d62b8de88",
+     "input_schema_sha256": "ef1c9ec6dfb3ca1624692d7069026ddae0beea046541792728020ed1f8f65b6d",
      "module": "server_tools_effects",
      "name": "video_auto_chapters",
      "profiles": [
@@ -5586,7 +5619,7 @@
     },
     {
      "input_schema_bytes": 752,
-     "input_schema_sha256": "98ac644613b81f63eb4c7c0ab7890ec7980b445e9bcb6595fdc5a44ad6f10e84",
+     "input_schema_sha256": "bc1dc30fe273a5e31fe9a40164827f9430ea8f4c196b86590eaba856735182f1",
      "module": "server_tools_advanced",
      "name": "video_batch",
      "profiles": [
@@ -5607,7 +5640,7 @@
     },
     {
      "input_schema_bytes": 781,
-     "input_schema_sha256": "92c4be9e6daa62bdc389cd041141e90dbc66ddd12060da9b0983cea2256e931c",
+     "input_schema_sha256": "531cb82bb3e2a43d4f2e87fb227332c28b2b0430868b3e9a5970fe2293bc08f8",
      "module": "server_tools_advanced",
      "name": "video_chroma_key",
      "profiles": [
@@ -5628,7 +5661,7 @@
     },
     {
      "input_schema_bytes": 440,
-     "input_schema_sha256": "55455ebd839dc42f8781a43fe8e15855f17234c433682f70ff70b23d01092b6a",
+     "input_schema_sha256": "98453bc790d947f990259e949c7c8d866bb912368af591104cbbd226fd1025eb",
      "module": "server_tools_advanced",
      "name": "video_cleanup",
      "profiles": [
@@ -5646,7 +5679,7 @@
     },
     {
      "input_schema_bytes": 564,
-     "input_schema_sha256": "99f2f950af2c73180293b40fdd6aa8b4c886bfff1686041cf6f20f97440b94d4",
+     "input_schema_sha256": "23e7d7beb824bd335f9639a63fa444f13008a50e5966cf41d50f1d1fc7f0d851",
      "module": "server_tools_advanced",
      "name": "video_compare_quality",
      "profiles": [
@@ -5666,7 +5699,7 @@
     },
     {
      "input_schema_bytes": 665,
-     "input_schema_sha256": "1f432c983b81037c50ba42c37b22d726f29eafaab7f7790b3468884a9fb6fb59",
+     "input_schema_sha256": "2c8ba42e39297b5aeb50c242f6dfc0ed51a0006a4e19c9d3ab6fe34af254f11e",
      "module": "server_tools_advanced",
      "name": "video_composite_layers",
      "profiles": [
@@ -5686,7 +5719,7 @@
     },
     {
      "input_schema_bytes": 1269,
-     "input_schema_sha256": "7aeb31e8fb66a3eb45327c86523e8ec50d3bf3adc0383cf8f7c76dd2943c10e1",
+     "input_schema_sha256": "68311464f980c9bafbbcbabf0a07704505d529e656f254ea5f42263e178bd19e",
      "module": "server_tools_basic",
      "name": "video_convert",
      "profiles": [
@@ -5709,7 +5742,7 @@
     },
     {
      "input_schema_bytes": 1045,
-     "input_schema_sha256": "5e8a90ff23ef98c39c5afbf3ae7f470331dd2033c73ea488cd531cd4eb59e6de",
+     "input_schema_sha256": "c213e9d0fb36f6a10b1342f9a191bb6983ae7764260c86404948b9a24a36d9b9",
      "module": "server_tools_advanced",
      "name": "video_create_from_images",
      "profiles": [
@@ -5727,7 +5760,7 @@
     },
     {
      "input_schema_bytes": 1298,
-     "input_schema_sha256": "5d850f0d0f066efbe2e620da06bb39f840a0549b84c90ee3981ce4bf30a512e7",
+     "input_schema_sha256": "cdbe8ccc76cb9e518105e6f4ac0f8ebd37000b3794bb861e7d5600a195bae1bd",
      "module": "server_tools_media",
      "name": "video_crop",
      "profiles": [
@@ -5750,7 +5783,7 @@
     },
     {
      "input_schema_bytes": 523,
-     "input_schema_sha256": "871f7f33a43991408214ce61f4c3ad230b1c2a72cbcb7929caf06efa614b3d96",
+     "input_schema_sha256": "cc794fbc00264f78732d1d37e040bd662be75cf36e5d5a239dff318d84e7f6ce",
      "module": "server_tools_advanced",
      "name": "video_detect_scenes",
      "profiles": [
@@ -5769,7 +5802,7 @@
     },
     {
      "input_schema_bytes": 397,
-     "input_schema_sha256": "e89106805ab8e395c192b07263d44c14fdcdc3b098f68da67c8c80cbd36b99af",
+     "input_schema_sha256": "22fd6d105b4a9b90b992e48a80d7a8c7e2ed8411eb88c09fcdb7e3570647fdaa",
      "module": "server_tools_doctor",
      "name": "video_doctor",
      "profiles": [
@@ -5784,7 +5817,7 @@
     },
     {
      "input_schema_bytes": 1093,
-     "input_schema_sha256": "6e62c3004d057a2f11f3df9962b713d63107decd74334e7bb915d616a15cd63f",
+     "input_schema_sha256": "cc6da951f7cb43fe70dd92ca0dc2ff9c16c94bde46ae5036c5de178436f0bb1f",
      "module": "server_tools_audio",
      "name": "video_duck_audio",
      "profiles": [
@@ -5809,7 +5842,7 @@
     },
     {
      "input_schema_bytes": 728,
-     "input_schema_sha256": "40c973b406331676168c5bc40f1ad266149cd28b16212be07e095ded31df7ead",
+     "input_schema_sha256": "0ec5d1f48b87fbd95a27eef9fa045d8953f07260735ffdb3cc4b56e2f6c27715",
      "module": "server_tools_media",
      "name": "video_edit",
      "profiles": [
@@ -5827,7 +5860,7 @@
     },
     {
      "input_schema_bytes": 1178,
-     "input_schema_sha256": "2b2c4a7493ec9b8cc8cfeae6a92a96875f60d1e373fcc4adb0a20991883c83d8",
+     "input_schema_sha256": "9a67445a9ae20d45ef9c953cd003cc956796a1653b1bd749111b1514b96dcde5",
      "module": null,
      "name": "video_edit_ops",
      "profiles": [],
@@ -5842,7 +5875,7 @@
     },
     {
      "input_schema_bytes": 977,
-     "input_schema_sha256": "eefec9c2e92b2d7ec838b50f5dac285afb2bb93dcadc319fed68675263c62602",
+     "input_schema_sha256": "dc8bf0cb71c1322d8d742de1188a384a7da133a3736a7e7ed0939a771b084403",
      "module": null,
      "name": "video_effects_ops",
      "profiles": [],
@@ -5857,7 +5890,7 @@
     },
     {
      "input_schema_bytes": 959,
-     "input_schema_sha256": "7165ea737eed9efb6b4c1d8187b9cea0f8b40789649d9d8bfdef526ed24e7cdc",
+     "input_schema_sha256": "212d2f367319e3b17731047dcdb7351a7490e9f4d6f6c8cb37d804e3024a748c",
      "module": "server_tools_media",
      "name": "video_export",
      "profiles": [
@@ -5879,7 +5912,7 @@
     },
     {
      "input_schema_bytes": 648,
-     "input_schema_sha256": "0409d6ac92cb27ba4ed543b1034acbf2d79d15566abc98e2a31a13ec7cc3f6b2",
+     "input_schema_sha256": "817a13313a1837db82ca2acf604ac3d7b6faa8855bbac0e276a852ae7c8fcbe6",
      "module": "server_tools_advanced",
      "name": "video_export_frames",
      "profiles": [
@@ -5899,7 +5932,7 @@
     },
     {
      "input_schema_bytes": 517,
-     "input_schema_sha256": "3f14ae6043132de62d85348f26c599bed7e45c27faa128993f33c8cb3ea4c148",
+     "input_schema_sha256": "7038c35df334efcea5ed7e4940366f397331b2392e1a4ec90d3d82f1a84d9fab",
      "module": "server_tools_media",
      "name": "video_extract_audio",
      "profiles": [
@@ -5918,7 +5951,7 @@
     },
     {
      "input_schema_bytes": 553,
-     "input_schema_sha256": "799a9f9d33563c61592af57f1d1b335b05e5ae9a20ceb6d683c4a596bee91ce0",
+     "input_schema_sha256": "e316ceb7820e756a43af9ab86bf6889df2eed1b56b67fe755ff16597f2f64028",
      "module": "server_tools_guardrails",
      "name": "video_extract_frame",
      "profiles": [
@@ -5938,7 +5971,7 @@
     },
     {
      "input_schema_bytes": 1071,
-     "input_schema_sha256": "92fe1a2272a6b05be16626e45561ba5136af732ea19cf1e4ad8e8bea125c593b",
+     "input_schema_sha256": "3260a3022b0b15d6e092df69a187541a45970d4aa8cbea64aea7f590562913a3",
      "module": "server_tools_media",
      "name": "video_fade",
      "profiles": [
@@ -5960,7 +5993,7 @@
     },
     {
      "input_schema_bytes": 1184,
-     "input_schema_sha256": "80879b4bd0656395b2c76f386def98e8c019b255bb9f9598c8ddd193bc3b2828",
+     "input_schema_sha256": "a23af14fe8415463f025c7ae4f938112c17ba048d52adb8c96e589d77864b0ff",
      "module": "server_tools_advanced",
      "name": "video_filter",
      "profiles": [
@@ -5983,7 +6016,7 @@
     },
     {
      "input_schema_bytes": 566,
-     "input_schema_sha256": "c78129a455935c82a55b994837ccef3bbec802adef98de2daf55811ac7bb9821",
+     "input_schema_sha256": "22197b97da47e3a4b3b37b1f20df4f9ef456c56bfc484db3a23b7df39597308f",
      "module": "server_tools_advanced",
      "name": "video_generate_subtitles",
      "profiles": [
@@ -6003,7 +6036,7 @@
     },
     {
      "input_schema_bytes": 815,
-     "input_schema_sha256": "87dd5189a8593c82e32456db495a72f647c197f50f1c0a43df7ef936f6c31c09",
+     "input_schema_sha256": "3019bf63d8787bc7a661a5b412c09a7be692ac8ab487f60989f29a91f47818a6",
      "module": "server_tools_advanced",
      "name": "video_hls_segment",
      "profiles": [
@@ -6024,7 +6057,7 @@
     },
     {
      "input_schema_bytes": 373,
-     "input_schema_sha256": "c147ae3bb9ca82c4c60155c747734d9924450cd36ef36e1c6303e945a47adaa0",
+     "input_schema_sha256": "8971187ff40fabf6e7e9b2a834206ce0ae68eca5d6a78301369130f4ecf33137",
      "module": "server_tools_basic",
      "name": "video_info",
      "profiles": [
@@ -6041,7 +6074,7 @@
     },
     {
      "input_schema_bytes": 164,
-     "input_schema_sha256": "51951ed0e48179a7cd1a3692d3b5e01764b69d699c1c4fcb6235491dff12563d",
+     "input_schema_sha256": "664c4a2cb971e65013e7dfc915ab1c12d5d1f3217453fae0905f4d4a373ea344",
      "module": "server_tools_effects",
      "name": "video_info_detailed",
      "profiles": [
@@ -6057,7 +6090,7 @@
     },
     {
      "input_schema_bytes": 515,
-     "input_schema_sha256": "4adaa30208974490454567aeb8907773fe5612fbf62bd096d6dc9a53a214b327",
+     "input_schema_sha256": "7f0914427c233822587ddd4a2d9779f7e01bd84591c7b0b8a9ae397764228c2d",
      "module": "server_tools_inspection",
      "name": "video_ingest",
      "profiles": [
@@ -6079,7 +6112,7 @@
     },
     {
      "input_schema_bytes": 394,
-     "input_schema_sha256": "3a875bdf78df924de5c2b3fdbffee806258a0fb71605436bde53e28233a4bfcd",
+     "input_schema_sha256": "63ea1a9124a0fc8595d4d47028d92052398c33519cd6b97c207b1a612acd4f3e",
      "module": "server_tools_inspection",
      "name": "video_inspect_temporal",
      "profiles": [
@@ -6099,7 +6132,7 @@
     },
     {
      "input_schema_bytes": 206,
-     "input_schema_sha256": "5fe62f43a4eff12788b96364bae84665b65469def7e8f8c70f8cd1ff9b46b2a7",
+     "input_schema_sha256": "3ac9c87aec4c67f952b3b5ec48a85e39b137761c52ac77f089edd75085598f1b",
      "module": "server_tools_inspection",
      "name": "video_job_status",
      "profiles": [
@@ -6118,7 +6151,7 @@
     },
     {
      "input_schema_bytes": 754,
-     "input_schema_sha256": "78e288b9d6307730d63e5492a4f4e84a8da67b5a93a66d2f3863992172473379",
+     "input_schema_sha256": "fde6ace52c79dde0fe4d8469730d39af66ab2b9a0d0ca5f816d62e39f35081bf",
      "module": "server_tools_effects",
      "name": "video_layout_grid",
      "profiles": [
@@ -6142,7 +6175,7 @@
     },
     {
      "input_schema_bytes": 1213,
-     "input_schema_sha256": "c1413549f94251604b0f8934c24bb6d931836b438370e4e7a09b01efe624bf53",
+     "input_schema_sha256": "529c11c2ebaccc9fbd7dbdddf086c0eb5cc98b28796f6f42af5f8d830a0360ac",
      "module": "server_tools_effects",
      "name": "video_layout_pip",
      "profiles": [
@@ -6170,7 +6203,7 @@
     },
     {
      "input_schema_bytes": 548,
-     "input_schema_sha256": "f3a65e4536766989a6baa5ad77e6951e2942a2eab9503d21e5405763e27712a4",
+     "input_schema_sha256": "4acbdeaa7b4aa058b61b4b754a4145bbce00682a0617a493a2305011e51da8f8",
      "module": "server_tools_advanced",
      "name": "video_luma_key",
      "profiles": [
@@ -6189,7 +6222,7 @@
     },
     {
      "input_schema_bytes": 1114,
-     "input_schema_sha256": "6981a493f48a559a05d64b847e894cb5c219aede4e21c32d62c4fabe9156e6bf",
+     "input_schema_sha256": "644224c8aea9c57903092f818cd9ec4c141275c7cfbef79bad4b2121d6c10075",
      "module": "server_tools_basic",
      "name": "video_merge",
      "profiles": [
@@ -6211,7 +6244,7 @@
     },
     {
      "input_schema_bytes": 512,
-     "input_schema_sha256": "e058813a9bfe80d3500fc84197fbb0586e596a12a026a0a291922c556da0de19",
+     "input_schema_sha256": "96551d4005d6b47abd3cefc49051db9b987dca18a3ae53b93611a5476c49ba07",
      "module": "server_tools_audio",
      "name": "video_mix_audio",
      "profiles": [
@@ -6233,7 +6266,7 @@
     },
     {
      "input_schema_bytes": 727,
-     "input_schema_sha256": "aa274e4b707fd14e78ddcf8e0c8a7344e53f88c9d09b439c364ca63b735ca854",
+     "input_schema_sha256": "33dfec525812ed4784d2d8e9b707f1e97b3cac61185a4e97af724337430d7916",
      "module": "server_tools_effects",
      "name": "video_mograph_count",
      "profiles": [
@@ -6258,7 +6291,7 @@
     },
     {
      "input_schema_bytes": 753,
-     "input_schema_sha256": "b12f4c470b47c5703a4d8dcf9a57837524b36c8308d0010d3087f76723bc8a27",
+     "input_schema_sha256": "1989130a3618a9b7b8bd29c797f35d13974db33998f730ccb0f2dc7927e399dd",
      "module": "server_tools_effects",
      "name": "video_mograph_progress",
      "profiles": [
@@ -6281,7 +6314,7 @@
     },
     {
      "input_schema_bytes": 926,
-     "input_schema_sha256": "350739f7cc3cc7d55658c0a9b31d0d5daf86e622d7540757505be1708a5d41e0",
+     "input_schema_sha256": "b486b0648f6a7508b7307c12bf5b4f3911aa73318697fc47fd718eddbaec6551",
      "module": "server_tools_advanced",
      "name": "video_normalize_audio",
      "profiles": [
@@ -6303,7 +6336,7 @@
     },
     {
      "input_schema_bytes": 1662,
-     "input_schema_sha256": "f21508e0ba26376b995266b685d9c14c4a43708c68a1da7210184b76caf1b44d",
+     "input_schema_sha256": "7d36817b0e7cec60e04e8d0ee9602611a82458e477f8a2b8e3cba0a2096ce9ff",
      "module": "server_tools_advanced",
      "name": "video_overlay",
      "profiles": [
@@ -6330,8 +6363,8 @@
      ]
     },
     {
-     "input_schema_bytes": 1573,
-     "input_schema_sha256": "4ac3ba8657ab31c8f42ec28990b79b296dd137ab0c33e0420f8f523ea901b9d7",
+     "input_schema_bytes": 1628,
+     "input_schema_sha256": "2c6ffa4b8d6f0263e4cbcaa2b596dddec76da82fc0c6122bff234d2efe20d107",
      "module": null,
      "name": "video_plan_ops",
      "profiles": [],
@@ -6346,7 +6379,7 @@
     },
     {
      "input_schema_bytes": 261,
-     "input_schema_sha256": "df669f4fa2c45a9262f9ff8c80cf65ff7cf1387188c006de919cd5ec3a6b9e29",
+     "input_schema_sha256": "72f53968725bdff9189ad49c838229f173df814f7abdf8c71084d3ac34de56b3",
      "module": "server_tools_inspection",
      "name": "video_preflight",
      "profiles": [
@@ -6365,7 +6398,7 @@
     },
     {
      "input_schema_bytes": 515,
-     "input_schema_sha256": "54a06cbe0ebd32e21da6d6a130a0e45f25615fe9a399a99306d30b3b69197e01",
+     "input_schema_sha256": "beae9c719ced73f204aae4c246e5d7395aec608b89c67b028afaf98d9c44b619",
      "module": "server_tools_media",
      "name": "video_preview",
      "profiles": [
@@ -6384,7 +6417,7 @@
     },
     {
      "input_schema_bytes": 469,
-     "input_schema_sha256": "d21fbafc05ef5286b415b003c0e61500bbf7bf226891e3d40b5f50f95e9a237f",
+     "input_schema_sha256": "057a4e12b0d519eb6962c6f0ec63a81219de87c7f913b44017da2011c85a4194",
      "module": "server_tools_creation",
      "name": "video_project_create",
      "profiles": [
@@ -6402,7 +6435,7 @@
     },
     {
      "input_schema_bytes": 798,
-     "input_schema_sha256": "189f64c2b46f6f3cff2662a3f9ed3ac3ce9a2bf9656f9da87e2a0e7c435533bf",
+     "input_schema_sha256": "c4091f309c0ccf1dd83c41ef8e1861660e0e89a16f8ed64e63cba6e5240e061d",
      "module": null,
      "name": "video_qc_ops",
      "profiles": [],
@@ -6417,7 +6450,7 @@
     },
     {
      "input_schema_bytes": 277,
-     "input_schema_sha256": "35208a938a5c40258976d7e955eb19237a18f5b73ae598ede917534caa1c49c0",
+     "input_schema_sha256": "a7d252369976884ef9caad292d336edf41047fe19d431cbe887c2cda37171a32",
      "module": "server_tools_advanced",
      "name": "video_read_metadata",
      "profiles": [
@@ -6434,7 +6467,7 @@
     },
     {
      "input_schema_bytes": 694,
-     "input_schema_sha256": "10d983004b35ee00052f4f0cb314483735f25ffb31d9a728bcbc1908fbcbf81f",
+     "input_schema_sha256": "db98f4734babd312713bdc2a98a385cd29b19c5380a3721564599edaeea30aed",
      "module": "server_tools_motion_acceptance",
      "name": "video_record_motion_acceptance",
      "profiles": [
@@ -6465,7 +6498,7 @@
     },
     {
      "input_schema_bytes": 895,
-     "input_schema_sha256": "b18a9af12c3ad0487ce317e431566a969d6e9335e7ed70abca9a438cff017f79",
+     "input_schema_sha256": "4e9a28a311e45ae1b768c7f8f9d555633da4450d0c3108224ea7b2150edf8cb4",
      "module": "server_tools_repurpose",
      "name": "video_repurpose",
      "profiles": [
@@ -6492,7 +6525,7 @@
     },
     {
      "input_schema_bytes": 391,
-     "input_schema_sha256": "47d1011ccb8b491c753e3fd21eeb8d1008fb457706cd46a6ef9324c7576e89b6",
+     "input_schema_sha256": "5d60abd316fc9c2ad524d9899c68f4e870eed56831d5dd85787cae8941b94469",
      "module": "server_tools_repurpose",
      "name": "video_repurpose_plan",
      "profiles": [
@@ -6511,7 +6544,7 @@
     },
     {
      "input_schema_bytes": 943,
-     "input_schema_sha256": "e0059f8912281a68bd1d0f25ce01a38010ff99e25d13efd60e288ebd9fd5cfa5",
+     "input_schema_sha256": "d4be91977fa763302d491fb640a91f27e946350907f11940be3d92c1575e1175",
      "module": "server_tools_basic",
      "name": "video_resize",
      "profiles": [
@@ -6532,7 +6565,7 @@
     },
     {
      "input_schema_bytes": 413,
-     "input_schema_sha256": "79823873204a3025b46dbacb8e957a32bdabe73dab646c420061d869fe34a0e0",
+     "input_schema_sha256": "54e24e7488d6dced1a3eb183bf6b5589bec1b4a1bd7c236322ffda6ebf33f159",
      "module": "server_tools_advanced",
      "name": "video_reverse",
      "profiles": [
@@ -6550,7 +6583,7 @@
     },
     {
      "input_schema_bytes": 519,
-     "input_schema_sha256": "e5ca7047f22dab512af4807bf0346b70ee633b2d299a8eed3ddd7045a5d660c2",
+     "input_schema_sha256": "b7b9f53f9681c0b86262372263f7704c6465675fb0dfe92eb22af70989ce7620",
      "module": "server_tools_media",
      "name": "video_review_card",
      "profiles": [
@@ -6569,7 +6602,7 @@
     },
     {
      "input_schema_bytes": 881,
-     "input_schema_sha256": "e315797de4e27e1054f203b936ac77bbcf92be7ad9919131b23f37d9a7a06d87",
+     "input_schema_sha256": "6b25633c4b049a96621d5a3dfb56848efa96e0c9c2d1554ce5b709a2637683ee",
      "module": "server_tools_media",
      "name": "video_rotate",
      "profiles": [
@@ -6590,7 +6623,7 @@
     },
     {
      "input_schema_bytes": 635,
-     "input_schema_sha256": "7a46e1b77bc7810529b25311e061b5c545ef7bb1ed36a5ab44062be61c66da0b",
+     "input_schema_sha256": "e707e607fad0cc42515c21fa1a6d9a9c148105b893eaf64f7eba0e8d37ea390b",
      "module": "server_tools_advanced",
      "name": "video_shape_mask",
      "profiles": [
@@ -6610,7 +6643,7 @@
     },
     {
      "input_schema_bytes": 1050,
-     "input_schema_sha256": "9fb155c18850be2868a2af078546554f5ac5acc51f80ce207ce74e2a28ea240f",
+     "input_schema_sha256": "df1a87908b57fa884f2edc382b33a929f70d9060163f7039b9801dab477ee4ce",
      "module": "server_tools_shorts",
      "name": "video_shorts",
      "profiles": [
@@ -6633,7 +6666,7 @@
     },
     {
      "input_schema_bytes": 647,
-     "input_schema_sha256": "34b724e2dfd039a528e85ff05f5e98be4b13fd25800e4c1ef0d00af454719600",
+     "input_schema_sha256": "ca51c89ed65b9f33ba099e760fb0e13860e043917c447da5332b84a1f5d90ac2",
      "module": "server_tools_basic",
      "name": "video_speed",
      "profiles": [
@@ -6651,7 +6684,7 @@
     },
     {
      "input_schema_bytes": 616,
-     "input_schema_sha256": "79bc9691c0ea3b65f7691aed848736cd50ad11a0168e9854b4e70c701abf0f5f",
+     "input_schema_sha256": "39a4ada039f5a298825f1b070b0dc7c3664141a49262519876c9328b42fb4724",
      "module": "server_tools_advanced",
      "name": "video_split_screen",
      "profiles": [
@@ -6672,7 +6705,7 @@
     },
     {
      "input_schema_bytes": 635,
-     "input_schema_sha256": "fe4aa8d25c17e83f2fcbe8a90d74396588ed440f63ac98e1df04d1fe16694399",
+     "input_schema_sha256": "f2ef971c65c75086da9aa059efea50788d4c48e2d57044644692c3b95dd869e1",
      "module": "server_tools_advanced",
      "name": "video_stabilize",
      "profiles": [
@@ -6692,7 +6725,7 @@
     },
     {
      "input_schema_bytes": 506,
-     "input_schema_sha256": "5d0d029d84d38ed9b4c1bccb5a25429271bbb37bb9af6fd3ee7eea1610ac8dac",
+     "input_schema_sha256": "c37c1f7bf0e47c1aca3a554aaf00bf2783a61b1e3108e1a9e37cb9bbb1b14364",
      "module": "server_tools_media",
      "name": "video_storyboard",
      "profiles": [
@@ -6711,7 +6744,7 @@
     },
     {
      "input_schema_bytes": 1160,
-     "input_schema_sha256": "259f91edf5b345b46eac5f13cffc7327b8bf3c34cb2ff4703bffba4e0e57d147",
+     "input_schema_sha256": "29325f9c00a52c463759b814915c843b6dbbb26fc0afb8b68b84e1011712f975",
      "module": "server_tools_media",
      "name": "video_subtitles",
      "profiles": [
@@ -6733,7 +6766,7 @@
     },
     {
      "input_schema_bytes": 632,
-     "input_schema_sha256": "97006fb17e174e4ad910d05047e24d87b640e223720fb8e59163fb7e5bd4992f",
+     "input_schema_sha256": "b012f0085c5a877ff85fff11e90dcd3c65e7413e64ab3d0e7b5ac9c3092a40cb",
      "module": "server_tools_effects",
      "name": "video_subtitles_styled",
      "profiles": [
@@ -6755,7 +6788,7 @@
     },
     {
      "input_schema_bytes": 1183,
-     "input_schema_sha256": "7996fa86ed720bf25abe87df39b8385642e24da44deb9249ee4391d49c977004",
+     "input_schema_sha256": "7df5aa4aa157c4c8260a02f8f21c8dbb5ece111959c5d00a3ca1a1c92b3689c0",
      "module": "server_tools_media",
      "name": "video_template_preview",
      "profiles": [
@@ -6778,7 +6811,7 @@
     },
     {
      "input_schema_bytes": 1152,
-     "input_schema_sha256": "5897d00b5353c7408f572c6f991b6829f3565183c2a6f8ba1fa418952c981ef0",
+     "input_schema_sha256": "cd9235e77081ad9b9392df056c0247943ec70891ed7494b7228ee057665c98b0",
      "module": "server_tools_effects",
      "name": "video_text_animated",
      "profiles": [
@@ -6806,7 +6839,7 @@
     },
     {
      "input_schema_bytes": 594,
-     "input_schema_sha256": "817c040663eab24131f49b629a8a597f483d99da056cd7e958bdc5797500c046",
+     "input_schema_sha256": "010d807a22285b19b025a40969f133e6c4940054ee75425f370acbc84c89cc88",
      "module": "server_tools_media",
      "name": "video_thumbnail",
      "profiles": [
@@ -6825,7 +6858,7 @@
     },
     {
      "input_schema_bytes": 1208,
-     "input_schema_sha256": "d3233bc4cabcdcd1040ab862d74bc9d28864d972dc87b4eb765491773e87ae65",
+     "input_schema_sha256": "0f01bb126a962cb2436915f19f44a68d50289ba8f845cb247918daeff733a07c",
      "module": "server_tools_basic",
      "name": "video_trim",
      "profiles": [
@@ -6848,7 +6881,7 @@
     },
     {
      "input_schema_bytes": 702,
-     "input_schema_sha256": "7fb14a761b9fae3dca2a408f10979cc4fa8c126224f1ecc5f11fbe523fbcad20",
+     "input_schema_sha256": "8a403ebe08300e648c0b5a32e4eeaa0b242419ab5511d19dbb6aa00ecd5effc7",
      "module": "server_tools_guardrails",
      "name": "video_validate_text_layout",
      "profiles": [
@@ -6868,7 +6901,7 @@
     },
     {
      "input_schema_bytes": 1475,
-     "input_schema_sha256": "2525d97cd4bcdb15f0d3529bfc9d809a6b0f48c289abddf27d4bcc682b0cc12d",
+     "input_schema_sha256": "d105d0e8b1bcae13bb8f1550d2a4576a0b293f9c540af2013dbf0fbefee87e28",
      "module": "server_tools_media",
      "name": "video_watermark",
      "profiles": [
@@ -6893,7 +6926,7 @@
     },
     {
      "input_schema_bytes": 442,
-     "input_schema_sha256": "19ac619af15908f75516cd44057efd22c104608d09c6326f0c28656f05d23114",
+     "input_schema_sha256": "2a5b11c63422914c267e339662517fe82d5ec11f534bda5bb3678188dca2b6c1",
      "module": "server_tools_workflow",
      "name": "video_workflow_inspect",
      "profiles": [
@@ -6911,7 +6944,7 @@
     },
     {
      "input_schema_bytes": 567,
-     "input_schema_sha256": "35e6dbe8794989b6644c399cbfba529733d81a98d816770ae40a3dd5ce42cb28",
+     "input_schema_sha256": "190de7c0fba6cc560858792c92d082bc53fb598b019a4776e07889a8d6a2c0fd",
      "module": "server_tools_workflow",
      "name": "video_workflow_plan",
      "profiles": [
@@ -6930,7 +6963,7 @@
     },
     {
      "input_schema_bytes": 1113,
-     "input_schema_sha256": "63f2ee0e12908ddc18dffb11179546d77a4947b071b138830f4712bb17e172b6",
+     "input_schema_sha256": "9086fa72a2e5b438eab79a7e7243e6f069314365502dff2c8f487ab2f90b3cf5",
      "module": "server_tools_workflow",
      "name": "video_workflow_render",
      "profiles": [
@@ -6953,7 +6986,7 @@
     },
     {
      "input_schema_bytes": 283,
-     "input_schema_sha256": "a937c8f7892568d94e8e3a834de93de17d0113ef01a0824012c2dbd006eea058",
+     "input_schema_sha256": "5135f499fc22a552ee481e3a77ad0d8d4bd71293dcc2b963b9dfcdbdb0e211c6",
      "module": "server_tools_workflow",
      "name": "video_workflow_validate",
      "profiles": [
@@ -6970,7 +7003,7 @@
     },
     {
      "input_schema_bytes": 583,
-     "input_schema_sha256": "e7673c776747f2ac6341e218feaa7c31ce010bb6317d35deada8d1714ae2ce47",
+     "input_schema_sha256": "25804e1125d2885daea125586d3e1772c4e80260c78d2d3f90b04cd2e0da8208",
      "module": "server_tools_advanced",
      "name": "video_write_metadata",
      "profiles": [
@@ -6989,7 +7022,7 @@
      ]
     }
    ],
-   "total_input_schema_bytes": 84982
+   "total_input_schema_bytes": 85037
   }
  },
  "note": "Deterministic baseline of the repository MCP surface. Regenerate after an intentional schema change with: python scripts/mcp_surface_baseline.py --regenerate-baseline — then review the diff; the regression tests fail until the baseline is consciously updated.",

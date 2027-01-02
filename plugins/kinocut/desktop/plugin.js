@@ -38,6 +38,8 @@ export const LOOKUP_TOOLS = new Set([
   'describe_operation',
   'list_operations',
   'search_tools',
+  'video_conversation',
+  'video_conversation_capabilities',
   'video_direct',
   'video_doctor',
   'video_info',
