@@ -656,38 +656,44 @@ def plan_command(
             if not state.can_redo:
                 return CommandRejected("not_redoable", "there is nothing to redo")
             return _Planned(cursor_revision_id=state.edit_sequence[state.redo_stack[-1]])
-        if kind == "request_preview":
-            domain = args.get("domain", "edited")
-            if domain not in {"original", "edited"}:
-                return CommandRejected("unsupported_property", "a preview domain is 'original' or 'edited'")
-            if domain == "edited" and active is None:
-                return CommandRejected("nothing_to_render", "there is no edit to preview yet")
-            return _Planned(
-                ranges_frames=active.ranges_frames if active is not None else (),
-                cut_id=active.cut_id if active is not None else None,
-                label=active.label if active is not None else None,
-                cut_ordinal=active.cut_ordinal if active is not None else None,
-                artifact_kind=kind,
-                preview_domain=domain,
-            )
-        if kind == "export":
-            if active is None:
-                return CommandRejected("nothing_to_export", "there is no edit to export yet")
-            preview_identity = args.get("preview_identity")
-            if preview_identity is not None and not _is_sha256(preview_identity):
-                return CommandRejected("unsupported_property", "preview_identity must be a sha256 artifact identity")
-            return _Planned(
-                ranges_frames=active.ranges_frames,
-                cut_id=active.cut_id,
-                label=active.label,
-                cut_ordinal=active.cut_ordinal,
-                artifact_kind=kind,
-                preview_identity=preview_identity,
-                output_profile_version=OUTPUT_PROFILE_VERSION,
-            )
+        if kind in _ARTIFACT_KINDS:
+            return _plan_artifact(state, kind, args)
     except RangeRejected as exc:
         return CommandRejected(exc.rejection_code, str(exc))
     return CommandRejected("unsupported_operation", f"{kind} is not a mutating operation of this build")
+
+
+def _plan_artifact(state: SessionState, kind: str, args: Mapping[str, Any]) -> _Planned | CommandRejected:
+    """Plan a preview or an export: it binds what it was authorized against and changes no revision."""
+    active = state.active_cut()
+    if kind == "request_preview":
+        domain = args.get("domain", "edited")
+        if domain not in {"original", "edited"}:
+            return CommandRejected("unsupported_property", "a preview domain is 'original' or 'edited'")
+        if domain == "edited" and active is None:
+            return CommandRejected("nothing_to_render", "there is no edit to preview yet")
+        return _Planned(
+            ranges_frames=active.ranges_frames if active is not None else (),
+            cut_id=active.cut_id if active is not None else None,
+            label=active.label if active is not None else None,
+            cut_ordinal=active.cut_ordinal if active is not None else None,
+            artifact_kind=kind,
+            preview_domain=domain,
+        )
+    if active is None:
+        return CommandRejected("nothing_to_export", "there is no edit to export yet")
+    preview_identity = args.get("preview_identity")
+    if preview_identity is not None and not _is_sha256(preview_identity):
+        return CommandRejected("unsupported_property", "preview_identity must be a sha256 artifact identity")
+    return _Planned(
+        ranges_frames=active.ranges_frames,
+        cut_id=active.cut_id,
+        label=active.label,
+        cut_ordinal=active.cut_ordinal,
+        artifact_kind=kind,
+        preview_identity=preview_identity,
+        output_profile_version=OUTPUT_PROFILE_VERSION,
+    )
 
 
 def _is_sha256(value: Any) -> bool:
