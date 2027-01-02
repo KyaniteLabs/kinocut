@@ -31,6 +31,8 @@ venv/
 *.jpg
 # Golden SSIM fixtures are committed on purpose (small, deterministic references)
 !tests/fixtures/golden/*.mp4
+# Fixed fixture of scripts/check_model_paths.py: synthesised speech, bass line and clicks (573 KB)
+!tests/fixtures/model_paths/*.wav
 *.jpeg
 *.png
 !index.html

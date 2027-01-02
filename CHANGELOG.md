@@ -39,6 +39,18 @@ This project follows a simple release-note style:
   dict payload now reaches `edit_timeline`, which expands and validates it. An invalid shortcut is still reported as
   a validation error.
 
+### Security
+
+- **Pinned identity for the optional model extras (`transcribe`, `stems`, `lfm3-audio`).** `openai-whisper==20250625`
+  and `demucs==4.0.1` replace the version floors in every extra that lists them; the default install is unchanged and
+  the three extras stay optional. `kinocut/ai_engine/model_identity.json` records, one row per path, the source, the
+  exact version or revision, the sha256 of each weight file as the package obtains it, the licence id with the URL
+  of its text, and the LFM3-Audio-2B revenue-threshold flag. The LFM3-Audio-2B loader now checks that record before
+  `from_pretrained`: both weight files and the nine Python files that `trust_remote_code` runs must match the pinned
+  revision `58b8831d765fdb2e68e67595b0ff638616c7f8ce`, and a snapshot holding any other or additional Python file is
+  refused with `lfm3_audio_snapshot_mismatch`. `scripts/check_model_paths.py` measures each path on a committed
+  fixture.
+
 ## 2.6.1 - 2026-12-29
 
 Kinocut 2.6.1 fixes the runtime, family-dispatch, discovery, and live-verification gaps found during

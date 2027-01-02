@@ -1,5 +1,6 @@
 """Exercise configured AI families with outbound sockets forbidden."""
 
+import hashlib
 import ipaddress
 import json
 import shutil
@@ -212,6 +213,11 @@ def test_lfm3_audio_runs_from_local_snapshot(tmp_path, monkeypatch):
     for path in lfm3_audio.snapshot_files(tmp_path):
         path.parent.mkdir(parents=True, exist_ok=True)
         path.touch()
+    # The loader refuses any snapshot but its pins; pin the staged empty files for this test.
+    empty = hashlib.sha256(b"").hexdigest()
+    monkeypatch.setattr(
+        lfm3_audio, "_pinned", lambda: ("test-revision", dict.fromkeys(lfm3_audio._REQUIRED_FILES, empty))
+    )
     monkeypatch.setitem(sys.modules, "transformers", None)
     monkeypatch.setitem(
         sys.modules,

@@ -1,5 +1,7 @@
 """Optional LFM3-Audio-2B ASR from a trusted, pre-staged model snapshot."""
 
+import functools
+import json
 import os
 import tempfile
 from pathlib import Path
@@ -7,6 +9,7 @@ from pathlib import Path
 from .._install_hints import pip_install_hint
 from ..errors import MCPVideoError
 from ..offline import OfflineModelMissing
+from ..type_names import exception_kind
 from .transcribe import _extract_audio_segment
 
 MODEL_NAME = "LFM3-Audio-2B"
@@ -20,6 +23,7 @@ _REQUIRED_FILES = (
     "audio_tokenizer/model.safetensors",
     "audio_tokenizer/config.json",
 )
+_IDENTITY_RECORD = "model_identity.json"
 _CHUNK_SECONDS = 30
 _LANGUAGES = dict(
     zip(
@@ -53,6 +57,67 @@ def snapshot_files(directory: Path) -> tuple[Path, ...]:
     return tuple(directory / name for name in _REQUIRED_FILES)
 
 
+@functools.lru_cache(maxsize=1)
+def _pinned() -> tuple[str, dict[str, str]]:
+    """Revision and sha256 by snapshot-relative file name of the pinned snapshot: weights and Python code."""
+    record = json.loads(Path(__file__).with_name(_IDENTITY_RECORD).read_text(encoding="utf-8"))
+    row = next(item for item in record["paths"] if item["path"] == "lfm3-audio")
+    return row["package"]["revision"], {entry["file"]: entry["sha256"] for entry in (*row["weights"], *row["code"])}
+
+
+def _sha256(path: Path) -> str:
+    from ..host_probes import cached_sha256_file  # re-hashes only when the file's identity changed
+
+    return cached_sha256_file(path)
+
+
+def _refuse(code: str, message: str) -> MCPVideoError:
+    revision, _ = _pinned()
+    return MCPVideoError(
+        message,
+        error_type="configuration_error",
+        code=code,
+        suggested_action={
+            "auto_fix": False,
+            "description": (
+                f"Stage the LiquidAI/{MODEL_NAME} snapshot at revision {revision} with no other files added, "
+                f"point {ENV_MODEL_DIR} at it, and retry; see docs/OFFLINE_LFM3.md."
+            ),
+        },
+    )
+
+
+def _verify_snapshot(directory: Path) -> None:
+    """Refuse any snapshot but the pinned revision before ``from_pretrained`` runs its Python code."""
+    revision, pinned = _pinned()
+    for name, expected in sorted(pinned.items()):
+        path = directory / name
+        try:
+            actual = _sha256(path) if path.is_file() else None
+        except OSError as exc:
+            raise _refuse(
+                "lfm3_audio_snapshot_unreadable",
+                f"{MODEL_NAME} snapshot file {name} could not be read ({exception_kind(exc)}).",
+            ) from exc
+        if actual != expected:
+            found = "is missing" if actual is None else f"sha256 {actual}"
+            raise _refuse(
+                "lfm3_audio_snapshot_mismatch",
+                f"{MODEL_NAME} snapshot is not the pinned revision {revision}: {name} {found}, expected {expected}.",
+            )
+    unpinned = sorted(
+        path.relative_to(directory).as_posix()
+        for path in directory.rglob("*.py")
+        if not any(part.startswith(".") for part in path.relative_to(directory).parts)
+        and path.relative_to(directory).as_posix() not in pinned
+    )
+    if unpinned:
+        raise _refuse(
+            "lfm3_audio_snapshot_mismatch",
+            f"{MODEL_NAME} snapshot holds Python code outside the pinned revision {revision}: {', '.join(unpinned)}.",
+        )
+
+
 def _model_directory() -> Path:
     raw = os.environ.get(ENV_MODEL_DIR, "").strip()
     if not raw:
@@ -65,6 +130,7 @@ def _model_directory() -> Path:
     for path in snapshot_files(directory):
         if not path.is_file():
             raise OfflineModelMissing(path, feature=MODEL_NAME, env_hint=f"Set {ENV_MODEL_DIR} to a complete snapshot.")
+    _verify_snapshot(directory)
     return directory
 
 
