@@ -17,9 +17,12 @@ the job for a stop request. Each step supersedes the :class:`ExportReceipt`: ``s
 Recover → :func:`reconcile` reconciles media and journal before any retry: staged bytes that were
 never published are published once; a destination that already holds the authorized bytes is adopted
 (lost receipt after publication) and never published twice; a destination holding other bytes is
-never overwritten. Cancellation of a queued/running export is the kernel's; a cancel that lands
-before publication removes the stage and nothing is published, a cancel that lands after publication
-is refused by the kernel and the observed outcome is ``completed``.
+never overwritten. Staged bytes whose objective checks failed are never published: :func:`reconcile`
+re-runs the checks first and refuses before any write while they fail again (the same bound render
+encodes to the same bytes, so a new encode is a new authorization). Cancellation of a queued/running
+export is the kernel's; a cancel that lands before publication removes the stage and nothing is
+published, a cancel that lands after publication is refused by the kernel and the observed outcome
+is ``completed``.
 """
 
 from __future__ import annotations
@@ -304,16 +307,14 @@ def finish(
     ``source_changed``, ``objective_check_failed``, ``disk_full``, ``destination_conflict``,
     ``reconciliation_needed``). Nothing is published unless the bound job succeeded, the source
     bytes still match the bound identity, every objective check passed and no cancellation was
-    requested at the moment of publication.
+    requested at the moment of publication. ``objective_check_failed`` names the way out:
+    :func:`reconcile` re-runs the checks; a new encode needs a new export authorization.
     """
     backend = backend or KernelMediaBackend()
     current = receipts(project).get(auth.job_id)
     if current is not None and current.publication_state == "published":
         return current
-    if current is not None and current.publication_state == "reconciliation_needed":
-        raise ExportError(
-            "reconciliation_needed", "reconcile this export before retrying: " + ", ".join(current.warnings)
-        )
+    staged = staged_path(project, auth.job_id)
     job = render_jobs.get_render_job(project, auth.job_id)
     if job.status is not RenderJobStatus.SUCCEEDED:
         code = (
@@ -322,6 +323,10 @@ def finish(
             else "export_not_ready"
         )
         raise ExportError(code, f"the bound render job is {job.stage or job.status.value}")
+    if current is not None and current.publication_state == "reconciliation_needed":
+        # after the job check on purpose: a canceled job is reported as canceled here and by
+        # reconcile, never as "reconcile first" pointing back at this refusal
+        raise _reconciliation_refusal(current, staged_gone=not staged.is_file())
     try:
         source_ok = source.sha256 == auth.source_digest and (
             source_path is None or sha256_file(Path(source_path)) == auth.source_digest
@@ -334,7 +339,6 @@ def finish(
             "the source bytes no longer match the identity this export was bound to; "
             "re-import the clip and export again",
         )
-    staged = staged_path(project, auth.job_id)
     fps = Fraction(source.fps_num, source.fps_den)
     staged_ok = staged.is_file() and current is not None and sha256_file(staged) == current.output_sha256
     if not staged_ok:
@@ -365,8 +369,37 @@ def finish(
             objective_checks=checks,
             warnings=(*verifying.warnings, "objective_check_failed"),
         )
-        raise ExportError("objective_check_failed", "; ".join(checks.details))
+        raise _objective_failed(checks, next_step="reconcile re-runs the checks; " + _NEW_AUTHORIZATION)
     return _publish(project, auth, verifying, staged, destination, checks=checks)
+
+
+_NEW_AUTHORIZATION = "encoding again needs a new export authorization"
+
+
+def _objective_failed(checks: ObjectiveChecks, *, next_step: str) -> ExportError:
+    """The refusal for staged bytes that did not pass every objective check.
+
+    Always an :class:`ExportError` with a code; the receipt validator's contract error stays
+    unreachable from publication. ``next_step`` names the true way out for the caller.
+    """
+    return ExportError("objective_check_failed", "; ".join(checks.details) + "; nothing was published; " + next_step)
+
+
+def _reconciliation_refusal(head: ExportReceipt, *, staged_gone: bool) -> ExportError:
+    """Refuse a ``reconciliation_needed`` export that this call cannot advance, naming the true way out.
+
+    ``finish`` and ``reconcile`` share this so their guidance never points at each other: staged
+    bytes that are gone need a new export authorization (``finish`` refuses the receipt);
+    anything else is recovered by :func:`reconcile`.
+    """
+    if staged_gone:
+        return ExportError(
+            "reconciliation_needed",
+            "this export needs reconciliation ("
+            + ", ".join(head.warnings)
+            + ") and its staged bytes are gone; authorize a new export to encode again",
+        )
+    return ExportError("reconciliation_needed", "reconcile this export before retrying: " + ", ".join(head.warnings))
 
 
 def _publish(
@@ -383,7 +416,14 @@ def _publish(
 
     ``warnings`` are the standing warnings the published receipt keeps (transient failure codes of an
     earlier attempt are dropped here rather than by another record).
+
+    The one publication gate: a verdict that is not measured all-ok refuses here, before the lock and
+    before any byte is written, whatever the caller concluded.
     """
+    if not checks.all_ok:
+        raise _objective_failed(
+            checks, next_step="a failed or unmeasured verdict is never published; " + _NEW_AUTHORIZATION
+        )
     standing = verifying.warnings if warnings is None else warnings
     with _project_lock(project):
         job = render_jobs.find_render_job(project, auth.job_id)
@@ -464,10 +504,12 @@ def reconcile(
     """Reconcile media and journal before a retry; never publishes twice and never overwrites.
 
     * no receipt, or the job is not succeeded → :func:`finish` decides (nothing to reconcile yet);
-    * ``staged`` / ``verifying`` / ``reconciliation_needed`` with intact staged bytes → re-verify
-      when the checks were not measured, then publish once;
+    * ``staged`` / ``verifying`` / ``reconciliation_needed`` with intact staged bytes → re-run the
+      checks whenever the recorded verdict did not pass (unmeasured or failed), then publish once;
+      a verdict that fails again refuses before any write;
     * destination already holds the authorized bytes → adopted (``receipt_recovered``);
-    * staged bytes gone → ``reconciliation_needed`` (encode again with :func:`finish`).
+    * staged bytes gone → :func:`finish` encodes again while the receipt is not itself
+      ``reconciliation_needed``; otherwise the way out is a new export authorization.
     """
     backend = backend or KernelMediaBackend()
     current = receipts(project).get(auth.job_id)
@@ -481,12 +523,14 @@ def reconcile(
         return finish(project, auth, destination=destination, source=source, backend=backend, geometry=geometry)
     staged = staged_path(project, auth.job_id)
     if not staged.is_file() or sha256_file(staged) != current.output_sha256:
+        if current.publication_state == "reconciliation_needed":
+            raise _reconciliation_refusal(current, staged_gone=True)
         raise ExportError("reconciliation_needed", "the staged bytes are gone; encode again with finish()")
     warnings = _without(
         _without(_without(current.warnings, "disk_full"), "publication_failed"), "objective_check_failed"
     )
     checks = current.objective_checks
-    if not checks.measured:
+    if not checks.all_ok:  # measured-and-failed counts: a failed receipt's verdict is re-run, never trusted
         verifying = _supersede(project, current, publication_state="verifying")
         checks = backend.objective_checks(
             staged,
@@ -503,7 +547,9 @@ def reconcile(
                 objective_checks=checks,
                 warnings=(*warnings, "objective_check_failed"),
             )
-            raise ExportError("objective_check_failed", "; ".join(checks.details))
+            raise _objective_failed(
+                checks, next_step="the checks failed again on the staged bytes; " + _NEW_AUTHORIZATION
+            )
         current = verifying
     return _publish(project, auth, current, staged, destination, checks=checks, warnings=warnings)
 
