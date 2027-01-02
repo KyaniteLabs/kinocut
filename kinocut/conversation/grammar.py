@@ -70,14 +70,14 @@ _CLEAR_RE = re.compile(
 )
 _ADJUST_START_RES = (
     re.compile(
-        rf"^{_PLEASE}(?:move|start|set|put|bring)\s+(?:the\s+)?(?:cut(?:'s)?\s+)?(?:start|beginning|in point|in-point)"
+        rf"^{_PLEASE}(?:move|start|set|put|bring|shorten|trim)\s+(?:the\s+)?(?:cut(?:'s)?\s+)?(?:start|beginning|in point|in-point)"
         rf"(?:\s+of\s+(?:the|that)\s+cut)?\s+(?:to|at|back to|forward to)\s+(?P<a>{_ATOM}){_TAIL}"
     ),
     re.compile(rf"^{_PLEASE}(?:start|begin)\s+(?:the\s+|that\s+)?cut\s+(?:at|from)\s+(?P<a>{_ATOM}){_TAIL}"),
 )
 _ADJUST_END_RES = (
     re.compile(
-        rf"^{_PLEASE}(?:move|end|set|put|bring|extend|stretch)\s+(?:the\s+)?(?:cut(?:'s)?\s+)?"
+        rf"^{_PLEASE}(?:move|end|set|put|bring|extend|stretch|lengthen)\s+(?:the\s+)?(?:cut(?:'s)?\s+)?"
         rf"(?:end|ending|out point|out-point)(?:\s+of\s+(?:the|that)\s+cut)?\s+(?:to|at|out to|back to)\s+(?P<a>{_ATOM}){_TAIL}"
     ),
     re.compile(rf"^{_PLEASE}(?:end|finish)\s+(?:the\s+|that\s+)?cut\s+(?:at\s+)?(?P<a>{_ATOM}){_TAIL}"),
@@ -154,6 +154,12 @@ _SECOND_CUT_RE = re.compile(r"\b(?:also|and also|plus|then also|as well|addition
 _DEICTIC_RE = re.compile(rf"^{_PLEASE}(?:{REMOVE_VERB})\s+(?:that|this|those|these|it)\b")
 _CORRECTION_RE = re.compile(
     r"\b(?:no wait|no,? wait|wait,? no|sorry|actually|i mean|scratch that|no,? forget that|correction|rather)\b"
+    r"|\bno,?(?=\s+\S)"
+)
+# An explicit edited-time mention while the session speaks original time (S10): a range there can
+# straddle a junction of the original clip, so the surface asks instead of guessing.
+_EDITED_TIME_RE = re.compile(
+    r"\b(?:edited|output|new)\s*[- ]?(?:times?|timeline|clip|cut)\b|\bedited-time\b|\bon\s+the\s+edit\b"
 )
 _UNCERTAIN_TWO_TO_RE = re.compile(rf"\b(?:seconds?|secs?)\s+(?:to|too|two|2)\s+{_ATOM}")
 _BARE_RANGE_RE = re.compile(r"\b(?P<a>\d+(?:\.\d+)?)\s+(?P<b>\d+(?:\.\d+)?)\b")
@@ -230,7 +236,13 @@ def _clarification(reason: str, question: str, *options: str) -> Interpretation:
     return Interpretation(kind="clarification", reason_code=reason, question=question, options=options[:3])
 
 
-def _seconds_proposal(text: str, args: dict) -> Interpretation:
+def _seconds_proposal(text: str, args: dict, *, edited: bool = False) -> Interpretation:
+    if edited:
+        return _clarification(
+            "ambiguous_junction",
+            "A range in edited time can straddle two parts of the original clip. Say the seconds of the original, like remove seconds ten to twelve.",
+            "remove seconds ten to twelve",
+        )
     return Interpretation(kind="proposal", operation="set_removal", args=args, consumed_text=text)
 
 
@@ -244,12 +256,15 @@ def interpret(
     text: str,
     *,
     has_active_cut: bool = False,
+    clip_seconds: float | None = None,
+    time_domain: str = "original",
 ) -> Interpretation:
     """Map one finalized utterance to a proposal, a control verb or a clarification (no state change).
 
     Proposals carry spoken seconds; the controller-facing frames are derived with ``frames_for``.
     A range beyond the source is passed through as a proposal so the controller rejects it with
-    an observable code and the state preserved.
+    an observable code and the state preserved. ``clip_seconds`` only decides whether a bare amount
+    ("remove twenty minutes") can fit anywhere in the clip; without it the surface asks.
     """
     normalized, _ = _normalize(text or "")
     normalized = _FILLER_RE.sub("", normalized).strip()
@@ -273,12 +288,25 @@ def interpret(
             kind="proposal", operation="clear_removal", args={"cut_ref": _cut_ref(normalized)}, consumed_text=normalized
         )
 
+    edited = bool(_EDITED_TIME_RE.search(normalized))
+    if edited:
+        normalized = _EDITED_TIME_RE.sub("", normalized).strip()
+        edited = time_domain == "original"  # in edited time the controller maps the range itself
+
     # S1: a described moment is refused before any range is read.
     if _SEMANTIC_RE.search(normalized) and _LEADING_REMOVE_RE.match(normalized):
         return _clarification(
             "unsupported_scope",
             "I can remove a time range, not a described moment. Say the seconds to remove, like remove seconds six through eight.",
             "remove seconds six through eight",
+        )
+    # S2: a second independent cut while one is active is refused with the state preserved.
+    if has_active_cut and _SECOND_CUT_RE.search(normalized) and re.search(rf"\b(?:{REMOVE_VERB})\b", normalized):
+        return _clarification(
+            "unsupported_scope",
+            "Only one removal can be active at a time. Say adjust the cut, or undo first.",
+            "undo",
+            "move the end",
         )
     # S11: "remove that bit" with no selection.
     if _DEICTIC_RE.search(normalized):
@@ -291,15 +319,10 @@ def interpret(
     # F-V01-5: an interior removal in one utterance.
     match = _REMOVE_RANGE_RE.match(normalized) or _REMOVE_BETWEEN_RE.match(normalized)
     if match:
+        if edited:
+            return _seconds_proposal(normalized, {}, edited=True)
         if not _has_unit(match.group(0)):
             return _uncertain_unit("remove seconds six through eight")
-        if has_active_cut and _SECOND_CUT_RE.search(normalized[: match.start("a")]):
-            return _clarification(
-                "unsupported_scope",
-                "Only one removal can be active at a time. Say adjust the cut, or undo first.",
-                "undo",
-                "move the end",
-            )
         return _seconds_proposal(normalized, {"seconds": _range_seconds(match.group("a"), match.group("b"))})
     # "remove 6 and 8 seconds": two numbers joined by "and" without "between" is an ambiguous junction.
     if re.match(rf"^{_PLEASE}(?:{REMOVE_VERB})\s+(?:the\s+)?{_ATOM}\s+and\s+{_ATOM}", normalized):
@@ -310,11 +333,15 @@ def interpret(
         )
     match = _REMOVE_FIRST_RE.match(normalized)
     if match:
+        if edited:
+            return _seconds_proposal(normalized, {}, edited=True)
         if not _has_unit(match.group(0)):
             return _uncertain_unit("remove the first six seconds")
         return _seconds_proposal(normalized, {"head_seconds": _to_seconds(match.group("a"))})
     match = _REMOVE_LAST_RE.match(normalized)
     if match:
+        if edited:
+            return _seconds_proposal(normalized, {}, edited=True)
         if not _has_unit(match.group(0)):
             return _uncertain_unit("remove the last ten seconds")
         return _seconds_proposal(normalized, {"tail_seconds": _to_seconds(match.group("a"))})
@@ -328,6 +355,13 @@ def interpret(
     if match:
         if not _has_unit(match.group(0)):
             return _uncertain_unit("remove the first six seconds")
+        if edited:
+            return _seconds_proposal(normalized, {}, edited=True)
+        amount = _to_seconds(match.group("a"))
+        # S12: an amount longer than the whole clip is beyond the source wherever it starts; the
+        # controller says so with a code. An amount that fits has no position yet, so the surface asks.
+        if clip_seconds is not None and amount >= clip_seconds:
+            return _seconds_proposal(normalized, {"head_seconds": amount})
         return _clarification(
             "ambiguous_reference",
             "From where? Say the first or the last, like remove the first six seconds.",

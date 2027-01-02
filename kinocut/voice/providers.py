@@ -39,6 +39,7 @@ AsrEventKind = Literal["speech_started", "partial", "final", "speech_stopped"]
 
 _CORRECTION_RE = re.compile(
     r"\b(?:no wait|no,? wait|wait,? no|sorry|actually|i mean|scratch that|no,? forget that|correction|rather)\b"
+    r"|\bno,?(?=\s+\S)"
 )
 _TOKEN_RE = re.compile(r"[a-z0-9']+")
 

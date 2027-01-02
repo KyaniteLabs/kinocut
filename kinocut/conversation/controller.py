@@ -188,6 +188,14 @@ class ConversationController:
             return self._unsupported(envelope, "there is no open clarification to answer")
         return self.submit_turn(envelope, proposal)
 
+    def clarify(
+        self, envelope: TurnEnvelope, reason: str, question: str, options: list[str] | None = None
+    ) -> TurnResult:
+        """Ask a clarification found before any proposal exists (surface grammar), under the same caps."""
+        if envelope.session_id != self.session_id:
+            raise CommandRejected("source_changed", "the envelope belongs to another session")
+        return self._clarify(envelope, self._question(reason, question, options))
+
     def interrupt(self, *, epoch: int, command_id: str) -> CommandReceipt:
         """A new interpretive turn supersedes earlier ones: lower epochs can no longer commit."""
         self._active_clarification = None

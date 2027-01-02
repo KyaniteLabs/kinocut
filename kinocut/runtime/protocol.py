@@ -97,6 +97,17 @@ def wire_to_record(payload: Any) -> BaseModel:
         ) from None
 
 
+def envelope_bytes(record: BaseModel) -> bytes:
+    """Canonical UTF-8 bytes of one wire envelope (the exact inverse of :func:`parse_record`).
+
+    Every adapter emits this line for a record; two adapters that ran the same command stream
+    must produce the same bytes (contract D12).
+    """
+    payload = record_to_wire(record)
+    _reject_floats(payload["record"])
+    return canonical_json(payload).encode("utf-8")
+
+
 def parse_record(text: str | bytes) -> BaseModel:
     """Parse canonical JSON text into a typed record (the inverse of ``canonical_bytes`` on the envelope)."""
     try:
@@ -111,6 +122,7 @@ __all__ = [
     "RecordDecodeError",
     "canonical_bytes",
     "canonical_json",
+    "envelope_bytes",
     "parse_record",
     "record_to_wire",
     "wire_to_record",
