@@ -16,6 +16,7 @@ from kinocut.contracts.conversation import (
     Clarification,
     FrameRange,
     JobSnapshot,
+    PreviewState,
     SessionSnapshot,
     SourceIdentity,
 )
@@ -82,9 +83,14 @@ def snapshot(
     time_domain: str = "original",
     selection: FrameRange | None = None,
     clarification: Clarification | None = None,
+    preview: PreviewState | None = None,
     jobs: tuple[JobSnapshot, ...] = (),
 ) -> SessionSnapshot:
-    """Build the authoritative snapshot from reconstructed state; no field is invented."""
+    """Build the authoritative snapshot from reconstructed state; no field is invented.
+
+    ``preview`` is the preview package's verdict for the current revision (``current``, ``preparing``
+    or visibly ``stale``); the snapshot never fills one in on its own.
+    """
     return SessionSnapshot(
         session_id=session_id,
         epoch=state.epoch,
@@ -97,7 +103,7 @@ def snapshot(
         time_domain=time_domain,  # type: ignore[arg-type]
         selection=selection,
         active_clarification=clarification,
-        preview=None,
+        preview=preview,
         running_jobs=jobs,
     )
 

@@ -67,7 +67,8 @@ def read_frame_ids(path: str, geometry: dict | None = None, *, cfr_fps: float | 
     }
 
 
-def audio_sync(path: str, nframes: int, geometry: dict | None = None) -> dict:
+def audio_onset_offsets(path: str, nframes: int, geometry: dict | None = None) -> list[float]:
+    """Per frame, the click onset's offset in frames (+ = late); a frame without a click is ``nan``."""
     geo = geometry or DEFAULT_GEOMETRY
     sr, spf = geo["sample_rate"], geo["samples_per_frame"]
     raw = subprocess.run(
@@ -78,26 +79,34 @@ def audio_sync(path: str, nframes: int, geometry: dict | None = None) -> dict:
     k = 32
     env = np.convolve(np.abs(x), np.ones(k) / k, mode="same")
     thr, window = 0.2, int(spf * 0.9)
-    offs = []
+    frames_off: list[float] = []
     for i in range(nframes):
         c = i * spf
         lo, hi = max(0, c - window), min(len(env), c + window)
         seg = env[lo:hi]
         if not (seg > thr).any():
+            frames_off.append(float("nan"))
             continue
         idx = int(np.argmax(seg > thr))
         j = idx
         while j > 0 and seg[j - 1] > thr * 0.25:
             j -= 1
-        offs.append(int(lo + j - c))
-    frames_off = [o / spf for o in offs]
+        frames_off.append((int(lo + j) - c) / spf)
+    return frames_off
+
+
+def audio_sync(path: str, nframes: int, geometry: dict | None = None) -> dict:
+    frames_off = audio_onset_offsets(path, nframes, geometry)
+    offs = [f for f in frames_off if f == f]  # frames that carried a click
     return {
         "frames_checked": nframes,
         "frames_with_click": len(offs),
         "missing": nframes - len(offs),
-        "max_abs_offset_samples": int(max(abs(o) for o in offs)) if offs else None,
-        "max_abs_offset_frames": round(max(abs(f) for f in frames_off), 4) if frames_off else None,
-        "within_one_frame": sum(1 for f in frames_off if abs(f) <= 1.0),
+        "max_abs_offset_samples": int(max(abs(o) for o in offs) * (geometry or DEFAULT_GEOMETRY)["samples_per_frame"])
+        if offs
+        else None,
+        "max_abs_offset_frames": round(max(abs(f) for f in offs), 4) if offs else None,
+        "within_one_frame": sum(1 for f in offs if abs(f) <= 1.0),
     }
 
 

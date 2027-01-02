@@ -12,11 +12,14 @@ from __future__ import annotations
 from typing import Any
 
 from pydantic import ValidationError
+
+from kinocut.contracts.export_receipt import ExportReceipt
 from kinocut.contracts.conversation import (
     Clarification,
     CommandReceipt,
     EditProposal,
     FrameRange,
+    PreviewRecord,
     SessionSnapshot,
     SourceIdentity,
     TurnEnvelope,
@@ -25,10 +28,11 @@ from kinocut.contracts.conversation import (
 from kinocut.projectstore import create_edit_project
 from kinocut.projectstore import conversation as journal
 from kinocut.projectstore.conversation import CommandRejected
+from kinocut.projectstore import render_jobs
 from kinocut.projectstore.store import Project
 
-from . import context
-from .compiler import PREVIEW_OPERATIONS, compile_removal, job_snapshot, render_removal, unsupported_properties
+from . import context, exports, previews
+from .compiler import compile_removal, job_snapshot, render_removal, unsupported_properties
 
 MAX_CLARIFICATIONS_PER_REQUEST = 2
 MAX_CLARIFICATIONS_PER_EPISODE = 3
@@ -65,18 +69,50 @@ class ConversationController:
     # -- reads ---------------------------------------------------------------------------------------
 
     def get_state(self, *, selection: FrameRange | None = None, time_domain: str = "original") -> SessionSnapshot:
-        state = journal.session_state(self.project, self.session_id)
+        entries = journal.read_journal(self.project, self.session_id)
+        state = journal.session_state(self.project, self.session_id, entries=entries)
+        head = journal.head_revision(self.project, self.edit_project_id)
+        preview_records = previews.records(self.project, self.session_id)
         return context.snapshot(
             session_id=self.session_id,
             source=self.source,
             state=state,
-            head_revision_id=journal.head_revision(self.project, self.edit_project_id),
+            head_revision_id=head,
             head_revision_number=self._head_number(),
             time_domain=time_domain,
             selection=selection,
             clarification=self._active_clarification,
-            jobs=tuple(job_snapshot(self.project, job) for job in self._jobs),
+            preview=previews.current_from_records(
+                preview_records, revision_id=head, ranges_frames=self._active_ranges(state)
+            ),
+            jobs=self._jobs_snapshot(entries, preview_records),
         )
+
+    def _jobs_snapshot(self, entries: Any, preview_records: Any) -> tuple[Any, ...]:
+        """Every job the session can see: in-memory renders plus the durable artifact jobs of this session."""
+        heads = render_jobs.job_heads(self.project)  # one read for every job the session can see
+        seen = {job.job_id for job in self._jobs}
+        snapshots = [job_snapshot(heads.get(job.job_id, job)) for job in self._jobs]
+        latest: dict[str, Any] = {}
+        for entry in entries:
+            latest[entry.command_id] = entry
+        for entry in latest.values():
+            if entry.kind == "export" and entry.status == journal.CommandStatus.COMMITTED:
+                job = heads.get(exports.job_id_for(self.session_id, entry.command_id))
+                if job is not None and job.job_id not in seen:
+                    snapshots.append(job_snapshot(job, kind="export"))
+                    seen.add(job.job_id)
+        for record in preview_records:
+            job = heads.get(previews.render_job_id_for(record.preview_id))
+            if job is not None and job.job_id not in seen:
+                snapshots.append(job_snapshot(job, kind="preview"))
+                seen.add(job.job_id)
+        return tuple(snapshots)
+
+    @staticmethod
+    def _active_ranges(state: journal.SessionState) -> tuple[tuple[int, int], ...]:
+        active = state.active_cut()
+        return active.ranges_frames if active is not None else ()
 
     def _head_number(self) -> int:
         head = journal.head_revision(self.project, self.edit_project_id)
@@ -106,10 +142,8 @@ class ConversationController:
             )
         if proposal.turn_ref != envelope.turn_ref:
             return self._unsupported(envelope, "the proposal names another turn")
-        if proposal.operation in PREVIEW_OPERATIONS:
-            return self._unsupported(
-                envelope, f"{proposal.operation} is not part of this build (previews and exports come with V04)"
-            )
+        if proposal.operation in {"request_preview", "export"}:
+            return self._artifact_turn(envelope, proposal)
         args, clarification = self._args_for(envelope, proposal)
         if clarification is not None:
             return self._clarify(envelope, clarification)
@@ -214,6 +248,65 @@ class ConversationController:
     def reconcile(self) -> list[CommandReceipt]:
         """Reconcile unfinished journal entries after a crash (exactly-once completion)."""
         return journal.reconcile_session(self.project, self.edit_project_id, self.session_id)
+
+    # -- previews and exports (V04): bound requests, never mutating ---------------------------------
+
+    def _artifact_turn(self, envelope: TurnEnvelope, proposal: EditProposal) -> TurnResult:
+        """A preview or export request is journalled as a bound authorization; the revision never changes."""
+        if proposal.operation == "request_preview":
+            ticket = previews.request(
+                self,
+                command_id=envelope.command_id,
+                epoch=envelope.epoch,
+                base_revision_id=envelope.base_revision_id,
+                domain=proposal.preview_domain or "edited",
+            )
+            receipt = ticket.receipt
+            message = receipt.message or ("preview requested" if ticket.record else "preview request refused")
+        else:
+            ticket = exports.authorize(
+                self,
+                command_id=envelope.command_id,
+                epoch=envelope.epoch,
+                base_revision_id=envelope.base_revision_id,
+                preview_identity=proposal.preview_identity,
+            )
+            receipt = ticket.receipt
+            message = receipt.message
+        return TurnResult(
+            turn_ref=envelope.turn_ref,
+            outcome="proposal" if receipt.outcome == "committed" else "error",
+            snapshot=self.get_state(),
+            receipt=receipt,
+            message=message[:512],
+        )
+
+    def prepare_preview(self, preview_id: str) -> PreviewRecord:
+        """Produce the media of a bound preview request (the adapter runs this off the turn path)."""
+        return previews.prepare(self.project, preview_id, source=self.source)
+
+    def export_status(self, command_id: str, *, current_revision_id: str | None = None) -> exports.ExportStatus | None:
+        """The observed state of one export authorization (job head + receipt head), or ``None``."""
+        auth = exports.authorization_for(self, command_id)
+        if auth is None:
+            return None
+        current = current_revision_id or journal.head_revision(self.project, self.edit_project_id)
+        return exports.status(self.project, auth, current_revision_id=current)
+
+    def cancel_export(self, command_id: str) -> exports.ExportStatus:
+        """Cancel an export's job through the kernel; the observed outcome is reported, never assumed."""
+        auth = exports.authorization_for(self, command_id)
+        if auth is None:
+            raise CommandRejected("nothing_to_export", "there is no export authorization of that command")
+        exports.cancel(self.project, auth)
+        return self.export_status(command_id)  # type: ignore[return-value]
+
+    def finish_export(self, command_id: str, *, destination: str, source_path: str | None = None) -> ExportReceipt:
+        """Encode, verify and publish an authorized export to ``destination`` (raises ``ExportError``)."""
+        auth = exports.authorization_for(self, command_id)
+        if auth is None:
+            raise CommandRejected("nothing_to_export", "there is no export authorization of that command")
+        return exports.finish(self.project, auth, destination=destination, source=self.source, source_path=source_path)
 
     # -- proposal arguments ------------------------------------------------------------------------
 

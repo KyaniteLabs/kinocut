@@ -41,9 +41,23 @@ _REJECTION_CODES: frozenset[str] = frozenset(
         "source_changed",
         "unsupported_property",
         "commit_failed",
+        "nothing_to_export",
+        "nothing_to_render",
     }
 )
-CommandKind = Literal["set_removal", "adjust_removal", "clear_removal", "undo", "redo", "advance_epoch"]
+CommandKind = Literal[
+    "set_removal",
+    "adjust_removal",
+    "clear_removal",
+    "undo",
+    "redo",
+    "advance_epoch",
+    "request_preview",
+    "export",
+]
+PreviewDomain = Literal["original", "edited"]
+OUTPUT_PROFILE_VERSION = "v1.0-1080p-crf23-aac128"
+PREVIEW_PROFILE_VERSION = "v1.0-preview-crf35-ultrafast-quarter"
 
 
 class CommandStatus(StrEnum):
@@ -127,9 +141,20 @@ class EditProposal(ValueObject):
     end_frame: int | None = Field(default=None, ge=1)
     time_domain: TimeDomain = "original"
     turn_ref: str = Field(min_length=1, max_length=128)
+    # artifact requests (V04): what to preview, or the preview the user saw when exporting
+    preview_domain: PreviewDomain | None = None
+    preview_identity: Sha256 | None = None
 
     @model_validator(mode="after")
     def _args_match_operation(self) -> EditProposal:
+        if self.operation == "request_preview":
+            if self.preview_identity is not None or self.range is not None or self.cut_ref is not None:
+                raise ValueError("request_preview takes at most a preview_domain")
+        elif self.operation == "export":
+            if self.preview_domain is not None or self.range is not None or self.cut_ref is not None:
+                raise ValueError("export takes at most a preview_identity")
+        elif self.preview_domain is not None or self.preview_identity is not None:
+            raise ValueError(f"{self.operation} takes no preview arguments")
         if self.operation == "set_removal":
             if (
                 self.range is None
@@ -184,11 +209,16 @@ class JobSnapshot(ValueObject):
 
 
 class PreviewState(ValueObject):
-    """Preview binding (filled by the preview package; the snapshot never invents one)."""
+    """Preview binding (filled by the preview package; the snapshot never invents one).
 
-    artifact_identity: Sha256
+    ``preparing`` names a requested preview whose media does not exist yet (no artifact identity);
+    ``stale`` names a preview bound to a revision other than the current one — it stays bound to
+    that revision and is never shown as the current preview.
+    """
+
+    artifact_identity: Sha256 | None
     bound_revision_id: Sha256
-    state: Literal["current", "stale"]
+    state: Literal["preparing", "current", "stale"]
 
 
 class ActiveCut(ValueObject):
@@ -282,6 +312,12 @@ class ConversationCommandRecord(RecordBase):
     cut_ordinal: int | None = Field(default=None, ge=1)
     result_revision_id: Sha256 | None = None
     cursor_revision_id: Sha256 | None = None  # undo/redo: the edit revision whose state becomes current
+    # Artifact requests (request_preview / export) are bound, never mutating: they journal the
+    # revision they were authorized against plus the preview domain / profile / preview identity.
+    preview_domain: PreviewDomain | None = None
+    preview_identity: Sha256 | None = None
+    output_profile_version: str | None = Field(default=None, min_length=1, max_length=64)
+    job_id: JobId | None = None
 
     @model_validator(mode="after")
     def _status_shape(self) -> ConversationCommandRecord:
@@ -289,6 +325,17 @@ class ConversationCommandRecord(RecordBase):
             raise ValueError("only a rejected journal entry carries a rejection code")
         if self.status == "committed" and self.result_revision_id is None:
             raise ValueError("a committed journal entry names its revision")
+        if self.kind == "request_preview" and self.status != CommandStatus.REJECTED and self.preview_domain is None:
+            raise ValueError("a preview request names its domain")
+        if self.kind == "export" and self.status != CommandStatus.REJECTED and self.output_profile_version is None:
+            raise ValueError("an export authorization names its output profile version")
+        if self.kind not in {"request_preview", "export"} and (
+            self.preview_domain is not None
+            or self.preview_identity is not None
+            or self.output_profile_version is not None
+            or self.job_id is not None
+        ):
+            raise ValueError("preview and export bindings belong to artifact requests only")
         if (
             self.kind in {"set_removal", "adjust_removal"}
             and self.status == "appended"
@@ -300,6 +347,43 @@ class ConversationCommandRecord(RecordBase):
             )
         ):
             raise ValueError("a removal journal entry stores its full descriptor")
+        return self
+
+
+PreviewAround = Literal["cut", "range"]
+PreviewRecordState = Literal["preparing", "ready", "failed", "canceled"]
+
+
+class PreviewRecord(RecordBase):
+    """Durable preview manifest: a preview is bound to the revision it was requested against.
+
+    ``preparing`` until media exists; ``ready`` carries the artifact identity (the sha256 of the
+    produced bytes — never invented) and a workspace-relative artifact path. Each step supersedes
+    the previous record of the same ``preview_id``; the binding fields never change.
+    """
+
+    record_kind: Literal["conversation_preview"] = "conversation_preview"
+    session_id: SessionId
+    edit_project_id: EditProjectId
+    preview_id: Sha256
+    requested_by: CommandId
+    source_digest: Sha256
+    revision_id: Sha256
+    domain: PreviewDomain
+    around: PreviewAround = "cut"
+    ranges_frames: tuple[tuple[int, int], ...] = ()
+    state: PreviewRecordState
+    artifact_identity: Sha256 | None = None
+    artifact_path: str | None = Field(default=None, pattern=r"^\.kinocut/previews/[0-9a-f]{64}\.mp4$")
+    output_profile_version: str = Field(default=PREVIEW_PROFILE_VERSION, min_length=1, max_length=64)
+    failure_code: str | None = Field(default=None, max_length=64)
+
+    @model_validator(mode="after")
+    def _ready_shape(self) -> PreviewRecord:
+        if (self.state == "ready") != (self.artifact_identity is not None and self.artifact_path is not None):
+            raise ValueError("only a ready preview has an artifact, and it always has both identity and path")
+        if (self.state == "failed") != (self.failure_code is not None):
+            raise ValueError("only a failed preview carries a failure code")
         return self
 
 
@@ -328,6 +412,8 @@ class TurnResult(ValueObject):
 
 __all__ = [
     "CONTRACT_VERSION",
+    "OUTPUT_PROFILE_VERSION",
+    "PREVIEW_PROFILE_VERSION",
     "ActiveCut",
     "Clarification",
     "CommandKind",
@@ -338,6 +424,10 @@ __all__ = [
     "EditProposal",
     "FrameRange",
     "JobSnapshot",
+    "PreviewAround",
+    "PreviewDomain",
+    "PreviewRecord",
+    "PreviewRecordState",
     "PreviewState",
     "ProposalOperation",
     "SessionId",

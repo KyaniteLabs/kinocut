@@ -15,7 +15,6 @@ from fractions import Fraction
 
 from kinocut.contracts.conversation import JobSnapshot, SourceIdentity
 from kinocut.contracts.trusted_execution import RenderJobRecord
-from kinocut.projectstore import render_jobs
 from kinocut.projectstore.disfluency_cuts import FrameRemovalPlan, compile_frame_removal_plan, submit_frame_removal_job
 from kinocut.projectstore.store import Project
 
@@ -90,18 +89,20 @@ def render_removal(project: Project, edit_project_id: str, revision_id: str, pla
     return submit_frame_removal_job(project, edit_project_id, revision_id, plan)
 
 
-def job_snapshot(project: Project, job: RenderJobRecord, kind: str = "render") -> JobSnapshot:
-    """A job as the session reports it; the render_jobs status is surfaced verbatim (1:1 with F08)."""
-    status = render_jobs.render_job_status(project, job.job_id)
-    index, total = status.get("stage_index"), status.get("stage_total")
+def job_snapshot(head: RenderJobRecord, kind: str = "render") -> JobSnapshot:
+    """A job's *current head* as the session reports it; the render_jobs status is surfaced verbatim (1:1 with F08).
+
+    Callers pass the head read from the store (``render_jobs.job_heads``), never a stale submit-time record.
+    """
+    index, total = head.stage_index, head.stage_total
     progress = None if not index or not total else max(0, min(100, round(100 * index / total)))
     return JobSnapshot(
-        job_id=job.job_id,
+        job_id=head.job_id,
         kind=kind,  # type: ignore[arg-type]
-        status=str(status["status"]),
-        stage=status.get("stage"),
+        status=head.status.value,
+        stage=head.stage,
         progress=progress,
-        revision_id=job.revision_id,
+        revision_id=head.revision_id,
     )
 
 
