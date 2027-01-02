@@ -215,8 +215,15 @@ def submit_frame_removal_job(
     edit_project_id: str,
     revision_id: str,
     plan: FrameRemovalPlan,
+    *,
+    created_by: str = "tool:disfluency-cut",
+    job_id: str | None = None,
 ):
-    """Submit the compiled frame-indexed removal as a normal projectstore workflow job."""
+    """Submit the compiled frame-indexed removal as a normal projectstore workflow job.
+
+    ``created_by`` must be an internal-op creator (``render_jobs.INTERNAL_OP_JOB_CREATORS``);
+    ``job_id`` lets a durable authorization name its one job (re-submission returns that job).
+    """
 
     descriptor = frame_removal_descriptor(
         source_digest=plan.source_digest,
@@ -224,10 +231,18 @@ def submit_frame_removal_job(
         frame_count=plan.frame_count,
         ranges_frames=plan.ranges_frames,
     )
-    return _submit_cut_job(project, edit_project_id, revision_id, descriptor)
+    return _submit_cut_job(project, edit_project_id, revision_id, descriptor, created_by=created_by, job_id=job_id)
 
 
-def _submit_cut_job(project: Project, edit_project_id: str, revision_id: str, descriptor: dict):
+def _submit_cut_job(
+    project: Project,
+    edit_project_id: str,
+    revision_id: str,
+    descriptor: dict,
+    *,
+    created_by: str = "tool:disfluency-cut",
+    job_id: str | None = None,
+):
     """Lower one reviewed cut descriptor against the pinned head revision and queue its render job."""
 
     synthesis = synthesize_workflow_spec(
@@ -236,7 +251,10 @@ def _submit_cut_job(project: Project, edit_project_id: str, revision_id: str, de
         (descriptor,),
         base_revision_id=revision_id,
     )
-    spec_path = project.root / "disfluency_cut_spec.json"
+    # A named job writes its transient spec under its own name so two in-flight submissions never
+    # overwrite each other's spec before the frozen copy is taken.
+    spec_name = "disfluency_cut_spec.json" if job_id is None else f"disfluency_cut_spec_{job_id[4:]}.json"
+    spec_path = project.root / spec_name
     encoded = json.dumps(synthesis.spec, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
     with store._mapped_os_errors():
         store._write_atomically(spec_path, lambda output: output.write(encoded), binary=True)
@@ -245,7 +263,8 @@ def _submit_cut_job(project: Project, edit_project_id: str, revision_id: str, de
         edit_project_id=edit_project_id,
         revision_id=revision_id,
         spec_path=str(spec_path),
-        created_by="tool:disfluency-cut",
+        created_by=created_by,
+        job_id=job_id,
     )
     materialize_workflow_sources(project, job.job_id, synthesis)
     return job

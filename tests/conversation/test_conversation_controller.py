@@ -147,13 +147,15 @@ def test_clarification_caps_hold_the_last_committed_state(tmp_path) -> None:
     assert MAX_CLARIFICATIONS_PER_EPISODE == 3
 
 
-def test_preview_and_export_proposals_are_refused_as_not_in_this_build_without_mutation(tmp_path) -> None:
+def test_preview_and_export_proposals_without_an_edit_are_journaled_refusals_without_mutation(tmp_path) -> None:
     media, _ = small_fixture(tmp_path / "fx")
     ctl = make_controller(tmp_path / "p", media, session_id="session:v04")
-    for op in ("request_preview", "export"):
+    for op, code in (("request_preview", "nothing_to_render"), ("export", "nothing_to_export")):
         result = turn(ctl, f"c-{op}", {"operation": op})
-        assert result.outcome == "unsupported" and "V04" in result.message and result.receipt is None
+        assert result.outcome == "error" and result.receipt is not None
+        assert result.receipt.outcome == "rejected" and result.receipt.rejection_code == code
     assert ctl.get_state().revision_number == 1
+    # the preview/export bindings live on tests/conversation/test_previews.py and test_exports.py
 
 
 def test_malformed_and_foreign_proposals_are_unsupported_not_mutations(tmp_path) -> None:

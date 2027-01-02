@@ -31,6 +31,7 @@ from kinocut.contracts.adapter import validate_record
 from kinocut.contracts.conversation import (
     CommandReceipt,
     CommandStatus,
+    OUTPUT_PROFILE_VERSION,
     ConversationCommandRecord,
     FrameRange,
     SourceIdentity,
@@ -47,10 +48,14 @@ CREATED_BY = "tool:conversation"
 RECORD_KIND = "conversation_command"
 _EDIT_KINDS = frozenset({"set_removal", "adjust_removal", "clear_removal"})
 _CURSOR_KINDS = frozenset({"undo", "redo"})
+# Artifact requests never change the revision: they journal the binding (revision, ranges, profile,
+# preview) they were authorized against and commit in place, so a later edit cannot retarget them.
+_ARTIFACT_KINDS = frozenset({"request_preview", "export"})
 _CUT_LABELS = ("One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine", "Ten", "Eleven", "Twelve")
 
 __all__ = [
     "CREATED_BY",
+    "OUTPUT_PROFILE_VERSION",
     "RECORD_KIND",
     "CommandRejected",
     "SessionState",
@@ -161,14 +166,16 @@ def cut_id_for(session_id: str, ordinal: int) -> tuple[str, str]:
     return f"cut:{digest[:32]}", f"Cut {word}"
 
 
-def session_state(project: Project, session_id: str) -> SessionState:
+def session_state(
+    project: Project, session_id: str, *, entries: list[ConversationCommandRecord] | None = None
+) -> SessionState:
     """Rebuild the cursor/redo/epoch/cut state from committed journal entries (pure read).
 
     A committed entry whose result revision equals its base is a no-op (``unchanged``) and moves
-    nothing but the epoch.
+    nothing but the epoch. Callers that already hold the journal pass ``entries`` to avoid a second read.
     """
     edits: list[ConversationCommandRecord] = []
-    entries = read_journal(project, session_id)
+    entries = read_journal(project, session_id) if entries is None else entries
     sequence: list[str] = []
     if entries:
         root = root_revision(project, entries[0].edit_project_id)
@@ -302,7 +309,7 @@ def _receipt(entry: ConversationCommandRecord, project: Project, message: str) -
         label=entry.label,
         ranges_frames=entry.ranges_frames,
         operation_id=operation_id_for(entry),
-        job_id=None,
+        job_id=entry.job_id,
         message=message,
     )
 
@@ -540,7 +547,17 @@ def _appended_fields(fields: Mapping[str, Any], source: SourceIdentity, plan: _P
     )
     cut = {"cut_id": plan.cut_id, "label": plan.label, "cut_ordinal": plan.cut_ordinal} if plan.cut_id else {}
     cursor = {"cursor_revision_id": plan.cursor_revision_id} if plan.cursor_revision_id else {}
-    return {**fields, "status": CommandStatus.APPENDED, **descriptor, **cut, **cursor}
+    binding = (
+        {
+            "preview_domain": plan.preview_domain,
+            "preview_identity": plan.preview_identity,
+            "output_profile_version": plan.output_profile_version,
+            "job_id": plan.job_id,
+        }
+        if plan.artifact_kind in _ARTIFACT_KINDS
+        else {}
+    )
+    return {**fields, "status": CommandStatus.APPENDED, **descriptor, **cut, **cursor, **binding}
 
 
 @dataclass(frozen=True)
@@ -552,6 +569,12 @@ class _Planned:
     label: str | None = None
     cut_ordinal: int | None = None
     cursor_revision_id: str | None = None  # undo/redo: the edit revision whose state becomes current
+    # artifact requests: the binding they were authorized against
+    artifact_kind: str | None = None
+    preview_domain: str | None = None
+    preview_identity: str | None = None
+    output_profile_version: str | None = None
+    job_id: str | None = None
 
 
 def _int_frame(value: Any, name: str) -> int:
@@ -633,9 +656,53 @@ def plan_command(
             if not state.can_redo:
                 return CommandRejected("not_redoable", "there is nothing to redo")
             return _Planned(cursor_revision_id=state.edit_sequence[state.redo_stack[-1]])
+        if kind in _ARTIFACT_KINDS:
+            return _plan_artifact(state, kind, args)
     except RangeRejected as exc:
         return CommandRejected(exc.rejection_code, str(exc))
     return CommandRejected("unsupported_operation", f"{kind} is not a mutating operation of this build")
+
+
+def _plan_artifact(state: SessionState, kind: str, args: Mapping[str, Any]) -> _Planned | CommandRejected:
+    """Plan a preview or an export: it binds what it was authorized against and changes no revision."""
+    active = state.active_cut()
+    if kind == "request_preview":
+        domain = args.get("domain", "edited")
+        if domain not in {"original", "edited"}:
+            return CommandRejected("unsupported_property", "a preview domain is 'original' or 'edited'")
+        if domain == "edited" and active is None:
+            return CommandRejected("nothing_to_render", "there is no edit to preview yet")
+        return _Planned(
+            ranges_frames=active.ranges_frames if active is not None else (),
+            cut_id=active.cut_id if active is not None else None,
+            label=active.label if active is not None else None,
+            cut_ordinal=active.cut_ordinal if active is not None else None,
+            artifact_kind=kind,
+            preview_domain=domain,
+        )
+    if active is None:
+        return CommandRejected("nothing_to_export", "there is no edit to export yet")
+    preview_identity = args.get("preview_identity")
+    if preview_identity is not None and not _is_sha256(preview_identity):
+        return CommandRejected("unsupported_property", "preview_identity must be a sha256 artifact identity")
+    return _Planned(
+        ranges_frames=active.ranges_frames,
+        cut_id=active.cut_id,
+        label=active.label,
+        cut_ordinal=active.cut_ordinal,
+        artifact_kind=kind,
+        preview_identity=preview_identity,
+        output_profile_version=OUTPUT_PROFILE_VERSION,
+    )
+
+
+def _is_sha256(value: Any) -> bool:
+    return (
+        isinstance(value, str)
+        and value.startswith("sha256:")
+        and len(value) == 71
+        and all(c in "0123456789abcdef" for c in value[7:])
+    )
 
 
 def _commit_entry(project: Project, entry: ConversationCommandRecord) -> CommandReceipt:
@@ -647,7 +714,12 @@ def _commit_entry(project: Project, entry: ConversationCommandRecord) -> Command
     """
     base = entry.base_revision_id
     try:
-        if entry.kind in {"set_removal", "adjust_removal"}:
+        if entry.kind in _ARTIFACT_KINDS:
+            # Bound, never mutating: the authorization names the head it was validated against.
+            revision = revision_by_id(project, base)
+            if revision is None:
+                raise contract_error("the authorized revision no longer exists", INVALID_RECORD)
+        elif entry.kind in {"set_removal", "adjust_removal"}:
             plan = compile_frame_removal_plan(
                 source_digest=entry.source_digest,  # type: ignore[arg-type]
                 frame_rate=entry.frame_rate,  # type: ignore[arg-type]

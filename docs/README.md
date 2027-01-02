@@ -75,6 +75,9 @@ versions and commands they actually verified.
   [1.8.0 release packet](proofs/release-1.8.0/RELEASE_PACKET.md).
 - `docs/plans/`, `docs/research/`, `docs/adr/` and `docs/internal/` are dated design
   and research records, not install or usage instructions.
+- `docs/voice/` holds the frozen voice-editing records ([contract](voice/V01_CONTRACT.md),
+  [verifier protocol](voice/VERIFIER_PROTOCOL.md), [runtime manifest](voice/RUNTIME_MANIFEST.json));
+  [ADR-0010](adr/0010-voice-desktop-local-then-native-phone.md) records their platform sequencing.
 - `CHANGELOG.md` keeps former package names on purpose.
 
 ## Compatibility names

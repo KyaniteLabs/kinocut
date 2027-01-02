@@ -377,10 +377,13 @@ def _register_edit_command(runner: CommandRunner) -> None:
     def _edit(a, j):
         timeline_arg = a.timeline.strip()
         if timeline_arg.startswith(("{", "[")):
-            tl = Timeline.model_validate(_parse_json_arg(timeline_arg, "timeline", json_mode=j))
+            payload = _parse_json_arg(timeline_arg, "timeline", json_mode=j)
         else:
             with open(timeline_arg) as f:
-                tl = Timeline.model_validate(_json.load(f))
+                payload = _json.load(f)
+        # A dict payload (full Timeline or the documented ``{"clips": [...]}`` sequence shortcut)
+        # reaches the engine, which expands and validates it; only non-dict payloads validate here.
+        tl = payload if isinstance(payload, dict) else Timeline.model_validate(payload)
         _out(
             _with_spinner("Editing timeline...", _edit_timeline, tl, output_path=a.output),
             j,
