@@ -1,0 +1,276 @@
+{
+ "manifest_version": "v01-voice-runtime-1.0",
+ "frozen_at": "2026-12-22",
+ "owner": "Product (KLH-279 V01)",
+ "contract_ref": "V01_CONTRACT_v1.0.md",
+ "reference_desktop": {
+  "name": "reference-desktop-XPS-17-9700",
+  "role": "V01 reference desktop (named existing host; no purchase, no assumed access)",
+  "os": {
+   "pretty": "Ubuntu 24.04.5 LTS",
+   "kernel": "7.0.0-44-generic",
+   "arch": "x86_64"
+  },
+  "cpu": "Intel(R) Core(TM) i7-10875H CPU @ 2.30GHz",
+  "logical_cores": 16,
+  "gpu": {
+   "model": "NVIDIA GeForce RTX 2060 with Max-Q Design",
+   "vram_mib": 6144,
+   "vram_in_use_mib_at_measure": 5431,
+   "driver": "580.178.04"
+  },
+  "memory": {
+   "mem_total_mib": 15729,
+   "mem_available_mib_at_measure": 7847,
+   "swap_total_mib": 8191,
+   "swap_free_mib": 2778,
+   "cgroup_memory_max": "max (no cgroup cap)",
+   "ulimit_memory": "unlimited"
+  },
+  "working_memory_budget_mib": {
+   "value": 4096,
+   "how_established": "MemAvailable at measure (7847 MiB) minus a 3 GiB reserve for the resident fleet gateway and other seats; VRAM budget separately 1024 MiB because 5431/6144 MiB were in use by other workloads. Installed RAM alone is not the allowance; the budget is re-measured at qualification start and the episode aborts if MemAvailable < budget + 1 GiB.",
+   "double_counting_note": "discrete GPU (no unified memory) \u2014 system RAM and VRAM budgets are separate"
+  },
+  "storage": {
+   "root_free_gb": 80,
+   "note": "91% used; qualification scratch must live on this volume with a 20 GB floor check"
+  },
+  "microphone": {
+   "present": true,
+   "device": "sof-soundwire card 1 device 4 'Microphone' (PipeWire source 64), 48 kHz s32le 2ch"
+  },
+  "playback": "HDMI (NVidia) + sof-soundwire sinks (PipeWire)",
+  "python": "3.14.9",
+  "uv_tools": "kinocut v2.4.0 (kino, kinocut, mcp-video)",
+  "kinocut_installed": {
+   "version": "2.4.0",
+   "tag_commit": "8e3e05f8f49d",
+   "canonical_head": "d9fa166bf677f6e29ede45be929c493094c7580e (v2.4.0 + 5 cutover commits)"
+  }
+ },
+ "codecs_and_tools": {
+  "ffmpeg": "ffmpeg version n8.1.3-39-g660b5aa7db-20261121 Copyright (c) 2000-2026 the FFmpeg developers",
+  "video_encoders_present": [
+   "libx264",
+   "h264_nvenc",
+   "h264_qsv",
+   "h264_vaapi",
+   "h264_vulkan",
+   "libx265"
+  ],
+  "audio_encoder": "aac (native); libfdk-aac disabled",
+  "filters": [
+   "drawtext",
+   "drawbox"
+  ],
+  "fonts": "DejaVu (Sans/Serif Bold), Noto",
+  "note": "ffmpeg is a static ffbuild (n8.1.3-39, 2026-11-21) at ~/.local/bin; version frozen by hash at qualification start"
+ },
+ "output_profile": {
+  "version": "v1.0-1080p-crf23-aac128",
+  "video": {
+   "codec": "libx264",
+   "crf": 23,
+   "preset": "slow",
+   "max_height": 1080,
+   "pix_fmt": "yuv420p",
+   "cfr": "source fps",
+   "dims": "source displayed dims, rotation normalised"
+  },
+  "audio": {
+   "codec": "aac",
+   "bitrate": "128k",
+   "sample_rate": 48000,
+   "channels": "source"
+  },
+  "container": "mp4 +faststart",
+  "preview": {
+   "crf": 35,
+   "preset": "ultrafast",
+   "scale": "1/4, min 320x240",
+   "timing": "identical to export"
+  },
+  "source": "kinocut models.QUALITY_PRESETS/PREVIEW_PRESETS/defaults.DEFAULT_AUDIO_BITRATE (v2.4.0 installed)"
+ },
+ "model_limits": {
+  "input_tokens_max": 4096,
+  "generated_tokens_max": 1024,
+  "count_generated_reasoning": true,
+  "allowlisted_operations": 13,
+  "repair_attempts_per_turn": 1,
+  "clarifications_per_request": 2,
+  "clarifications_per_episode": 3,
+  "retries_per_operation": 1,
+  "retries_per_episode": 2
+ },
+ "speech_stack": {
+  "asr_candidates": [
+   {
+    "id": "whisper-base (openai-whisper)",
+    "cache": "~/.cache/whisper/base.pt (145,262,807 B, 2026-12-04)",
+    "runtime_present": false,
+    "kinocut_offline_doctor": "Not ready",
+    "status": "NOT READY on reference desktop (no openai_whisper module; kinocut reports ai_transcribe unavailable)"
+   },
+   {
+    "id": "lfm3-audio-2b",
+    "weights_present": false,
+    "kinocut_offline_doctor": "Not ready",
+    "status": "NOT READY (no weights, no runtime)"
+   }
+  ],
+  "tts_candidates": [
+   {
+    "id": "piper",
+    "runtime_present": false
+   },
+   {
+    "id": "espeak-ng",
+    "runtime_present": "unverified"
+   },
+   {
+    "id": "kinocut_sound voice batch",
+    "note": "kinocut_sound/voice/* exists in repo (TTS/batch/prosody); offline readiness not reported by doctor \u2192 treat as unavailable until measured"
+   }
+  ],
+  "vad": "none present (webrtcvad/silero absent)",
+  "echo/barge-in": "no AEC present (no webrtc-audio-processing/speex); software AEC is a V03 prerequisite for 'distinguish user voice from playback' (F02)"
+ },
+ "reasoning_models": {
+  "L2.6": {
+   "model": "LiquidAI/LFM2.5-2.6B",
+   "weights": [
+    {
+     "path": "~/sdcpp-lane/models-lfm/LFM2.5-2.6B-Q8_0.gguf",
+     "bytes": 2874779648,
+     "sha256": "1e22128dfa128bdfb684da167e74e072d0a056baa7d06d9f280291e2839b0fc9"
+    },
+    {
+     "path": "~/sdcpp-lane/models-lfm/LFM2.5-2.6B-Q4_K_M.gguf",
+     "bytes": 1674455040,
+     "sha256": "02a8b7e17487d326e46d68ce0ba24211e1b80a14c4cd0597fa73c1cd697f52ed"
+    }
+   ],
+   "candidate_quant_for_freeze": "Q8_0 (2.87 GB) fits the 4 GiB RAM budget; Q4_K_M (1.67 GB) fallback if ASR+app exceed budget \u2014 ONE is frozen before Q-2.6B, never both",
+   "runtime": "none installed (no llama.cpp / llama-server / ollama / mlx); inference runtime is a V03/V06 prerequisite",
+   "fits_reference_desktop": true
+  },
+  "L24": {
+   "model": "LiquidAI/LFM2.5-24B-A2B",
+   "weights_present": false,
+   "fits_reference_desktop": false,
+   "blocker": "no 24B-A2B weights on disk (bounded search depth 6); RTX 2060 Max-Q 6 GiB VRAM and 7.8 GiB available RAM cannot hold 24B at any usable quantisation \u2192 L24 needs a DIFFERENT named desktop (recorded absence per spec \u00a76). Not a V01 blocker; blocks V06 until a host is named."
+  },
+  "C0": {
+   "model": "one named frozen cloud candidate from an already authorized endpoint",
+   "status": "not selected in V01 (no spend); selection is a CEO/Liam-batched decision because it is paid; Q-cloud readiness otherwise complete (VERIFIER_PROTOCOL_v1.0.md)"
+  }
+ },
+ "execution_location_manifest": {
+  "tier_C0": {
+   "speech": "reference speech/UI stack (disclose every remote dependency)",
+   "reasoning": "cloud (named endpoint)",
+   "editing_render_preview_qc": "reference desktop",
+   "outbound_network": "allowed, disclosed"
+  },
+  "tier_L24": {
+   "speech": "on named L24 desktop",
+   "reasoning": "on named L24 desktop",
+   "editing_render_preview_qc": "same desktop",
+   "outbound_network": "DENIED (firewall + attempted-connection log)",
+   "status": "host not yet named"
+  },
+  "tier_L2.6": {
+   "speech": "reference desktop (ASR runtime to be installed and hashed)",
+   "reasoning": "reference desktop (GGUF frozen above)",
+   "editing_render_preview_qc": "reference desktop",
+   "outbound_network": "DENIED",
+   "loopback": "allowed inside the desktop"
+  },
+  "tier_P2.6": {
+   "status": "stretch; no physical phone candidate in org inventory \u2192 concrete missing prerequisite recorded; nonblocking (spec \u00a76, \u00a710)"
+  },
+  "process_disclosure": "at qualification start list all processes; any process not in the frozen allow-list fails the offline claim"
+ },
+ "capability_report_measured_v240": {
+  "video_edit": {
+   "surfaces": {
+    "mcp": true,
+    "python": true,
+    "cli": true
+   },
+   "availability": "available",
+   "reason_code": null
+  },
+  "subtitles": {
+   "surfaces": {
+    "mcp": true,
+    "python": true,
+    "cli": true
+   },
+   "availability": "available",
+   "reason_code": null
+  },
+  "audio": {
+   "surfaces": {
+    "mcp": true,
+    "python": true,
+    "cli": true
+   },
+   "availability": "available",
+   "reason_code": null
+  },
+  "ai_transcribe": {
+   "surfaces": {
+    "mcp": false,
+    "python": false,
+    "cli": false
+   },
+   "availability": "unavailable",
+   "reason_code": "required_dep_missing"
+  },
+  "c2pa_signing": {
+   "surfaces": {
+    "mcp": false,
+    "python": false,
+    "cli": false
+   },
+   "availability": "unavailable",
+   "reason_code": "required_dep_missing"
+  },
+  "still_plates": {
+   "surfaces": {
+    "mcp": false,
+    "python": false,
+    "cli": false
+   },
+   "availability": "unavailable",
+   "reason_code": "required_dep_missing"
+  }
+ },
+ "measured_engine_timings_reference_desktop": {
+  "A": {
+   "edit_elapsed_s": 43.115,
+   "output_frames_packets": "360",
+   "decoded_cfr_frames": 361
+  },
+  "B": {
+   "edit_elapsed_s": 85.729,
+   "output_frames_packets": "360",
+   "decoded_cfr_frames": 361
+  },
+  "C_diagnostic": {
+   "edit_elapsed_s": 68.433,
+   "output_frames_packets": "360",
+   "decoded_cfr_frames": 361
+  }
+ },
+ "sources": {
+  "host_inventory.json": "3999fdff67ed13ca1ce44315c3e2801cb7f3949b93d7a744972fc74285bda1a3",
+  "doctor_v240.txt": "30d9758c092f2c7f1c94b247362f70398cc6ef97fe95232ed260ef96dc0142cb",
+  "capabilities_v240.json": "0697d93d2805d697099e82efab38876b67eabbac57d8918a4d60539609e27f8b",
+  "tracer_receipt.json": "8b48104992c4499b6e085257b302dc64fc41731e55cc1a3afc11644099298a56",
+  "api_inventory.txt": "aeaaca0bde14fb6022bd52054ed85cea73d65fd9581d557da4510783f54a7c87"
+ }
+}

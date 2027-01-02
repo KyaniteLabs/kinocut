@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import hashlib
 import os
+import subprocess
 import sys
 from pathlib import Path
 
@@ -15,6 +17,7 @@ from frame_ids import judge, load_geometry, read_frame_ids  # noqa: E402
 from kinocut.conversation.compiler import source_identity  # noqa: E402
 from kinocut.conversation.controller import ConversationController  # noqa: E402
 from kinocut.contracts.conversation import TurnEnvelope  # noqa: E402
+from kinocut.contracts.export_receipt import ObjectiveChecks  # noqa: E402
 from kinocut.projectstore import ingest_blob, open_project  # noqa: E402
 from kinocut.projectstore import render_jobs, render_runner  # noqa: E402
 
@@ -118,3 +121,121 @@ __all__ = [
     "source_ids",
     "turn",
 ]
+
+
+# --- V04: previews and exports -------------------------------------------------------------------------------
+
+
+def dead_pid() -> int:
+    """The pid of a process that has already exited (quiescent by observation, never signalled)."""
+    proc = subprocess.Popen([sys.executable, "-c", "pass"])
+    proc.wait()
+    return proc.pid
+
+
+class FakeBackend:
+    """A deterministic media stand-in for journal/recovery tests: bytes are content, checks are all true.
+
+    It is a test double, documented as such: the real engine is exercised by the objective-check and
+    fault-family tests on real fixtures; the ordering/recovery invariants do not depend on media.
+    """
+
+    def __init__(self, *, decoded_frames: int | None = None) -> None:
+        self.encodes = 0
+        self.previews = 0
+        self.checks_run = 0
+        self.decoded_frames = decoded_frames
+
+    def rendered_revision(self, project, *, edit_project_id, source, revision_id, ranges_frames, job_id, created_by):
+        from kinocut.conversation._media import ensure_render_job, job_output_path
+
+        job = ensure_render_job(
+            project,
+            edit_project_id=edit_project_id,
+            source=source,
+            revision_id=revision_id,
+            ranges_frames=ranges_frames,
+            job_id=job_id,
+            created_by=created_by,
+        )
+        if job.status.value != "succeeded":
+            fake_run_job(project, job.job_id)
+        return job_output_path(project, job_id)
+
+    def source_media(self, project, source):
+        from kinocut.projectstore.cas import resolve_blob
+
+        return resolve_blob(project, source.sha256)
+
+    def window(self, media, *, keep, fps, frame_count, output):
+        output.parent.mkdir(parents=True, exist_ok=True)
+        output.write_bytes(Path(media).read_bytes())
+        return output
+
+    def preview_encode(self, media, output):
+        self.previews += 1
+        output.write_bytes(b"preview:" + Path(media).read_bytes()[:64])
+
+    def export_encode(self, rendered, staged):
+        self.encodes += 1
+        staged.parent.mkdir(parents=True, exist_ok=True)
+        staged.write_bytes(b"export:" + hashlib.sha256(Path(rendered).read_bytes()).digest())
+
+    def container_shape(self, staged, *, fps):
+        return self.decoded_frames or 0, self.decoded_frames or 0
+
+    def objective_checks(self, staged, *, source, retained, expected_frames, geometry=None):
+        self.checks_run += 1
+        return ObjectiveChecks(
+            decode_ok=True,
+            dims_ok=True,
+            cfr_ok=True,
+            boundaries_within_1_frame=True,
+            sync_within_1_frame=True,
+            stream_policy_ok=True,
+            measured=True,
+            decoded_frames=self.decoded_frames or expected_frames,
+            details=("fake backend: all checks true",),
+        )
+
+
+def fake_run_job(project, job_id: str, *, pid: int | None = None) -> None:
+    """Move a QUEUED kernel job to SUCCEEDED the way a runner would, leaving a deterministic output file."""
+    from kinocut.conversation._media import job_output_path
+
+    if render_jobs.find_render_job(project, job_id).status.value == "queued":
+        render_jobs.mark_running(project, job_id, pid if pid is not None else dead_pid())
+    output = job_output_path(project, job_id)
+    output.parent.mkdir(parents=True, exist_ok=True)
+    output.write_bytes(b"render:" + job_id.encode())
+    render_jobs.mark_succeeded(project, job_id, {"steps": [{"id": "frame_cut", "status": "completed"}]})
+
+
+def authorize_export(controller, command_id: str = "export-1", *, epoch: int = 1, **proposal):
+    from kinocut.conversation import exports
+
+    head = controller.get_state().revision_id
+    ticket = exports.authorize(
+        controller,
+        command_id=command_id,
+        epoch=epoch,
+        base_revision_id=head,
+        preview_identity=proposal.get("preview_identity"),
+    )
+    assert ticket.authorization is not None, ticket.receipt.message
+    return ticket.authorization
+
+
+def request_preview(controller, command_id: str = "preview-1", *, epoch: int = 1, domain: str = "edited"):
+    from kinocut.conversation import previews
+
+    head = controller.get_state().revision_id
+    ticket = previews.request(
+        controller,
+        command_id=command_id,
+        epoch=epoch,
+        base_revision_id=head,
+        domain=domain,  # type: ignore[arg-type]
+    )
+    assert ticket.record is not None, ticket.receipt.message
+    return ticket.record

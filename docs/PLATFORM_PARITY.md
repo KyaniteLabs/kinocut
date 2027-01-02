@@ -48,6 +48,27 @@ operations before submission, rather than imply a dependency is installed becaus
 a public method exists. The current [capability catalog](../kinocut/capability_report.py)
 is a useful starting point but covers only six broad capabilities.
 
+## Sequencing under the voice program
+
+The voice-editing program ([`docs/voice/V01_CONTRACT.md`](voice/V01_CONTRACT.md),
+decided in [ADR-0010](adr/0010-voice-desktop-local-then-native-phone.md)) changes the
+*order* of this plan, not its semantics. The desktop is the first client: the
+conversation controller, removal compiler, revision-bound previews and exports,
+receipts and objective checks run fully on one named desktop with outbound
+networking denied before any phone work starts. Small local models come next;
+only then does a bounded native phone adapter implement the same
+capability/command/job/receipt contract natively. A phone-shaped browser view, a
+simulator, or remote control of a desktop is not a phone qualification.
+
+What stays true from the architecture decision above: both execution paths
+consume the same versioned operation specifications, export profiles, receipts
+and quality rules, and execution location is disclosed on every artifact. The
+desktop-internal shape — controller plus kernels, jobs, receipts — is the shape
+the native adapter mirrors; the shared processing service below remains the
+desktop-internal design until a qualified second client exists. The
+implementation phases and acceptance gates that follow apply unchanged to each
+tier in that order.
+
 ## Feature and quality contract
 
 Parity means equivalent supported operations and parameters, source identity,

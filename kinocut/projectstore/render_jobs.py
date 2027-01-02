@@ -47,7 +47,9 @@ _MESSAGE_CAP = 256
 #: Job creators whose specs are synthesised by the kernel (never caller-authored) may use the
 #: internal workflow ops (``workflow.ops.INTERNAL_OP_ADAPTERS``): repurpose variants and the
 #: frame-indexed removal join lowered for a ``silence_cut`` descriptor.
-INTERNAL_OP_JOB_CREATORS: frozenset[str] = frozenset({"tool:repurpose", "tool:disfluency-cut"})
+INTERNAL_OP_JOB_CREATORS: frozenset[str] = frozenset(
+    {"tool:repurpose", "tool:disfluency-cut", "tool:conversation-export", "tool:conversation-preview"}
+)
 
 
 def _now() -> str:
@@ -309,8 +311,13 @@ def submit_render_job(
     revision_id: str,
     spec_path: str,
     created_by: str = "agent",
+    job_id: str | None = None,
 ) -> RenderJobRecord:
-    """Validate project/revision identity and a safe workflow spec, then persist a QUEUED snapshot with a frozen immutable spec copy. No runner is spawned in this slice."""
+    """Validate project/revision identity and a safe workflow spec, then persist a QUEUED snapshot with a frozen immutable spec copy. No runner is spawned in this slice.
+
+    A caller may name ``job_id`` so that a durable authorization maps to exactly one job: submitting
+    an id that already exists returns the existing head unchanged (no second job, no second spec).
+    """
     from kinocut.workflow import validate_workflow_spec
 
     with _project_lock(project):
@@ -323,7 +330,12 @@ def submit_render_job(
         )  # fail closed on an unsafe/invalid spec
         spec_bytes = spec_abs.read_bytes()
         spec_digest = "sha256:" + hashlib.sha256(spec_bytes).hexdigest()
-        job_id = "job:" + secrets.token_hex(32)
+        if job_id is not None:
+            _require_job_id(job_id)
+            existing = _job_heads(project).get(job_id)
+            if existing is not None:
+                return existing
+        job_id = job_id or ("job:" + secrets.token_hex(32))
         job_dir = _job_dir(project, job_id)
         job_dir.mkdir(parents=True, exist_ok=True)
         _write_atomically(job_dir / "spec.json", lambda handle: handle.write(spec_bytes), binary=True)
@@ -342,6 +354,17 @@ def submit_render_job(
             "created_at": _now(),
         }
         return append_record_locked(project, validate_record(RenderJobRecord, fields))
+
+
+def job_heads(project: Project) -> dict[str, RenderJobRecord]:
+    """Every job's current head by job id in one read (callers that look up several jobs use this)."""
+    return _job_heads(project)
+
+
+def find_render_job(project: Project, job_id: str) -> RenderJobRecord | None:
+    """The current job head, or ``None`` when no job of that id exists (no error raised)."""
+    _require_job_id(job_id)
+    return _job_heads(project).get(job_id)
 
 
 def get_render_job(project: Project, job_id: str) -> RenderJobRecord:

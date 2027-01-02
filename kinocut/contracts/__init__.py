@@ -55,6 +55,11 @@ from kinocut.contracts.learning import (
     UsageEvent,
     WorkflowRecipe,
 )
+from kinocut.contracts.export_receipt import (
+    OUTPUT_PROFILE_VERSION,
+    ExportReceipt,
+    ObjectiveChecks,
+)
 from kinocut.contracts.protection import (
     DurationPolicy,
     ElementType,
@@ -79,6 +84,7 @@ from kinocut.contracts.verdict import ClipVerdict, Disposition
 
 __all__ = [
     "INVALID_RECORD",
+    "OUTPUT_PROFILE_VERSION",
     "RECORD_SUPERSESSION_CYCLE",
     "STALE_APPROVAL_FINGERPRINT",
     "TAXONOMY_VERSION",
@@ -100,6 +106,7 @@ __all__ = [
     "Disposition",
     "DurationPolicy",
     "ElementType",
+    "ExportReceipt",
     "GenerationAcceptanceSpec",
     "GenerationLineage",
     "IntegrityResult",
@@ -108,6 +115,7 @@ __all__ = [
     "MediaKind",
     "NextAction",
     "NormalizedRegion",
+    "ObjectiveChecks",
     "OrderedInput",
     "ParameterSlot",
     "PreservationProof",
