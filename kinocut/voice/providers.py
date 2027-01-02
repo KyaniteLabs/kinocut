@@ -303,9 +303,13 @@ class EspeakTts:
         if not self.available:
             raise SpeechUnavailable("tts_runtime_missing", "no text-to-speech runtime is installed on this host")
         self._counter += 1
-        out_dir = Path(tempfile.gettempdir()) / "kinocut-voice"
-        out_dir.mkdir(parents=True, exist_ok=True)
-        target = out_dir / f"{utterance_id}-{self._counter}.wav"
+        # The synthesizer is a separate process that follows a symlink already sitting at its target, so
+        # the target never gets a predictable name under the shared temp directory (CWE-59): each utterance
+        # lands in a fresh private directory (mkdtemp, 0700) that only this uid can write, the house pattern
+        # server_tools_audio._secure_temp_audio answers with mkstemp. The file name carries the counter only,
+        # never the caller's utterance id, so no caller text can reach the path.
+        out_dir = Path(tempfile.mkdtemp(prefix="kinocut-voice-"))
+        target = out_dir / f"{self._counter}.wav"
         subprocess.run(  # noqa: S603 - a resolved local synthesizer, text as one argv element, never a shell
             [self.binary, "-v", self.voice, "-s", str(self.wpm), "-w", str(target), text[:512]],
             stdin=subprocess.DEVNULL,
