@@ -35,6 +35,12 @@ Optional dependencies may bring their own licenses and model/runtime constraints
 
 If you package or redistribute an environment containing those components, review their individual licenses.
 
+The pinned identity of the `transcribe`, `stems` and `lfm3-audio` extras — source, exact version or
+revision, the sha256 of each weight file as the package obtains it, licence id and the URL of its text,
+and the LFM3-Audio-2B revenue-threshold flag — is recorded in `kinocut/ai_engine/model_identity.json`.
+The `htdemucs` checkpoint's licence is not stated upstream. The LFM3-Audio-2B licence (`lfm1.0`) allows
+commercial use only below USD 10M annual revenue.
+
 ## Repo-specific provenance notes
 
 This repository previously contained local/demo artifacts and extracted/reference materials that were not appropriate for public deploy or packaging surfaces. Those surfaces have now been cleaned up, but the principle remains:

@@ -1,0 +1,148 @@
+{
+  "schema": 1,
+  "note": "Pinned identity of every optional model extra, one row per path: source, exact version or revision, digest of each weight file as the package obtains it, licence id and the URL of its text. kinocut/ai_engine/lfm3_audio.py enforces the lfm3-audio row before from_pretrained; tests/test_model_identity.py keeps this file equal to pyproject.toml; scripts/check_model_paths.py measures a host against it.",
+  "paths": [
+    {
+      "path": "transcribe",
+      "extra": "transcribe",
+      "package": {
+        "name": "openai-whisper",
+        "version": "20250625",
+        "source": "https://pypi.org/project/openai-whisper/20250625/"
+      },
+      "model": "base",
+      "obtained_by": "whisper.load_model('base') in kinocut/ai_engine/transcribe.py downloads base.pt to ${XDG_CACHE_HOME:-$HOME/.cache}/whisper/base.pt",
+      "weights": [
+        {
+          "file": "base.pt",
+          "bytes": 145262807,
+          "sha256": "ed3a0b6b1c0edf879ad9b11b1af5a0e6ab5db9205f891f668f8b0e6c6326e34e",
+          "url": "https://openaipublic.azureedge.net/main/whisper/models/ed3a0b6b1c0edf879ad9b11b1af5a0e6ab5db9205f891f668f8b0e6c6326e34e/base.pt",
+          "checked_by": "openai-whisper: full sha256 against the digest in the URL path at every load (whisper/__init__.py _download)"
+        }
+      ],
+      "licence": {
+        "id": "MIT",
+        "url": "https://github.com/openai/whisper/blob/v20250625/LICENSE",
+        "covers": "code and model weights (README: code and model weights are released under the MIT License)",
+        "text_sha256": "b5d65a59060e68c4ff940e1eddfa6f94b2d68fdf58ed7f4dd57721c997e35e9d"
+      },
+      "notes": "PyPI 20250625 is the newest openai-whisper release and the one the shipped uv.lock already resolves to. Its base.pt table entry carries the same digest as openai/whisper tag v20231117 measured by Security on 2027-01-02; the LICENSE text is identical at both tags."
+    },
+    {
+      "path": "stems",
+      "extra": "stems",
+      "package": {
+        "name": "demucs",
+        "version": "4.0.1",
+        "source": "https://pypi.org/project/demucs/4.0.1/"
+      },
+      "model": "htdemucs",
+      "obtained_by": "python -m demucs.separate --name htdemucs in kinocut/ai_engine/stem.py; demucs.pretrained calls torch.hub.load_state_dict_from_url(check_hash=True), which writes ${TORCH_HOME:-${XDG_CACHE_HOME:-$HOME/.cache}/torch}/hub/checkpoints/955717e8-8726e21a.th",
+      "weights": [
+        {
+          "file": "955717e8-8726e21a.th",
+          "bytes": 84141911,
+          "sha256": "8726e21a993978c7ba086d3872e7608d7d5bfca646ca4aca459ffda844faa8b4",
+          "url": "https://dl.fbaipublicfiles.com/demucs/hybrid_transformer/955717e8-8726e21a.th",
+          "checked_by": "demucs: torch.hub compares the eight-hex sha256 prefix after the dash in the file name (shipped inside the PyPI package as demucs/remote/files.txt) with the downloaded bytes; the full sha256 here is kinocut's own measurement"
+        }
+      ],
+      "licence": {
+        "id": "MIT",
+        "url": "https://github.com/facebookresearch/demucs/blob/v4.0.1/LICENSE",
+        "covers": "code only",
+        "text_sha256": "cf9b17822d1fcd4ff32ccbe14183386fb3adf6f2ff92dc184130823f7fc28173"
+      },
+      "weights_licence": {
+        "id": null,
+        "url": null,
+        "note": "Not stated upstream for the checkpoint; open question for Security (card t_70e71030)."
+      },
+      "notes": "PyPI also lists demucs 4.1.0 (2026-07-11); it is not reviewed and the exact pin excludes it."
+    },
+    {
+      "path": "lfm3-audio",
+      "extra": "lfm3-audio",
+      "package": {
+        "name": "LiquidAI/LFM3-Audio-2B",
+        "revision": "58b8831d765fdb2e68e67595b0ff638616c7f8ce",
+        "source": "https://huggingface.co/LiquidAI/LFM3-Audio-2B/tree/58b8831d765fdb2e68e67595b0ff638616c7f8ce"
+      },
+      "obtained_by": "user-staged snapshot named by KINOCUT_LFM3_AUDIO_DIR; kinocut/ai_engine/lfm3_audio.py hashes both weight files and every Python file against this row before from_pretrained and refuses any other snapshot, including one holding unpinned Python code",
+      "weights": [
+        {
+          "file": "model.safetensors",
+          "bytes": 4004729320,
+          "sha256": "9abe5e402f163296e0988f94ad67f65dab61c723e260fea9374109b3775e28f7"
+        },
+        {
+          "file": "audio_tokenizer/model.safetensors",
+          "bytes": 147143540,
+          "sha256": "45984a872fdcf0b94cd0ec68822bbf26f0c6fcb580cfaba0f7fa3ee60355137f"
+        }
+      ],
+      "code": [
+        {
+          "file": "configuration_lfm3.py",
+          "bytes": 6113,
+          "sha256": "176cced35657aedfea7d7002221360582d1c05fcaca882c21508bc3a73b282e5"
+        },
+        {
+          "file": "configuration_lfm3_audio.py",
+          "bytes": 12973,
+          "sha256": "820dd7b7aaf5c70677569b282ba4e3c31866a03e25c06d5744ba6e0b465e9a32"
+        },
+        {
+          "file": "configuration_liquid_codec.py",
+          "bytes": 5401,
+          "sha256": "ad89deb17164b8ae9a59d9c86545fd01ad281786c8702850aff9042e5f94a463"
+        },
+        {
+          "file": "feature_extraction_lfm3_audio.py",
+          "bytes": 13394,
+          "sha256": "494061ef2db58af5fe3d4964afd36e334225b7ca8db546e740272da38841f70d"
+        },
+        {
+          "file": "lfm3_conv.py",
+          "bytes": 8532,
+          "sha256": "80d4a985382a22774212759248a6b4c737bfbf9c2a47b3dd7f797dda748e4bb4"
+        },
+        {
+          "file": "modeling_lfm3.py",
+          "bytes": 42359,
+          "sha256": "e8cd5254ea99ce6bd731b57b10908c2e8b5010ce8315341f895a38484885eeab"
+        },
+        {
+          "file": "modeling_lfm3_audio.py",
+          "bytes": 91241,
+          "sha256": "8d7225d892b8b09edbe2285a8add883ce46e28c4027edc2b8c59b501eeadb9e0"
+        },
+        {
+          "file": "modeling_liquid_codec.py",
+          "bytes": 17884,
+          "sha256": "5ca87e1b6e0549b40dc90fad5ee9d55620e9defb78c67e19c5937208c8e14f74"
+        },
+        {
+          "file": "processing_lfm3_audio.py",
+          "bytes": 18723,
+          "sha256": "fc87b2d078f292cb45a317395f9dc69aefb98ac383ae68cc16686025e87bbc38"
+        }
+      ],
+      "licence": {
+        "id": "lfm1.0",
+        "url": "https://huggingface.co/LiquidAI/LFM3-Audio-2B/blob/58b8831d765fdb2e68e67595b0ff638616c7f8ce/LICENSE",
+        "covers": "the model snapshot (card license: other, license_name: lfm1.0)",
+        "text_sha256": "4d28ca14dedc0b3d0fcc2b3339f0e79931faa33874f3d24f522183a8fc70068c",
+        "text_bytes": 10574,
+        "revenue_threshold": {
+          "currency": "USD",
+          "annual_revenue": 10000000,
+          "commercial_use_below_threshold_only": true,
+          "summary": "Commercial Use is licensed only for an entity whose annual revenue is below the Threshold of USD 10,000,000 (LICENSE lines 33 and 51-57); the licence terminates automatically on breach (line 69)."
+        }
+      },
+      "notes": "The snapshot is loaded with trust_remote_code: its nine Python files run on load, so they are pinned like the weights. Config, tokenizer and template files carry no code and are not pinned. transformers, torch, accelerate, librosa, soundfile and safetensors stay version floors in pyproject.toml."
+    }
+  ]
+}

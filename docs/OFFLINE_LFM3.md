@@ -37,12 +37,16 @@ the sampled frames; it is not export approval.
 - **Whisper:** Install `kinocut[transcribe]==2.6.1` and stage the requested `<model>.pt`
   in `${XDG_CACHE_HOME:-$HOME/.cache}/whisper/`. Single-pass, long-form and rescue
   use local paths when offline. Rescue remains pinned to Whisper `base`.
-- **LFM3-Audio-2B:** Install `kinocut[lfm3-audio]==2.6.1` and copy a complete, trusted
-  `LiquidAI/LFM3-Audio-2B` safetensors snapshot (including its bundled Python
-  model code and `audio_tokenizer/`) to a local directory. Set
-  `KINOCUT_LFM3_AUDIO_DIR` to that directory and `KINOCUT_ASR_BACKEND=lfm3-audio`,
+- **LFM3-Audio-2B:** Install `kinocut[lfm3-audio]==2.6.1` and copy the
+  `LiquidAI/LFM3-Audio-2B` snapshot at revision
+  `58b8831d765fdb2e68e67595b0ff638616c7f8ce` (safetensors, its bundled Python
+  model code and `audio_tokenizer/`) to a local directory without adding files.
+  Set `KINOCUT_LFM3_AUDIO_DIR` to that directory and `KINOCUT_ASR_BACKEND=lfm3-audio`,
   or pass `backend="lfm3-audio"` to the Python `ai_transcribe` helper. The loader
-  runs the snapshot's Python code; don't use an untrusted snapshot. This backend
+  runs the snapshot's Python code, so before `from_pretrained` it checks the sha256
+  of both weight files and every Python file against the pinned-identity record
+  `kinocut/ai_engine/model_identity.json` and refuses any other snapshot with
+  `lfm3_audio_snapshot_mismatch`. This backend
   emits one coarse subtitle segment per 30-second audio chunk with speech;
   use Whisper for word timings or the dedicated long-form planning workflow.
 - **Upscale:** Stage `FSRCNN_x2.pb` and/or `FSRCNN_x4.pb` in the model cache and

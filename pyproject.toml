@@ -68,10 +68,12 @@ audio-midi = ["numpy>=1.24"]
 # audio-analysis kept as an install alias; its librosa bridge was removed in 2.0.
 audio-analysis = ["numpy>=1.24"]
 hyperframes = []  # External: Node.js + resolvable Hyperframes CLI
-transcribe = ["openai-whisper>=20231117", "torch>=2.13.0", "setuptools>=84.1.0", "urllib3>=2.8.0"]
+# transcribe and stems pin exact versions: the weight digests each package obtains,
+# the licence and the LFM3-Audio-2B revision live in kinocut/ai_engine/model_identity.json.
+transcribe = ["openai-whisper==20250625", "torch>=2.13.0", "setuptools>=84.1.0", "urllib3>=2.8.0"]
 lfm3-audio = ["transformers>=5.20.2", "torch>=2.13.0", "accelerate", "librosa", "soundfile", "safetensors"]
 ai-scene = ["imagehash>=4.3", "pillow>=13.0.0"]
-stems = ["demucs>=4.0", "torch>=2.13.0", "torchaudio>=2.0", "torchcodec>=0.8", "setuptools>=84.1.0"]
+stems = ["demucs==4.0.1", "torch>=2.13.0", "torchaudio>=2.0", "torchcodec>=0.8", "setuptools>=84.1.0"]
 object-matte = ["onnxruntime>=1.17", "numpy>=1.26", "pillow>=13.0.0"]
 # The OpenCV backend is supported on its own. BasicSR 1.4.2 expects the
 # torchvision.transforms.functional_tensor module removed by modern TorchVision.
@@ -80,8 +82,8 @@ upscale = [
     "opencv-contrib-python>=4.10",
 ]
 ai = [
-    "openai-whisper>=20231117",
-    "demucs>=4.0",
+    "openai-whisper==20250625",
+    "demucs==4.0.1",
     "numpy>=2.0.0",
     "opencv-contrib-python>=4.10",
     "torch>=2.13.0",
@@ -93,8 +95,8 @@ ai = [
     "setuptools>=84.1.0",
 ]
 all-ai = [
-    "openai-whisper>=20231117",
-    "demucs>=4.0",
+    "openai-whisper==20250625",
+    "demucs==4.0.1",
     "numpy>=2.0.0",
     "opencv-contrib-python>=4.10",
     "torch>=2.13.0",
